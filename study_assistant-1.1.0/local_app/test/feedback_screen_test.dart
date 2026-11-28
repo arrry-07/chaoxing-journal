@@ -165,6 +165,11 @@ void main() {
     expect(find.textContaining('暂未确认是否收到'), findsWidgets);
     expect(_previewText(tester), preview);
 
+    await _enter(tester, 0, '修改后的合成问题');
+    expect(_previewText(tester), isNot(contains(first.reportId)));
+    await _enter(tester, 0, ' 合成问题🙂 ');
+    expect(_previewText(tester), preview);
+
     await _tap(tester, _copyContent);
     expect(clipboard.last, preview);
     await _tap(tester, _submit, settle: false);
@@ -230,6 +235,7 @@ void main() {
     submission.responses.last
         .complete(FeedbackSubmissionResult.sensitiveContent);
     await tester.pumpAndSettle();
+    await _tap(tester, find.text('同步异常'));
     await _tap(tester, _copyContent);
     await _tap(tester, find.text('尝试用系统邮件发送'));
     expect(clipboard, isEmpty);
@@ -280,9 +286,13 @@ void main() {
 
   for (final kind in AgreementKind.values) {
     testWidgets(
-        '${kind.name} names third parties and optional contact in the same notice',
+        'help opens the ${kind.name} agreement and its feedback disclosure',
         (tester) async {
-      await tester.pumpWidget(MaterialApp(home: AgreementScreen(kind: kind)));
+      await tester.pumpWidget(const MaterialApp(home: HelpFeedbackScreen()));
+      final entry = find.text(kind.title);
+      await tester.scrollUntilVisible(entry, 250);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
       final notice = find.byWidgetPredicate((widget) =>
           widget is SelectableText &&
           (widget.data?.contains('Supabase') ?? false) &&

@@ -44,8 +44,9 @@ create index on public.feedback_reports (status, created_at desc);
 
 create function feedback_private.has_sensitive_text(raw_text text)
 returns boolean language sql immutable set search_path = '' as $$
-  select raw_text collate "C" ~* '(JSESSIONID|vc3|_d|UID|FID|password|passwd|密码|学号|账号)[ \t\n]*[:=：][ \t\n]*[^[:space:]]'
-      or raw_text collate "C" ~* '(^|[^a-z0-9./@-])(?:https?://)?([a-z0-9-]+\.)*(chaoxing\.com|xueyinonline\.com)(:[0-9]{1,5})?(/[^[:space:]]*)?[?&](enc|token|sign|_d|vc3)='
+  select raw_text collate "C" ~* '(JSESSIONID|vc3|_d|UID|FID|password|passwd|Authorization|Cookie|密码|学号|账号)[ \t\n]*[:=：][ \t\n]*[^ \t\n]'
+      or raw_text collate "C" ~* '(^|[^a-z0-9_])Bearer[ \t\n]+[A-Za-z0-9._~+/-]{12,}=*'
+      or raw_text collate "C" ~* '(^|[^a-z0-9./@-])(?:https?://)?([a-z0-9-]+\.)*(chaoxing\.com|xueyinonline\.com)(:[0-9]{1,5})?(/[^ \t\n]*)?[?&](enc|token|sign|_d|vc3)='
       or translate(raw_text, E'\t\n', '') collate "C" ~ '[[:cntrl:]]'
       or raw_text ~ U&'[\0080-\009F]';
 $$;
@@ -59,7 +60,7 @@ declare
   source_ip inet;
   source_bucket bytea;
   salt text;
-  old_report public.feedback_reports%rowtype;
+  old_report record;
   accepted_time timestamptz;
   total_min bigint; total_hour bigint; source_min bigint; source_hour bigint;
 begin
@@ -106,9 +107,13 @@ begin
   end if;
 
   new.submission_key_hash := extensions.digest(decode(key_hex, 'hex'), 'sha256');
-  select * into old_report from public.feedback_reports
-    where submission_key_hash = new.submission_key_hash;
+  select r.*, r.xmin as row_xid into old_report from public.feedback_reports r
+    where r.submission_key_hash = new.submission_key_hash;
   if found then
+    -- A preceding row in a bulk INSERT is visible here but can still roll back.
+    if old_report.row_xid = pg_current_xact_id_if_assigned()::xid then
+      raise sqlstate 'PT409' using message = 'feedback_submission_conflict';
+    end if;
     if row(old_report.report_id, old_report.category, old_report.problem, old_report.steps,
            old_report.contact, old_report.app_version, old_report.build_code,
            old_report.platform, old_report.os_version, old_report.channel)

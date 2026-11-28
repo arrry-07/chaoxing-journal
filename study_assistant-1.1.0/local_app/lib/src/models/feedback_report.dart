@@ -78,7 +78,11 @@ class FeedbackContent {
 
   // Keep these rules aligned with has_sensitive_text in the feedback migration.
   static final _credential = RegExp(
-    r'(JSESSIONID|vc3|_d|UID|FID|password|passwd|密码|学号|账号)[ \t\n]*[:=：][ \t\n]*[^ \t\n]',
+    r'(JSESSIONID|vc3|_d|UID|FID|password|passwd|Authorization|Cookie|密码|学号|账号)[ \t\n]*[:=：][ \t\n]*[^ \t\n]',
+    caseSensitive: false,
+  );
+  static final _bearer = RegExp(
+    r'(^|[^a-z0-9_])Bearer[ \t\n]+[A-Za-z0-9._~+/-]{12,}=*',
     caseSensitive: false,
   );
   static final _signedLink = RegExp(
@@ -113,6 +117,7 @@ class FeedbackContent {
   static bool _hasSensitiveText(String value) =>
       _controls.hasMatch(value) ||
       _credential.hasMatch(value) ||
+      _bearer.hasMatch(value) ||
       _signedLink.hasMatch(value);
 
   Object get _fields =>

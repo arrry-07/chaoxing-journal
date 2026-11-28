@@ -11,6 +11,7 @@ import '../models/feedback_report.dart';
 import '../services/app_update_service.dart';
 import '../services/external_link_service.dart';
 import '../services/feedback_submission_service.dart';
+import 'agreement_screen.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_modal_sheet.dart';
@@ -82,6 +83,20 @@ class HelpFeedbackScreen extends StatelessWidget {
                 builder: (_) => const FeedbackScreen(),
               ),
             ),
+          ),
+          const SizedBox(height: 12),
+          JournalGroupedCard(
+            children: [
+              for (final kind in AgreementKind.values)
+                JournalGroupTile(
+                  title: kind.title,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AgreementScreen(kind: kind),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ],
       ),
@@ -175,7 +190,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   // the same normalized content reuses the same reportId and submission key.
   FeedbackDraft? _retainedDraft;
   FeedbackDraft? _activeDraft;
-  final Set<FeedbackContent> _serverBlockedContents = {};
+  final _unconfirmedDrafts = <FeedbackContent, FeedbackDraft>{};
+  final _serverBlockedText = <(String, String, String, String)>{};
   String? _validationMessage;
 
   bool _suppressTextListener = false;
@@ -256,6 +272,9 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         osVersion: _resolvedOsVersion(),
       );
 
+  (String, String, String, String) _feedbackText(FeedbackContent content) =>
+      (content.problem, content.steps, content.contact, content.osVersion);
+
   void _onInputChanged() {
     if (_suppressTextListener) return;
     _syncDraftFromInputs();
@@ -280,9 +299,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     if (hasAnyText) {
       try {
         final content = _buildContent();
-        if (_serverBlockedContents.contains(content)) {
+        if (_serverBlockedText.contains(_feedbackText(content))) {
           nextActive = null;
           nextValidation = _sensitiveNotice;
+        } else if (_unconfirmedDrafts[content] case final pending?) {
+          nextActive = pending;
+          nextRetained = pending;
         } else if (previousRetained != null &&
             previousRetained.content == content) {
           nextActive = previousRetained;
@@ -326,7 +348,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   FeedbackDraft? _requireSafeDraftForAction() {
     try {
       final content = _buildContent();
-      if (_serverBlockedContents.contains(content)) {
+      if (_serverBlockedText.contains(_feedbackText(content))) {
         showJournalMessage(context, _sensitiveNotice);
         return null;
       }
@@ -503,6 +525,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       }
       const message = '提交过程异常，内容与回执已保留，可重试或改用备用方式。';
       setState(() {
+        _unconfirmedDrafts[draft.content] = draft;
         _status = const _FeedbackStatus(
           _FeedbackStatusKind.error,
           '发送失败',
@@ -535,6 +558,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         _suppressTextListener = false;
       }
       setState(() {
+        _unconfirmedDrafts.remove(draft.content);
         _category = FeedbackCategory.bug;
         _activeDraft = null;
         _retainedDraft = null;
@@ -558,6 +582,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       final message =
           '回执 ${draft.reportId} 发生碰撞，已更新预览为新回执 ${nextDraft.reportId}（若已复制旧回执请以新回执为准），请确认后重新发送。';
       setState(() {
+        _unconfirmedDrafts.remove(draft.content);
         _activeDraft = nextDraft;
         _retainedDraft = nextDraft;
         _status = _FeedbackStatus(
@@ -571,7 +596,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     }
 
     if (result == FeedbackSubmissionResult.sensitiveContent) {
-      _serverBlockedContents.add(draft.content);
+      _serverBlockedText.add(_feedbackText(draft.content));
       setState(() {
         _activeDraft = null;
         _validationMessage = _sensitiveNotice;
@@ -621,7 +646,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       FeedbackSubmissionResult.sensitiveContent =>
         throw StateError('Handled above'),
     };
-    setState(() => _status = status);
+    setState(() {
+      if (result == FeedbackSubmissionResult.unconfirmed ||
+          result == FeedbackSubmissionResult.connectionFailed ||
+          result == FeedbackSubmissionResult.cancelled) {
+        _unconfirmedDrafts[draft.content] = draft;
+      }
+      _status = status;
+    });
     showJournalMessage(context, status.title);
   }
 
@@ -868,10 +900,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                               ),
                             ),
                     ),
-                    if (!compactViewport) ...[
+                    if (_activeDraft != null) ...[
                       const SizedBox(height: 6),
                       Text(
-                        '直发附带随机防重复提交键（不入正文）；联系方式仅用于回访并会转发至维护者飞书群。',
+                        '直发附带随机防重复提交键。联系方式用于回访，会随反馈进入维护者飞书群。',
                         style: journal.metadata.copyWith(
                           fontSize: 11.5,
                           color: journal.subtle,

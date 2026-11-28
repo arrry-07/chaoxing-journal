@@ -61,7 +61,27 @@
   ],
   [
     "c1",
-    "合成内容",
+    "合成\u0085内容",
     true
+  ],
+  [
+    "authorization-header",
+    "Authorization: Bearer synthetic.token_123",
+    true
+  ],
+  [
+    "cookie-header",
+    "Cookie: synthetic_name=synthetic_value",
+    true
+  ],
+  [
+    "bearer-token",
+    "Bearer synthetic.token_123",
+    true
+  ],
+  [
+    "bearer-discussion",
+    "Bearer tokens are not shown",
+    false
   ]
 ]

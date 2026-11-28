@@ -74,11 +74,12 @@ const baseFields = {
   app_version: "1.93.2", build_code: 138, platform: "android",
   os_version: "Android 15", channel: "in_app",
 };
-function insert(n, { key = n, ip = "192.0.2.1", fields = {}, extra = "" } = {}) {
+function insert(n, { key = n, ip = "192.0.2.1", fields = {}, extra = "", copies = 1 } = {}) {
   const values = { report_id: reportId(n), ...baseFields, ...fields };
   const indices = Object.keys(values).map((_, i) => "$" + (i + 1));
   return asRole("anon", "insert into public.feedback_reports (" +
-    Object.keys(values).join(",") + ") values (" + indices.join(",") + ") " + extra,
+    Object.keys(values).join(",") + ") values " +
+    Array(copies).fill("(" + indices.join(",") + ")").join(",") + " " + extra,
     Object.values(values), { key: key.toString(16).padStart(64, "0"), ip });
 }
 const failure = (code, message) => ({ code, ...(message ? { message } : {}) });
@@ -131,6 +132,14 @@ test("retry must match the key and the complete payload before confirming delive
   await assert.rejects(insert(2, { key: 1 }), failure("PT409", "feedback_submission_conflict"));
   assert.equal((await sql("select count(*)::int as n from feedback_private.accepted")).rows[0].n, 1);
   assert.equal((await sql("select count(*)::int as n from net.test_queue")).rows[0].n, 1);
+});
+
+test("a rollback of a bulk insert never acknowledges its uncommitted first row", async () => {
+  await assert.rejects(insert(5, { copies: 2 }), failure("PT409", "feedback_submission_conflict"));
+  assert.equal((await sql(
+    "select count(*)::int as n from public.feedback_reports where report_id=$1",
+    [reportId(5)],
+  )).rows[0].n, 0);
 });
 
 test("cross-client sensitivity cases, validation and UTF-8 code point limits", async () => {
@@ -224,8 +233,12 @@ test("only one notifier claims a report and queue contains only signed metadata"
 
 test("enqueue failure leaves the accepted report pending with no extra queue row", async () => {
   await sql("alter table net.test_queue add constraint test_reject check (false) not valid");
-  await insert(401, { ip: "192.0.2.41" });
-  assert.equal(await stateOf(reportId(401)), "pending");
-  assert.equal((await sql("select count(*)::int as n from net.test_queue where headers->>'x-feedback-report-id'=$1",
-    [reportId(401)])).rows[0].n, 0);
+  try {
+    await insert(401, { ip: "192.0.2.41" });
+    assert.equal(await stateOf(reportId(401)), "pending");
+    assert.equal((await sql("select count(*)::int as n from net.test_queue where headers->>'x-feedback-report-id'=$1",
+      [reportId(401)])).rows[0].n, 0);
+  } finally {
+    await sql("alter table net.test_queue drop constraint test_reject");
+  }
 });
