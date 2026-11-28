@@ -79,6 +79,24 @@ void main() {
       await t.pumpAndSettle();
       expect(find.widgetWithText(AppBar, agreement.$2), findsOneWidget);
       expect(find.byType(SelectableText), findsWidgets);
+      final disclosure = find.byWidgetPredicate(
+        (widget) =>
+            widget is SelectableText &&
+            (widget.data?.contains('Supabase') ?? false) &&
+            (widget.data?.contains('维护者飞书群') ?? false) &&
+            (widget.data?.contains('可选联系方式') ?? false),
+      );
+      await t.scrollUntilVisible(
+        disclosure,
+        320,
+        scrollable: find
+            .descendant(
+              of: find.byType(AgreementScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(disclosure, findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
       expect(t.widget<TextField>(find.byType(TextField).first).controller!.text,

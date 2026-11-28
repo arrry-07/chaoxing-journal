@@ -46,6 +46,9 @@ void main() {
     final links = _Links(result: true);
     await tester.pumpWidget(MaterialApp(home: FeedbackScreen(links: links)));
 
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('feedback-copy-content')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('feedback-copy-content')));
     await tester.pump();
     expect(find.text('请先描述遇到的问题'), findsOneWidget);
@@ -53,6 +56,10 @@ void main() {
 
     await tester.enterText(find.byType(TextField).at(0), '偶现通知不响铃');
     await tester.enterText(find.byType(TextField).at(1), '步骤 A -> B');
+    await tester.pumpAndSettle();
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('feedback-copy-content')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('feedback-copy-content')));
     await tester.pumpAndSettle();
 
@@ -62,6 +69,9 @@ void main() {
     expect(find.text('反馈内容已复制，请粘贴发送（尚未自动发送）'), findsOneWidget);
     expect(find.textContaining('反馈已发送'), findsNothing);
 
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('feedback-copy-email')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('feedback-copy-email')));
     await tester.pumpAndSettle();
     expect(clipboardText, '397079535@qq.com');

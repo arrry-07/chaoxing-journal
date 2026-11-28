@@ -1,12 +1,17 @@
 import 'dart:io';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_version.dart';
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
+import '../models/feedback_report.dart';
 import '../services/app_update_service.dart';
 import '../services/external_link_service.dart';
+import '../services/feedback_submission_service.dart';
+import 'agreement_screen.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_modal_sheet.dart';
@@ -79,6 +84,20 @@ class HelpFeedbackScreen extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          JournalGroupedCard(
+            children: [
+              for (final kind in AgreementKind.values)
+                JournalGroupTile(
+                  title: kind.title,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AgreementScreen(kind: kind),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -124,10 +143,29 @@ class HelpFeedbackScreen extends StatelessWidget {
       );
 }
 
+enum _FeedbackStatusKind { info, success, warning, error }
+
+class _FeedbackStatus {
+  const _FeedbackStatus(this.kind, this.title, this.message);
+
+  final _FeedbackStatusKind kind;
+  final String title;
+  final String message;
+}
+
 class FeedbackScreen extends StatefulWidget {
-  const FeedbackScreen({super.key, this.links});
+  const FeedbackScreen({
+    super.key,
+    this.links,
+    this.submissionService,
+    this.clock,
+    this.systemInfo,
+  });
 
   final ExternalLinkService? links;
+  final FeedbackSubmissionService? submissionService;
+  final DateTime Function()? clock;
+  final ({String platform, String osVersion})? systemInfo;
 
   @override
   State<FeedbackScreen> createState() => _FeedbackScreenState();
@@ -135,31 +173,203 @@ class FeedbackScreen extends StatefulWidget {
 
 class _FeedbackScreenState extends State<FeedbackScreen> {
   static const _feedbackEmail = '397079535@qq.com';
+  static const _problemLimit = 2000;
+  static const _stepsLimit = 2000;
+  static const _contactLimit = 120;
+  static const _sensitiveNotice = '请删除凭据、带签名链接或不可见控制字符后再试';
 
-  final problem = TextEditingController(), steps = TextEditingController();
+  final problem = TextEditingController();
+  final steps = TextEditingController();
+  final contact = TextEditingController();
+  final ScrollController _previewScroll = ScrollController();
+
+  FeedbackSubmissionService? _ownedService;
+  FeedbackCategory _category = FeedbackCategory.bug;
+
+  // Keeps the last valid draft across temporary invalid edits so returning to
+  // the same normalized content reuses the same reportId and submission key.
+  FeedbackDraft? _retainedDraft;
+  FeedbackDraft? _activeDraft;
+  final _unconfirmedDrafts = <FeedbackContent, FeedbackDraft>{};
+  final _serverBlockedText = <(String, String, String, String)>{};
+  String? _validationMessage;
+
+  bool _suppressTextListener = false;
+  CancelToken? _inFlightToken;
+  _FeedbackStatus? _status;
+  String? _savedReceiptId;
+
+  bool get _isSubmitting => _inFlightToken != null;
   ExternalLinkService get links => widget.links ?? ExternalLinkService();
+  FeedbackSubmissionService get _service =>
+      widget.submissionService ?? _ownedService!;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.submissionService == null) {
+      _ownedService = FeedbackSubmissionService();
+    }
+    problem.addListener(_onInputChanged);
+    steps.addListener(_onInputChanged);
+    contact.addListener(_onInputChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant FeedbackScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.submissionService != oldWidget.submissionService) {
+      if (widget.submissionService == null) {
+        _ownedService ??= FeedbackSubmissionService();
+      } else {
+        _ownedService?.dispose();
+        _ownedService = null;
+      }
+    }
+    if (widget.systemInfo != oldWidget.systemInfo) {
+      _syncDraftFromInputs();
+    }
+  }
 
   @override
   void dispose() {
+    final pending = _inFlightToken;
+    _inFlightToken = null;
+    if (pending != null && !pending.isCancelled) {
+      pending.cancel('feedback screen disposed');
+    }
+    _ownedService?.dispose();
+    _previewScroll.dispose();
     problem.dispose();
     steps.dispose();
+    contact.dispose();
     super.dispose();
   }
 
-  String feedbackBody() => '学习通课业手记 ${AppVersion.display}\n'
-      '系统：${Platform.operatingSystem} ${Platform.operatingSystemVersion}\n'
-      '问题：${problem.text.trim()}\n'
-      '复现步骤：${steps.text.trim()}';
+  String _resolvedPlatform() {
+    final injected = widget.systemInfo?.platform;
+    if (injected != null) return injected;
+    return switch (Platform.operatingSystem) {
+      'android' ||
+      'ios' ||
+      'windows' ||
+      'macos' ||
+      'linux' =>
+        Platform.operatingSystem,
+      _ => 'unknown',
+    };
+  }
 
-  bool validateProblem() {
-    if (problem.text.trim().isNotEmpty) return true;
-    showJournalMessage(context, '请先描述遇到的问题');
-    return false;
+  String _resolvedOsVersion() =>
+      widget.systemInfo?.osVersion ?? Platform.operatingSystemVersion;
+
+  FeedbackContent _buildContent({String? problemOverride}) => FeedbackContent(
+        category: _category,
+        problem: problemOverride ?? problem.text,
+        steps: steps.text,
+        contact: contact.text,
+        platform: _resolvedPlatform(),
+        osVersion: _resolvedOsVersion(),
+      );
+
+  (String, String, String, String) _feedbackText(FeedbackContent content) =>
+      (content.problem, content.steps, content.contact, content.osVersion);
+
+  void _onInputChanged() {
+    if (_suppressTextListener) return;
+    _syncDraftFromInputs();
+  }
+
+  void _onCategorySelected(FeedbackCategory category) {
+    if (_isSubmitting || _category == category) return;
+    _category = category;
+    _syncDraftFromInputs();
+  }
+
+  void _syncDraftFromInputs() {
+    final previousRetained = _retainedDraft;
+    FeedbackDraft? nextActive;
+    FeedbackDraft? nextRetained = previousRetained;
+    String? nextValidation;
+
+    final hasAnyText = problem.text.isNotEmpty ||
+        steps.text.isNotEmpty ||
+        contact.text.isNotEmpty;
+
+    if (hasAnyText) {
+      try {
+        final content = _buildContent();
+        if (_serverBlockedText.contains(_feedbackText(content))) {
+          nextActive = null;
+          nextValidation = _sensitiveNotice;
+        } else if (_unconfirmedDrafts[content] case final pending?) {
+          nextActive = pending;
+          nextRetained = pending;
+        } else if (previousRetained != null &&
+            previousRetained.content == content) {
+          nextActive = previousRetained;
+        } else {
+          final created = FeedbackDraft.create(
+            content,
+            now: widget.clock?.call(),
+          );
+          nextActive = created;
+          nextRetained = created;
+        }
+      } on FeedbackValidationException catch (e) {
+        nextActive = null;
+        if (e.message != '请先描述遇到的问题') {
+          nextValidation = e.message;
+        } else if (steps.text.isNotEmpty || contact.text.isNotEmpty) {
+          try {
+            _buildContent(problemOverride: '占位检查');
+          } on FeedbackValidationException catch (nested) {
+            nextValidation = nested.message;
+          }
+        }
+      }
+    }
+
+    final switchedDraft = nextActive != null &&
+        previousRetained != null &&
+        !identical(nextActive, previousRetained);
+
+    setState(() {
+      _activeDraft = nextActive;
+      _retainedDraft = nextRetained;
+      _validationMessage = nextValidation;
+      if (switchedDraft ||
+          (nextActive == null && _status?.kind == _FeedbackStatusKind.info)) {
+        _status = null;
+      }
+    });
+  }
+
+  FeedbackDraft? _requireSafeDraftForAction() {
+    try {
+      final content = _buildContent();
+      if (_serverBlockedText.contains(_feedbackText(content))) {
+        showJournalMessage(context, _sensitiveNotice);
+        return null;
+      }
+    } on FeedbackValidationException catch (e) {
+      showJournalMessage(context, e.message);
+      return null;
+    }
+    if (_activeDraft != null) return _activeDraft;
+    _syncDraftFromInputs();
+    if (_activeDraft != null) return _activeDraft;
+    showJournalMessage(context, _validationMessage ?? _sensitiveNotice);
+    return null;
   }
 
   Future<void> copy() async {
-    if (!validateProblem()) return;
-    await Clipboard.setData(ClipboardData(text: feedbackBody()));
+    if (_isSubmitting) return;
+    final draft = _requireSafeDraftForAction();
+    if (draft == null) return;
+    await Clipboard.setData(
+      ClipboardData(text: FeedbackReportFormatter.plainText(draft)),
+    );
     if (mounted) {
       showJournalMessage(context, '反馈内容已复制，请粘贴发送（尚未自动发送）');
     }
@@ -172,11 +382,22 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     }
   }
 
+  Future<void> _copySavedReceipt() async {
+    final receipt = _savedReceiptId;
+    if (receipt == null || receipt.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: receipt));
+    if (mounted) {
+      showJournalMessage(context, '回执号已复制：$receipt');
+    }
+  }
+
   Future<void> composeEmail() async {
-    if (!validateProblem()) return;
+    if (_isSubmitting) return;
+    final draft = _requireSafeDraftForAction();
+    if (draft == null) return;
     final opened = await links.composeFeedbackEmail(
-      '学习通课业手记 ${AppVersion.display} 反馈',
-      feedbackBody(),
+      FeedbackReportFormatter.emailSubject,
+      FeedbackReportFormatter.plainText(draft),
     );
     if (!mounted) return;
     if (opened) {
@@ -191,65 +412,262 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       ),
       builder: (sheetContext) {
         final journal = Journal.of(sheetContext);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: journal.divider,
-                    borderRadius: BorderRadius.circular(2),
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: journal.divider,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  Text('未能打开邮件草稿', style: journal.section),
+                  const SizedBox(height: 8),
+                  Text(
+                    '没有可用的邮件客户端，或系统未接受打开请求。当前填写内容已保留。',
+                    style: journal.metadata,
+                  ),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    _feedbackEmail,
+                    style: journal.metadata.copyWith(color: journal.ink),
+                  ),
+                  const SizedBox(height: 16),
+                  JournalPrimaryButton(
+                    label: '复制反馈内容',
+                    onPressed: () {
+                      Navigator.pop(sheetContext);
+                      copy();
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        const ClipboardData(text: _feedbackEmail),
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      if (mounted) {
+                        showJournalMessage(context, '收件地址已复制');
+                      }
+                    },
+                    child: const Text('复制收件地址'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              Text('未能打开邮件草稿', style: journal.section),
-              const SizedBox(height: 8),
-              Text(
-                '没有可用的邮件客户端，或系统未接受打开请求。当前填写内容已保留。',
-                style: journal.metadata,
-              ),
-              const SizedBox(height: 12),
-              SelectableText(
-                _feedbackEmail,
-                style: journal.metadata.copyWith(color: journal.ink),
-              ),
-              const SizedBox(height: 16),
-              JournalPrimaryButton(
-                label: '复制反馈内容',
-                onPressed: () {
-                  Navigator.pop(sheetContext);
-                  copy();
-                },
-              ),
-              const SizedBox(height: 6),
-              TextButton(
-                onPressed: () async {
-                  await Clipboard.setData(
-                    const ClipboardData(text: _feedbackEmail),
-                  );
-                  if (sheetContext.mounted) Navigator.pop(sheetContext);
-                  if (mounted) {
-                    showJournalMessage(context, '收件地址已复制');
-                  }
-                },
-                child: const Text('复制收件地址'),
-              ),
-            ],
+            ),
           ),
         );
       },
     );
   }
 
+  Future<void> _openGitHubIssues() async {
+    final ok = await links.openUrl('${AppUpdateService.repositoryUrl}/issues');
+    if (!ok && mounted) {
+      showJournalMessage(context, '无法打开反馈页面，请先复制保存');
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    if (!_service.isConfigured) {
+      final hint = _activeDraft != null
+          ? '直发暂不可用，当前草稿已保留，请改用复制反馈内容、系统邮件或 GitHub 提交'
+          : '直发暂不可用，填写问题后可改用复制反馈内容、系统邮件或 GitHub 提交';
+      setState(() {
+        _status = _FeedbackStatus(_FeedbackStatusKind.warning, '直发暂不可用', hint);
+      });
+      showJournalMessage(context, hint);
+      return;
+    }
+
+    final draft = _requireSafeDraftForAction();
+    if (draft == null) return;
+
+    final token = CancelToken();
+    setState(() {
+      _inFlightToken = token;
+      _status = _FeedbackStatus(
+        _FeedbackStatusKind.info,
+        '正在发送反馈',
+        '正在提交回执 ${draft.reportId}，表单已暂时锁定。',
+      );
+    });
+
+    try {
+      final result = await _service.submit(draft, cancelToken: token);
+      if (!mounted ||
+          !identical(_inFlightToken, token) ||
+          !identical(_activeDraft, draft)) {
+        return;
+      }
+      _applySubmissionResult(draft, result);
+    } catch (_) {
+      if (!mounted ||
+          !identical(_inFlightToken, token) ||
+          !identical(_activeDraft, draft)) {
+        return;
+      }
+      const message = '提交过程异常，内容与回执已保留，可重试或改用备用方式。';
+      setState(() {
+        _unconfirmedDrafts[draft.content] = draft;
+        _status = const _FeedbackStatus(
+          _FeedbackStatusKind.error,
+          '发送失败',
+          message,
+        );
+      });
+      showJournalMessage(context, message);
+    } finally {
+      if (identical(_inFlightToken, token)) {
+        if (mounted) {
+          setState(() => _inFlightToken = null);
+        } else {
+          _inFlightToken = null;
+        }
+      }
+    }
+  }
+
+  void _applySubmissionResult(
+    FeedbackDraft draft,
+    FeedbackSubmissionResult result,
+  ) {
+    if (result == FeedbackSubmissionResult.received) {
+      _suppressTextListener = true;
+      try {
+        problem.clear();
+        steps.clear();
+        contact.clear();
+      } finally {
+        _suppressTextListener = false;
+      }
+      setState(() {
+        _unconfirmedDrafts.remove(draft.content);
+        _category = FeedbackCategory.bug;
+        _activeDraft = null;
+        _retainedDraft = null;
+        _validationMessage = null;
+        _savedReceiptId = draft.reportId;
+        _status = _FeedbackStatus(
+          _FeedbackStatusKind.success,
+          '反馈已入库',
+          '回执号 ${draft.reportId} 已保存；后台通知会在入库后异步发送，不影响记录查看。',
+        );
+      });
+      showJournalMessage(context, '反馈已入库，回执号 ${draft.reportId}');
+      return;
+    }
+
+    if (result == FeedbackSubmissionResult.reportIdConflict) {
+      final nextDraft = FeedbackDraft.create(
+        draft.content,
+        now: widget.clock?.call(),
+      );
+      final message =
+          '回执 ${draft.reportId} 发生碰撞，已更新预览为新回执 ${nextDraft.reportId}（若已复制旧回执请以新回执为准），请确认后重新发送。';
+      setState(() {
+        _unconfirmedDrafts.remove(draft.content);
+        _activeDraft = nextDraft;
+        _retainedDraft = nextDraft;
+        _status = _FeedbackStatus(
+          _FeedbackStatusKind.warning,
+          '已生成新回执等待确认',
+          message,
+        );
+      });
+      showJournalMessage(context, '已生成新回执 ${nextDraft.reportId}，请确认后重发');
+      return;
+    }
+
+    if (result == FeedbackSubmissionResult.sensitiveContent) {
+      _serverBlockedText.add(_feedbackText(draft.content));
+      setState(() {
+        _activeDraft = null;
+        _validationMessage = _sensitiveNotice;
+        _status = const _FeedbackStatus(
+          _FeedbackStatusKind.error,
+          '内容命中敏感信息',
+          '服务端已拦截当前原稿，已阻止复制与邮件导出；请修改内容后再试，收件邮箱和 GitHub 仍可用。',
+        );
+      });
+      showJournalMessage(context, _sensitiveNotice);
+      return;
+    }
+
+    final status = switch (result) {
+      FeedbackSubmissionResult.rateLimited => _FeedbackStatus(
+          _FeedbackStatusKind.warning,
+          '提交过于频繁',
+          '原内容与回执 ${draft.reportId} 已保留，请稍后重试或改用复制、系统邮件、GitHub。',
+        ),
+      FeedbackSubmissionResult.unavailable => _FeedbackStatus(
+          _FeedbackStatusKind.warning,
+          '直发暂不可用',
+          '服务端直发暂未开放，原内容与回执 ${draft.reportId} 已保留，请改用复制、系统邮件或 GitHub。',
+        ),
+      FeedbackSubmissionResult.unconfirmed => _FeedbackStatus(
+          _FeedbackStatusKind.warning,
+          '暂未确认是否收到',
+          '请求超时，原内容与回执 ${draft.reportId} 已保留；重试将沿用同一回执防重复入库。',
+        ),
+      FeedbackSubmissionResult.rejected => _FeedbackStatus(
+          _FeedbackStatusKind.error,
+          '未能完成提交',
+          '服务端未接收本次提交，原内容与回执 ${draft.reportId} 已保留，可修改后重试或用备用渠道。',
+        ),
+      FeedbackSubmissionResult.cancelled => _FeedbackStatus(
+          _FeedbackStatusKind.warning,
+          '已取消发送',
+          '若请求已发出仍可能已入库；原内容与回执 ${draft.reportId} 已保留。',
+        ),
+      FeedbackSubmissionResult.connectionFailed => _FeedbackStatus(
+          _FeedbackStatusKind.error,
+          '网络连接失败',
+          '原内容与回执 ${draft.reportId} 已保留，恢复网络重试沿用同回执，或先复制/发邮件。',
+        ),
+      FeedbackSubmissionResult.received ||
+      FeedbackSubmissionResult.reportIdConflict ||
+      FeedbackSubmissionResult.sensitiveContent =>
+        throw StateError('Handled above'),
+    };
+    setState(() {
+      if (result == FeedbackSubmissionResult.unconfirmed ||
+          result == FeedbackSubmissionResult.connectionFailed ||
+          result == FeedbackSubmissionResult.cancelled) {
+        _unconfirmedDrafts[draft.content] = draft;
+      }
+      _status = status;
+    });
+    showJournalMessage(context, status.title);
+  }
+
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final configured = _service.isConfigured;
+    final problemCount = FeedbackContent.codePointCount(problem.text);
+    final stepsCount = FeedbackContent.codePointCount(steps.text);
+    final contactCount = FeedbackContent.codePointCount(contact.text);
+    final size = MediaQuery.sizeOf(context);
+    final wideLayout = size.width >= 520 && !JournalLayout.isLargeText(context);
+    final compactViewport = size.height < 700;
+
     return Scaffold(
       backgroundColor: journal.paper,
       appBar: AppBar(
@@ -261,86 +679,472 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         ),
         title: const Text('意见反馈'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-        children: [
-          JournalGroupedCard(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
+      body: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          28 + MediaQuery.paddingOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_savedReceiptId != null) ...[
+              _ReceiptCard(
+                receiptId: _savedReceiptId!,
+                status: _status?.kind == _FeedbackStatusKind.success
+                    ? _status
+                    : null,
+                onCopyReceipt: _copySavedReceipt,
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (_status != null &&
+                _status!.kind != _FeedbackStatusKind.success) ...[
+              _FeedbackNoticeCard(status: _status!),
+              const SizedBox(height: 10),
+            ],
+            JournalGroupedCard(
+              padding: const EdgeInsets.all(12),
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('反馈类型', style: journal.dayHeading),
+                        for (final cat in FeedbackCategory.values)
+                          ChoiceChip(
+                            label: Text(cat.label),
+                            selected: _category == cat,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: _isSubmitting
+                                ? null
+                                : (_) => _onCategorySelected(cat),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: problem,
+                      enabled: !_isSubmitting,
+                      minLines: compactViewport ? 1 : 3,
+                      maxLines: 8,
+                      decoration: InputDecoration(
+                        labelText: '遇到了什么问题？',
+                        alignLabelWithHint: true,
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: compactViewport ? 8 : 10,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: steps,
+                      enabled: !_isSubmitting,
+                      minLines: compactViewport ? 1 : 2,
+                      maxLines: 6,
+                      decoration: InputDecoration(
+                        labelText: '怎样出现的？（选填）',
+                        alignLabelWithHint: true,
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: compactViewport ? 8 : 10,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: contact,
+                      enabled: !_isSubmitting,
+                      minLines: 1,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: '联系方式（选填）',
+                        hintText: '仅用于维护者回访（随反馈进飞书群）',
+                        alignLabelWithHint: true,
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: compactViewport ? 8 : 10,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 4,
+                      children: [
+                        _CounterTag('问题', problemCount, _problemLimit),
+                        _CounterTag('步骤', stepsCount, _stepsLimit),
+                        _CounterTag('联系', contactCount, _contactLimit),
+                      ],
+                    ),
+                    if (_validationMessage != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: journal.berryBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: journal.berryBorder,
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              size: 18,
+                              color: journal.berry,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _validationMessage!,
+                                style: journal.metadata.copyWith(
+                                  color: journal.berry,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            JournalGroupedCard(
+              padding: const EdgeInsets.all(10),
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 2,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '待发送完整预览',
+                          style: journal.section.copyWith(fontSize: 14.5),
+                        ),
+                        Text(
+                          '直发·复制·邮件共用',
+                          style: journal.metadata.copyWith(
+                            fontSize: 11.5,
+                            color: journal.subtle,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      key: const ValueKey('feedback-preview'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: journal.parchment,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: journal.rule, width: 0.8),
+                      ),
+                      child: _activeDraft == null
+                          ? Text(
+                              _validationMessage != null
+                                  ? '未通过校验：$_validationMessage'
+                                  : '填写问题后生成含回执与系统信息的预览；请勿含姓名、学号、密码、课程/作业名或个人链接。',
+                              style: journal.metadata.copyWith(
+                                fontSize: 12.5,
+                                color: _validationMessage != null
+                                    ? journal.berry
+                                    : journal.muted,
+                              ),
+                            )
+                          : ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: compactViewport ? 72 : 200,
+                              ),
+                              child: Scrollbar(
+                                controller: _previewScroll,
+                                thumbVisibility: true,
+                                child: SingleChildScrollView(
+                                  controller: _previewScroll,
+                                  child: SelectableText(
+                                    FeedbackReportFormatter.plainText(
+                                      _activeDraft!,
+                                    ),
+                                    style: journal.metadata.copyWith(
+                                      color: journal.ink,
+                                      fontSize: 13,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                    if (_activeDraft != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '直发附带随机防重复提交键。联系方式用于回访，会随反馈进入维护者飞书群。',
+                        style: journal.metadata.copyWith(
+                          fontSize: 11.5,
+                          color: journal.subtle,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            JournalPrimaryButton(
+              buttonKey: const ValueKey('feedback-submit'),
+              height: compactViewport ? 40 : 48,
+              icon: Icons.send_rounded,
+              label: _isSubmitting
+                  ? '正在发送…'
+                  : (configured ? '确认并直发反馈' : '直发暂不可用（查看备用方式）'),
+              loading: _isSubmitting,
+              backgroundColor: configured ? null : journal.parchment,
+              foregroundColor: configured ? null : journal.ink,
+              onPressed: _isSubmitting ? null : _submit,
+            ),
+            const SizedBox(height: 6),
+            if (wideLayout)
+              Row(
                 children: [
-                  TextField(
-                    controller: problem,
-                    minLines: 3,
-                    maxLines: 8,
-                    decoration: const InputDecoration(
-                      labelText: '遇到了什么问题？',
-                      alignLabelWithHint: true,
+                  Expanded(
+                    child: JournalSecondaryButton(
+                      buttonKey: const ValueKey('feedback-copy-content'),
+                      height: compactViewport ? 40 : 46,
+                      icon: Icons.copy_rounded,
+                      label: '一键复制反馈内容',
+                      onPressed: _isSubmitting ? null : copy,
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: steps,
-                    minLines: 2,
-                    maxLines: 6,
-                    decoration: const InputDecoration(
-                      labelText: '怎样出现的？（选填）',
-                      alignLabelWithHint: true,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: JournalSecondaryButton(
+                      buttonKey: const ValueKey('feedback-copy-email'),
+                      height: compactViewport ? 40 : 46,
+                      icon: Icons.alternate_email_rounded,
+                      label: '一键复制收件邮箱（$_feedbackEmail）',
+                      onPressed: copyEmail,
                     ),
                   ),
                 ],
+              )
+            else ...[
+              JournalSecondaryButton(
+                buttonKey: const ValueKey('feedback-copy-content'),
+                icon: Icons.copy_rounded,
+                label: '一键复制反馈内容',
+                onPressed: _isSubmitting ? null : copy,
+              ),
+              const SizedBox(height: 10),
+              JournalSecondaryButton(
+                buttonKey: const ValueKey('feedback-copy-email'),
+                icon: Icons.alternate_email_rounded,
+                label: '一键复制收件邮箱（$_feedbackEmail）',
+                onPressed: copyEmail,
               ),
             ],
-          ),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              '复制或打开邮件时会附带应用和系统版本，请勿填写登录凭据或含个人信息的截图。',
-              style: journal.metadata.copyWith(fontSize: 12.5),
+            const SizedBox(height: 12),
+            JournalGroupedCard(
+              dividerIndent: 16,
+              children: [
+                JournalGroupTile(
+                  icon: Icons.mail_outline_rounded,
+                  title: '尝试用系统邮件发送',
+                  subtitle:
+                      _isSubmitting ? '正在提交直发请求，请稍候' : '打开本机邮件客户端草稿，不会自动发送',
+                  onTap: _isSubmitting ? null : composeEmail,
+                ),
+                JournalGroupTile(
+                  icon: Icons.open_in_new_rounded,
+                  title: '打开 GitHub 反馈页面',
+                  onTap: _openGitHubIssues,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 16),
-          JournalPrimaryButton(
-            buttonKey: const ValueKey('feedback-copy-content'),
-            icon: Icons.copy_rounded,
-            label: '一键复制反馈内容',
-            onPressed: copy,
-          ),
-          const SizedBox(height: 10),
-          JournalSecondaryButton(
-            buttonKey: const ValueKey('feedback-copy-email'),
-            icon: Icons.alternate_email_rounded,
-            label: '一键复制收件邮箱（$_feedbackEmail）',
-            onPressed: copyEmail,
-          ),
-          const SizedBox(height: 12),
-          JournalGroupedCard(
-            dividerIndent: 16,
-            children: [
-              JournalGroupTile(
-                icon: Icons.mail_outline_rounded,
-                title: '尝试用系统邮件发送',
-                subtitle: '打开本机邮件客户端草稿，不会自动发送',
-                onTap: composeEmail,
-              ),
-              JournalGroupTile(
-                icon: Icons.open_in_new_rounded,
-                title: '打开 GitHub 反馈页面',
-                onTap: () async {
-                  final ok = await links
-                      .openUrl('${AppUpdateService.repositoryUrl}/issues');
-                  if (!ok && context.mounted) {
-                    showJournalMessage(context, '无法打开反馈页面，请先复制保存');
-                  }
-                },
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
+    );
+  }
+}
+
+class _CounterTag extends StatelessWidget {
+  const _CounterTag(this.label, this.count, this.limit);
+
+  final String label;
+  final int count;
+  final int limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final over = count > limit;
+    return Text(
+      '$label $count/$limit',
+      style: journal.metadata.copyWith(
+        fontSize: 11.5,
+        color: over ? journal.berry : journal.subtle,
+        fontWeight: over ? FontWeight.w600 : FontWeight.w400,
+      ),
+    );
+  }
+}
+
+class _ReceiptCard extends StatelessWidget {
+  const _ReceiptCard({
+    required this.receiptId,
+    required this.onCopyReceipt,
+    this.status,
+  });
+
+  final String receiptId;
+  final _FeedbackStatus? status;
+  final VoidCallback onCopyReceipt;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    return JournalGroupedCard(
+      emphasized: true,
+      padding: const EdgeInsets.all(14),
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.check_circle_outline_rounded,
+                  size: 20,
+                  color: journal.todoGreen,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    status?.title ?? '已保存最近回执号',
+                    style: journal.section.copyWith(fontSize: 15.5),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SelectableText(
+              receiptId,
+              style: journal.entryTitle.copyWith(
+                fontWeight: FontWeight.w600,
+                color: journal.ink,
+              ),
+            ),
+            if (status != null) ...[
+              const SizedBox(height: 4),
+              Text(status!.message, style: journal.metadata),
+            ],
+            const SizedBox(height: 10),
+            JournalSecondaryButton(
+              buttonKey: const ValueKey('feedback-copy-receipt'),
+              icon: Icons.copy_rounded,
+              label: '复制回执号',
+              onPressed: onCopyReceipt,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _FeedbackNoticeCard extends StatelessWidget {
+  const _FeedbackNoticeCard({required this.status});
+
+  final _FeedbackStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final (bg, fg, icon) = switch (status.kind) {
+      _FeedbackStatusKind.success => (
+          journal.todoGreenBg,
+          journal.todoGreen,
+          Icons.check_circle_outline_rounded,
+        ),
+      _FeedbackStatusKind.warning => (
+          journal.examOrangeBg,
+          journal.examOrange,
+          Icons.info_outline_rounded,
+        ),
+      _FeedbackStatusKind.error => (
+          journal.berryBg,
+          journal.berry,
+          Icons.error_outline_rounded,
+        ),
+      _FeedbackStatusKind.info => (
+          journal.sage,
+          journal.accent,
+          Icons.sync_rounded,
+        ),
+    };
+
+    return JournalGroupedCard(
+      backgroundColor: bg,
+      padding: const EdgeInsets.all(12),
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 19, color: fg),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    status.title,
+                    style: journal.section.copyWith(
+                      fontSize: 15,
+                      color: fg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              status.message,
+              style: journal.metadata.copyWith(
+                color: journal.ink,
+                fontSize: 13,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
