@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/services/daily_summary.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
+import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
+import 'package:study_assistant_mobile/src/services/coursework_deadline.dart';
+import 'package:study_assistant_mobile/src/services/daily_summary.dart';
 
 void main() {
   test('summary disabled by default, seven bounded stable IDs when enabled',
@@ -61,5 +63,66 @@ void main() {
         .first;
 
     expect(summary.body, contains('今日截止 0 项'));
+  });
+
+  test(
+      'summary excludes plan items whose assignments are completed on Chaoxing or locally',
+      () {
+    final at = DateTime.utc(2026, 11, 6, 12);
+    final now = at.subtract(const Duration(hours: 2));
+    final cloudDone = Assignment(
+      id: 'cx:work:1:2:cloud',
+      title: 'cloud',
+      courseName: 'c',
+      status: 'submitted',
+      requirementsText: '',
+      deadlineAt: at,
+      deadlineTrusted: true,
+      lastSyncedAt: now,
+    );
+    final localDone = Assignment(
+      id: 'cx:work:1:2:local',
+      title: 'local',
+      courseName: 'c',
+      status: 'pending',
+      requirementsText: '',
+      deadlineAt: at,
+      deadlineTrusted: true,
+      lastSyncedAt: now,
+    );
+    final stillPending = Assignment(
+      id: 'cx:work:1:2:pending',
+      title: 'pending',
+      courseName: 'c',
+      status: 'pending',
+      requirementsText: '',
+      deadlineAt: at,
+      deadlineTrusted: true,
+      lastSyncedAt: now,
+    );
+    final coursework = const LocalCourseworkState.empty().withLocallyCompleted(
+      CourseworkDeadline.keyFor(localDone),
+      CourseworkDeadline.aliasesFor(localDone),
+      true,
+    );
+    final workspace = PersonalWorkspace(
+      summaryEnabled: true,
+      plans: [
+        DailyPlanItem(cloudDone.id, '2026-11-06', 20, done: false),
+        DailyPlanItem(localDone.id, '2026-11-06', 30, done: false),
+        DailyPlanItem(stillPending.id, '2026-11-06', 40, done: false),
+      ],
+    );
+
+    final summary = DailySummary.build(
+      [cloudDone, localDone, stillPending],
+      workspace,
+      now,
+      now,
+      coursework: coursework,
+    ).first;
+
+    expect(summary.body, contains('今日截止 1 项'));
+    expect(summary.body, contains('个人计划 1 项'));
   });
 }

@@ -5,6 +5,7 @@ import '../../app/journal.dart';
 import '../../models/assignment.dart';
 import '../../models/study_notebook.dart';
 import '../../services/assignment_query.dart';
+import '../../services/deadline_urgency_policy.dart';
 import '../../services/home_manual_timeline.dart';
 import '../../services/local_notification_service.dart';
 import 'assignment_card.dart';
@@ -55,6 +56,20 @@ class ManualHomeCard extends StatelessWidget {
     final at = entry.at;
     final bucket = HomeManualTimeline.manualBucketAt(entry, now);
     final overdue = bucket == AssignmentDeadlineBucket.overdue;
+    final urgencyTier = inPinnedSection
+        ? DeadlineUrgencyTier.none
+        : DeadlineUrgencyPolicy.tierFor(
+            deadlineAt: at,
+            now: now,
+            isCompleted: entry.done,
+            isTrusted: at != null,
+            isOverdue: overdue,
+          );
+    final Color? urgencyBarColor = switch (urgencyTier) {
+      DeadlineUrgencyTier.withinThreeDays => journal.urgencySoonBar,
+      DeadlineUrgencyTier.withinTwoWeeks => journal.urgencyUpcomingBar,
+      DeadlineUrgencyTier.none => null,
+    };
     final largeText = JournalLayout.isLargeText(context);
     final compactLayout = compact && !largeText;
     final titleStyle = journal.entryTitle.copyWith(
@@ -344,6 +359,24 @@ class ManualHomeCard extends StatelessWidget {
       pulse: bouncePulse,
       child: Stack(
         children: [
+          if (urgencyBarColor != null)
+            Positioned(
+              left: 0.8,
+              top: compact ? 5.0 : 8.0,
+              bottom: compact ? 5.0 : 8.0,
+              width: 3.0,
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: DecoratedBox(
+                    key: ValueKey('manual-urgency-bar-${entry.id}'),
+                    decoration: BoxDecoration(
+                      color: urgencyBarColor,
+                      borderRadius: BorderRadius.circular(1.5),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Padding(
             padding: contentPadding,
             child: ConstrainedBox(

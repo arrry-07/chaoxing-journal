@@ -24,6 +24,37 @@ void main() {
     });
   }
 
+  test('course class takes precedence over joined class', () {
+    final refs = ChaoxingApiParser.parseCourseRefs({
+      'courses': [
+        {
+          'courseId': '7',
+          'clazzId': '11',
+          'jclassId': '99',
+          'courseName': '样例'
+        },
+      ],
+    });
+    expect(refs.single.clazzId, '11');
+  });
+
+  test('nested course permits a distinct content id as the class id', () {
+    final result = ChaoxingApiParser.parseCourseRefsDetailed({
+      'channelList': [
+        for (final id in ['11', '7', ''])
+          {
+            'content': {
+              'id': id,
+              'course': {'id': '7', 'name': '样例'}
+            }
+          },
+      ],
+    });
+    expect(result.refs.single.clazzId, '11');
+    expect(result.rejected, 2);
+    expect(result.rejectReasons, {'missingClazzId': 2});
+  });
+
   test('course refs reject disagreeing class aliases', () {
     final result = ChaoxingApiParser.parseCourseRefsDetailed({
       'courses': [
@@ -37,6 +68,7 @@ void main() {
     });
     expect(result.refs, isEmpty);
     expect(result.rejected, 1);
+    expect(result.rejectReasons, {'idAliasConflict': 1});
   });
 
   test('recurses into course folders and counts malformed leaves only', () {

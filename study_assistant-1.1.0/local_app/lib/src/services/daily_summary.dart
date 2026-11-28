@@ -1,6 +1,7 @@
 import '../models/assignment.dart';
 import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
+import 'assignment_personal_state_coordinator.dart';
 import 'assignment_reminder_planner.dart';
 import 'coursework_deadline.dart';
 
@@ -19,8 +20,15 @@ class DailySummary {
     DateTime now,
     DateTime? synced, {
     LocalCourseworkState coursework = const LocalCourseworkState.empty(),
+    bool Function(Assignment assignment)? isEffectivelyCompleted,
   }) {
     if (!personal.summaryEnabled) return [];
+    final assignmentsById = <String, Assignment>{
+      for (final assignment in rows) assignment.id: assignment,
+    };
+    final effectiveDone = isEffectivelyCompleted ??
+        (Assignment assignment) =>
+            CourseworkDeadline.isEffectivelyCompleted(assignment, coursework);
     final beijing = now.toUtc().add(const Duration(hours: 8));
     final result = <SummaryNotice>[];
     for (var i = 0; result.length < 7; i++) {
@@ -47,7 +55,15 @@ class DailySummary {
               PersonalWorkspace.dayKey(a.reminderAnchorAt!) == day)
           .length;
       final examText = exams == 0 ? '' : ' · 今日开考 $exams 项';
-      final plans = personal.plans.where((p) => p.day == day && !p.done).length;
+      final plans = personal.plans
+          .where((p) =>
+              p.day == day &&
+              !AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+                p,
+                assignment: assignmentsById[p.assignmentId],
+                isEffectivelyCompleted: effectiveDone,
+              ))
+          .length;
       final stamp = synced == null ? '尚未同步' : PersonalWorkspace.dayKey(synced);
       result.add(SummaryNotice(baseId + result.length, at,
           '今日截止 $due 项$examText · 个人计划 $plans 项。基于 $stamp 本机快照，请打开应用刷新核对。'));

@@ -1028,6 +1028,7 @@ class HomeHeaderSection extends StatelessWidget {
     required this.showDueSummary,
     required this.dueSummary,
     required this.plans,
+    this.completedPlanCount,
     required this.upcomingExam,
     required this.filtersActive,
     required this.query,
@@ -1080,6 +1081,7 @@ class HomeHeaderSection extends StatelessWidget {
   final bool showDueSummary;
   final HomeDueSummary dueSummary;
   final List<DailyPlanItem> plans;
+  final int? completedPlanCount;
   final HomeUpcomingExam? upcomingExam;
   final bool filtersActive;
   final String query;
@@ -1164,7 +1166,7 @@ class HomeHeaderSection extends StatelessWidget {
         ],
         if (plans.isNotEmpty)
           HomeTodayPlanBanner(
-            doneCount: plans.where((p) => p.done).length,
+            doneCount: completedPlanCount ?? plans.where((p) => p.done).length,
             totalCount: plans.length,
             onTap: onOpenPlan,
           ),

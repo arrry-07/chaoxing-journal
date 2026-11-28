@@ -1259,6 +1259,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             showDueSummary: data.showDueSummary,
             dueSummary: data.dueSummary,
             plans: data.plans,
+            completedPlanCount: data.completedPlanCount,
             upcomingExam: data.upcomingExam,
             filtersActive: data.filtersActive,
             query: _query,

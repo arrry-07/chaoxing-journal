@@ -647,7 +647,7 @@ class ReminderDatabase private constructor(
             "accounts",
             ContentValues().apply {
                 put("background_enabled", if (backgroundEnabled) 1 else 0)
-                put("interval_minutes", normalizeInterval(intervalMinutes))
+                put("interval_minutes", NativeReminderPolicy.normalizeDaytimeIntervalMinutes(intervalMinutes))
                 put("listener_enabled", if (listenerEnabled) 1 else 0)
                 put("new_assignment_enabled", if (newAssignmentEnabled) 1 else 0)
                 put("show_details", if (showDetails) 1 else 0)
@@ -2083,9 +2083,6 @@ class ReminderDatabase private constructor(
         )
     }
 
-    private fun normalizeInterval(minutes: Int): Int =
-        if (minutes == 120 || minutes == 240 || minutes == 360) minutes else 240
-
     private fun <T> transaction(block: () -> T): T {
         writableDatabase.beginTransaction()
         return try {
@@ -2102,7 +2099,9 @@ class ReminderDatabase private constructor(
         sessionEpoch = getLong(getColumnIndexOrThrow("session_epoch")),
         active = getInt(getColumnIndexOrThrow("active")) == 1,
         backgroundEnabled = getInt(getColumnIndexOrThrow("background_enabled")) == 1,
-        intervalMinutes = getInt(getColumnIndexOrThrow("interval_minutes")),
+        intervalMinutes = NativeReminderPolicy.normalizeDaytimeIntervalMinutes(
+            getInt(getColumnIndexOrThrow("interval_minutes")),
+        ),
         listenerEnabled = getInt(getColumnIndexOrThrow("listener_enabled")) == 1,
         newAssignmentEnabled = getInt(getColumnIndexOrThrow("new_assignment_enabled")) == 1,
         showDetails = getInt(getColumnIndexOrThrow("show_details")) == 1,

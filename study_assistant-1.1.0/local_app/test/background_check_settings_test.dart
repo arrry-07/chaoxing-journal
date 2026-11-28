@@ -21,19 +21,38 @@ void main() {
     expect(settings.intervalMinutes, 240);
   });
 
-  test('legacy 120, 240 and 360 minutes are preserved', () async {
-    for (final legacy in [120, 240, 360]) {
+  test('legacy and current interval values map to the supported cadence',
+      () async {
+    for (final entry in {60: 60, 120: 60, 240: 240, 360: 240}.entries) {
       SharedPreferences.setMockInitialValues(
-          {'auto_sync_interval_minutes': legacy});
+          {'auto_sync_interval_minutes': entry.key});
       final settings =
           await const BackgroundCheckSettingsStore().loadAndMigrate();
       expect(settings.enabled, isTrue);
-      expect(settings.intervalMinutes, legacy);
+      expect(settings.intervalMinutes, entry.value);
     }
   });
 
+  test('already migrated settings keep the off switch and use the new cadence',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      BackgroundCheckSettingsStore.legacyMigrationKey: true,
+      'background_check_enabled_v1': false,
+      'background_check_interval_minutes_v1': 120,
+      'auto_sync_interval_minutes': 0,
+      'notification_listener_enabled_v1': true,
+    });
+    final settings = await store.loadAndMigrate();
+    expect(settings.enabled, isFalse);
+    expect(settings.intervalMinutes, 60);
+    expect(settings.notificationListenerEnabled, isTrue);
+    await store.save(settings.copyWith(enabled: true));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('background_check_interval_minutes_v1'), 60);
+  });
+
   test('other positive legacy intervals migrate to four hours', () async {
-    for (final legacy in [1, 15, 30, 60, 180, 1440]) {
+    for (final legacy in [1, 15, 30, 180, 1440]) {
       SharedPreferences.setMockInitialValues(
           {'auto_sync_interval_minutes': legacy});
       final settings =

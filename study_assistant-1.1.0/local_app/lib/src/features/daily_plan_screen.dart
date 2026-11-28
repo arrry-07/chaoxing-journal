@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../app/journal.dart';
 import '../models/assignment.dart';
 import '../models/personal_workspace.dart';
+import '../services/assignment_personal_state_coordinator.dart';
 import '../services/assignment_query.dart';
 import '../services/assignment_store.dart';
 import '../services/interaction_feedback_service.dart';
@@ -61,9 +62,12 @@ class _DailyPlanState extends State<DailyPlanScreen> {
 
   Future<void> add() async {
     final candidates = AssignmentQuery.currentDisplay(
-            widget.store.courseAssignments, DateTime.now())
+      widget.store.courseAssignments,
+      DateTime.now(),
+      coursework: widget.store.courseworkState,
+    )
         .where((a) =>
-            !a.isCompleted &&
+            !widget.store.isEffectivelyCompleted(a) &&
             !widget.store.personal.plans
                 .any((p) => p.day == day && p.assignmentId == a.id))
         .toList();
@@ -183,8 +187,16 @@ class _DailyPlanState extends State<DailyPlanScreen> {
         final journal = Journal.of(context);
         final plans =
             widget.store.personal.plans.where((p) => p.day == day).toList();
-        final remaining =
-            plans.where((p) => !p.done).fold<int>(0, (v, p) => v + p.minutes);
+        bool isPlanDone(DailyPlanItem plan) =>
+            AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+              plan,
+              assignment: widget.store.findAssignment(plan.assignmentId),
+              isEffectivelyCompleted: widget.store.isEffectivelyCompleted,
+            );
+        final doneCount = plans.where(isPlanDone).length;
+        final remaining = plans
+            .where((p) => !isPlanDone(p))
+            .fold<int>(0, (v, p) => v + p.minutes);
         return Scaffold(
             backgroundColor: journal.paper,
             appBar: AppBar(
@@ -207,7 +219,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                           LayoutBuilder(
                             builder: (context, constraints) {
                               final summaryText = Text(
-                                '${plans.where((p) => p.done).length}/${plans.length} 项已完成 · 预计剩余 $remaining 分钟',
+                                '$doneCount/${plans.length} 项已完成 · 预计剩余 $remaining 分钟',
                                 style: journal.section.copyWith(fontSize: 16),
                               );
                               final dateButton = JournalPillButton(
@@ -274,79 +286,104 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                       dividerIndent: 16,
                       children: [
                         for (final p in plans)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Column(
-                              children: [
-                                CheckboxListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12),
-                                  enableFeedback: false,
-                                  value: p.done,
-                                  onChanged: busy
-                                      ? null
-                                      : (v) => update(
-                                          (items) => items
-                                              .map((q) => q.day == day &&
-                                                      q.assignmentId ==
-                                                          p.assignmentId
-                                                  ? DailyPlanItem(
-                                                      q.assignmentId,
-                                                      q.day,
-                                                      q.minutes,
-                                                      done: v ?? false)
-                                                  : q)
-                                              .toList(),
-                                          completing: v == true && !p.done),
-                                  title: Text(
-                                    widget.store
-                                            .findAssignment(p.assignmentId)
-                                            ?.title ??
-                                        '本机未找到此作业，请同步核对',
-                                    style: journal.entryTitle,
+                          Builder(builder: (context) {
+                            final assignment =
+                                widget.store.findAssignment(p.assignmentId);
+                            final effectiveDone =
+                                AssignmentPersonalStateCoordinator
+                                    .isDailyPlanEffectivelyDone(
+                              p,
+                              assignment: assignment,
+                              isEffectivelyCompleted:
+                                  widget.store.isEffectivelyCompleted,
+                            );
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Column(
+                                children: [
+                                  CheckboxListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 12),
+                                    enableFeedback: false,
+                                    value: effectiveDone,
+                                    onChanged: busy
+                                        ? null
+                                        : (v) {
+                                            final nextDone = v ?? false;
+                                            if (!nextDone &&
+                                                assignment != null &&
+                                                widget.store
+                                                    .isEffectivelyCompleted(
+                                                        assignment)) {
+                                              setState(() {
+                                                message = assignment.isCompleted
+                                                    ? '该作业在学习通已提交，计划已自动计入完成'
+                                                    : '已在作业详情标记本机完成，如需取消请前往作业详情操作';
+                                              });
+                                              return;
+                                            }
+                                            update(
+                                                (items) => items
+                                                    .map((q) => q.day == day &&
+                                                            q.assignmentId ==
+                                                                p.assignmentId
+                                                        ? DailyPlanItem(
+                                                            q.assignmentId,
+                                                            q.day,
+                                                            q.minutes,
+                                                            done: nextDone)
+                                                        : q)
+                                                    .toList(),
+                                                completing:
+                                                    nextDone && !effectiveDone);
+                                          },
+                                    title: Text(
+                                      assignment?.title ?? '本机未找到此作业，请同步核对',
+                                      style: journal.entryTitle,
+                                    ),
+                                    subtitle: Text(
+                                      '${assignment?.courseName ?? ''}\n预计 ${p.minutes} 分钟 · 平台：${assignment?.statusLabel ?? '待核对'}',
+                                      style: journal.metadata,
+                                    ),
                                   ),
-                                  subtitle: Text(
-                                    '${widget.store.findAssignment(p.assignmentId)?.courseName ?? ''}\n预计 ${p.minutes} 分钟 · 平台：${widget.store.findAssignment(p.assignmentId)?.statusLabel ?? '待核对'}',
-                                    style: journal.metadata,
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12),
+                                    child: Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        TextButton(
+                                          onPressed: busy
+                                              ? null
+                                              : () => context.push(
+                                                  '/assignments/${Uri.encodeComponent(p.assignmentId)}'),
+                                          child: const Text('查看作业'),
+                                        ),
+                                        TextButton(
+                                          onPressed: busy
+                                              ? null
+                                              : () => minutes(p.assignmentId,
+                                                  existing: p),
+                                          child: const Text('调整耗时'),
+                                        ),
+                                        TextButton(
+                                          onPressed: busy
+                                              ? null
+                                              : () => update((items) => items
+                                                  .where((q) =>
+                                                      q.day != day ||
+                                                      q.assignmentId !=
+                                                          p.assignmentId)
+                                                  .toList()),
+                                          child: const Text('移出计划'),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 12),
-                                  child: Wrap(
-                                    spacing: 8,
-                                    children: [
-                                      TextButton(
-                                        onPressed: busy
-                                            ? null
-                                            : () => context.push(
-                                                '/assignments/${Uri.encodeComponent(p.assignmentId)}'),
-                                        child: const Text('查看作业'),
-                                      ),
-                                      TextButton(
-                                        onPressed: busy
-                                            ? null
-                                            : () => minutes(p.assignmentId,
-                                                existing: p),
-                                        child: const Text('调整耗时'),
-                                      ),
-                                      TextButton(
-                                        onPressed: busy
-                                            ? null
-                                            : () => update((items) => items
-                                                .where((q) =>
-                                                    q.day != day ||
-                                                    q.assignmentId !=
-                                                        p.assignmentId)
-                                                .toList()),
-                                        child: const Text('移出计划'),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                                ],
+                              ),
+                            );
+                          }),
                       ],
                     ),
                   if (message != null) ...[
@@ -534,7 +571,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
         final original = item.assignment;
         final current = assignments[original.id];
         if (current == null ||
-            current.isCompleted ||
+            widget.store.isEffectivelyCompleted(current) ||
             current.status != original.status ||
             current.title != original.title ||
             current.courseName != original.courseName ||

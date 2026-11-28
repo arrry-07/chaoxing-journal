@@ -6,6 +6,7 @@ import '../../models/assignment.dart';
 import '../../models/local_coursework_state.dart';
 import '../../services/assignment_query.dart';
 import '../../services/coursework_deadline.dart';
+import '../../services/deadline_urgency_policy.dart';
 import '../../services/exam_schedule_presentation.dart';
 import 'coursework_status_pill.dart';
 import 'journal_buttons.dart';
@@ -204,6 +205,24 @@ class AssignmentCard extends StatelessWidget {
         ? AssignmentQuery.timelineBucketAt(a, now)
         : CourseworkDeadline.bucketAt(a, now, entry: courseworkEntry);
     final overdue = bucket == AssignmentDeadlineBucket.overdue;
+    final urgencyTier = inPinnedSection
+        ? DeadlineUrgencyTier.none
+        : DeadlineUrgencyPolicy.tierFor(
+            deadlineAt: d,
+            now: now,
+            isCompleted: bucket == AssignmentDeadlineBucket.completed,
+            isTrusted: a.isExam
+                ? a.timelineTrusted &&
+                    bucket == AssignmentDeadlineBucket.notExpiredWithDeadline
+                : resolvedDeadline != null &&
+                    bucket == AssignmentDeadlineBucket.notExpiredWithDeadline,
+            isOverdue: overdue,
+          );
+    final Color? urgencyBarColor = switch (urgencyTier) {
+      DeadlineUrgencyTier.withinThreeDays => journal.urgencySoonBar,
+      DeadlineUrgencyTier.withinTwoWeeks => journal.urgencyUpcomingBar,
+      DeadlineUrgencyTier.none => null,
+    };
     final today = d != null &&
         bucket != AssignmentDeadlineBucket.unconfirmed &&
         AssignmentQuery.dayKey(d) == AssignmentQuery.dayKey(now);
@@ -667,6 +686,24 @@ class AssignmentCard extends StatelessWidget {
 
     return Stack(
       children: [
+        if (urgencyBarColor != null)
+          Positioned(
+            left: 0.8,
+            top: compact ? 5.0 : 8.0,
+            bottom: compact ? 5.0 : 8.0,
+            width: 3.0,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: DecoratedBox(
+                  key: ValueKey('assignment-urgency-bar-${a.id}'),
+                  decoration: BoxDecoration(
+                    color: urgencyBarColor,
+                    borderRadius: BorderRadius.circular(1.5),
+                  ),
+                ),
+              ),
+            ),
+          ),
         Padding(
           padding: contentPadding,
           child: ConstrainedBox(

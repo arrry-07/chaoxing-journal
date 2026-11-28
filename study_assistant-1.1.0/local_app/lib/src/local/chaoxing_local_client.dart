@@ -11,6 +11,7 @@ import '../models/course_chapter_progress.dart';
 import '../models/course_notice.dart';
 import '../models/sync_report.dart';
 import '../models/sync_scope.dart';
+import '../models/sync_watermark_state.dart';
 import 'chaoxing_ai_practice_parser.dart';
 import 'chaoxing_api_parser.dart';
 import 'chaoxing_assignment_parser.dart';
@@ -60,6 +61,7 @@ class ChaoxingLocalClient {
   ChaoxingLocalClient(
       {Dio? dio,
       Future<void> Function(Duration)? wait,
+      DateTime Function()? clock,
       this.enableClassroomTasks = true,
       this.enableExams = true})
       : _dio = dio ??
@@ -78,7 +80,8 @@ class ChaoxingLocalClient {
                 },
               ),
             ),
-        _wait = wait ?? _defaultWait;
+        _wait = wait ?? _defaultWait,
+        _clock = clock ?? DateTime.now;
 
   final Dio _dio;
   final bool enableClassroomTasks;
@@ -90,6 +93,16 @@ class ChaoxingLocalClient {
   bool _collectCourseNoticesInNextSync = false;
   bool _enableTaskEngineProbeInNextSync = false;
   final Future<void> Function(Duration) _wait;
+  final DateTime Function() _clock;
+  SyncWatermarkState? _nextWatermarks;
+  bool _preferIncrementalDetailsInNextSync = false;
+  final _watermarkUpdates = <String, CourseSyncWatermark>{};
+  SyncWatermarkState get syncWatermarkUpdates =>
+      SyncWatermarkState(_watermarkUpdates);
+  int _reusedWorkDetails = 0;
+  int get reusedWorkDetails => _reusedWorkDetails;
+  int _reusedWorkLists = 0;
+  int get reusedWorkLists => _reusedWorkLists;
   CancelToken? _activeRequestToken;
   bool _stopRequested = false;
   static Future<void> _defaultWait(Duration delay) =>
@@ -105,6 +118,8 @@ class ChaoxingLocalClient {
   final _consecutiveTransientFailures = <String, int>{};
   int _syncRetryCount = 0;
   int? _fullSyncElapsedMs;
+  CourseListShape? _courseListShape;
+  CourseListShape? get courseListShape => _courseListShape;
   bool Function()? shouldStop;
   void Function(AssignmentSyncProgress)? onProgress;
 
@@ -197,10 +212,14 @@ class ChaoxingLocalClient {
   Future<List<Assignment>> fetchAssignmentsWithOptions({
     bool collectCourseNotices = false,
     bool enableTaskEngineProbe = false,
+    bool preferIncrementalDetails = false,
+    SyncWatermarkState watermarks = const SyncWatermarkState.empty(),
   }) =>
       _fetchAssignmentsWithOptions(
           collectCourseNotices: collectCourseNotices,
-          enableTaskEngineProbe: enableTaskEngineProbe);
+          enableTaskEngineProbe: enableTaskEngineProbe,
+          preferIncrementalDetails: preferIncrementalDetails,
+          watermarks: watermarks);
 
   Future<List<Assignment>> fetchAssignments() => _fetchAssignments();
 

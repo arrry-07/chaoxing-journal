@@ -178,8 +178,7 @@ object BackgroundReminderBridge {
                                     sessionEpoch = call.requiredLong("sessionEpoch"),
                                     backgroundEnabled =
                                         call.argument<Boolean>("enabled") == true,
-                                    intervalMinutes =
-                                        call.argument<Int>("intervalMinutes") ?: 240,
+                                    intervalMinutes = call.daytimeIntervalMinutes(),
                                     listenerEnabled =
                                         call.argument<Boolean>(
                                             "notificationListenerEnabled",
@@ -273,7 +272,7 @@ object BackgroundReminderBridge {
                                     database,
                                     target,
                                     call.argument<Boolean>("enabled") == true,
-                                    call.argument<Int>("intervalMinutes") ?: 240,
+                                    call.daytimeIntervalMinutes(),
                                 )
                             }.onSuccess {
                                 mainHandler.post { result.success(null) }
@@ -766,6 +765,11 @@ object BackgroundReminderBridge {
             "warning" to warning,
         )
     }
+
+    private fun io.flutter.plugin.common.MethodCall.daytimeIntervalMinutes(): Int =
+        NativeReminderPolicy.normalizeDaytimeIntervalMinutes(
+            argument<Int>("intervalMinutes") ?: NativeReminderPolicy.DEFAULT_DAYTIME_INTERVAL_MINUTES,
+        )
 
     private fun io.flutter.plugin.common.MethodCall.requiredString(key: String): String =
         argument<String>(key)?.takeIf { it.isNotBlank() }

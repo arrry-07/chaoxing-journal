@@ -20,6 +20,7 @@ import '../models/course_chapter_progress.dart';
 import '../models/course_notice.dart';
 import '../models/sync_report.dart';
 import '../models/sync_scope.dart';
+import '../models/sync_watermark_state.dart';
 import '../models/course.dart';
 import 'assignment_query.dart';
 import 'assignment_grouping.dart';
@@ -669,11 +670,13 @@ class AssignmentStore extends ChangeNotifier {
   Future<void> syncAssignmentsForTrigger(
     BackgroundSyncTrigger trigger, {
     bool skipTaskEngineProbe = false,
+    bool preferIncrementalDetails = false,
     AssignmentSyncScope? scope,
     Set<String>? targetedCourseKeys,
   }) =>
       _syncAssignmentsForTrigger(trigger,
           skipTaskEngineProbe: skipTaskEngineProbe,
+          preferIncrementalDetails: preferIncrementalDetails,
           scope: scope,
           targetedCourseKeys: targetedCourseKeys);
 
@@ -788,18 +791,25 @@ class AssignmentStore extends ChangeNotifier {
   Future<void>? _operations;
   _SessionSnapshot? _activeSyncSession;
 
-  Future<void> _run(Future<void> Function() action) {
+  Future<void> _run(
+    Future<void> Function() action, {
+    bool automaticSync = false,
+  }) {
     // Seed lazily in the caller's zone, including WidgetTester's fake clock.
     // Swallow tail errors on the chain pointer so one unexpected failure never
     // permanently poisons subsequent queued operations.
     final previous = _operations ?? Future<void>.value();
-    final result = previous.then((_) => _execute(action));
+    final result =
+        previous.then((_) => _execute(action, automaticSync: automaticSync));
     _operations =
         result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return result;
   }
 
-  Future<void> _execute(Future<void> Function() action) async {
+  Future<void> _execute(
+    Future<void> Function() action, {
+    required bool automaticSync,
+  }) async {
     if (_disposed) return;
     _loading = true;
     _error = null;
@@ -857,6 +867,7 @@ class AssignmentStore extends ChangeNotifier {
           await _updateServerBackoff(
             syncReport.issues,
             session: failedSyncSession,
+            automatic: automaticSync,
           );
         } catch (_) {
           // Backoff mirror failure must not abort failure-report persistence or

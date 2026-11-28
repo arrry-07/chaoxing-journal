@@ -1098,7 +1098,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
     if (backoff != null && backoff.isAfter(target)) {
       target = backoff;
     }
-    return target;
+    return DaytimeCheckPolicy.isInWindow(target)
+        ? target
+        : DaytimeCheckPolicy.nextWindowStart(target);
   }
 
   DateTime? _nextNotificationWindowTarget(DateTime now) {

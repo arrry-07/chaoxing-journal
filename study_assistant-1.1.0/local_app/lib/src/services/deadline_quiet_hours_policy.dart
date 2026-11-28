@@ -1,5 +1,7 @@
 import 'package:timezone/timezone.dart' as tz;
 
+import 'deadline_urgency_policy.dart';
+
 /// Provenance of a scheduled deadline anchor.
 ///
 /// Only explicit [official] and user-set [manual] deadlines may drive audible
@@ -118,24 +120,38 @@ class DeadlineQuietHoursPolicy {
   }
 
   /// Returns a deduplicated `22:30` pre-night warning instant when a coursework
-  /// `deadline` falls inside `[23:30, 07:30)`. Never emits past times or for
-  /// `examStart`.
+  /// `deadline` falls inside `[23:30, 10:00)` (via [DeadlineUrgencyPolicy] for
+  /// `[00:00, 10:00)` and local quiet-evening rule for `[23:30, 24:00)`).
+  /// Never emits past times or for `examStart`.
   static DateTime? preNightWarningAt({
     required DateTime deadlineAt,
     required DateTime now,
     required String eventKind,
     tz.Location? location,
   }) {
-    if (eventKind != 'deadline' || !isQuiet(deadlineAt, location: location)) {
+    if (eventKind != 'deadline') {
       return null;
+    }
+    if (DeadlineUrgencyPolicy.isMorningCritical(
+      deadlineAt,
+      location: location,
+    )) {
+      return DeadlineUrgencyPolicy.morningCriticalWarningAt(
+        deadlineAt: deadlineAt,
+        now: now,
+        eventKind: eventKind,
+        location: location,
+      );
     }
     final zonedDeadline = _inZone(deadlineAt, location);
     final minuteOfDay = _minuteOfDay(zonedDeadline);
     const start = quietStartHour * 60 + quietStartMinute;
-    final dayDelta = minuteOfDay >= start ? 0 : -1;
+    if (minuteOfDay < start) {
+      return null;
+    }
     final preNight = _atLocalWallTime(
       zonedDeadline,
-      dayDelta,
+      0,
       preNightHour,
       preNightMinute,
       location,

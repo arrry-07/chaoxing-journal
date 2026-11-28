@@ -113,6 +113,8 @@ extension _SessionClient on ChaoxingLocalClient {
     courses = [];
     hasCourseResponse = false;
     nextSyncCourseSelector = null;
+    _nextWatermarks = null;
+    _preferIncrementalDetailsInNextSync = false;
     lastSyncScope = AssignmentSyncScope.all;
     plannedCourses = 0;
     skippedCourses = 0;

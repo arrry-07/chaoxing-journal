@@ -37,6 +37,10 @@ class ChaoxingSyncDiagnosticsExporter {
       'syncScope': report.syncScope.name,
       'plannedCourses': report.plannedCourses,
       'skippedCourses': report.skippedCourses,
+      'reusedWorkDetails': report.reusedWorkDetails,
+      'reusedWorkLists': report.reusedWorkLists,
+      if (report.courseListShape case final shape?)
+        'courseListShape': shape.toJson(),
       'succeededCourses': report.succeededCourses,
       'failedCourses': report.failedCourses,
       'phaseElapsedMs': phaseElapsedMs,

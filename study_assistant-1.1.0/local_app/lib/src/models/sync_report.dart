@@ -144,6 +144,112 @@ class SyncIssue {
       circuitOpen: json['circuitOpen'] as bool? ?? false);
 }
 
+/// A structural description of the course directory. Keep the allowlists
+/// fixed: even arbitrary JSON keys and MIME subtypes can carry opaque IDs.
+class CourseListShape {
+  CourseListShape.fromJson(Map<dynamic, dynamic> json)
+      : httpStatus = _status(json['httpStatus']),
+        contentType = _mimeType(json['contentType']),
+        isRedirect = json['isRedirect'] == true,
+        payloadType = _payloadTypes.contains(json['payloadType'])
+            ? json['payloadType'] as String
+            : 'unknown',
+        topLevelKeys = List.unmodifiable({
+          for (final key in (json['topLevelKeys'] is Iterable
+              ? json['topLevelKeys'] as Iterable
+              : const []))
+            if (key is String && _knownKeys.contains(key)) key,
+        }.take(16)),
+        rawListLength = _count(json['rawListLength']),
+        parsedCount = _count(json['parsedCount']) ?? 0,
+        rejectedCount = _count(json['rejectedCount']) ?? 0,
+        rejectReasons = Map.unmodifiable({
+          if (json['rejectReasons'] case final Map reasons)
+            for (final key in _knownReasons)
+              if (_count(reasons[key]) case final int count when count > 0)
+                key: count,
+        });
+
+  static const _knownKeys = {
+    'channelList',
+    'data',
+    'courses',
+    'courseList',
+    'result',
+    'status',
+    'success',
+    'code',
+    'errorCode',
+    'msg',
+    'message',
+    'errorMsg',
+    'total',
+    'count',
+    'page',
+    'pageSize',
+    'list',
+    'rows',
+  };
+  static const _knownReasons = {
+    'invalidRow',
+    'idAliasConflict',
+    'missingCourseId',
+    'missingClazzId',
+    'missingCourseName',
+  };
+  static const _payloadTypes = {
+    'map',
+    'list',
+    'html',
+    'text',
+    'number',
+    'boolean',
+    'null',
+    'unknown',
+  };
+
+  static int? _count(Object? value) =>
+      value is int && value >= 0 ? value : null;
+  static int? _status(Object? value) =>
+      value is int && value >= 100 && value <= 599 ? value : null;
+
+  static String? _mimeType(Object? value) {
+    if (value is! String) return null;
+    final mediaType = value.split(';').first.trim().toLowerCase();
+    return const {
+      'application/json',
+      'text/html',
+      'text/plain',
+      'application/xhtml+xml',
+      'application/xml',
+      'text/xml',
+      'application/octet-stream',
+    }.contains(mediaType)
+        ? mediaType
+        : null;
+  }
+
+  final int? httpStatus, rawListLength;
+  final String? contentType;
+  final bool isRedirect;
+  final String payloadType;
+  final List<String> topLevelKeys;
+  final int parsedCount, rejectedCount;
+  final Map<String, int> rejectReasons;
+
+  Map<String, dynamic> toJson() => {
+        'httpStatus': httpStatus,
+        'contentType': contentType,
+        'isRedirect': isRedirect,
+        'payloadType': payloadType,
+        'topLevelKeys': topLevelKeys,
+        'rawListLength': rawListLength,
+        'parsedCount': parsedCount,
+        'rejectedCount': rejectedCount,
+        'rejectReasons': rejectReasons,
+      };
+}
+
 class SyncReport {
   const SyncReport(
       {this.phase = SyncPhase.idle,
@@ -154,6 +260,9 @@ class SyncReport {
       this.syncScope = AssignmentSyncScope.all,
       this.plannedCourses = 0,
       this.skippedCourses = 0,
+      this.reusedWorkDetails = 0,
+      this.reusedWorkLists = 0,
+      this.courseListShape,
       this.succeededCourses = 0,
       this.failedCourses = 0,
       this.issues = const [],
@@ -165,6 +274,8 @@ class SyncReport {
       lastFullSuccessAt;
   final AssignmentSyncScope syncScope;
   final int plannedCourses, skippedCourses, succeededCourses, failedCourses;
+  final int reusedWorkDetails, reusedWorkLists;
+  final CourseListShape? courseListShape;
   final List<SyncIssue> issues;
   final List<SyncSourceResult> sourceResults;
 
@@ -192,6 +303,10 @@ class SyncReport {
     AssignmentSyncScope? syncScope,
     int? plannedCourses,
     int? skippedCourses,
+    int? reusedWorkDetails,
+    int? reusedWorkLists,
+    CourseListShape? courseListShape,
+    bool clearCourseListShape = false,
     int? succeededCourses,
     int? failedCourses,
     List<SyncIssue>? issues,
@@ -206,6 +321,11 @@ class SyncReport {
         syncScope: syncScope ?? this.syncScope,
         plannedCourses: plannedCourses ?? this.plannedCourses,
         skippedCourses: skippedCourses ?? this.skippedCourses,
+        reusedWorkDetails: reusedWorkDetails ?? this.reusedWorkDetails,
+        reusedWorkLists: reusedWorkLists ?? this.reusedWorkLists,
+        courseListShape: clearCourseListShape
+            ? null
+            : courseListShape ?? this.courseListShape,
         succeededCourses: succeededCourses ?? this.succeededCourses,
         failedCourses: failedCourses ?? this.failedCourses,
         issues: issues ?? this.issues,
@@ -223,6 +343,10 @@ class SyncReport {
         'syncScope': syncScope.name,
         'plannedCourses': plannedCourses,
         'skippedCourses': skippedCourses,
+        'reusedWorkDetails': reusedWorkDetails,
+        'reusedWorkLists': reusedWorkLists,
+        if (courseListShape != null)
+          'courseListShape': courseListShape!.toJson(),
         'succeededCourses': succeededCourses,
         'failedCourses': failedCourses,
         'issues': issues.map((i) => i.toJson()).toList(),
@@ -272,6 +396,11 @@ class SyncReport {
         syncScope: syncScope,
         plannedCourses: json['plannedCourses'] as int? ?? 0,
         skippedCourses: json['skippedCourses'] as int? ?? 0,
+        reusedWorkDetails: json['reusedWorkDetails'] as int? ?? 0,
+        reusedWorkLists: json['reusedWorkLists'] as int? ?? 0,
+        courseListShape: json['courseListShape'] is Map
+            ? CourseListShape.fromJson(json['courseListShape'] as Map)
+            : null,
         succeededCourses: json['succeededCourses'] as int? ?? 0,
         failedCourses: failedCourses,
         sourceResults: sourceResults,

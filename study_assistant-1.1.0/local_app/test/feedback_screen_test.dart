@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/agreement_screen.dart';
 import 'package:study_assistant_mobile/src/features/help_feedback_screen.dart';
 import 'package:study_assistant_mobile/src/models/feedback_report.dart';
+import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/services/feedback_submission_service.dart';
 
@@ -111,6 +112,7 @@ void main() {
     WidgetTester tester, {
     ThemeMode theme = ThemeMode.light,
     double scale = 1,
+    Future<AppLogBundle> Function()? diagnosticsLoader,
   }) =>
       tester.pumpWidget(MaterialApp(
         theme: ThemeData.light(),
@@ -122,12 +124,53 @@ void main() {
           child: child!,
         ),
         home: FeedbackScreen(
+          diagnosticsLoader: diagnosticsLoader,
           links: links,
           submissionService: submission,
           clock: () => DateTime.utc(2026, 11, 28),
           systemInfo: (platform: 'android', osVersion: 'Android 15'),
         ),
       ));
+
+  testWidgets('diagnostics preview and all send channels respect opt-out',
+      (tester) async {
+    const diagnostic = '同步结构摘要\n{"syncPhase":"partial"}';
+    const bundle =
+        AppLogBundle(text: diagnostic, logCount: 2, byteLength: 1024);
+    const switchKey = ValueKey('feedback-include-diagnostics');
+    final attachmentSwitch = find.byKey(switchKey);
+    final expansion = find.text('查看本次将附带的诊断信息（约 2 条日志 · 1.0 KB）');
+    final email = find.text('尝试用系统邮件发送');
+
+    await mount(tester, diagnosticsLoader: () async => bundle);
+    await _enter(tester, 0, '合成问题');
+    expect(tester.widget<SwitchListTile>(attachmentSwitch).value, isTrue);
+    expect(_previewText(tester), contains(diagnostic));
+    await _tap(tester, expansion);
+    expect(find.widgetWithText(SelectableText, diagnostic), findsOneWidget);
+    await _tap(tester, _copyContent);
+    expect(clipboard.last, contains(diagnostic));
+    await _tap(tester, email);
+    expect(links.mailBodies.last, contains(diagnostic));
+
+    await _tap(tester, attachmentSwitch);
+    expect(expansion, findsNothing);
+    expect(_previewText(tester), isNot(contains(diagnostic)));
+    await _tap(tester, _copyContent);
+    expect(clipboard.last, isNot(contains(diagnostic)));
+    await _tap(tester, email);
+    expect(links.mailBodies.last, isNot(contains(diagnostic)));
+    await _tap(tester, _submit, settle: false);
+    expect(submission.calls.single.toSupabaseJson(),
+        isNot(contains('diagnostics')));
+    submission.responses.single.complete(FeedbackSubmissionResult.rejected);
+    await tester.pumpAndSettle();
+    await _tap(tester, attachmentSwitch);
+    await _tap(tester, _submit, settle: false);
+    expect(submission.calls.last.toSupabaseJson()['diagnostics'], diagnostic);
+    submission.responses.last.complete(FeedbackSubmissionResult.received);
+    await tester.pumpAndSettle();
+  });
 
   testWidgets(
       'preview, clipboard, email and retry keep one submission until success',

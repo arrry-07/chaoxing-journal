@@ -264,14 +264,18 @@ void main() {
     expect(find.textContaining('已授权'), findsOneWidget);
   });
 
-  testWidgets('background checks expose only 2, 4 and 6 hour choices',
+  testWidgets(
+      'daytime checks offer low, medium and off with a battery shortcut',
       (tester) async {
     SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 60,
+      'auto_sync_interval_minutes': 360,
     });
+    final permission = _ScriptedPermissionSettingsService();
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
+      notificationService: _DetailedHealthNotificationService(
+        const ReminderHealth(ignoringBatteryOptimizations: false),
+      ),
       widgetSnapshotService: _NoopWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
@@ -280,43 +284,52 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: ReminderSettingsScreen(assignmentStore: store),
+          body: ReminderSettingsScreen(
+            assignmentStore: store,
+            permissionSettingsService: permission,
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(store.backgroundCheckIntervalMinutes, 240);
-    await scrollTo(
-      tester,
-      find.byKey(const ValueKey('background-check-switch')),
-    );
-    expect(
-        find.byKey(const ValueKey('background-check-switch')), findsOneWidget);
-    await scrollTo(
-      tester,
-      find.byKey(const ValueKey('background-interval-360')),
-    );
-    expect(
-        find.byKey(const ValueKey('background-interval-120')), findsOneWidget);
-    expect(
-        find.byKey(const ValueKey('background-interval-240')), findsOneWidget);
-    expect(
-        find.byKey(const ValueKey('background-interval-360')), findsOneWidget);
-    await scrollTo(
-      tester,
-      find.byKey(const ValueKey('new-assignment-switch')),
-    );
+    final toggle = find.byKey(const ValueKey('background-check-switch'));
+    final low = find.byKey(const ValueKey('background-interval-240'));
+    final medium = find.byKey(const ValueKey('background-interval-60'));
+    final shortcut = find.text('打开电池与后台设置');
+    await scrollTo(tester, medium);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(tester.widget<ChoiceChip>(low).selected, isTrue);
+    expect(find.text('低频 · 每 4 小时'), findsOneWidget);
+    expect(find.text('中频 · 每 1 小时'), findsOneWidget);
+    expect(find.textContaining('非实时推送'), findsOneWidget);
+    expect(find.byKey(const ValueKey('background-interval-120')), findsNothing);
+    expect(find.byKey(const ValueKey('background-interval-360')), findsNothing);
+    expect(shortcut, findsNothing);
+
+    await Scrollable.ensureVisible(tester.element(medium), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(medium);
+    await tester.pumpAndSettle();
+    expect(store.backgroundCheckIntervalMinutes, 60);
+    expect(find.text('系统省电策略可能延迟中频后台检查。'), findsOneWidget);
+    await scrollTo(tester, shortcut);
+    await Scrollable.ensureVisible(tester.element(shortcut), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(permission.batteryChecks, 1);
+
+    await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(store.backgroundCheckEnabled, isFalse);
+    expect(shortcut, findsNothing);
     expect(find.byKey(const ValueKey('notification-listener-switch')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('new-assignment-switch')), findsOneWidget);
-
-    final choice120 = find.byKey(const ValueKey('background-interval-120'));
-    await Scrollable.ensureVisible(tester.element(choice120), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(choice120);
-    await tester.pumpAndSettle();
-    expect(store.backgroundCheckIntervalMinutes, 120);
   });
 
   testWidgets('adds and removes a custom reminder time', (tester) async {
@@ -1645,6 +1658,7 @@ class _ScriptedPermissionSettingsService extends PermissionSettingsService {
   final SettingsOpenResult batteryResult;
   int listenerChecks = 0;
   int exactAlarmChecks = 0;
+  int batteryChecks = 0;
   String? channelId;
 
   @override
@@ -1668,7 +1682,10 @@ class _ScriptedPermissionSettingsService extends PermissionSettingsService {
   }
 
   @override
-  Future<SettingsOpenResult> openBatterySettingsResult() async => batteryResult;
+  Future<SettingsOpenResult> openBatterySettingsResult() async {
+    batteryChecks++;
+    return batteryResult;
+  }
 }
 
 class _NoopWidgetSnapshotService extends WidgetSnapshotService {

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import '../app/app_version.dart';
+import '../services/privacy_redactor.dart';
 
 enum FeedbackCategory {
   bug('功能异常'),
@@ -20,19 +21,21 @@ class FeedbackValidationException implements Exception {
   final String message;
 }
 
-/// Only user-entered fields and fixed app/platform metadata may reach a draft.
+/// Includes user-entered fields, app/platform metadata and optional redacted diagnostics.
 class FeedbackContent {
   factory FeedbackContent({
     required FeedbackCategory category,
     required String problem,
     String steps = '',
     String contact = '',
+    String diagnostics = '',
     required String platform,
     required String osVersion,
   }) {
     final normalizedProblem = _normalize(problem);
     final normalizedSteps = _normalize(steps);
     final normalizedContact = _normalize(contact);
+    final normalizedDiagnostics = _normalize(diagnostics);
     final normalizedOs = _normalizeOs(osVersion);
 
     if (normalizedProblem.isEmpty) {
@@ -40,15 +43,18 @@ class FeedbackContent {
     }
     if (normalizedProblem.runes.length > 2000 ||
         normalizedSteps.runes.length > 2000 ||
-        normalizedContact.runes.length > 120) {
+        normalizedContact.runes.length > 120 ||
+        normalizedDiagnostics.runes.length > diagnosticsLimit) {
       throw const FeedbackValidationException('请缩短超出字数上限的内容');
     }
     if ([
-      normalizedProblem,
-      normalizedSteps,
-      normalizedContact,
-      normalizedOs,
-    ].any(_hasSensitiveText)) {
+          normalizedProblem,
+          normalizedSteps,
+          normalizedContact,
+          normalizedOs,
+        ].any(PrivacyRedactor.hasSensitiveText) ||
+        PrivacyRedactor.hasSensitiveText(normalizedDiagnostics,
+            forDiagnostics: true)) {
       throw const FeedbackValidationException('请删除凭据、带签名链接或不可见控制字符后再试');
     }
 
@@ -57,6 +63,7 @@ class FeedbackContent {
       normalizedProblem,
       normalizedSteps,
       normalizedContact,
+      normalizedDiagnostics,
       _platforms.contains(platform) ? platform : 'unknown',
       normalizedOs,
     );
@@ -67,33 +74,21 @@ class FeedbackContent {
     this.problem,
     this.steps,
     this.contact,
+    this.diagnostics,
     this.platform,
     this.osVersion,
   );
 
   static const _platforms = {'android', 'ios', 'windows', 'macos', 'linux'};
+  static const diagnosticsLimit = 4000;
   static final _outerWhitespace = RegExp(r'^[ \t\n]+|[ \t\n]+$');
-  static final _controls = RegExp(r'[\x00-\x08\x0b-\x1f\x7f-\x9f]');
   static final _singleLineWhitespace = RegExp(r'[ \r\n\t]+');
-
-  // Keep these rules aligned with has_sensitive_text in the feedback migration.
-  static final _credential = RegExp(
-    r'(JSESSIONID|vc3|_d|UID|FID|password|passwd|Authorization|Cookie|密码|学号|账号)[ \t\n]*[:=：][ \t\n]*[^ \t\n]',
-    caseSensitive: false,
-  );
-  static final _bearer = RegExp(
-    r'(^|[^a-z0-9_])Bearer[ \t\n]+[A-Za-z0-9._~+/-]{12,}=*',
-    caseSensitive: false,
-  );
-  static final _signedLink = RegExp(
-    r'(^|[^a-z0-9./@-])(?:https?://)?([a-z0-9-]+\.)*(chaoxing\.com|xueyinonline\.com)(:[0-9]{1,5})?(/[^ \t\n]*)?[?&](enc|token|sign|_d|vc3)=',
-    caseSensitive: false,
-  );
 
   final FeedbackCategory category;
   final String problem;
   final String steps;
   final String contact;
+  final String diagnostics;
   final String platform;
   final String osVersion;
 
@@ -105,23 +100,16 @@ class FeedbackContent {
   static int codePointCount(String field) => _normalize(field).runes.length;
 
   static String _normalizeOs(String value) {
-    final singleLine = value
-        .replaceAll(_singleLineWhitespace, ' ')
-        .replaceAll(_controls, '')
-        .replaceAll(_outerWhitespace, '');
+    final singleLine = PrivacyRedactor.removeControls(
+      value.replaceAll(_singleLineWhitespace, ' '),
+    ).replaceAll(_outerWhitespace, '');
     if (singleLine.isEmpty) return '未知';
     return String.fromCharCodes(singleLine.runes.take(160))
         .replaceAll(_outerWhitespace, '');
   }
 
-  static bool _hasSensitiveText(String value) =>
-      _controls.hasMatch(value) ||
-      _credential.hasMatch(value) ||
-      _bearer.hasMatch(value) ||
-      _signedLink.hasMatch(value);
-
   Object get _fields =>
-      (category, problem, steps, contact, platform, osVersion);
+      (category, problem, steps, contact, diagnostics, platform, osVersion);
 
   @override
   bool operator ==(Object other) =>
@@ -177,6 +165,7 @@ class FeedbackDraft {
         'platform': content.platform,
         'os_version': content.osVersion,
         'channel': _channel,
+        if (content.diagnostics.isNotEmpty) 'diagnostics': content.diagnostics,
       };
 }
 
@@ -194,6 +183,7 @@ abstract final class FeedbackReportFormatter {
       '问题：${content.problem}',
       '复现步骤：${_optional(content.steps)}',
       '联系方式：${_optional(content.contact)}',
+      if (content.diagnostics.isNotEmpty) ...['', '脱敏诊断：', content.diagnostics],
     ].join('\n');
   }
 

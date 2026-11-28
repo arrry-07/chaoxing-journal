@@ -120,35 +120,29 @@ void main() {
     },
   );
 
-  test('2/4/6 hour interval is saved and used by due checks', () async {
+  test('one-hour interval is saved and used by due checks', () async {
     SharedPreferences.setMockInitialValues({});
-    final client = _QueuedChaoxingClient([
-      [_assignment(deadlineAt: DateTime(2026, 5, 7, 8))],
-      [_assignment(deadlineAt: DateTime(2026, 5, 7, 20))],
-    ]);
+    var now = DateTime(2026, 11, 11, 10);
+    final client = _PartialClient();
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(
-        account: 'student',
-        password: 'password',
-      ),
+      sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: _NoopWidgetSnapshotService(),
       chaoxingClient: client,
+      clock: () => now,
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.syncAssignments();
+    await store.saveBackgroundCheckIntervalMinutes(60);
+    await store.runDueAutoSync(now: now);
 
-    await store.saveBackgroundCheckIntervalMinutes(120);
-
-    expect(store.autoSyncIntervalMinutes, 120);
-    final lastSync = store.lastSyncAt!;
-    final daytimeNow =
-        DateTime(lastSync.year, lastSync.month, lastSync.day + 1, 10);
-    expect(
-      await store.runDueAutoSync(now: daytimeNow),
-      isTrue,
-    );
+    expect(store.autoSyncIntervalMinutes, 60);
+    now = now.add(const Duration(minutes: 59));
+    expect(await store.runDueAutoSync(now: now), isFalse);
+    expect(client.calls, 1);
+    now = now.add(const Duration(minutes: 1));
+    await store.runDueAutoSync(now: now);
+    expect(client.calls, 2);
 
     final restored = AssignmentStore(
       sessionStore: _MemorySessionStore(account: 'student'),
@@ -158,7 +152,81 @@ void main() {
     addTearDown(restored.dispose);
     await restored.restoreSession();
 
-    expect(restored.autoSyncIntervalMinutes, 120);
+    expect(restored.autoSyncIntervalMinutes, 60);
+  });
+
+  test('background 429 persists across restore and allows manual retry',
+      () async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 60});
+    var now = DateTime(2026, 11, 11, 10);
+    final client = _RestrictedClient(
+      const SyncIssue(SyncIssueKind.rateLimited, '429', retryAfterSeconds: 30),
+    );
+    AssignmentStore makeStore() => AssignmentStore(
+          sessionStore: _MemorySessionStore(account: 'student'),
+          notificationService: _RecordingNotificationService(),
+          widgetSnapshotService: _NoopWidgetSnapshotService(),
+          chaoxingClient: client,
+          clock: () => now,
+        );
+    final store = makeStore();
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    final first =
+        await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(first.nextTargetAt, DateTime(2026, 11, 11, 14));
+    expect(client.calls, 1);
+
+    now = DateTime(2026, 11, 11, 11);
+    final restored = makeStore();
+    addTearDown(restored.dispose);
+    await restored.restoreSession();
+    final blocked = await restored
+        .runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(blocked.skipped, isTrue);
+    expect(blocked.nextTargetAt, DateTime(2026, 11, 11, 14));
+    expect(client.calls, 1);
+
+    await restored.syncAssignments();
+    expect(client.calls, 2);
+    now = DateTime(2026, 11, 11, 13);
+    expect(await restored.runDueAutoSync(now: now), isFalse);
+    expect(client.calls, 2);
+
+    now = DateTime(2026, 11, 11, 14);
+    await restored.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(client.calls, 3);
+  });
+
+  test('thrown 9010 holds daytime polling until the next morning', () async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 60});
+    final client = _RestrictedClient(
+      const SyncIssue(SyncIssueKind.verificationRequired, '9010'),
+      throws: true,
+    );
+    final now = DateTime(2026, 11, 11, 21);
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    final result =
+        await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(result.success, isFalse);
+    expect(result.nextTargetAt, DateTime(2026, 11, 12, 8));
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      DateTime.parse(prefs.getString('background_server_backoff_until_v1')!)
+          .toLocal(),
+      DateTime(2026, 11, 12, 1),
+    );
+    expect(client.calls, 1);
   });
 
   test('failed reminder write keeps old offsets and schedules unchanged',
@@ -927,6 +995,26 @@ class _PartialClient extends ChaoxingLocalClient {
     calls++;
     lastSyncWarning = '部分课程未读取';
     return [];
+  }
+}
+
+class _RestrictedClient extends ChaoxingLocalClient {
+  _RestrictedClient(this.issue, {this.throws = false});
+
+  final SyncIssue issue;
+  final bool throws;
+  int calls = 0;
+
+  @override
+  bool get needsSessionInitialization => false;
+
+  @override
+  Future<List<Assignment>> fetchAssignments() async {
+    calls++;
+    if (throws) throw SyncReadException(issue);
+    issues = [issue];
+    lastSyncWarning = issue.message;
+    return [_assignment(deadlineAt: DateTime(2026, 11, 14, 12))];
   }
 }
 

@@ -182,6 +182,23 @@ void main() {
     );
   });
 
+  test('automatic backoff applies a four-hour floor to 429 and 9010', () {
+    for (final (kind, retryAfter, expectedSeconds) in [
+      (SyncIssueKind.verificationRequired, null, 14400),
+      (SyncIssueKind.verificationRequired, 18000, 18000),
+      (SyncIssueKind.rateLimited, 30, 14400),
+      (SyncIssueKind.rateLimited, 18000, 18000),
+    ]) {
+      final update = AssignmentSyncCoordinator.serverBackoffUpdate(
+        issues: [SyncIssue(kind, 'retry later', retryAfterSeconds: retryAfter)],
+        phase: SyncPhase.failed,
+        clock: () => daytime,
+        automatic: true,
+      );
+      expect(update?.until, daytime.add(Duration(seconds: expectedSeconds)));
+    }
+  });
+
   test('cancelled report keeps prior success times and uses current counters',
       () {
     final dataAt = daytime.subtract(const Duration(hours: 1));

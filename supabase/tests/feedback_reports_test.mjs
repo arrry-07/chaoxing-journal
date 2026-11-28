@@ -20,6 +20,10 @@ const migration = await readFile(
   if (error.code === "ENOENT") assert.fail("FB-017 migration must exist");
   throw error;
 });
+const diagnosticsMigration = await readFile(
+  new URL("../migrations/202611290001_feedback_diagnostics.sql", import.meta.url),
+  "utf8",
+);
 const fixture = JSON.parse(await readFile(new URL(
   "../../study_assistant-1.1.0/local_app/test/fixtures/feedback_text_cases.json",
   import.meta.url,
@@ -33,10 +37,12 @@ const stateOf = async (id) =>
 before(async () => {
   assert.equal((await sql("select to_regclass('public.feedback_reports') as prior")).rows[0].prior, null);
   await sql(await readFile(new URL("./local_prerequisites.sql", import.meta.url), "utf8"));
-  await sql(process.env.FB017_TEST_WITHOUT_LOCK === "1"
-    ? migration.replace("perform pg_advisory_xact_lock(73017, 1);",
-      "perform pg_sleep(0);")
-    : migration);
+  for (const sqlMigration of [migration, diagnosticsMigration]) {
+    await sql(process.env.FB017_TEST_WITHOUT_LOCK === "1"
+      ? sqlMigration.replace("perform pg_advisory_xact_lock(73017, 1);",
+        "perform pg_sleep(0);")
+      : sqlMigration);
+  }
 });
 after(() => pool.end());
 
@@ -219,8 +225,9 @@ test("only one notifier claims a report and queue contains only signed metadata"
   const reports = claims.map(([{ report }]) => report).filter(Boolean);
   assert.equal(reports.length, 1);
   assert.deepEqual(Object.keys(reports[0]).sort(), [
-    ...Object.keys(baseFields), "report_id", "created_at",
+    ...Object.keys(baseFields), "report_id", "created_at", "diagnostics_length",
   ].sort());
+  assert.equal(reports[0].diagnostics_length, 0);
   assert.equal(await stateOf(id), "sending");
   await assert.rejects(asRole("service_role", "select * from public.feedback_reports"), failure("42501"));
   await asRole("service_role", "select public.feedback_finish_notification($1,'sent')", [id]);
@@ -241,4 +248,27 @@ test("enqueue failure leaves the accepted report pending with no extra queue row
   } finally {
     await sql("alter table net.test_queue drop constraint test_reject");
   }
+});
+
+test("validates and deduplicates diagnostics, and notifies with their length only", async () => {
+  const ip = "192.0.2.42";
+  const n = 402;
+  for (const diagnostics of [null, "🙂".repeat(4501)]) {
+    await assert.rejects(insert(n, { ip, fields: { diagnostics } }),
+      failure("PT422", "feedback_invalid_fields"));
+  }
+  for (const diagnostics of ["UID=fixture", "Bearer synthetic.token_123",
+    "同步失败\u000b", "https://chaoxing.com/?enc=fixture"]) {
+    await assert.rejects(insert(n, { ip, fields: { diagnostics } }),
+      failure("PT422", "feedback_sensitive_content"));
+  }
+  const diagnostics = "🙂".repeat(4500);
+  await insert(n, { ip, fields: { diagnostics } });
+  await assert.rejects(insert(n, { ip, fields: { diagnostics } }),
+    failure("PT409", "feedback_already_received"));
+  await assert.rejects(insert(n, { ip }), failure("PT409", "feedback_submission_conflict"));
+  const [{ report }] = await asRole("service_role",
+    "select public.feedback_claim_notification($1) as report", [reportId(n)]);
+  assert.equal(report.diagnostics_length, 4500);
+  assert.equal(Object.hasOwn(report, "diagnostics"), false);
 });

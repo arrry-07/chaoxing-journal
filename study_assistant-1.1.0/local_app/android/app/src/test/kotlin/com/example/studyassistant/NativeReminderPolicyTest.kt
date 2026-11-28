@@ -2,6 +2,7 @@ package com.example.studyassistant
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -9,6 +10,47 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class NativeReminderPolicyTest {
+    @Test
+    fun daytimePollIntervalsNormalizeOldAndInvalidValues() {
+        val intervals = mapOf(60 to 60, 120 to 60, 240 to 240, 360 to 240, 0 to 240, -1 to 240)
+        intervals.forEach { (saved, expected) ->
+            assertEquals(expected, NativeReminderPolicy.normalizeDaytimeIntervalMinutes(saved))
+        }
+    }
+
+    @Test
+    fun daytimePollJitterIsStablePerMinuteAndSpreadsAccounts() {
+        val target = Instant.parse("2026-11-29T04:00:00Z").toEpochMilli()
+        val delays = (1..24).map { number ->
+            val account = "account-$number"
+            val delay = daytimeJitterMillis(account, target)
+            assertTrue(delay in 0L..300_000L)
+            assertEquals(delay, daytimeJitterMillis(account, target + 59_999L))
+            delay
+        }
+        assertTrue(delays.distinct().size > 1)
+        assertTrue((0..12).map { minute ->
+            daytimeJitterMillis("account-1", target + minute * 60_000L)
+        }.distinct().size > 1)
+    }
+
+    @Test
+    fun daytimePollSchedulingKeepsJitterInsideTheLocalWindow() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val noon = Instant.parse("2026-11-29T04:00:00Z").toEpochMilli()
+        val midnight = Instant.parse("2026-11-29T16:00:00Z").toEpochMilli()
+        assertEquals(
+            noon + daytimeJitterMillis("account-1", noon),
+            daytimeScheduledAt("account-1", noon, zone),
+        )
+        assertEquals(midnight - 1, daytimeScheduledAt("account-1", midnight - 1, zone))
+        val nextMorning = Instant.parse("2026-11-30T00:00:00Z").toEpochMilli()
+        assertEquals(
+            nextMorning + daytimeJitterMillis("account-1", nextMorning),
+            daytimeScheduledAt("account-1", midnight, zone),
+        )
+    }
+
     private val zone = ZoneId.of("Asia/Shanghai")
 
     @Test
@@ -270,6 +312,71 @@ class NativeReminderPolicyTest {
         assertEquals(
             ZonedDateTime.of(2026, 11, 1, 22, 30, 0, 0, la).toInstant(),
             earliest,
+        )
+    }
+
+    @Test
+    fun morningCriticalWindowTriggersSinglePreNightAndFormatsText() {
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val la = ZoneId.of("America/Los_Angeles")
+        val now = ZonedDateTime.of(2026, 11, 1, 18, 0, 0, 0, la).toInstant()
+
+        for ((hour, minute) in listOf(0 to 0, 7 to 30, 8 to 30, 9 to 59)) {
+            val deadline = ZonedDateTime.of(2026, 11, 2, hour, minute, 0, 0, la).toInstant()
+            assertTrue(DeadlineQuietHoursPolicy.isMorningCritical(deadline, la))
+            assertEquals(
+                ZonedDateTime.of(2026, 11, 1, 22, 30, 0, 0, la).toInstant(),
+                DeadlineQuietHoursPolicy.preNightWarningAt(deadline, now, "deadline", la),
+            )
+            assertEquals(
+                ZonedDateTime.of(2026, 11, 1, 22, 30, 0, 0, la).toInstant(),
+                DeadlineQuietHoursPolicy.recomputeEarliestSlot(
+                    deadlineAt = deadline,
+                    now = now,
+                    offsets = listOf(30),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                    allowUrgentNightBreakthrough = false,
+                    zone = la,
+                ),
+            )
+        }
+
+        val tenAm = ZonedDateTime.of(2026, 11, 2, 10, 0, 0, 0, la).toInstant()
+        assertFalse(DeadlineQuietHoursPolicy.isMorningCritical(tenAm, la))
+        assertNull(DeadlineQuietHoursPolicy.preNightWarningAt(tenAm, now, "deadline", la))
+        assertNull(
+            DeadlineQuietHoursPolicy.preNightWarningAt(
+                ZonedDateTime.of(2026, 11, 2, 8, 30, 0, 0, la).toInstant(),
+                now,
+                "examStart",
+                la,
+            ),
+        )
+
+        val preNightNow = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
+        val due0830 = ZonedDateTime.of(2026, 11, 21, 8, 30, 0, 0, shanghai).toInstant()
+        val due0015 = ZonedDateTime.of(2026, 11, 21, 0, 15, 0, 0, shanghai).toInstant()
+        assertEquals(
+            "明早 08:30 截止",
+            AssignmentNotificationPublisher.formatDeadlineStatusText(due0830, preNightNow, "deadline", shanghai),
+        )
+        assertEquals(
+            "明早 00:15 截止",
+            AssignmentNotificationPublisher.formatDeadlineStatusText(due0015, preNightNow, "deadline", shanghai),
+        )
+        assertEquals(
+            "还剩 10 小时开考",
+            AssignmentNotificationPublisher.formatDeadlineStatusText(due0830, preNightNow, "examStart", shanghai),
+        )
+        assertEquals(
+            "还剩 10 小时 1 分钟截止",
+            AssignmentNotificationPublisher.formatDeadlineStatusText(
+                due0830,
+                ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).minusMinutes(1).toInstant(),
+                "deadline",
+                shanghai,
+            ),
         )
     }
 }

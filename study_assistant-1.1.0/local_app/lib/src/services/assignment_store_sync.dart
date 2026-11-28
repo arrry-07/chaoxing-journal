@@ -539,12 +539,14 @@ extension _AssignmentStoreSync on AssignmentStore {
   Future<void> _syncAssignmentsForTrigger(
     BackgroundSyncTrigger trigger, {
     bool skipTaskEngineProbe = false,
+    bool preferIncrementalDetails = false,
     AssignmentSyncScope? scope,
     Set<String>? targetedCourseKeys,
   }) async {
     await _syncForTrigger(
       trigger,
       skipTaskEngineProbe: skipTaskEngineProbe,
+      preferIncrementalDetails: preferIncrementalDetails,
       scope: scope,
       targetedCourseKeys: targetedCourseKeys,
     );
@@ -553,6 +555,7 @@ extension _AssignmentStoreSync on AssignmentStore {
   Future<String?> _syncForTrigger(
     BackgroundSyncTrigger trigger, {
     bool skipTaskEngineProbe = false,
+    bool preferIncrementalDetails = false,
     AssignmentSyncScope? scope,
     Set<String>? targetedCourseKeys,
   }) {
@@ -563,6 +566,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     currentFuture = _performCoordinatedSync(
       trigger,
       skipTaskEngineProbe: skipTaskEngineProbe,
+      preferIncrementalDetails: preferIncrementalDetails,
       scope: scope,
       targetedCourseKeys: targetedCourseKeys,
     ).whenComplete(() {
@@ -577,6 +581,7 @@ extension _AssignmentStoreSync on AssignmentStore {
   Future<String?> _performCoordinatedSync(
     BackgroundSyncTrigger trigger, {
     bool skipTaskEngineProbe = false,
+    bool preferIncrementalDetails = false,
     AssignmentSyncScope? scope,
     Set<String>? targetedCourseKeys,
   }) async {
@@ -665,19 +670,41 @@ extension _AssignmentStoreSync on AssignmentStore {
         )) {
           return;
         }
-        await _syncAssignmentsBody(
-          trigger,
-          operation: operation,
-          skipTaskEngineProbe: skipTaskEngineProbe,
-          scope: scope,
-          targetedCourseKeys: targetedCourseKeys,
-        );
+        try {
+          await _syncAssignmentsBody(
+            trigger,
+            operation: operation,
+            skipTaskEngineProbe: skipTaskEngineProbe,
+            preferIncrementalDetails: preferIncrementalDetails,
+            scope: scope,
+            targetedCourseKeys: targetedCourseKeys,
+          );
+        } catch (error, stack) {
+          if (error is! SyncCancelledException &&
+              error is! StaleSessionWriteException) {
+            assignmentStoreLogWarning?.call(
+              'sync',
+              error is SyncReadException
+                  ? error.issue.kind.name
+                  : 'sync_failed',
+              'Assignment sync failed',
+              stack,
+            );
+          }
+          rethrow;
+        }
+        if (syncReport.phase == SyncPhase.partial &&
+            _isSessionStateCurrent(
+                epoch: generation, syncOperation: operation)) {
+          assignmentStoreLogWarning?.call('sync', 'sync_partial',
+              'Assignment sync finished with warnings', null);
+        }
         if (trigger == BackgroundSyncTrigger.daytime) {
           await _maybeRunHistoricalSweepAfterDaytimeSync(
             session: _captureSession(syncOperation: operation),
           );
         }
-      });
+      }, automaticSync: trigger != BackgroundSyncTrigger.manual);
       if (_syncSkipReasonOperation == operation &&
           _syncSkipReasonGeneration == generation) {
         return _syncSkipReason;
@@ -693,7 +720,9 @@ extension _AssignmentStoreSync on AssignmentStore {
             accountHash: accountHash,
             requestId: leaseRequest,
           );
-        } catch (error) {
+        } catch (error, stack) {
+          assignmentStoreLogWarning?.call('sync', 'lease_release',
+              'Sync lease release was not confirmed', stack);
           // Keep the sync result intact; an unconfirmed release is visible and
           // the native engine-destroy path remains the safety net.
           if (_isSessionStateCurrent(
@@ -954,6 +983,15 @@ extension _AssignmentStoreSync on AssignmentStore {
       );
     }
     if (trigger == BackgroundSyncTrigger.daytime &&
+        (_serverBackoffUntil?.isAfter(now) ?? false)) {
+      return BackgroundCheckResult(
+        success: false,
+        skipped: true,
+        nextTargetAt: _nextBackgroundTarget(now),
+        message: '后台检查暂缓，仍可手动刷新',
+      );
+    }
+    if (trigger == BackgroundSyncTrigger.daytime &&
         !_backgroundCheckSettings.enabled) {
       return const BackgroundCheckResult(
         success: false,
@@ -996,7 +1034,8 @@ extension _AssignmentStoreSync on AssignmentStore {
         message: '合并到已有检查节奏',
       );
     }
-    final syncSkipReason = await _syncForTrigger(trigger);
+    final syncSkipReason =
+        await _syncForTrigger(trigger, scope: AssignmentSyncScope.current);
     if (syncSkipReason == BackgroundCheckResult.outsideWindowSkipReason) {
       return BackgroundCheckResult(
         success: false,
@@ -1068,6 +1107,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     final priorRecords = [..._assignments, ..._hiddenAssignments];
     var swept = const <Assignment>[];
     var abortedMidBatch = false;
+    SyncIssue? sweepReadIssue;
     try {
       chaoxingClient.nextSyncCourseSelector = _buildSyncCourseSelector(
         AssignmentSyncScope.historicalSweep,
@@ -1086,6 +1126,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       if (error.issue.kind == SyncIssueKind.cancelled) {
         throw const SyncCancelledException();
       }
+      sweepReadIssue = error.issue;
       abortedMidBatch = true;
     } on ChaoxingAuthenticationException {
       abortedMidBatch = true;
@@ -1098,9 +1139,16 @@ extension _AssignmentStoreSync on AssignmentStore {
     }
 
     if (!_isSessionCurrent(session) || _disposed || _syncCancelled) return;
-    if (chaoxingClient.issues.isNotEmpty) {
+    final sweepIssues = [
+      ...chaoxingClient.issues,
+      if (sweepReadIssue != null &&
+          !chaoxingClient.issues.contains(sweepReadIssue))
+        sweepReadIssue,
+    ];
+    if (sweepIssues.isNotEmpty) {
       try {
-        await _updateServerBackoff(chaoxingClient.issues, session: session);
+        await _updateServerBackoff(sweepIssues,
+            session: session, automatic: true);
       } catch (_) {/* Keep sweep non-blocking for daytime sync state. */}
     }
 
@@ -1156,6 +1204,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     BackgroundSyncTrigger trigger, {
     required int operation,
     bool skipTaskEngineProbe = false,
+    bool preferIncrementalDetails = false,
     AssignmentSyncScope? scope,
     Set<String>? targetedCourseKeys,
   }) async {
@@ -1249,7 +1298,15 @@ extension _AssignmentStoreSync on AssignmentStore {
       _needsProfileRecovery = false;
     }
     final previous = [..._assignments, ..._hiddenAssignments];
-    chaoxingClient.previousAssignments = {for (final a in previous) a.id: a};
+    final incremental = requestedScope == AssignmentSyncScope.current &&
+        previous.isNotEmpty &&
+        (automatic || preferIncrementalDetails);
+    final watermarks = incremental && syncAccount != null
+        ? await repository.loadSyncWatermarks(syncAccount)
+        : const SyncWatermarkState.empty();
+    _ensureSyncActive(operation);
+    if (!_isSessionCurrent(syncSession)) return;
+
     chaoxingClient.trackedActivityIds = _assignments
         .followedBy(_hiddenAssignments)
         .where((a) => a.id.startsWith('cx:activity:'))
@@ -1278,31 +1335,47 @@ extension _AssignmentStoreSync on AssignmentStore {
       _markHomePreviewSaving(generation);
     }
 
+    Future<List<Assignment>> fetch() async {
+      chaoxingClient.previousAssignments = {
+        for (final row in previous) row.id: row
+      };
+      chaoxingClient.nextSyncCourseSelector = _buildSyncCourseSelector(
+        requestedScope,
+        targetedKeys,
+      );
+      try {
+        return await chaoxingClient.fetchAssignmentsWithOptions(
+          collectCourseNotices: manualSync && !incremental,
+          enableTaskEngineProbe:
+              manualSync && !skipTaskEngineProbe && !incremental,
+          preferIncrementalDetails: incremental,
+          watermarks: watermarks,
+        );
+      } finally {
+        if (_isSessionCurrent(syncSession)) {
+          syncReport = syncReport.copyWith(
+            courseListShape: chaoxingClient.courseListShape,
+            clearCourseListShape: chaoxingClient.courseListShape == null,
+            reusedWorkDetails: chaoxingClient.reusedWorkDetails,
+            reusedWorkLists: chaoxingClient.reusedWorkLists,
+          );
+        }
+      }
+    }
+
     try {
-      chaoxingClient.nextSyncCourseSelector = _buildSyncCourseSelector(
-        requestedScope,
-        targetedKeys,
-      );
-      incoming = await chaoxingClient.fetchAssignmentsWithOptions(
-        collectCourseNotices: manualSync,
-        enableTaskEngineProbe: manualSync && !skipTaskEngineProbe,
-      );
-    } on ChaoxingAuthenticationException {
-      chaoxingClient.onProgress = null;
-      _clearHomePreview(notify: true);
-      await _refreshChaoxingSession(syncOperation: operation);
-      _ensureSyncActive(operation);
-      if (!_isSessionCurrent(syncSession)) return;
-      _needsProfileRecovery = false;
-      attachProgress();
-      chaoxingClient.nextSyncCourseSelector = _buildSyncCourseSelector(
-        requestedScope,
-        targetedKeys,
-      );
-      incoming = await chaoxingClient.fetchAssignmentsWithOptions(
-        collectCourseNotices: manualSync,
-        enableTaskEngineProbe: manualSync && !skipTaskEngineProbe,
-      );
+      try {
+        incoming = await fetch();
+      } on ChaoxingAuthenticationException {
+        chaoxingClient.onProgress = null;
+        _clearHomePreview(notify: true);
+        await _refreshChaoxingSession(syncOperation: operation);
+        _ensureSyncActive(operation);
+        if (!_isSessionCurrent(syncSession)) return;
+        _needsProfileRecovery = false;
+        attachProgress();
+        incoming = await fetch();
+      }
     } on SyncReadException catch (error) {
       if (error.issue.kind == SyncIssueKind.cancelled) {
         throw const SyncCancelledException();
@@ -1367,6 +1440,10 @@ extension _AssignmentStoreSync on AssignmentStore {
     final skippedCount = usedSelector ? chaoxingClient.skippedCourses : 0;
     final clientSucceededCourses = chaoxingClient.succeededCourses;
     final clientFailedCourses = chaoxingClient.failedCourses;
+    final watermarkUpdates = chaoxingClient.syncWatermarkUpdates;
+    final courseListShape = syncReport.courseListShape;
+    final reusedWorkDetails = syncReport.reusedWorkDetails;
+    final reusedWorkLists = syncReport.reusedWorkLists;
     final capturedIssues = List<SyncIssue>.of(chaoxingClient.issues);
     var capturedSourceResults =
         List<SyncSourceResult>.of(chaoxingClient.sourceResults);
@@ -1428,6 +1505,26 @@ extension _AssignmentStoreSync on AssignmentStore {
     }
     final timestampMirrorFailed = !attemptMirrorSaved || !dataMirrorSaved;
     final reportIssues = List<SyncIssue>.of(capturedIssues);
+    var watermarkSaveFailed = false;
+    if (syncAccount != null &&
+        watermarkUpdates.courses.isNotEmpty &&
+        repository.identityConflictCount == 0) {
+      try {
+        await repository.saveSyncWatermarks(
+          watermarkUpdates,
+          syncAccount,
+          canCommit: _scopedWriteGateFor(syncSession),
+        );
+      } on StaleSessionWriteException {
+        _ensureSyncActive(operation);
+        return;
+      } catch (_) {
+        watermarkSaveFailed = true;
+        reportIssues.add(const SyncIssue(
+            SyncIssueKind.storage, '作业已保存，但增量同步缓存未能更新',
+            stage: 'persistence'));
+      }
+    }
     var courseNoticeReadFailed = false;
     var courseNoticeSaveFailed = false;
     final courseNoticeResults = capturedSourceResults
@@ -1493,6 +1590,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     syncReport = SyncReport(
         phase: warning == null &&
                 !timestampMirrorFailed &&
+                !watermarkSaveFailed &&
                 !courseNoticeReadFailed &&
                 !courseNoticeSaveFailed
             ? SyncPhase.success
@@ -1504,19 +1602,24 @@ extension _AssignmentStoreSync on AssignmentStore {
         syncScope: effectiveScope,
         plannedCourses: plannedCount,
         skippedCourses: skippedCount,
+        courseListShape: courseListShape,
+        reusedWorkDetails: reusedWorkDetails,
+        reusedWorkLists: reusedWorkLists,
         succeededCourses: clientSucceededCourses,
         failedCourses: clientFailedCourses,
         sourceResults: capturedSourceResults,
         issues: reportIssues);
     try {
-      await _updateServerBackoff(reportIssues, session: syncSession);
+      await _updateServerBackoff(reportIssues,
+          session: syncSession, automatic: automatic);
     } on StaleSessionWriteException {
       return;
     }
     final timestampWarning =
         timestampMirrorFailed ? '作业数据已保存，但同步时间记录未能完整保存；请重新同步核对' : null;
     final courseNoticeWarning = courseNoticeReadFailed ? '部分课程通知未更新' : null;
-    _error = [warning, timestampWarning, courseNoticeWarning]
+    final watermarkWarning = watermarkSaveFailed ? '增量同步缓存未能更新' : null;
+    _error = [warning, timestampWarning, courseNoticeWarning, watermarkWarning]
         .whereType<String>()
         .where((value) => value.isNotEmpty)
         .join('；');
@@ -1539,6 +1642,9 @@ extension _AssignmentStoreSync on AssignmentStore {
           syncScope: effectiveScope,
           plannedCourses: plannedCount,
           skippedCourses: skippedCount,
+          courseListShape: courseListShape,
+          reusedWorkDetails: reusedWorkDetails,
+          reusedWorkLists: reusedWorkLists,
           succeededCourses: clientSucceededCourses,
           failedCourses: clientFailedCourses,
           sourceResults: capturedSourceResults,
@@ -1655,27 +1761,34 @@ extension _AssignmentStoreSync on AssignmentStore {
   Future<void> _updateServerBackoff(
     Iterable<SyncIssue> issues, {
     _SessionSnapshot? session,
+    required bool automatic,
   }) async {
     final snap = session ?? _captureSession();
     final update = AssignmentSyncCoordinator.serverBackoffUpdate(
       issues: issues,
       phase: syncReport.phase,
-      clock: DateTime.now,
+      clock: _clock,
+      automatic: automatic,
     );
     if (update == null) return;
-    final until = update.until;
+    var until = update.until;
+    final existing = _serverBackoffUntil;
+    if (until != null && existing != null && existing.isAfter(until)) {
+      until = existing;
+    }
+    final nextBackoff = until;
     await _runScopedWrite(snap, (prefs) async {
-      if (until == null) {
+      if (nextBackoff == null) {
         await prefs.remove(AssignmentStore._serverBackoffKey);
       } else {
         await prefs.setString(
           AssignmentStore._serverBackoffKey,
-          until.toUtc().toIso8601String(),
+          nextBackoff.toUtc().toIso8601String(),
         );
       }
     });
     if (_isSessionCurrent(snap)) {
-      _serverBackoffUntil = until;
+      _serverBackoffUntil = nextBackoff;
     }
   }
 

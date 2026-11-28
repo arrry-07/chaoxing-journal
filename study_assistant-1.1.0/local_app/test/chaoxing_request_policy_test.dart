@@ -82,6 +82,17 @@ void main() {
         );
     expect(evaluate('redirect', status: 302, location: '/login').authExpired,
         isTrue);
+    for (final key in ['result', 'status']) {
+      expect(evaluate({key: 0, 'msg': '登录已失效'}).authExpired, isTrue);
+      expect(evaluate({key: 0, 'msg': '普通错误'}).authExpired, isFalse);
+    }
+    final redirected = evaluate('redirect',
+        status: 302,
+        location: 'https://example.invalid/synthetic',
+        kind: '课程列表',
+        path: '/mycourse/backclazzdata');
+    expect(redirected.issue?.httpStatus, 302);
+    expect(redirected.issue?.message, contains('重定向'));
     expect(evaluate({'status': false, 'msg': '登录已失效'}).authExpired, isTrue);
     expect(evaluate('{"status":false,"code":9010}', status: 202).issue?.kind,
         SyncIssueKind.verificationRequired);
@@ -94,6 +105,23 @@ void main() {
                 kind: '课程考试补充', path: '/exam/test')
             .issue,
         isNull);
+  });
+
+  test('verification preserves the server Retry-After without a request retry',
+      () {
+    final decision = ChaoxingRequestPolicy.evaluateResponse(
+      status: 200,
+      uri: Uri.https('mooc1.chaoxing.com', '/mycourse/backclazzdata'),
+      kind: '课程列表',
+      data: '{"status":false,"code":9010}',
+      location: '',
+      retryAfterRaw: '18000',
+      now: now,
+    );
+    final issue = decision.issue!;
+    expect(issue.kind, SyncIssueKind.verificationRequired);
+    expect(issue.retryAfterSeconds, 18000);
+    expect(ChaoxingRequestPolicy.isTransientIssue(issue), isFalse);
   });
 
   test('verification keeps trusted root, host, then path cookie rows', () {

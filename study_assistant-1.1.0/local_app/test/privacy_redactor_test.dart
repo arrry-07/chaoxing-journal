@@ -1,0 +1,49 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:study_assistant_mobile/src/services/privacy_redactor.dart';
+
+void main() {
+  test('keeps URL host and path and masks credentials and personal details',
+      () {
+    final result = PrivacyRedactor.redactText(
+      'GET https://user:secret@example.invalid/help?key=secret#private\n'
+      'Cookie: sid=secret; other=secret\n'
+      'Authorization: Basic secret\n'
+      'password="two words" UID=secret 学号：202612345678\n'
+      'Bearer synthetic.token_123 13812345678 student@example.invalid\u200b',
+      maxChars: 400,
+    );
+    expect(result, contains('example.invalid/help'));
+    expect(result, contains('138****5678'));
+    expect(result, contains('s***@***'));
+    for (final value in [
+      'secret',
+      'private',
+      'two words',
+      'synthetic.token',
+      '202612345678',
+      'student@',
+      '\u200b'
+    ]) {
+      expect(result, isNot(contains(value)), reason: value);
+    }
+    expect(PrivacyRedactor.hasSensitiveText(result), isFalse);
+  });
+
+  test('strips scheme-less signed links and truncates without broken emoji',
+      () {
+    expect(PrivacyRedactor.redactText('mooc.chaoxing.com/a?enc=synthetic'),
+        'mooc.chaoxing.com/a');
+    expect(PrivacyRedactor.redactText('${'字' * 239}🙂'), '字' * 239);
+  });
+
+  test('masks escaped credentials and folded authentication headers', () {
+    final result = PrivacyRedactor.redactText(
+      'Authorization:\n  Basic opaque-authorization\n'
+      'Set-Cookie: sid=opaque-cookie\n  refresh=opaque-refresh\n'
+      'password="opaque \\"quoted\\" remainder" FID=opaque-fid',
+    );
+    expect(result, isNot(contains('opaque')));
+    expect(result, isNot(contains('remainder')));
+    expect(PrivacyRedactor.hasSensitiveText(result), isFalse);
+  });
+}

@@ -54,6 +54,50 @@ FeedbackSubmissionService _service(_Adapter adapter,
 }
 
 void main() {
+  test(
+      'only a missing diagnostics column retries the same submission without it',
+      () async {
+    final draft = FeedbackDraft.create(FeedbackContent(
+      category: FeedbackCategory.bug,
+      problem: '合成问题',
+      platform: 'android',
+      osVersion: 'Android 15',
+      diagnostics: '同步部分成功',
+    ));
+    for (final (status, code, column, retry) in [
+      (400, 'PGRST204', 'diagnostics', true),
+      (400, '42703', 'diagnostics', true),
+      (400, '42703', 'contact', false),
+      (400, 'PGRST100', 'diagnostics', false),
+      (409, 'PGRST204', 'diagnostics', false),
+    ]) {
+      final attempts = <Map<String, dynamic>>[];
+      late final _Adapter adapter;
+      adapter = _Adapter((options) async {
+        attempts.add(
+            jsonDecode(utf8.decode(adapter.body!)) as Map<String, dynamic>);
+        expect(
+            options.headers['x-feedback-submission-key'], draft.submissionKey);
+        if (attempts.length == 2) return ResponseBody.fromString('', 201);
+        return ResponseBody.fromString(
+          jsonEncode(
+              {'code': code, 'message': "Could not find the '$column' column"}),
+          status,
+        );
+      });
+      expect(
+          await _service(adapter).submit(draft),
+          retry
+              ? FeedbackSubmissionResult.received
+              : FeedbackSubmissionResult.rejected);
+      expect(attempts.first, draft.toSupabaseJson());
+      expect(attempts, hasLength(retry ? 2 : 1));
+      if (retry) {
+        expect(attempts.last, draft.toSupabaseJson()..remove('diagnostics'));
+      }
+    }
+  });
+
   test('posts exactly the safe JSON and only feedback-specific headers',
       () async {
     final adapter = _Adapter((_) async => ResponseBody.fromString('', 201));

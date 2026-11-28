@@ -359,4 +359,54 @@ void main() {
       );
     });
   });
+
+  group('isDailyPlanEffectivelyDone', () {
+    test('returns true when plan done or backing assignment completed', () {
+      const donePlan = DailyPlanItem('a1', '2026-11-29', 30, done: true);
+      const pendingPlan = DailyPlanItem('a2', '2026-11-29', 30, done: false);
+      final submitted = _sampleWork('a2', status: 'submitted');
+      final pending = _sampleWork('a2', status: 'pending');
+
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          donePlan,
+          assignment: null,
+          isEffectivelyCompleted: (_) => false,
+        ),
+        isTrue,
+      );
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          pendingPlan,
+          assignment: null,
+          isEffectivelyCompleted: (_) => true,
+        ),
+        isFalse,
+      );
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          pendingPlan,
+          assignment: submitted,
+          isEffectivelyCompleted: (a) => a.isCompleted,
+        ),
+        isTrue,
+      );
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          pendingPlan,
+          assignment: pending,
+          isEffectivelyCompleted: (a) => a.id == 'a2',
+        ),
+        isTrue,
+      );
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          pendingPlan,
+          assignment: pending,
+          isEffectivelyCompleted: (_) => false,
+        ),
+        isFalse,
+      );
+    });
+  });
 }

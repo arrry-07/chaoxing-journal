@@ -15,6 +15,15 @@ import 'coursework_deadline.dart';
 class AssignmentPersonalStateCoordinator {
   const AssignmentPersonalStateCoordinator._();
 
+  /// Returns `true` when [plan] is marked done on the plan item itself or its
+  /// backing [assignment] is already completed (on Chaoxing or locally).
+  static bool isDailyPlanEffectivelyDone(
+    DailyPlanItem plan, {
+    Assignment? assignment,
+    required bool Function(Assignment assignment) isEffectivelyCompleted,
+  }) =>
+      plan.done || (assignment != null && isEffectivelyCompleted(assignment));
+
   /// Returns `true` when two daily plan lists differ in length or fields.
   static bool dailyPlansChanged(
     List<DailyPlanItem> a,

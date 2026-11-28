@@ -16,6 +16,7 @@ import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
 import '../models/pinned_assignments.dart';
 import '../models/study_notebook.dart';
+import '../models/sync_watermark_state.dart';
 import '../models/sync_scope.dart';
 import '../models/home_filters.dart';
 import '../services/reminder_rule_store.dart';
@@ -180,6 +181,7 @@ class LocalAssignmentRepository {
   static const _courseTermPreferencesKey = 'course_term_preferences_v1';
   static const _courseTermRecoveryWarning =
       '部分课程学期与归档设置无法读取，原始数据已保留备份；本次以自动推断临时显示，请勿覆盖原数据。';
+  static const _syncWatermarkKey = 'sync_watermarks_v1';
   static const _historicalSweepStateKey = 'historical_sweep_state_v1';
   static const _historicalSweepRecoveryWarning = '往期课程轮询游标无法读取，已从起始位置重新计算。';
   static const _acknowledgedDeadlineChangesKey =
@@ -247,6 +249,7 @@ class LocalAssignmentRepository {
     _courseTermPreferencesKey,
     '${_courseTermPreferencesKey}_recovery_backup',
     '${_courseTermPreferencesKey}_recovery_backups',
+    _syncWatermarkKey,
     _historicalSweepStateKey,
     '${_historicalSweepStateKey}_recovery_backup',
     '${_historicalSweepStateKey}_recovery_backups',
@@ -442,6 +445,35 @@ class LocalAssignmentRepository {
         _checkOwner(prefs, account);
         await writeCourseTermPreferencesInPrefs(prefs, value);
       });
+
+  SyncWatermarkState _readSyncWatermarks(SharedPreferences prefs) {
+    final raw = prefs.get(_syncWatermarkKey);
+    if (raw is! String) return const SyncWatermarkState.empty();
+    try {
+      return SyncWatermarkState.decode(raw);
+    } on FormatException {
+      // Derived cache only. Rebuild it from the next valid server list.
+      return const SyncWatermarkState.empty();
+    }
+  }
+
+  Future<SyncWatermarkState> loadSyncWatermarks(String account) =>
+      runScopedWrite((prefs) async => _readSyncWatermarks(prefs),
+          account: account);
+
+  Future<void> saveSyncWatermarks(
+    SyncWatermarkState updates,
+    String account, {
+    Future<bool> Function()? canCommit,
+  }) =>
+      runScopedWrite((prefs) async {
+        final raw = SyncWatermarkState({
+          ..._readSyncWatermarks(prefs).courses,
+          ...updates.courses,
+        }).encode();
+        SyncWatermarkState.decode(raw);
+        await _writeVerified(prefs, _syncWatermarkKey, raw, '增量同步缓存保存失败');
+      }, account: account, canCommit: canCommit);
 
   Future<HistoricalSweepState> loadHistoricalSweepState(String account) =>
       _serialized(() async {
@@ -1094,11 +1126,18 @@ class LocalAssignmentRepository {
             : jsonDecode(archived) as Map<String, dynamic>;
         if (after['owner'] != target) throw StateError('账号本机记录归属不一致');
         final checkpoint = jsonEncode(before);
+        final archivedValues =
+            Map<String, dynamic>.of(before['values'] as Map<String, dynamic>)
+              ..remove(_syncWatermarkKey);
         await _require(prefs.setString(
-            '$_archivePrefix${before['owner'] ?? 'unclaimed'}', checkpoint));
+            '$_archivePrefix${before['owner'] ?? 'unclaimed'}',
+            jsonEncode({'owner': before['owner'], 'values': archivedValues})));
         await _require(prefs.setString(_switchKey, checkpoint));
         try {
           await _restoreScope(prefs, after);
+          if (prefs.containsKey(_syncWatermarkKey)) {
+            await _require(prefs.remove(_syncWatermarkKey));
+          }
           await _require(prefs.remove(_switchKey));
           _lastVerifiedRawByKey.clear();
         } catch (_) {

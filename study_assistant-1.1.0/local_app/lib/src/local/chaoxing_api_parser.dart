@@ -146,20 +146,34 @@ class ChaoxingApiParser {
     return null;
   }
 
+  static List<dynamic>? _courseListRows(Map<String, dynamic>? roots) =>
+      _asList(roots?['channelList']) ??
+      _asList(roots?['data']) ??
+      _asList(roots?['courses']);
+
+  static int? rawCourseListLength(Object? payload) => payload is List
+      ? payload.length
+      : _courseListRows(_asMap(payload))?.length;
+
   static ({
     List<ChaoxingCourseRef> refs,
     int rejected,
     int duplicates,
+    int? rawListLength,
+    Map<String, int> rejectReasons,
   }) parseCourseRefsDetailed(dynamic payload) {
     final roots = _asMap(payload);
     if (roots == null) {
-      return (refs: const <ChaoxingCourseRef>[], rejected: 0, duplicates: 0);
+      return (
+        refs: const <ChaoxingCourseRef>[],
+        rejected: 0,
+        duplicates: 0,
+        rawListLength: null,
+        rejectReasons: const <String, int>{},
+      );
     }
 
-    final channels = _asList(roots['channelList']) ??
-        _asList(roots['data']) ??
-        _asList(roots['courses']) ??
-        const [];
+    final channels = _courseListRows(roots);
     Iterable<({dynamic item, String? folderName})> flattenChannels(
       List<dynamic> items, {
       String? parentFolder,
@@ -212,12 +226,15 @@ class ChaoxingApiParser {
     final endAtsByKey = <String, Set<int>>{};
     final teacherSignaturesByKey = <String, Set<String>>{};
     final teacherConflictKeys = <String>{};
-    var rejected = 0;
+    final rejectReasons = <String, int>{};
+    void reject(String reason) =>
+        rejectReasons.update(reason, (count) => count + 1, ifAbsent: () => 1);
+    const primaryClazzKeys = {'clazzid', 'classid'};
     var duplicates = 0;
-    for (final entry in flattenChannels(channels)) {
+    for (final entry in flattenChannels(channels ?? const [])) {
       final channel = _asMap(entry.item);
       if (channel == null) {
-        rejected++;
+        reject('invalidRow');
         continue;
       }
       final content = _asMap(channel['content']) ?? channel;
@@ -227,23 +244,35 @@ class ChaoxingApiParser {
           _firstMapFrom(content['clazz']) ?? _asMap(content['clazz']);
       final courseAlias = ChaoxingParamHelper.singleMapValue(
           content, ChaoxingParamHelper.courseIdKeys);
-      final clazzAlias = ChaoxingParamHelper.singleMapValue(
-          content, ChaoxingParamHelper.clazzIdKeys);
+      final primaryClazzAlias =
+          ChaoxingParamHelper.singleMapValue(content, primaryClazzKeys);
+      final clazzAlias = primaryClazzAlias ??
+          ChaoxingParamHelper.singleMapValue(content, const {'jclassid'});
       if ((courseAlias == null &&
               ChaoxingParamHelper.hasAnyKey(
                   content, ChaoxingParamHelper.courseIdKeys)) ||
-          (clazzAlias == null &&
-              ChaoxingParamHelper.hasAnyKey(
-                  content, ChaoxingParamHelper.clazzIdKeys))) {
-        rejected++;
+          (primaryClazzAlias == null &&
+              ChaoxingParamHelper.hasAnyKey(content, primaryClazzKeys))) {
+        reject('idAliasConflict');
         continue;
       }
 
       final courseId = _stringValue(courseData?['id'] ??
           courseAlias ??
           (courseData == null ? content['id'] : null));
+      final rawContentId = content['id'];
+      final contentId = rawContentId is String || rawContentId is num
+          ? _stringValue(rawContentId)
+          : null;
       final clazzId =
-          _stringValue(clazzData?['id'] ?? channel['key'] ?? clazzAlias);
+          _stringValue(clazzData?['id'] ?? channel['key'] ?? clazzAlias) ??
+              (courseData != null &&
+                      clazzData == null &&
+                      channel['key'] == null &&
+                      clazzAlias == null &&
+                      contentId != courseId
+                  ? contentId
+                  : null);
       final courseName = _stringValue(
         courseData?['name'] ??
             courseData?['courseName'] ??
@@ -251,11 +280,16 @@ class ChaoxingApiParser {
             content['courseName'] ??
             channel['name'],
       );
-      if (courseId == null ||
-          clazzId == null ||
-          courseName == null ||
-          courseName.isEmpty) {
-        rejected++;
+      if (courseId == null) {
+        reject('missingCourseId');
+        continue;
+      }
+      if (clazzId == null) {
+        reject('missingClazzId');
+        continue;
+      }
+      if (courseName == null) {
+        reject('missingCourseName');
         continue;
       }
 
@@ -376,7 +410,13 @@ class ChaoxingApiParser {
         ),
       );
     }
-    return (refs: courses, rejected: rejected, duplicates: duplicates);
+    return (
+      refs: courses,
+      rejected: rejectReasons.values.fold(0, (sum, count) => sum + count),
+      duplicates: duplicates,
+      rawListLength: channels?.length,
+      rejectReasons: Map.unmodifiable(rejectReasons),
+    );
   }
 
   static List<Assignment> parseActivityAssignments(

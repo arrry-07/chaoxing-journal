@@ -1,6 +1,81 @@
 part of 'chaoxing_local_client.dart';
 
 extension _CourseworkClient on ChaoxingLocalClient {
+  Future<({List<ChaoxingCourseRef> refs, int rejected})?> _readCourseDirectory(
+      int generation) async {
+    Response<dynamic>? observed;
+    Object? payload;
+    int? rawListLength;
+    var parsedCount = 0;
+    var rejectedCount = 0;
+    Map<String, int> rejectReasons = const {};
+    int? httpStatus;
+
+    CourseListShape shape() => CourseListShape.fromJson({
+          'httpStatus': httpStatus,
+          'contentType': observed?.headers['content-type']?.firstOrNull,
+          'isRedirect': httpStatus != null &&
+              httpStatus >= 300 &&
+              httpStatus < 400 &&
+              httpStatus != 304,
+          'payloadType': switch (payload) {
+            Map() => 'map',
+            List() => 'list',
+            String text => text.trimLeft().startsWith('<') ? 'html' : 'text',
+            num() => 'number',
+            bool() => 'boolean',
+            null => 'null',
+            _ => 'unknown',
+          },
+          'topLevelKeys': payload is Map ? (payload as Map).keys : const [],
+          'rawListLength':
+              rawListLength ?? ChaoxingApiParser.rawCourseListLength(payload),
+          'parsedCount': parsedCount,
+          'rejectedCount': rejectedCount,
+          'rejectReasons': rejectReasons,
+        });
+
+    _courseListShape = null;
+    try {
+      final mcode =
+          _readCookie('UID') ?? _readCookie('uid') ?? _readCookie('_uid');
+      final response = await _safeGet<dynamic>(
+        'https://mooc1-api.chaoxing.com/mycourse/backclazzdata',
+        queryParameters: {'view': 'json', if (mcode != null) 'mcode': mcode},
+        onResponse: (response) => observed = response,
+      );
+      if (generation != _sessionGeneration) return null;
+      httpStatus = response?.statusCode;
+      final parsed = _measureParse('课程列表', () {
+        payload = ChaoxingRequestPolicy.decodeJsonPayload(response?.data);
+        return ChaoxingApiParser.parseCourseRefsDetailed(payload);
+      });
+      rawListLength = parsed.rawListLength;
+      parsedCount = parsed.refs.length;
+      rejectedCount = parsed.rejected;
+      rejectReasons = parsed.rejectReasons;
+      if (parsed.rawListLength == null ||
+          (parsed.rawListLength! > 0 && parsedCount == 0) ||
+          (payload is Map &&
+              ChaoxingRequestPolicy.isNegativeResult(payload as Map))) {
+        _noteParseFailure('课程列表');
+        throw SyncReadException(SyncIssue(
+            SyncIssueKind.schemaChanged, '课程列表结构无法识别，请查看详情并重试',
+            httpStatus: httpStatus));
+      }
+      if (rejectedCount > 0) _courseListShape = shape();
+      return (refs: parsed.refs, rejected: rejectedCount);
+    } catch (error) {
+      if (generation == _sessionGeneration) {
+        httpStatus = observed?.statusCode ??
+            (error is SyncReadException ? error.issue.httpStatus : null);
+        payload ??= ChaoxingRequestPolicy.decodeJsonPayload(observed?.data);
+        _courseListShape = shape();
+      }
+      rethrow;
+    }
+  }
+
   Future<List<Assignment>> _fetchAssignmentsForCourse(
       {required String courseId, required String clazzId}) async {
     _startRequestToken();
@@ -18,16 +93,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
     _detailUnconfirmedCourseKeys.clear();
     try {
       final courseListWatch = Stopwatch()..start();
-      final mcode =
-          _readCookie('UID') ?? _readCookie('uid') ?? _readCookie('_uid');
-      final response = await _safeGet<dynamic>(
-          'https://mooc1-api.chaoxing.com/mycourse/backclazzdata',
-          queryParameters: {'view': 'json', if (mcode != null) 'mcode': mcode});
+      final directory = await _readCourseDirectory(generation);
       if (generation != _sessionGeneration) return const [];
-      final refs = _measureParse(
-          '课程列表',
-          () => ChaoxingApiParser.parseCourseRefs(
-              ChaoxingRequestPolicy.decodeJsonPayload(response?.data)));
+      final refs = directory!.refs;
       _recordPhase('courseList', courseListWatch);
       final course = refs
           .where((c) => c.courseId == courseId && c.clazzId == clazzId)
@@ -109,19 +177,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
     detailUnconfirmedCount = 0;
     _detailUnconfirmedCourseKeys.clear();
     try {
-      final mcode =
-          _readCookie('UID') ?? _readCookie('uid') ?? _readCookie('_uid');
-      final response = await _safeGet<dynamic>(
-        'https://mooc1-api.chaoxing.com/mycourse/backclazzdata',
-        queryParameters: {'view': 'json', if (mcode != null) 'mcode': mcode},
-      );
+      final directory = await _readCourseDirectory(generation);
       if (generation != _sessionGeneration) return null;
-      final refs = _measureParse(
-        '课程列表',
-        () => ChaoxingApiParser.parseCourseRefs(
-          ChaoxingRequestPolicy.decodeJsonPayload(response?.data),
-        ),
-      );
+      final refs = directory!.refs;
       final course = refs
           .where(
             (c) => c.courseId == target.courseId && c.clazzId == target.clazzId,
@@ -197,7 +255,11 @@ extension _CourseworkClient on ChaoxingLocalClient {
   Future<List<Assignment>> _fetchAssignmentsWithOptions({
     bool collectCourseNotices = false,
     bool enableTaskEngineProbe = false,
+    required bool preferIncrementalDetails,
+    required SyncWatermarkState watermarks,
   }) async {
+    _nextWatermarks = watermarks;
+    _preferIncrementalDetailsInNextSync = preferIncrementalDetails;
     _collectCourseNoticesInNextSync = collectCourseNotices;
     _enableTaskEngineProbeInNextSync = enableTaskEngineProbe;
     try {
@@ -205,6 +267,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
       // ignore: unnecessary_this
       return await this.fetchAssignments();
     } finally {
+      _nextWatermarks = null;
+      _preferIncrementalDetailsInNextSync = false;
       _collectCourseNoticesInNextSync = false;
       _enableTaskEngineProbeInNextSync = false;
       nextSyncCourseSelector = null;
@@ -215,6 +279,11 @@ extension _CourseworkClient on ChaoxingLocalClient {
     final collectNotices = _collectCourseNoticesInNextSync;
     final enableProbe = _enableTaskEngineProbeInNextSync;
     final courseSelector = nextSyncCourseSelector;
+    final watermarks = _nextWatermarks;
+    final preferIncremental = _preferIncrementalDetailsInNextSync;
+    final syncAt = _clock().toUtc();
+    _nextWatermarks = null;
+    _preferIncrementalDetailsInNextSync = false;
     _collectCourseNoticesInNextSync = false;
     _enableTaskEngineProbeInNextSync = false;
     nextSyncCourseSelector = null;
@@ -248,40 +317,11 @@ extension _CourseworkClient on ChaoxingLocalClient {
     _detailUnconfirmedCourseKeys.clear();
     try {
       final courseListWatch = Stopwatch()..start();
-      final mcode =
-          _readCookie('UID') ?? _readCookie('uid') ?? _readCookie('_uid');
-      final response = await _safeGet<dynamic>(
-        'https://mooc1-api.chaoxing.com/mycourse/backclazzdata',
-        queryParameters: {'view': 'json', if (mcode != null) 'mcode': mcode},
-      );
+      final directory = await _readCourseDirectory(generation);
       if (generation != _sessionGeneration) return const [];
-      final parsedCourses = _measureParse('课程列表', () {
-        final payload = ChaoxingRequestPolicy.decodeJsonPayload(response?.data);
-        final raw = payload is Map
-            ? payload['channelList'] ?? payload['courses'] ?? payload['data']
-            : null;
-        final parsed = ChaoxingApiParser.parseCourseRefsDetailed(payload);
-        return (
-          payload: payload,
-          raw: raw,
-          refs: parsed.refs,
-          rejected: parsed.rejected,
-          duplicates: parsed.duplicates,
-        );
-      });
       _recordPhase('courseList', courseListWatch);
-      final payload = parsedCourses.payload;
-      final raw = parsedCourses.raw;
-      final invalidCourseCount = parsedCourses.rejected;
-      courses = parsedCourses.refs;
-      if (raw is! List ||
-          (raw.isNotEmpty && courses.isEmpty) ||
-          (payload is Map &&
-              (payload['result'] == false || payload['status'] == false))) {
-        _noteParseFailure('课程列表');
-        throw const SyncReadException(
-            SyncIssue(SyncIssueKind.schemaChanged, '课程列表结构无法识别，请查看详情并重试'));
-      }
+      final invalidCourseCount = directory!.rejected;
+      courses = directory.refs;
       final selection = courseSelector != null
           ? courseSelector(courses)
           : SyncScopeSelection.all(courses);
@@ -301,7 +341,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
       progress?.setStage(AssignmentSyncStage.workLists);
       if (invalidCourseCount > 0) {
         failedCourses = invalidCourseCount;
-        issues.add(const SyncIssue(SyncIssueKind.schemaChanged, '部分课程结构无法识别'));
+        issues.add(SyncIssue(SyncIssueKind.schemaChanged, '部分课程结构无法识别',
+            httpStatus: _courseListShape?.httpStatus));
         problems.add('部分课程无法识别');
       }
       final assignments = <Assignment>[];
@@ -327,9 +368,24 @@ extension _CourseworkClient on ChaoxingLocalClient {
         final watch = Stopwatch()..start();
         SyncIssue? failure;
         try {
+          final courseKey = SyncScopeSelection.courseKeyOf(course);
+          final trackWorkDetails =
+              selection.scope != AssignmentSyncScope.historicalSweep;
+          final workSync = watermarks == null || !trackWorkDetails
+              ? null
+              : _CourseWorkSync(syncAt, previousAssignments,
+                  prior:
+                      preferIncremental ? watermarks.courses[courseKey] : null);
           work = await _fetchCourseWork(course,
-              generation: generation, progress: progress);
+              generation: generation, progress: progress, sync: workSync);
           if (generation != _sessionGeneration) return const [];
+          if (work != null && workSync != null && !_stopRequested) {
+            if (workSync.watermark case final watermark?) {
+              _watermarkUpdates[courseKey] = watermark;
+            }
+            _reusedWorkDetails += workSync.reusedDetails;
+            if (workSync.reusedList) _reusedWorkLists++;
+          }
         } on ChaoxingAuthenticationException {
           rethrow;
         } on SyncReadException catch (e) {
@@ -1082,6 +1138,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
     ChaoxingCourseRef course, {
     required int generation,
     _SyncProgressTracker? progress,
+    _CourseWorkSync? sync,
     String? targetAssignmentId,
     String? targetCourseTaskKey,
   }) async {
@@ -1093,6 +1150,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         generation: generation,
         progress: progress,
         verificationProbe: courseUri,
+        sync: sync,
         targetAssignmentId: targetAssignmentId,
         targetCourseTaskKey: targetCourseTaskKey,
       );
@@ -1138,6 +1196,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
             generation: generation,
             progress: progress,
             verificationProbe: courseUri,
+            sync: sync,
             targetAssignmentId: targetAssignmentId,
             targetCourseTaskKey: targetCourseTaskKey,
           );
@@ -1166,9 +1225,22 @@ extension _CourseworkClient on ChaoxingLocalClient {
           'isdisplaytable': '2',
           't': DateTime.now().millisecondsSinceEpoch.toString(),
         });
+    final resource = navigationUri == null
+        ? uri.replace(queryParameters: {...uri.queryParameters}..remove('t'))
+        : uri;
+    final conditionalHeaders =
+        sync?.conditionalHeaders(resource) ?? const <String, String>{};
     final list = await _courseGet(uri,
-        generation: generation, verificationProbe: courseUri);
+        generation: generation,
+        verificationProbe: courseUri,
+        conditionalHeaders: conditionalHeaders);
     if (generation != _sessionGeneration || _stopRequested) return null;
+    if (list?.statusCode == 304) {
+      final cached = sync?.reuseNotModified(conditionalHeaders);
+      if (cached == null) throw _unexpectedWorkList304();
+      progress?.addRows(cached);
+      return cached;
+    }
     final parseWatch = Stopwatch()..start();
     final List<Assignment>? parsed;
     try {
@@ -1210,9 +1282,13 @@ extension _CourseworkClient on ChaoxingLocalClient {
               .starts);
     }
     progress?.addRows(parsed);
+    if (list != null && list.realUri == uri) {
+      sync?.observeValidators(resource, list);
+    }
     return _hydrateWorkDeadlines(parsed,
         generation: generation,
         progress: progress,
+        sync: sync,
         verificationProbe: courseUri,
         readStartTimes: () async => (await _readV3FormalHomework(course,
                 generation: generation,
@@ -1224,6 +1300,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
   Future<List<Assignment>> _hydrateWorkDeadlines(List<Assignment> rows,
       {required int generation,
       _SyncProgressTracker? progress,
+      _CourseWorkSync? sync,
       Uri? verificationProbe,
       Map<String, DateTime> starts = const {},
       Future<Map<String, DateTime>> Function()? readStartTimes}) async {
@@ -1240,7 +1317,11 @@ extension _CourseworkClient on ChaoxingLocalClient {
       final completedDeadlineKnown =
           item.deadlineAt != null && item.deadlineTrusted;
       final priorDeadlineKnown = prior?.deadlineTrusted == true;
-      if (item.isCompleted && (completedDeadlineKnown || priorDeadlineKnown)) {
+      // Legacy single-item and historical reads retain their existing shortcut.
+      // A foreground or background scan reuses only its validated watermark.
+      if (sync == null &&
+          item.isCompleted &&
+          (completedDeadlineKnown || priorDeadlineKnown)) {
         final completed = item.copyWith(
             deadlineAt: item.deadlineAt ?? prior?.deadlineAt,
             deadlineTrusted:
@@ -1256,6 +1337,12 @@ extension _CourseworkClient on ChaoxingLocalClient {
       if (item.deadlineTrusted && item.deadlineAt != null) {
         result.add(item);
         progress?.replace(item);
+        continue;
+      }
+      final cached = sync?.reuseDetail(item);
+      if (cached != null) {
+        result.add(cached);
+        progress?.resolve(cached.id, cached);
         continue;
       }
       DeadlineEvidence evidence = const DeadlineEvidence();
@@ -1373,6 +1460,11 @@ extension _CourseworkClient on ChaoxingLocalClient {
               prior?.deadlineTrusted == true
           ? prior?.deadlineAt
           : null;
+      final rawText = evidence.missingYear
+          ? '${evidence.rawText}（年份待确认）'
+          : retainedDeadline != null
+              ? prior?.deadlineRawText
+              : evidence.rawText;
       final resolved = item.copyWith(
           deadlineAt: evidence.deadlineAt ?? retainedDeadline,
           clearDeadlineAt: evidence.noLimit,
@@ -1380,11 +1472,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
               retainedDeadline != null ||
               evidence.noLimit,
           deadlineReadFailed: readFailed,
-          deadlineRawText: evidence.missingYear
-              ? '${evidence.rawText}（年份待确认）'
-              : retainedDeadline != null
-                  ? prior?.deadlineRawText
-                  : evidence.rawText,
+          deadlineRawText: rawText,
+          clearDeadlineRawText: rawText == null,
           availableFromAt: startEvidenceConflict
               ? null
               : evidence.availableFromAt ?? startTimes[item.id],
@@ -1393,6 +1482,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
       result.add(resolved);
       progress?.resolve(item.id, resolved);
     }
+    sync?.record(rows, result);
     return result;
   }
 
@@ -1509,6 +1599,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
     required int generation,
     _SyncProgressTracker? progress,
     Uri? verificationProbe,
+    _CourseWorkSync? sync,
     String? targetAssignmentId,
     String? targetCourseTaskKey,
   }) async {
@@ -1517,14 +1608,17 @@ extension _CourseworkClient on ChaoxingLocalClient {
       generation: generation,
       progress: progress,
       verificationProbe: verificationProbe,
+      sync: sync,
       targetAssignmentId: targetAssignmentId,
       targetCourseTaskKey: targetCourseTaskKey,
     );
     if (generation != _sessionGeneration) return const [];
+    if (sync?.reusedList == true) return list.rows;
     return _hydrateWorkDeadlines(list.rows,
         generation: generation,
         starts: list.starts,
         progress: progress,
+        sync: sync,
         verificationProbe: verificationProbe);
   }
 
@@ -1542,6 +1636,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
     _SyncProgressTracker? progress,
     String requestKind = '作业列表',
     Uri? verificationProbe,
+    _CourseWorkSync? sync,
     String? targetAssignmentId,
     String? targetCourseTaskKey,
   }) async {
@@ -1551,23 +1646,35 @@ extension _CourseworkClient on ChaoxingLocalClient {
     final courseKey = '${course.courseId}:${course.clazzId}';
     try {
       for (var page = 1; page <= 100; page++) {
-        final response = await _safeGet<dynamic>(
-            'https://mooc1.chaoxing.com/mooc-ans/work/api/task',
-            queryParameters: {
-              'courseId': course.courseId,
-              'classId': course.clazzId,
-              'pageNum': page,
-              'pageSize': 100
-            },
+        final resource =
+            Uri.https('mooc1.chaoxing.com', '/mooc-ans/work/api/task', {
+          'courseId': course.courseId,
+          'classId': course.clazzId,
+          'pageNum': '$page',
+          'pageSize': '100',
+        });
+        final conditionalHeaders = page == 1
+            ? sync?.conditionalHeaders(resource) ?? const <String, String>{}
+            : const <String, String>{};
+        final response = await _safeGet<dynamic>(resource.toString(),
             requestKind: requestKind,
             verificationProbe: verificationProbe,
-            headers: {'User-Agent': ChaoxingLocalClient.courseUserAgent});
+            headers: {
+              'User-Agent': ChaoxingLocalClient.courseUserAgent,
+              ...conditionalHeaders,
+            });
         if (generation != _sessionGeneration) {
           progress?.retractCourse(courseKey);
           return (
             rows: const <Assignment>[],
             starts: const <String, DateTime>{}
           );
+        }
+        if (response?.statusCode == 304) {
+          final cached = sync?.reuseNotModified(conditionalHeaders);
+          if (cached == null) throw _unexpectedWorkList304();
+          progress?.addRows(cached, courseKey: courseKey);
+          return (rows: cached, starts: starts);
         }
         final pageRows = <Assignment>[];
         final pageResult = _measureParse('作业列表', () {
@@ -1647,7 +1754,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
                         5 => 'returned',
                         _ => 'unknown'
                       };
-            final end = int.tryParse('${row['endTime']}');
+            final rawEnd = row['endTime'];
+            final end = int.tryParse('$rawEnd');
             final start = int.tryParse('${row['startTime']}');
             if (start != null &&
                 start >= 946684800000 &&
@@ -1665,7 +1773,10 @@ extension _CourseworkClient on ChaoxingLocalClient {
                     ? DateTime.fromMillisecondsSinceEpoch(end)
                     : null,
                 deadlineTrusted: trusted,
-                deadlineRawText: trusted ? end.toString() : null,
+                deadlineRawText:
+                    sync != null && (rawEnd is String || rawEnd is num)
+                        ? rawEnd.toString()
+                        : (trusted ? end.toString() : null),
                 // endTime=0 is not a confirmed no-deadline value. Keep the
                 // observation untrusted so the same work's detail page can
                 // resolve it, including for already-submitted rows.
@@ -1703,6 +1814,10 @@ extension _CourseworkClient on ChaoxingLocalClient {
           if (targetAssignmentId != null || targetCourseTaskKey != null) {
             return (rows: const <Assignment>[], starts: starts);
           }
+          // A validator on page one cannot vouch for later pages.
+          if (page == 1 && response != null && response.realUri == resource) {
+            sync?.observeValidators(resource, response);
+          }
           return (rows: result, starts: starts);
         }
         if (pageResult.rowCount == 0) {
@@ -1730,6 +1845,139 @@ extension _CourseworkClient on ChaoxingLocalClient {
       byId[assignment.id] = assignment;
     }
     return byId.values.toList()..sort(Assignment.compareByDeadline);
+  }
+}
+
+SyncReadException _unexpectedWorkList304() => const SyncReadException(SyncIssue(
+    SyncIssueKind.schemaChanged, '作业列表返回 HTTP 304，但本机没有可复用的完整记录',
+    stage: 'workList', httpStatus: 304));
+
+class _CourseWorkSync {
+  _CourseWorkSync(this._now, this._previous, {CourseSyncWatermark? prior})
+      : _prior = prior?.isFreshAt(_now) == true ? prior : null;
+
+  final DateTime _now;
+  final Map<String, Assignment> _previous;
+  final CourseSyncWatermark? _prior;
+  String? _validatorResource, _etag, _lastModified;
+  CourseSyncWatermark? watermark;
+  int reusedDetails = 0;
+  bool reusedList = false;
+
+  static String _listEntry(Assignment row) => CourseSyncWatermark.fingerprint([
+        row.id,
+        row.status,
+        row.deadlineRawText,
+      ]);
+
+  // Link cached detail data to the observed list row. If the journal changed
+  // after the watermark was saved (e.g. a targeted refresh), re-read it.
+  static String _cachedDetail(Assignment row) =>
+      CourseSyncWatermark.fingerprint([
+        row.id,
+        row.status,
+        row.deadlineAt?.millisecondsSinceEpoch,
+        row.deadlineRawText,
+      ]);
+
+  static bool _hasTrustedDeadline(Assignment row) =>
+      row.deadlineTrusted && !row.deadlineReadFailed && row.deadlineAt != null;
+
+  Assignment? _trustedPrevious(String id) {
+    final row = _previous[id];
+    if (row == null ||
+        row.id != id ||
+        !row.isFormal ||
+        !_hasTrustedDeadline(row) ||
+        _prior?.cachedDetails[id] != _cachedDetail(row)) {
+      return null;
+    }
+    return row;
+  }
+
+  Assignment? reuseDetail(Assignment row) {
+    final prior = _trustedPrevious(row.id);
+    if (prior == null ||
+        row.status != prior.status ||
+        (row.availableFromAt != null &&
+            row.availableFromAt != prior.availableFromAt) ||
+        _prior?.workListEntries[row.id] != _listEntry(row)) {
+      return null;
+    }
+    reusedDetails++;
+    return row.copyWith(
+      deadlineAt: prior.deadlineAt,
+      deadlineRawText: prior.deadlineRawText,
+      clearDeadlineRawText: prior.deadlineRawText == null,
+      deadlineTrusted: true,
+      deadlineReadFailed: false,
+      availableFromAt: row.availableFromAt ?? prior.availableFromAt,
+      availableFromText: row.availableFromText ?? prior.availableFromText,
+    );
+  }
+
+  Map<String, String> conditionalHeaders(Uri uri) {
+    final prior = _prior;
+    if (prior == null ||
+        (prior.etag == null && prior.lastModified == null) ||
+        prior.validatorResource != _resourceFingerprint(uri) ||
+        !prior.workListEntries.keys
+            .every((id) => _trustedPrevious(id) != null)) {
+      return const {};
+    }
+    return {
+      if (prior.etag case final etag?) 'If-None-Match': etag,
+      if (prior.lastModified case final lastModified?)
+        'If-Modified-Since': lastModified,
+    };
+  }
+
+  List<Assignment>? reuseNotModified(Map<String, String> conditionalHeaders) {
+    final prior = _prior;
+    if (conditionalHeaders.isEmpty || prior == null) return null;
+    final cached = <Assignment>[];
+    for (final id in prior.workListEntries.keys) {
+      final row = _trustedPrevious(id);
+      if (row == null) return null;
+      cached.add(row);
+    }
+    reusedDetails += cached.length;
+    reusedList = true;
+    return cached;
+  }
+
+  static String _resourceFingerprint(Uri uri) =>
+      CourseSyncWatermark.fingerprint(
+        ChaoxingLocalClient._courseEntryCacheKey(uri),
+      );
+
+  void observeValidators(Uri uri, Response<dynamic> response) {
+    if (response.statusCode != 200 ||
+        (response.headers['cache-control'] ?? const <String>[]).any((value) =>
+            value
+                .toLowerCase()
+                .split(',')
+                .any((v) => v.trim() == 'no-store'))) {
+      return;
+    }
+    _validatorResource = _resourceFingerprint(uri);
+    _etag = response.headers['etag']?.singleOrNull;
+    _lastModified = response.headers['last-modified']?.singleOrNull;
+  }
+
+  void record(List<Assignment> listRows, List<Assignment> hydrated) {
+    watermark = CourseSyncWatermark(
+      // Repeated polls can reuse a detail only until it actually gets read.
+      lastSyncedAtUtc: reusedDetails == 0 ? _now : _prior!.lastSyncedAtUtc,
+      workListEntries: {for (final row in listRows) row.id: _listEntry(row)},
+      cachedDetails: {
+        for (final row in hydrated)
+          if (_hasTrustedDeadline(row)) row.id: _cachedDetail(row),
+      },
+      validatorResource: _validatorResource,
+      etag: _etag,
+      lastModified: _lastModified,
+    );
   }
 }
 

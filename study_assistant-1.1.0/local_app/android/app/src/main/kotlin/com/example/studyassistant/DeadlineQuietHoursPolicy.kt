@@ -8,6 +8,7 @@ import java.time.ZoneId
 object DeadlineQuietHoursPolicy {
     private const val QUIET_START_MINUTE = 23 * 60 + 30
     private const val QUIET_END_MINUTE = 7 * 60 + 30
+    private const val MORNING_CRITICAL_END_HOUR = 10
     private const val PRE_NIGHT_HOUR = 22
     private const val PRE_NIGHT_MINUTE = 30
     const val URGENT_BREAKTHROUGH_MAX_MINUTES = 60L
@@ -68,21 +69,47 @@ object DeadlineQuietHoursPolicy {
             remaining <= Duration.ofMinutes(URGENT_BREAKTHROUGH_MAX_MINUTES)
     }
 
+    fun isMorningCritical(instant: Instant, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        val hour = instant.atZone(zone).hour
+        return hour in 0 until MORNING_CRITICAL_END_HOUR
+    }
+
+    fun isPreNightMorningCriticalActive(
+        deadlineAt: Instant,
+        now: Instant,
+        eventKind: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (eventKind != "deadline" || !isMorningCritical(deadlineAt, zone)) {
+            return false
+        }
+        val zonedDeadline = deadlineAt.atZone(zone)
+        val zonedNow = now.atZone(zone)
+        if (zonedNow.toLocalDate().plusDays(1) != zonedDeadline.toLocalDate()) {
+            return false
+        }
+        val nowMinuteOfDay = zonedNow.hour * 60 + zonedNow.minute
+        if (nowMinuteOfDay < PRE_NIGHT_HOUR * 60 + PRE_NIGHT_MINUTE) {
+            return false
+        }
+        return Duration.between(now, deadlineAt) > Duration.ofMinutes(URGENT_BREAKTHROUGH_MAX_MINUTES)
+    }
+
     fun preNightWarningAt(
         deadlineAt: Instant,
         now: Instant,
         eventKind: String,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Instant? {
-        if (eventKind != "deadline" || !isQuiet(deadlineAt, zone)) {
+        if (eventKind != "deadline") {
             return null
         }
         val local = deadlineAt.atZone(zone)
         val minuteOfDay = local.hour * 60 + local.minute
-        val targetDate = if (minuteOfDay >= QUIET_START_MINUTE) {
-            local.toLocalDate()
-        } else {
-            local.toLocalDate().minusDays(1)
+        val targetDate = when {
+            isMorningCritical(deadlineAt, zone) -> local.toLocalDate().minusDays(1)
+            minuteOfDay >= QUIET_START_MINUTE -> local.toLocalDate()
+            else -> return null
         }
         val preNight = targetDate
             .atTime(LocalTime.of(PRE_NIGHT_HOUR, PRE_NIGHT_MINUTE))

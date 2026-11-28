@@ -15,6 +15,7 @@ import '../../models/personal_workspace.dart';
 import '../../models/pinned_assignments.dart';
 import '../../models/study_notebook.dart';
 import '../../models/sync_report.dart';
+import '../../services/assignment_personal_state_coordinator.dart';
 import '../../services/assignment_query.dart';
 import '../../services/assignment_store.dart';
 import '../../services/assignment_web_link.dart';
@@ -45,6 +46,7 @@ class HomeViewData {
     required this.selectedCourseIdle,
     required this.sortedTimelineItems,
     required this.plans,
+    required this.completedPlanCount,
     required this.plannedIds,
     required this.sync,
     required this.dueSummary,
@@ -66,6 +68,7 @@ class HomeViewData {
   final bool selectedCourseIdle;
   final List<HomeTimelineItem> sortedTimelineItems;
   final List<DailyPlanItem> plans;
+  final int completedPlanCount;
   final Set<String> plannedIds;
   final HomeSyncPresentation sync;
   final HomeDueSummary dueSummary;
@@ -180,6 +183,7 @@ class _HomeProjectionCacheEntry {
     required this.selectedCourseIdle,
     required this.sortedTimelineItems,
     required this.plans,
+    required this.completedPlanCount,
     required this.plannedIds,
     required this.dueSummary,
     required this.upcomingExam,
@@ -216,6 +220,7 @@ class _HomeProjectionCacheEntry {
   final bool selectedCourseIdle;
   final List<HomeTimelineItem> sortedTimelineItems;
   final List<DailyPlanItem> plans;
+  final int completedPlanCount;
   final Set<String> plannedIds;
   final HomeDueSummary dueSummary;
   final HomeUpcomingExam? upcomingExam;
@@ -288,6 +293,7 @@ HomeViewData prepareHomeViewData({
   final bool selectedCourseIdle;
   final List<HomeTimelineItem> sortedTimelineItems;
   final List<DailyPlanItem> plans;
+  final int completedPlanCount;
   final Set<String> plannedIds;
   final HomeDueSummary dueSummary;
   final HomeUpcomingExam? upcomingExam;
@@ -332,6 +338,7 @@ HomeViewData prepareHomeViewData({
     selectedCourseIdle = cached.selectedCourseIdle;
     sortedTimelineItems = cached.sortedTimelineItems;
     plans = cached.plans;
+    completedPlanCount = cached.completedPlanCount;
     plannedIds = cached.plannedIds;
     dueSummary = cached.dueSummary;
     upcomingExam = cached.upcomingExam;
@@ -418,6 +425,19 @@ HomeViewData prepareHomeViewData({
     final today = PersonalWorkspace.dayKey(now);
     plans = store.personal.plans.where((p) => p.day == today).toList();
     plannedIds = plans.map((p) => p.assignmentId).toSet();
+    final catalogById = <String, Assignment>{
+      for (final a in catalogAssignments) a.id: a,
+    };
+    completedPlanCount = plans
+        .where(
+          (p) => AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+            p,
+            assignment: catalogById[p.assignmentId] ??
+                store.findAssignment(p.assignmentId),
+            isEffectivelyCompleted: store.isEffectivelyCompleted,
+          ),
+        )
+        .length;
     dueSummary = HomeDueSummary.from(
       catalogAssignments,
       now: now,
@@ -465,6 +485,7 @@ HomeViewData prepareHomeViewData({
         selectedCourseIdle: selectedCourseIdle,
         sortedTimelineItems: sortedTimelineItems,
         plans: plans,
+        completedPlanCount: completedPlanCount,
         plannedIds: plannedIds,
         dueSummary: dueSummary,
         upcomingExam: upcomingExam,
@@ -530,6 +551,7 @@ HomeViewData prepareHomeViewData({
     selectedCourseIdle: selectedCourseIdle,
     sortedTimelineItems: sortedTimelineItems,
     plans: plans,
+    completedPlanCount: completedPlanCount,
     plannedIds: plannedIds,
     sync: sync,
     dueSummary: dueSummary,
@@ -860,7 +882,7 @@ class _HomeTimelineListState extends State<HomeTimelineList> {
             child: JournalSwipeTile(
               key: ValueKey('swipe-${a.id}'),
               displayPrefs: store.display,
-              rightAction: a.isCompleted
+              rightAction: store.isEffectivelyCompleted(a)
                   ? null
                   : JournalSwipeAction(
                       label: inTodayPlan ? '移出计划' : '今日计划',
@@ -1080,7 +1102,7 @@ class _HomeTimelineListState extends State<HomeTimelineList> {
         } else {
           sectionItems = section.items;
         }
-        final isEmphasizedSection = section.pinned || section.badge == '今天';
+        final isEmphasizedSection = section.pinned;
         final useReorderablePinned = section.pinned &&
             (sectionItems.length >= 2 ||
                 (completingPinnedKeys.isNotEmpty &&
