@@ -109,7 +109,7 @@ function readConfig(env: Env) {
   const keys = env("SUPABASE_SECRET_KEYS") ?? "{}";
   let apiKey: unknown;
   try {
-    apiKey = JSON.parse(keys)?.["feedback-notifier"];
+    apiKey = JSON.parse(keys)?.["feedback_notifier"];
   } catch {
     return null;
   }

@@ -41,7 +41,7 @@ function setup({
   const env: Record<string, string> = {
     FEEDBACK_EVENT_HMAC: eventSecret,
     SUPABASE_URL: "https://fixture.supabase.co",
-    SUPABASE_SECRET_KEYS: JSON.stringify({ "feedback-notifier": "sb_secret_fixture" }),
+    SUPABASE_SECRET_KEYS: JSON.stringify({ "feedback_notifier": "sb_secret_fixture" }),
     FEISHU_WEBHOOK_URL: "https://open.feishu.cn/open-apis/bot/v2/hook/synthetic",
     FEISHU_WEBHOOK_SECRET: robotSecret,
     ...envOverrides,
