@@ -2,10 +2,10 @@
 
 <a id="dev-当前迭代进度"></a>
 
-## 当前迭代进度（正式版 1.93.0+136；dev 预览 1.93.1+137）
+## 当前迭代进度（正式版 1.93.0+136；dev 预览 1.93.2+138）
 
 - **1.93.0+136 正式基线（当前最新）**：PR [#72](https://github.com/arrry-07/chaoxing-journal/pull/72) 合入 `e7e3408`，annotated Tag `v1.93.0`（`5f4b3f32` → `e7e3408`），GitHub Release `460984901`（`latest`，`64,738,962` B，SHA-256 `59e54262...`）与 Gitee `v1.93.0` Release（`1378249`）APK 镜像均已就绪并完成匿名完整回下载与 `aapt`/`apksigner`/SHA-256 核验；MuMu「学习通」（API 35）保数据覆盖双主题 12 屏审图 **`OVERALL: PASS`**（`logcat` 0 崩溃/0 溢出，4 条 `v3` 渠道就绪，真实账号本学期 0「提交未知」）；Gitee `update-manual.json` 与 `update-stable.json` 双清单均已切至 `1.93.0+136`（Gitee 主链 + GitHub 备用，`site-release-dispatch` 因未配 `SITE_DISPATCH_TOKEN` 明确失败）。详见[验收与发布记录](../reviews/2026-11-28-v1.93.0-UI精修Clawd屋顶舞台统计口径性能与Gitee自动镜像正式发布验收记录.md)。
-- **dev 当前状态**：`1.93.1+137` Wave A/B 已收口。UTC 全量门禁、跨厂商复审、原签名终版包校验、MuMu 保数据终验及浅深四屏审图均通过。详见[dev 本地状态](DEV_STATE.md)。
+- **dev 当前状态**：`1.93.2+138` FB-017 已通过隔离后端、UTC 全量检查、独立代码复审和原签名预览包校验。MuMu 设备离线待补实测，托管直发与飞书真实联调待环境。详见[dev 本地状态](DEV_STATE.md)。
 
 ## 最近 2 个正式发布版本
 
@@ -14,5 +14,5 @@
 
 ## 待补证与按需入口
 
-- 隔离 API 26/30/31/32/33/34/35 已覆盖 4 批 22 类 `androidTest` 0 失败；物理 OEM 真机（120Hz、锁屏外放、Doze）、多校 `backclazzdata`/活动课精度、自然 `9010`、`FB-002`、改期/`completeTime` 样本及 Gitee APK 跨境补传仍待按节奏补证；下一步优先立项 Supabase `FB-017`/`FB-015` 及收口 `chaoxing_local_client`/`Isolate.run`/小组件日差轻债，详见[反馈台账](../待处理体验反馈.md)、[路线图](../ROADMAP.md)与[架构导航](../architecture/ARCHITECTURE.md)。
+- 隔离 API 26/30/31/32/33/34/35 已覆盖 4 批 22 类 `androidTest` 0 失败；物理 OEM 真机（120Hz、锁屏外放、Doze）、多校 `backclazzdata`/活动课精度、自然 `9010`、`FB-002`、改期/`completeTime` 样本及 Gitee APK 跨境补传仍待按节奏补证；FB-017 待补托管与设备验收，后续优先推进 `FB-015` 及收口 `chaoxing_local_client`/`Isolate.run`/小组件日差轻债，详见[反馈台账](../待处理体验反馈.md)、[路线图](../ROADMAP.md)与[架构导航](../architecture/ARCHITECTURE.md)。
 - [仓库规则](../../AGENTS.md) · [文档路由](../README.md) · [验证范围](VALIDATION.md) · [历史工程状态](../archive/PROJECT_STATE_HISTORY.md)
