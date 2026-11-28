@@ -392,6 +392,7 @@ def main(argv: list[str] | None = None) -> int:
             "test_check_release_metadata.py",
             "test_freeze_release.py",
             "test_site_dispatch_workflow.py",
+            "test_supabase_keepalive_workflow.py",
         ):
             _run_step(f"Python tests ({test_name})", [py, str(repo / "scripts" / test_name)], repo)
 

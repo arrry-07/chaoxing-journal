@@ -1,0 +1,4 @@
+project_id = "chaoxing-journal-feedback"
+
+[functions.feishu-feedback-notify]
+verify_jwt = false

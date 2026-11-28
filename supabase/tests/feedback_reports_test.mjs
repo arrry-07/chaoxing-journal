@@ -1,0 +1,231 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, before, test } from "node:test";
+import { createRequire } from "node:module";
+
+const pg = createRequire(import.meta.url)("pg");
+
+const connectionString = process.env.FB017_TEST_DATABASE_URL;
+const db = new URL(connectionString ?? "postgresql://localhost/invalid");
+assert(
+  ["127.0.0.1", "localhost"].includes(db.hostname) &&
+    db.pathname === "/feedback_test",
+  "Use a fresh loopback PostgreSQL database named feedback_test.",
+);
+const pool = new pg.Pool({ connectionString, max: 25 });
+const migration = await readFile(
+  new URL("../migrations/202611280001_feedback_reports.sql", import.meta.url),
+  "utf8",
+).catch((error) => {
+  if (error.code === "ENOENT") assert.fail("FB-017 migration must exist");
+  throw error;
+});
+const fixture = JSON.parse(await readFile(new URL(
+  "../../study_assistant-1.1.0/local_app/test/fixtures/feedback_text_cases.json",
+  import.meta.url,
+)));
+
+const sql = (text, values) => pool.query(text, values);
+const stateOf = async (id) =>
+  (await sql("select notification_state from public.feedback_reports where report_id=$1", [id])).rows[0]
+    .notification_state;
+
+before(async () => {
+  assert.equal((await sql("select to_regclass('public.feedback_reports') as prior")).rows[0].prior, null);
+  await sql(await readFile(new URL("./local_prerequisites.sql", import.meta.url), "utf8"));
+  await sql(process.env.FB017_TEST_WITHOUT_LOCK === "1"
+    ? migration.replace("perform pg_advisory_xact_lock(73017, 1);",
+      "perform pg_sleep(0);")
+    : migration);
+});
+after(() => pool.end());
+
+const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function reportId(n) {
+  let suffix = "";
+  for (let i = 0; i < 8; i++) {
+    suffix = alphabet[n % 32] + suffix;
+    n = Math.floor(n / 32);
+  }
+  return "RPT-261128-" + suffix;
+}
+
+async function asRole(role, command, args = [], { key, ip, isolation = "read committed" } = {}) {
+  const client = await pool.connect();
+  try {
+    await client.query("begin isolation level " + isolation);
+    await client.query("set local role " + role);
+    await client.query("select set_config('request.headers', $1, true)", [
+      JSON.stringify({ "cf-connecting-ip": ip, "x-feedback-submission-key": key }),
+    ]);
+    const result = await client.query(command, args);
+    await client.query("commit");
+    return result.rows;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+const baseFields = {
+  category: "other", problem: "合成反馈 🙂", steps: "第一步\n第二步", contact: "",
+  app_version: "1.93.2", build_code: 138, platform: "android",
+  os_version: "Android 15", channel: "in_app",
+};
+function insert(n, { key = n, ip = "192.0.2.1", fields = {}, extra = "" } = {}) {
+  const values = { report_id: reportId(n), ...baseFields, ...fields };
+  const indices = Object.keys(values).map((_, i) => "$" + (i + 1));
+  return asRole("anon", "insert into public.feedback_reports (" +
+    Object.keys(values).join(",") + ") values (" + indices.join(",") + ") " + extra,
+    Object.values(values), { key: key.toString(16).padStart(64, "0"), ip });
+}
+const failure = (code, message) => ({ code, ...(message ? { message } : {}) });
+
+test("closed by default and read-only keepalive continues to work", async () => {
+  await assert.rejects(insert(1), failure("PT503", "feedback_unavailable"));
+  const [{ ping }] = await asRole("anon", "select public.keepalive_ping() as ping");
+  assert.equal(ping.service, "chaoxing-journal-feedback");
+  assert.equal(ping.ok, true);
+  assert.match(ping.server_time_utc, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  await sql("update feedback_private.ingress set enabled=true where singleton");
+  await insert(1);
+});
+
+test("only anon can insert whitelisted fields, no changes through reads/upserts/RPC", async () => {
+  for (const statement of [
+    "select * from public.feedback_reports",
+    "update public.feedback_reports set status='resolved'",
+    "delete from public.feedback_reports",
+    "select public.feedback_claim_notification('RPT-261128-AAAAAAAB')",
+    "select public.feedback_finish_notification('RPT-261128-AAAAAAAB','sent')",
+    "select * from feedback_private.accepted",
+  ]) {
+    await assert.rejects(asRole("anon", statement), failure("42501"));
+    await assert.rejects(asRole("authenticated", statement), failure("42501"));
+  }
+  await assert.rejects(asRole("authenticated",
+    "insert into public.feedback_reports (report_id) values ('RPT-261128-AAAAAAAB')"),
+    failure("42501"));
+  for (const [column, value] of Object.entries({
+    status: "resolved", fb_ref: "FB-017", maintainer_note: "synthetic",
+    created_at: "2026-11-28", updated_at: "2026-11-28", notification_state: "sent",
+    notification_updated_at: "2026-11-28", submission_key_hash: "\\x00",
+  })) {
+    await assert.rejects(insert(2, { fields: { [column]: value } }), failure("42501"));
+  }
+  await assert.rejects(insert(2, { extra: "returning report_id" }), failure("42501"));
+  await assert.rejects(insert(2, { extra: "on conflict(report_id) do update set problem=excluded.problem" }),
+    failure("42501"));
+  assert.deepEqual((await sql(
+    "select status, fb_ref, maintainer_note, notification_state, octet_length(submission_key_hash) as hash_size from public.feedback_reports",
+  )).rows, [{ status: "new", fb_ref: null, maintainer_note: "", notification_state: "pending", hash_size: 32 }]);
+});
+
+test("retry must match the key and the complete payload before confirming delivery", async () => {
+  await assert.rejects(insert(1), failure("PT409", "feedback_already_received"));
+  await assert.rejects(insert(1, { key: 2 }), failure("PT409", "feedback_report_id_conflict"));
+  await assert.rejects(insert(1, { fields: { steps: "edited" } }),
+    failure("PT409", "feedback_submission_conflict"));
+  await assert.rejects(insert(2, { key: 1 }), failure("PT409", "feedback_submission_conflict"));
+  assert.equal((await sql("select count(*)::int as n from feedback_private.accepted")).rows[0].n, 1);
+  assert.equal((await sql("select count(*)::int as n from net.test_queue")).rows[0].n, 1);
+});
+
+test("cross-client sensitivity cases, validation and UTF-8 code point limits", async () => {
+  for (const [name, input, expected] of fixture) {
+    assert.equal((await sql("select feedback_private.has_sensitive_text($1) as found", [input])).rows[0]
+      .found, expected, name);
+    if (expected) {
+      await assert.rejects(insert(3, { fields: { problem: input } }),
+        failure("PT422", "feedback_sensitive_content"), name);
+    }
+  }
+  for (const fields of [
+    { category: "invalid" }, { problem: " " }, { problem: "🙂".repeat(2001) },
+    { steps: "字".repeat(2001) }, { contact: "字".repeat(121) },
+    { os_version: "字".repeat(161) }, { os_version: "Android\n15" },
+    { channel: "web" }, { build_code: 1000000 }, { app_version: "1.2" },
+  ]) {
+    await assert.rejects(insert(4, { fields }), failure("PT422", "feedback_invalid_fields"));
+  }
+  await assert.rejects(insert(4, { ip: "192.0.2.1, 192.0.2.2" }),
+    failure("PT503", "feedback_unavailable"));
+  await insert(4, { fields: { problem: "🙂".repeat(2000) } });
+});
+
+async function parallel(ids, opts) {
+  const samples = await Promise.allSettled(ids.map((id) => insert(id, opts(id))));
+  for (const result of samples) {
+    if (result.status === "rejected") {
+      assert.equal(result.reason.code, "PT429", result.reason.message);
+    }
+  }
+  return samples.filter((result) => result.status === "fulfilled").length;
+}
+
+test("concurrent intake enforces both windows and groups IPv6 by prefix", async () => {
+  const range = (start, count) => Array.from({ length: count }, (_, i) => start + i);
+  const ageWindow = () => sql(
+    "update feedback_private.accepted set accepted_at=accepted_at - interval '61 seconds'",
+  );
+  await sql("truncate feedback_private.accepted");
+  assert.equal(await parallel(range(100, 8), (n) => ({ ip: "2001:db8:1:2::" + n })), 3);
+  for (let batch = 0; batch < 3; batch++) {
+    await ageWindow();
+    assert.equal(await parallel(range(120 + batch * 8, 8), () => ({ ip: "2001:db8:1:2::2" })), 3);
+  }
+  await ageWindow();
+  await assert.rejects(insert(160, { ip: "2001:db8:1:2::3" }), failure("PT429"));
+  await sql("update feedback_private.accepted set accepted_at=clock_timestamp()-interval '1 hour'");
+  await insert(160, { ip: "2001:db8:1:2::3" });
+  assert.equal((await sql("select count(*)::int as n from feedback_private.accepted")).rows[0].n, 1);
+
+  await sql("truncate feedback_private.accepted");
+  for (let batch = 0; batch < 6; batch++) {
+    assert.equal(await parallel(range(200 + batch * 30, 24),
+      (n) => ({ ip: "2001:db8:" + n + "::1" })), 20);
+    await ageWindow();
+  }
+  await assert.rejects(insert(400, { ip: "2001:db8:400::1" }), failure("PT429"));
+  await sql("update feedback_private.accepted set accepted_at=clock_timestamp()-interval '1 hour'");
+  await insert(400, { ip: "2001:db8:400::1" });
+});
+
+test("only one notifier claims a report and queue contains only signed metadata", async () => {
+  const id = reportId(1);
+  const [{ headers, body }] = (await sql(
+    "select headers,body from net.test_queue where headers->>'x-feedback-report-id'=$1", [id],
+  )).rows;
+  assert.deepEqual(body, {});
+  assert.deepEqual(Object.keys(headers).sort(), [
+    "Content-Type", "x-feedback-issued-at", "x-feedback-report-id", "x-feedback-webhook-signature",
+  ]);
+  const { createHmac } = await import("node:crypto");
+  assert.equal(headers["x-feedback-webhook-signature"], createHmac("sha256", Buffer.alloc(32, 2))
+    .update(id + "." + headers["x-feedback-issued-at"]).digest("hex"));
+  const claims = await Promise.all(Array.from({ length: 8 }, () =>
+    asRole("service_role", "select public.feedback_claim_notification($1) as report", [id])));
+  const reports = claims.map(([{ report }]) => report).filter(Boolean);
+  assert.equal(reports.length, 1);
+  assert.deepEqual(Object.keys(reports[0]).sort(), [
+    ...Object.keys(baseFields), "report_id", "created_at",
+  ].sort());
+  assert.equal(await stateOf(id), "sending");
+  await assert.rejects(asRole("service_role", "select * from public.feedback_reports"), failure("42501"));
+  await asRole("service_role", "select public.feedback_finish_notification($1,'sent')", [id]);
+  const [{ saved }] = await asRole("service_role", "select public.feedback_finish_notification($1,'failed') as saved", [id]);
+  assert.equal(saved, false);
+  assert.equal(await stateOf(id), "sent");
+  await sql("update public.feedback_reports set status='triaged' where report_id=$1", [id]);
+  assert.equal((await sql("select count(*)::int as n from net.test_queue where headers->>'x-feedback-report-id'=$1", [id])).rows[0].n, 1);
+});
+
+test("enqueue failure leaves the accepted report pending with no extra queue row", async () => {
+  await sql("alter table net.test_queue add constraint test_reject check (false) not valid");
+  await insert(401, { ip: "192.0.2.41" });
+  assert.equal(await stateOf(reportId(401)), "pending");
+  assert.equal((await sql("select count(*)::int as n from net.test_queue where headers->>'x-feedback-report-id'=$1",
+    [reportId(401)])).rows[0].n, 0);
+});
