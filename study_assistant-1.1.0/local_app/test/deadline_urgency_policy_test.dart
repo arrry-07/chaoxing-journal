@@ -713,7 +713,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: StudyAssistantTheme.light,
-          home: Scaffold(body: AssignmentListScreen(store: store)),
+          home: Scaffold(
+            body: AssignmentListScreen(store: store, clock: () => now),
+          ),
         ),
       );
       await tester.pumpAndSettle();
