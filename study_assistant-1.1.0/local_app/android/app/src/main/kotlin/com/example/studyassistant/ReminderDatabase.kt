@@ -425,9 +425,13 @@ class ReminderDatabase private constructor(
                     preNightAtUpgrade != null && preNightAtUpgrade == row.notifyAt
                 }
                 val quietCandidateCount = groupRows.count { row ->
-                    val singleOffset = row.offsets.singleOrNull()
-                    singleOffset != null &&
-                        DeadlineQuietHoursPolicy.isQuiet(row.notifyAt, zone)
+                    DeadlineQuietHoursPolicy.isQuietPreNightCandidate(
+                        eventKind = row.eventKind,
+                        notifyAt = row.notifyAt,
+                        deadlineAt = row.deadlineAt,
+                        offsets = row.offsets,
+                        zone = zone,
+                    )
                 }
                 for (row in groupRows) {
                     val hasExactSibling = exactOwners.any { it.eventId != row.eventId }

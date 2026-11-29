@@ -46,6 +46,25 @@ object DeadlineQuietHoursPolicy {
     private const val PRE_NIGHT_MIN_OFFSET_MINUTES = 60
     private const val PRE_NIGHT_MAX_OFFSET_MINUTES = 689
 
+    fun isQuietPreNightCandidate(
+        eventKind: String,
+        notifyAt: Instant,
+        deadlineAt: Instant,
+        offsets: List<Int>,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (eventKind != "deadline") return false
+        val singleOffset = offsets.singleOrNull() ?: return false
+        val remaining = Duration.between(notifyAt, deadlineAt)
+            .toMinutes()
+            .coerceIn(1L, 525_600L)
+            .toInt()
+        return singleOffset in (PRE_NIGHT_MIN_OFFSET_MINUTES + 1)..PRE_NIGHT_MAX_OFFSET_MINUTES &&
+            singleOffset !in STANDARD_REGULAR_OFFSETS &&
+            singleOffset == remaining &&
+            isQuiet(notifyAt, zone)
+    }
+
     fun inferLegacySlotKind(
         eventKind: String,
         notifyAt: Instant,
@@ -75,13 +94,19 @@ object DeadlineQuietHoursPolicy {
             // hours can uniquely identify a shifted v10 pre-night slot (such as
             // 07:00 Shanghai [510] opened in Sydney), avoiding NY [360]/[180] rows.
             val isQuietPreNightRemainder = !hasMultipleQuietCandidatesInGroup &&
-                singleOffset != null &&
-                singleOffset in (PRE_NIGHT_MIN_OFFSET_MINUTES + 1)..PRE_NIGHT_MAX_OFFSET_MINUTES &&
-                singleOffset !in STANDARD_REGULAR_OFFSETS &&
-                singleOffset == remaining &&
-                isQuiet(notifyAt, zone)
+                isQuietPreNightCandidate(
+                    eventKind = eventKind,
+                    notifyAt = notifyAt,
+                    deadlineAt = deadlineAt,
+                    offsets = offsets,
+                    zone = zone,
+                )
             if (!isQuietPreNightRemainder) return "offset"
-            return if (singleOffset in configuredOffsets) "offsetAndPreNight" else "preNight"
+            return if (singleOffset != null && singleOffset in configuredOffsets) {
+                "offsetAndPreNight"
+            } else {
+                "preNight"
+            }
         }
         val isExactPreNight = notifyAt == preNightInZone
         val localNotify = notifyAt.atZone(zone)

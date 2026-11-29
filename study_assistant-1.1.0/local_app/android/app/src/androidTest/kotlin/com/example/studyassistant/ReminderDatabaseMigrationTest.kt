@@ -565,15 +565,13 @@ class ReminderDatabaseMigrationTest {
         }
     }
 
-    @Test
-    fun v10ToV11RecallsCustom510OffsetFromFlutterPrefsWithoutSibling() {
-        val name = "migration-v10-prefs-${System.nanoTime()}.db"
-        val account = "migration-v10-prefs"
+    private fun seedV10Custom510Reminder(
+        name: String,
+        account: String,
+        due: Instant,
+        offsets: List<Int>,
+    ) {
         names.add(name)
-        val shanghai = ZoneId.of("Asia/Shanghai")
-        val sydney = ZoneId.of("Australia/Sydney")
-        val due0700 = ZonedDateTime.of(2026, 11, 21, 7, 0, 0, 0, shanghai).toInstant()
-        val preNight0700 = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
         createDatabase(name, version = 10, includeAttemptColumns = true, includeClaimToken = true) { db ->
             seedV6Schema(db)
             db.execSQL("CREATE INDEX IF NOT EXISTS events_notification_id ON events(notification_id)")
@@ -595,30 +593,42 @@ class ReminderDatabaseMigrationTest {
             db.execSQL("ALTER TABLE snapshots ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
             db.execSQL("ALTER TABLE events ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
             insertAccount(db, account, pendingVersion = 2, consumedVersion = 1)
-            val custom510Id = "$account|cx:work:1:2:only510|deadline:${due0700.toEpochMilli()}|510"
-            db.insertOrThrow(
-                "events",
-                null,
-                ContentValues().apply {
-                    put("event_id", custom510Id)
-                    put("account_hash", account)
-                    put("session_epoch", 4L)
-                    put("type", "deadline")
-                    put("assignment_id", "cx:work:1:2:only510")
-                    put("course_name", "迁移测试课程")
-                    put("title", "07:00 仅自定义 510m")
-                    put("notify_at", preNight0700.toEpochMilli())
-                    put("deadline_at", due0700.toEpochMilli())
-                    put("event_kind", "deadline")
-                    put("offsets", "[510]")
-                    putNull("batch_id")
-                    put("status", "pending")
-                    put("notification_id", ReminderDatabase.stableNotificationId(custom510Id))
-                    put("created_at", due0700.toEpochMilli() - 86_400_000L)
-                    put("updated_at", due0700.toEpochMilli() - 86_400_000L)
-                },
-            )
+            for (offset in offsets) {
+                val id = "$account|cx:work:1:2:early|deadline:${due.toEpochMilli()}|$offset"
+                db.insertOrThrow(
+                    "events",
+                    null,
+                    ContentValues().apply {
+                        put("event_id", id)
+                        put("account_hash", account)
+                        put("session_epoch", 4L)
+                        put("type", "deadline")
+                        put("assignment_id", "cx:work:1:2:early")
+                        put("course_name", "迁移测试课程")
+                        put("title", "07:00 截止")
+                        put("notify_at", due.minusSeconds(offset * 60L).toEpochMilli())
+                        put("deadline_at", due.toEpochMilli())
+                        put("event_kind", "deadline")
+                        put("offsets", "[$offset]")
+                        putNull("batch_id")
+                        put("status", "pending")
+                        put("notification_id", ReminderDatabase.stableNotificationId(id))
+                        put("created_at", due.toEpochMilli() - 86_400_000L)
+                        put("updated_at", due.toEpochMilli() - 86_400_000L)
+                    },
+                )
+            }
         }
+    }
+
+    @Test
+    fun v10ToV11RecallsCustom510OffsetFromFlutterPrefsWithoutSibling() {
+        val name = "migration-v10-prefs-${System.nanoTime()}.db"
+        val account = "migration-v10-prefs"
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val sydney = ZoneId.of("Australia/Sydney")
+        val due = ZonedDateTime.of(2026, 11, 21, 7, 0, 0, 0, shanghai).toInstant()
+        seedV10Custom510Reminder(name, account, due, listOf(510))
         val tokyo = ZoneId.of("Asia/Tokyo")
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         prefs.edit().putString(
@@ -670,6 +680,53 @@ class ReminderDatabaseMigrationTest {
                 ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, tokyo).toInstant(),
                 tokyoAction.notifyAt,
             )
+        } finally {
+            database.close()
+            prefs.edit().remove("flutter.reminder_offsets_minutes").commit()
+        }
+    }
+
+    @Test
+    fun v10ToV11IgnoresIneligibleQuietSiblingWhenCountingPreNightCandidates() {
+        val name = "migration-v10-quiet-sibling-${System.nanoTime()}.db"
+        val account = "migration-v10-quiet-sibling"
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val auckland = ZoneId.of("Pacific/Auckland")
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val due = ZonedDateTime.of(2026, 11, 21, 7, 0, 0, 0, shanghai).toInstant()
+        seedV10Custom510Reminder(name, account, due, listOf(510, 720))
+        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        prefs.edit().putString(
+            "flutter.reminder_offsets_minutes",
+            "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![\"510\",\"720\"]",
+        ).commit()
+        val database = ReminderDatabase.openForTest(context, name, upgradeZone = auckland)
+        try {
+            val migrated = database.eventsForAccount(account).associateBy { it.offsets.single() }
+            assertEquals("offsetAndPreNight", migrated.getValue(510).slotKind)
+            assertEquals("offset", migrated.getValue(720).slotKind)
+            val actions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = migrated.values.map { event ->
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = event.eventId,
+                        notifyAt = Instant.ofEpochMilli(event.notifyAt),
+                        deadlineAt = due,
+                        offsets = event.offsets,
+                        deadlineSource = "official",
+                        eventKind = event.eventKind,
+                        slotKind = event.slotKind,
+                    )
+                },
+                now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, tokyo).toInstant(),
+                allowUrgentNightBreakthrough = false,
+                zone = tokyo,
+            ).associateBy { it.eventId }
+            val warning = actions.getValue(migrated.getValue(510).eventId)
+            assertEquals(
+                ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, tokyo).toInstant(),
+                warning.notifyAt,
+            )
+            assertEquals("offsetAndPreNight", warning.slotKind)
         } finally {
             database.close()
             prefs.edit().remove("flutter.reminder_offsets_minutes").commit()
