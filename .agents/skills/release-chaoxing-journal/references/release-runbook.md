@@ -62,6 +62,9 @@ not reuse old `build/` output.
   locked dependencies, SDK 36/build-tools 36, JDK 17, and the original signing
   material outside the repository.
 - Build a two-ABI Release: `arm64-v8a` and `x86_64`.
+- Inject the project's Supabase publishable key for formal APKs and feedback
+  integration previews. Follow the build command in
+  [开发与贡献](../../../../docs/guides/开发与贡献.md#安装身份与发布).
 - Inspect the actual APK, not build logs:
   package `com.example.studyassistant.journal`; canonical version/build code;
   minSdk 26; targetSdk 36; expected Flutter engine ABI; no debugger flag;

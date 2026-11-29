@@ -23,6 +23,8 @@ class FeedbackEndpointConfig {
       RegExp(r'^https://[^\s/?#@\\]+/?$', caseSensitive: false);
   static final _publishable = RegExp(r'^sb_publishable_[A-Za-z0-9_-]+$');
 
+  bool get isConfigured => _endpoint != null;
+
   Uri? get _endpoint {
     if (!_origin.hasMatch(baseUrl) || !_publishable.hasMatch(publishableKey)) {
       return null;
@@ -43,6 +45,7 @@ enum FeedbackSubmissionResult {
   sensitiveContent,
   rateLimited,
   unavailable,
+  maintenance,
   unconfirmed,
   rejected,
   cancelled,
@@ -168,7 +171,7 @@ class FeedbackSubmissionService {
         return FeedbackSubmissionResult.unavailable;
       case 503:
         if (_matches(body, 'PT503', 'feedback_unavailable')) {
-          return FeedbackSubmissionResult.unavailable;
+          return FeedbackSubmissionResult.maintenance;
         }
     }
     if (status == null || status >= 500 || (status >= 200 && status < 300)) {

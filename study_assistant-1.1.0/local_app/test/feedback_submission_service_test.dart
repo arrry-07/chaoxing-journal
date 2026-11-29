@@ -216,7 +216,7 @@ void main() {
       (
         503,
         '{"code":"PT503","message":"feedback_unavailable"}',
-        FeedbackSubmissionResult.unavailable
+        FeedbackSubmissionResult.maintenance
       ),
       (503, '', FeedbackSubmissionResult.unconfirmed),
     ]) {
@@ -229,6 +229,7 @@ void main() {
 
   test('unconfigured endpoints and non-public keys cannot reach the network',
       () async {
+    expect(_config.isConfigured, isTrue);
     final adapter = _Adapter((_) async => ResponseBody.fromString('', 201));
     for (final url in [
       'http://fixture.supabase.co',

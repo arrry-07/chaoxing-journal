@@ -154,11 +154,13 @@ class HelpFeedbackScreen extends StatelessWidget {
 enum _FeedbackStatusKind { info, success, warning, error }
 
 class _FeedbackStatus {
-  const _FeedbackStatus(this.kind, this.title, this.message);
+  const _FeedbackStatus(this.kind, this.title, this.message,
+      {this.canRetry = false});
 
   final _FeedbackStatusKind kind;
   final String title;
   final String message;
+  final bool canRetry;
 }
 
 class FeedbackScreen extends StatefulWidget {
@@ -540,10 +542,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     if (_isSubmitting) return;
     if (!_service.isConfigured) {
       final hint = _activeDraft != null
-          ? '直发暂不可用，当前草稿已保留，请改用复制反馈内容、系统邮件或 GitHub 提交'
-          : '直发暂不可用，填写问题后可改用复制反馈内容、系统邮件或 GitHub 提交';
+          ? '草稿已保留，可复制反馈内容或改用系统邮件、GitHub。'
+          : '填写问题后可复制反馈内容，或改用系统邮件、GitHub。';
       setState(() {
-        _status = _FeedbackStatus(_FeedbackStatusKind.warning, '直发暂不可用', hint);
+        _status = _FeedbackStatus(
+          _FeedbackStatusKind.warning,
+          '当前安装包未启用直发',
+          hint,
+        );
       });
       showJournalMessage(context, hint);
       return;
@@ -583,6 +589,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
           _FeedbackStatusKind.error,
           '发送失败',
           message,
+          canRetry: true,
         );
       });
       showJournalMessage(context, message);
@@ -668,16 +675,24 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
           _FeedbackStatusKind.warning,
           '提交过于频繁',
           '原内容与回执 ${draft.reportId} 已保留，请稍后重试或改用复制、系统邮件、GitHub。',
+          canRetry: true,
         ),
       FeedbackSubmissionResult.unavailable => _FeedbackStatus(
           _FeedbackStatusKind.warning,
-          '直发暂不可用',
-          '服务端直发暂未开放，原内容与回执 ${draft.reportId} 已保留，请改用复制、系统邮件或 GitHub。',
+          '反馈通道暂无法访问',
+          '草稿和回执 ${draft.reportId} 已保留，可改用复制、系统邮件或 GitHub。',
+        ),
+      FeedbackSubmissionResult.maintenance => _FeedbackStatus(
+          _FeedbackStatusKind.warning,
+          '反馈通道临时维护中',
+          '草稿和回执 ${draft.reportId} 已保留，请稍后重试，或改用复制、系统邮件或 GitHub。',
+          canRetry: true,
         ),
       FeedbackSubmissionResult.unconfirmed => _FeedbackStatus(
           _FeedbackStatusKind.warning,
           '暂未确认是否收到',
-          '请求超时，原内容与回执 ${draft.reportId} 已保留；重试将沿用同一回执防重复入库。',
+          '草稿和回执 ${draft.reportId} 已保留。重试会沿用同一回执，避免重复入库。',
+          canRetry: true,
         ),
       FeedbackSubmissionResult.rejected => _FeedbackStatus(
           _FeedbackStatusKind.error,
@@ -688,11 +703,13 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
           _FeedbackStatusKind.warning,
           '已取消发送',
           '若请求已发出仍可能已入库；原内容与回执 ${draft.reportId} 已保留。',
+          canRetry: true,
         ),
       FeedbackSubmissionResult.connectionFailed => _FeedbackStatus(
           _FeedbackStatusKind.error,
           '网络连接失败',
-          '原内容与回执 ${draft.reportId} 已保留，恢复网络重试沿用同回执，或先复制/发邮件。',
+          '草稿和回执 ${draft.reportId} 已保留。恢复网络后可重试，或先复制反馈、改用邮件。',
+          canRetry: true,
         ),
       FeedbackSubmissionResult.received ||
       FeedbackSubmissionResult.reportIdConflict ||
@@ -714,6 +731,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final configured = _service.isConfigured;
+    final submitLabel = switch ((_isSubmitting, configured)) {
+      (true, _) => '正在发送…',
+      (_, false) => '当前安装包未启用直发',
+      _ when _activeDraft != null && _status?.canRetry == true => '重试直发反馈',
+      _ => '确认并直发反馈',
+    };
     final problemCount = FeedbackContent.codePointCount(problem.text);
     final stepsCount = FeedbackContent.codePointCount(steps.text);
     final contactCount = FeedbackContent.codePointCount(contact.text);
@@ -1010,9 +1033,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               buttonKey: const ValueKey('feedback-submit'),
               height: compactViewport ? 40 : 48,
               icon: Icons.send_rounded,
-              label: _isSubmitting
-                  ? '正在发送…'
-                  : (configured ? '确认并直发反馈' : '直发暂不可用（查看备用方式）'),
+              label: submitLabel,
               loading: _isSubmitting,
               backgroundColor: configured ? null : journal.parchment,
               foregroundColor: configured ? null : journal.ink,
