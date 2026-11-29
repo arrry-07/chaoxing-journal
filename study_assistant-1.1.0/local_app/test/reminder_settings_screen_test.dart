@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:study_assistant_mobile/main.dart';
+import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
@@ -39,6 +40,58 @@ void main() {
         delta,
         scrollable: find.byType(Scrollable).first,
       );
+
+  testWidgets('custom reminder delete aligns with the adjacent switch',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'reminder_offsets_minutes': ['30', '45'],
+    });
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 900);
+    addTearDown(tester.view.reset);
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(),
+      notificationService: _NoopNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(MaterialApp(
+        theme: theme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: ReminderSettingsScreen(assignmentStore: store),
+      ));
+      final toggle = find.byKey(const ValueKey('night-breakthrough-switch'));
+      await scrollTo(tester, toggle);
+      final delete = find.byTooltip('删除');
+      expect(tester.getSize(delete), const Size(48, 48));
+      final icon = find.descendant(
+        of: delete,
+        matching: find.byIcon(Icons.delete_outline),
+      );
+      expect(
+        tester.getRect(icon).right - 5,
+        closeTo(
+          tester
+              .getRect(find.descendant(
+                of: toggle,
+                matching: find.byType(Switch),
+              ))
+              .right,
+          2,
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
 
   testWidgets('shows permission controls needed for reminders', (tester) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});

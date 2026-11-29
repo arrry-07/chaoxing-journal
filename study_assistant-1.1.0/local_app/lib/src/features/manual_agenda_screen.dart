@@ -1223,6 +1223,9 @@ class _EditorState extends State<ManualEntryEditor> {
                           dividerIndent: 16,
                           children: [
                             ListTile(
+                                contentPadding:
+                                    const EdgeInsetsDirectional.only(
+                                        start: 16, end: 14),
                                 title: Text(manualTime(at),
                                     style: journal.entryTitle),
                                 subtitle: Text(
@@ -1251,6 +1254,8 @@ class _EditorState extends State<ManualEntryEditor> {
                                 ),
                               ),
                             SwitchListTile(
+                                contentPadding:
+                                    const EdgeInsets.symmetric(horizontal: 16),
                                 title:
                                     Text('提前30分钟提醒', style: journal.entryTitle),
                                 subtitle: Text('受通知权限和系统调度限制',

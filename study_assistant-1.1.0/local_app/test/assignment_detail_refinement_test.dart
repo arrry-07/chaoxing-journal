@@ -1579,10 +1579,10 @@ class _PinWriteFailureRepository extends LocalAssignmentRepository {
   }
 
   @override
-  Future<void> savePinnedAssignments(
-      PinnedAssignments pins, String account) async {
+  Future<void> savePinnedAssignments(PinnedAssignments pins, String account,
+      {Future<bool> Function()? canCommit}) async {
     if (failPinWrites) throw StateError('simulated pin write failure');
-    await super.savePinnedAssignments(pins, account);
+    await super.savePinnedAssignments(pins, account, canCommit: canCommit);
   }
 }
 

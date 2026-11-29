@@ -102,6 +102,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _hiddenAssignments = [];
     _courses = [];
     _unfollowed.clear();
+    _pendingPinChanges.clear();
     _pinned = const PinnedAssignments.empty();
     _courseworkState = const LocalCourseworkState.empty();
     _courseTermPreferences = const CourseTermPreferences.empty();

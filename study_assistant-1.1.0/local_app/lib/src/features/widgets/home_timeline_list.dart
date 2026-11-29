@@ -648,7 +648,7 @@ HomeViewData prepareHomeViewData({
   return (mood: mood, snapshot: snapshot);
 }
 
-class HomeTimelineList extends StatefulWidget {
+class HomeTimelineList extends StatelessWidget {
   const HomeTimelineList({
     super.key,
     required this.scrollController,
@@ -724,70 +724,7 @@ class HomeTimelineList extends StatefulWidget {
   }) onOpenContextMenu;
 
   @override
-  State<HomeTimelineList> createState() => _HomeTimelineListState();
-}
-
-class _HomeTimelineListState extends State<HomeTimelineList> {
-  List<String>? _optimisticPinnedKeys;
-  int? _optimisticEpoch;
-  int _optimisticGeneration = 0;
-
-  void _clearOptimisticPins() {
-    _optimisticPinnedKeys = null;
-    _optimisticEpoch = null;
-  }
-
-  void _reconcileOptimisticPins() {
-    if (_optimisticPinnedKeys == null) return;
-    if (widget.store.accountEpoch != _optimisticEpoch) {
-      _clearOptimisticPins();
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant HomeTimelineList oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.store != oldWidget.store) {
-      _clearOptimisticPins();
-    } else {
-      _reconcileOptimisticPins();
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    _reconcileOptimisticPins();
-    final store = widget.store;
-    final now = widget.now;
-    final recoveryQueryParameter = widget.recoveryQueryParameter;
-    final recoveryQueryValue = widget.recoveryQueryValue;
-    final headerBlock = widget.headerBlock;
-    final topPadding = widget.topPadding;
-    final catalogAssignments = widget.catalogAssignments;
-    final displayAssignments = widget.displayAssignments;
-    final displayIndex = widget.displayIndex;
-    final coursework = widget.coursework;
-    final courseOptions = widget.courseOptions;
-    final sortedTimelineItems = widget.sortedTimelineItems;
-    final plannedIds = widget.plannedIds;
-    final openingAssignments = widget.openingAssignments;
-    final pinPulseByKey = widget.pinPulseByKey;
-    final completingPinnedKeyById = widget.completingPinnedKeyById;
-    final completingPinnedSnapshot = widget.completingPinnedSnapshot;
-    final manualActions = widget.manualActions;
-    final courseKey = widget.courseKey;
-    final typeFilter = widget.typeFilter;
-    final sortOrder = widget.sortOrder;
-    final filtersActive = widget.filtersActive;
-    final selectedCourseIdle = widget.selectedCourseIdle;
-    final busy = widget.busy;
-    final onClearCourseFilter = widget.onClearCourseFilter;
-    final onClearAllFilters = widget.onClearAllFilters;
-    final onOpenAssignment = widget.onOpenAssignment;
-    final onToggleTodayPlan = widget.onToggleTodayPlan;
-    final onTogglePin = widget.onTogglePin;
-    final onOpenContextMenu = widget.onOpenContextMenu;
-
     final journal = Journal.of(context);
     final isRecovery = recoveryQueryValue != null;
     final compactDensity = store.display.compact;
@@ -1059,7 +996,7 @@ class _HomeTimelineListState extends State<HomeTimelineList> {
           );
 
     return ListView.builder(
-      controller: widget.scrollController,
+      controller: scrollController,
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
@@ -1078,24 +1015,7 @@ class _HomeTimelineListState extends State<HomeTimelineList> {
         if (timelineSections.isEmpty) return buildEmptyState();
         final sectionIndex = index - 1;
         final section = timelineSections[sectionIndex];
-        final List<HomeTimelineItem> sectionItems;
-        if (section.pinned && _optimisticPinnedKeys != null) {
-          final byKey = <String, HomeTimelineItem>{
-            for (final item in section.items) item.pinKey: item,
-          };
-          final reordered = [
-            for (final key in _optimisticPinnedKeys!)
-              if (!completingPinnedKeys.contains(key))
-                if (byKey.remove(key) case final item?) item,
-          ];
-          var cursor = 0;
-          sectionItems = [
-            for (final item in section.items)
-              byKey.containsKey(item.pinKey) ? item : reordered[cursor++],
-          ];
-        } else {
-          sectionItems = section.items;
-        }
+        final sectionItems = section.items;
         final isEmphasizedSection = section.pinned;
         final useReorderablePinned = section.pinned &&
             (sectionItems.length >= 2 ||
@@ -1133,7 +1053,6 @@ class _HomeTimelineListState extends State<HomeTimelineList> {
                             JournalMotion.selectionTick(store.display),
                         onReorderItem: (oldIndex, newIndex) {
                           if (oldIndex == newIndex ||
-                              widget.store != store ||
                               store.accountEpoch != accountEpoch) {
                             return;
                           }
@@ -1145,37 +1064,7 @@ class _HomeTimelineListState extends State<HomeTimelineList> {
                               if (!completingPinnedKeys.contains(key)) key,
                           ];
                           if (nextActiveKeys.length < 2) return;
-                          final currentPins = _optimisticPinnedKeys == null
-                              ? store.pinnedAssignments
-                              : PinnedAssignments(keys: _optimisticPinnedKeys!);
-                          final nextPins = currentPins.reorderVisible(
-                            nextActiveKeys,
-                            nextActiveKeys.toSet(),
-                          );
-                          if (nextPins == null) return;
-                          final opGen = ++_optimisticGeneration;
-                          setState(() {
-                            _optimisticPinnedKeys = nextPins.keys;
-                            _optimisticEpoch = accountEpoch;
-                          });
-                          unawaited(
-                            store.reorderPinned(nextActiveKeys).then(
-                              (_) {
-                                if (!mounted ||
-                                    opGen != _optimisticGeneration) {
-                                  return;
-                                }
-                                setState(_clearOptimisticPins);
-                              },
-                              onError: (_) {
-                                if (!mounted ||
-                                    opGen != _optimisticGeneration) {
-                                  return;
-                                }
-                                setState(_clearOptimisticPins);
-                              },
-                            ),
-                          );
+                          unawaited(store.reorderPinned(nextActiveKeys));
                         },
                         itemCount: sectionItems.length,
                         itemBuilder: (context, itemIndex) {

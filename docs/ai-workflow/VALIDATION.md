@@ -104,7 +104,7 @@ python scripts/verify_local_gate.py --mode full --release
   - **Stage 2（正式发布）**。仅在维护者明确下达正式发版指令、Stage 1 适用门禁通过后进入。业务源码与测试保持只读，仅允许冻结版本元数据及维护发布文档。发现代码或测试缺陷即停止发布，回 `dev` 修复、重审，并在最终输入上重跑适用检查。
     1. 在与 `main` 对齐的 `dev` 先新增目标版本的 `CHANGELOG.md` 条目，再运行 `python scripts/freeze_release.py --apply --mode formal --version <X.Y.Z+build>`。脚本默认探测上一正式版，也可用 `--previous` 明确指定。正式冻结将当前版本和构建号写入 `pubspec.yaml` 的 `# formal-release:` 标记，紧急热修同样适用。下一次用 `--apply --mode dev` 升预览版时自动移除标记。用[正式冻结 UTC 门禁](#pwsh-utc-gate)核对版本、正式文档与全量检查。紧急 Hotfix 从最新正式版 Tag 起步，发布后将修复同步到 `main` 与 `dev`。
     2. 冻结 PR 经审查及 CI 后合入 `main`。核对最终 `main` CI 后构建原签名双 ABI 正式包，完成 MuMu 保数据验收。
-    3. 推 Tag 触发严格 Tag CI。等待期间可上传 Draft Release 资产并验证认证下载，Tag CI 成功后才可公开 GitHub Release 并设为 `latest`。公开后验证 GitHub 匿名下载、Gitee 索引与 APK 镜像，以及官网分发。正式官网派发缺少 Token 时明确失败，仓库 Release 与官网同步结果分别核对。已有 PR 优先续用，外部写入后读回真实对象。
+    3. 推 Tag 触发严格 Tag CI。等待期间可上传 Draft Release 资产并验证认证下载，Tag CI 成功后才可公开 GitHub Release 并设为 `latest`。公开后验证 GitHub 匿名下载、Gitee 索引与 APK 镜像，以及官网分发。官网派发缺少 Token 时记录跳过，已配置时要求 Tag 合法且派发返回 HTTP 204，仓库 Release 与官网同步结果分别核对。已有 PR 优先续用，外部写入后读回真实对象。
 
 - 正式冻结时在 `dev` 将目标版本设为下一正式版（自 `1.8.x` 跃迁为 `1.90.0+build`，此后按 `X.(Y+1).0+build` 递增，`Y` 已满 `99` 时设为 `(X+1).0.0+build`），同步 `pubspec.yaml`、`AppVersion`、`CHANGELOG.md`、`README.md` 与安装指南，构建号高于此前全部测试包。正式版发布后，下一轮 `dev` 自测包从该正式版的第三位 `+1`（如 `1.90.1+build`）起递增。
 - PR、合并及 Tag／上传／公开前分别给出检查结论和证据位置。正式关闭时更新工程状态、反馈与验收证据，并按[发布收口与归档](../README.md#发布收口与归档)滚动维护。验证规则仅在门禁变化时更新。

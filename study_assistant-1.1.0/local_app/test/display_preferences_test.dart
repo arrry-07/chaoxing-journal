@@ -53,6 +53,53 @@ AssignmentStore store() => AssignmentStore(
     notificationService: LocalNotificationService(),
     widgetSnapshotService: _Widgets());
 void main() {
+  testWidgets('display controls and picker align in either theme at 360dp',
+      (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 900);
+    addTearDown(t.view.reset);
+    final s = store();
+    addTearDown(s.dispose);
+    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      await t.pumpWidget(MaterialApp(
+        theme: theme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: DisplaySettingsScreen(store: s),
+      ));
+      final buddy = find.byKey(const ValueKey('display-pixel-buddy-mode'));
+      final range = find.text('桌面小组件范围');
+      final controlRight = t.getRect(find.byType(Switch).first).right;
+      final rangeRight =
+          t.getRect(find.byIcon(Icons.chevron_right_rounded).last).right - 7;
+      final help = find.byTooltip('查看说明');
+      expect(t.getSize(help), const Size(48, 48));
+      expect(t.getRect(find.byIcon(Icons.help_outline_rounded)).right - 1.6,
+          closeTo(rangeRight, 2));
+      expect(rangeRight, closeTo(controlRight, 2));
+      for (final entry in [buddy, range]) {
+        await t.tap(entry);
+        await t.pumpAndSettle();
+        final close = find.byTooltip('关闭');
+        expect(t.getSize(close), const Size(48, 48));
+        expect(
+          t.getRect(find.byIcon(Icons.close_rounded)).right - 4.5,
+          closeTo(t.getRect(find.byIcon(Icons.check_rounded)).right - 2.8, 2),
+        );
+        final rect = t.getRect(close);
+        await t.tapAt(Offset(rect.left + 4, rect.center.dy));
+        await t.pumpAndSettle();
+        expect(close, findsNothing);
+        expect(t.takeException(), isNull);
+      }
+    }
+  });
+
   test('legacy display preferences follow system and preserve other choices',
       () {
     final legacy = DisplayPreferences.decode(

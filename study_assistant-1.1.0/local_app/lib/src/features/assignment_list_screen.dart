@@ -550,9 +550,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
   Future<void> _togglePin(Assignment assignment) async {
     if (!store.canTogglePin(assignment)) return;
+    final pinned = !store.isPinned(assignment);
     final ok = await store.togglePin(assignment);
-    if (!mounted || !ok) return;
-    final pinned = store.isPinned(assignment);
+    if (!mounted || !ok || store.isPinned(assignment) != pinned) return;
     JournalMotion.pin(store.display, pinned: pinned);
     _triggerCardPulse(AssignmentStore.pinKeyOf(assignment));
     if (pinned) {

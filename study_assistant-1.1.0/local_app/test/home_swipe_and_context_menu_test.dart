@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/display_preferences.dart';
@@ -64,8 +65,8 @@ class _ControllablePinRepo extends LocalAssignmentRepository {
   int saveCalls = 0;
 
   @override
-  Future<void> savePinnedAssignments(
-      PinnedAssignments pins, String account) async {
+  Future<void> savePinnedAssignments(PinnedAssignments pins, String account,
+      {Future<bool> Function()? canCommit}) async {
     saveCalls++;
     final started = saveStarted;
     if (started != null && !started.isCompleted) started.complete();
@@ -79,7 +80,7 @@ class _ControllablePinRepo extends LocalAssignmentRepository {
       gateError = null;
       throw err;
     }
-    await super.savePinnedAssignments(pins, account);
+    await super.savePinnedAssignments(pins, account, canCommit: canCommit);
   }
 }
 
@@ -584,8 +585,18 @@ void main() {
       await failStarted.future;
       await tester.pump();
 
-      // Store has not committed yet, but optimistic UI must hold [w2, w1].
-      expect(store.pinnedKeys.take(2).toList(), [k1, k2]);
+      expect(store.pinnedKeys.take(2).toList(), [k2, k1]);
+      expect((await repo.loadPinnedAssignments('student-1')).keys, [k1, k2]);
+      expect(store.isLoading, isFalse);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final buddies = tester.widgetList<JournalPixelBuddy>(
+        find.byType(JournalPixelBuddy),
+      );
+      expect(buddies, isNotEmpty);
+      expect(
+        buddies.map((buddy) => buddy.mood),
+        isNot(contains(JournalPixelBuddyMood.syncing)),
+      );
       expect(
         tester.getTopLeft(card2).dy,
         lessThan(tester.getTopLeft(card1).dy),
@@ -632,7 +643,8 @@ void main() {
       firstSave.complete();
       await secondSaveStarted.future;
       await tester.pump();
-      expect(store.pinnedKeys.take(2).toList(), [k2, k1]);
+      expect(store.pinnedKeys.take(2).toList(), [k1, k2]);
+      expect((await repo.loadPinnedAssignments('student-1')).keys, [k2, k1]);
       expect(
           tester.getTopLeft(card1).dy, lessThan(tester.getTopLeft(card2).dy));
       secondSave.complete();
@@ -731,7 +743,8 @@ void main() {
       await tester.tap(find.text('关键词：分组'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
-      expect(store.pinnedKeys, keys);
+      expect(store.pinnedKeys, [keys[2], keys[1], keys[0]]);
+      expect((await repo.loadPinnedAssignments('student-1')).keys, keys);
       final coordinates = [
         for (final card in cards) tester.getTopLeft(card).dy
       ];

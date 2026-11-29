@@ -186,9 +186,9 @@ class HomeManualActions {
 
   Future<void> togglePin(ManualEntry entry) async {
     if (!store.canToggleManualPin(entry)) return;
+    final pinned = !store.isManualPinned(entry);
     final ok = await store.toggleManualPin(entry);
-    if (!isMounted() || !ok) return;
-    final pinned = store.isManualPinned(entry);
+    if (!isMounted() || !ok || store.isManualPinned(entry) != pinned) return;
     JournalMotion.pin(store.display, pinned: pinned);
     onBouncePulse?.call(AssignmentStore.manualPinKeyOf(entry));
     if (pinned) {

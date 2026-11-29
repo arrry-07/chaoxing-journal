@@ -881,6 +881,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.notifications_active_outlined),
               title: const Text('通知权限'),
               subtitle: Text(_stateText(_health?.notifications)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: _requestNotificationPermission,
             ),
@@ -889,6 +891,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.lock_clock_outlined),
               title: const Text('截止提醒通知渠道'),
               subtitle: Text(_channelStateText(_health?.assignmentChannel)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
                 widget.assignmentStore.activeDeadlineChannelId,
@@ -901,6 +905,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               title: const Text('新增作业通知渠道'),
               subtitle:
                   Text(_channelStateText(_health?.assignmentUpdatesChannel)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
                 LocalNotificationService.assignmentUpdatesV3Channel,
@@ -912,6 +918,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.summarize_outlined),
               title: const Text('每日摘要通知渠道'),
               subtitle: Text(_channelStateText(_health?.summaryChannel)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
                 LocalNotificationService.summaryV3Channel,
@@ -923,6 +931,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.event_note_outlined),
               title: const Text('个人日程通知渠道'),
               subtitle: Text(_channelStateText(_health?.manualChannel)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
                 LocalNotificationService.manualV3Channel,
@@ -934,6 +944,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.alarm_on_outlined),
               title: const Text('精确闹钟'),
               subtitle: Text(_exactAlarmText),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openPermissionSettings(
                 widget.permissionSettingsService.openExactAlarmSettingsResult,
@@ -945,6 +957,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.notifications_paused_outlined),
               title: const Text('学习通通知使用权'),
               subtitle: Text(_notificationListenerText),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () async {
                 await _openPermissionSettings(
@@ -960,6 +974,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.battery_saver_outlined),
               title: const Text('本应用电池与后台设置'),
               subtitle: Text(_batterySettingsText),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: _openBatterySettings,
             ),
@@ -1217,7 +1233,9 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                         size: 20,
                       ),
                       title: Text(_labelFor(offset), style: journal.entryTitle),
-                      trailing: IconButton(
+                      contentPadding:
+                          const EdgeInsetsDirectional.only(start: 16, end: 11),
+                      trailing: JournalTrailingIconButton(
                         onPressed: _saving ? null : () => _removeOffset(offset),
                         icon: const Icon(Icons.delete_outline),
                         tooltip: '删除',

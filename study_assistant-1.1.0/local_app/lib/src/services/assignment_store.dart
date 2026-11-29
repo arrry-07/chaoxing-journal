@@ -384,6 +384,7 @@ class AssignmentStore extends ChangeNotifier {
       const CourseTermPreferences.empty();
   CourseTermCatalog? _termCatalogCache;
   bool _pinsNeedSave = false;
+  static const _pinSaveError = '置顶更改未保存，请稍后重试';
   bool _journalRestoreFailed = false;
 
   static String _pinKey(Assignment assignment) =>
@@ -395,9 +396,21 @@ class AssignmentStore extends ChangeNotifier {
 
   static String manualPinKeyOf(ManualEntry entry) => entry.pinKey;
 
-  PinnedAssignments get pinnedAssignments => _pinned;
-  List<String> get pinnedKeys => _pinned.keys;
-  bool get hasManualPinOrder => _pinned.manuallyOrdered;
+  final _pendingPinChanges = <({
+    int epoch,
+    PinnedAssignments? Function(PinnedAssignments) apply,
+  })>[];
+
+  PinnedAssignments get pinnedAssignments {
+    var pins = _pinned;
+    for (final change in _pendingPinChanges) {
+      if (change.epoch == _generation) pins = change.apply(pins) ?? pins;
+    }
+    return pins;
+  }
+
+  List<String> get pinnedKeys => pinnedAssignments.keys;
+  bool get hasManualPinOrder => pinnedAssignments.manuallyOrdered;
   LocalCourseworkState get courseworkState => _courseworkState;
   LocalCourseworkEntry? courseworkEntryFor(Assignment assignment) =>
       _courseworkEntryFor(assignment);
@@ -797,13 +810,13 @@ class AssignmentStore extends ChangeNotifier {
   Future<void> _run(
     Future<void> Function() action, {
     bool automaticSync = false,
-  }) {
-    // Seed lazily in the caller's zone, including WidgetTester's fake clock.
-    // Swallow tail errors on the chain pointer so one unexpected failure never
-    // permanently poisons subsequent queued operations.
+  }) =>
+      _enqueueOperation(() => _execute(action, automaticSync: automaticSync));
+
+  Future<T> _enqueueOperation<T>(Future<T> Function() action) {
+    // Pin edits share this queue with imports and journal-driven pruning.
     final previous = _operations ?? Future<void>.value();
-    final result =
-        previous.then((_) => _execute(action, automaticSync: automaticSync));
+    final result = previous.then((_) => action());
     _operations =
         result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return result;

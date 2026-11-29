@@ -84,7 +84,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
   }
 
   bool _isPinned(Assignment assignment) =>
-      _authenticated && _pinned.containsAny(_pinAliases(assignment));
+      _authenticated && pinnedAssignments.containsAny(_pinAliases(assignment));
 
   Future<bool> _togglePin(Assignment assignment) => _togglePinKey(
         AssignmentStore._pinKey(assignment),
@@ -94,7 +94,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
 
   bool _isManualPinned(ManualEntry entry) =>
       _authenticated &&
-      _pinned.containsAny([AssignmentStore.manualPinKeyOf(entry)]);
+      pinnedAssignments.containsAny([AssignmentStore.manualPinKeyOf(entry)]);
 
   Future<bool> _toggleManualPin(ManualEntry entry) {
     final key = AssignmentStore.manualPinKeyOf(entry);
@@ -915,28 +915,18 @@ extension _AssignmentStorePersonal on AssignmentStore {
     Iterable<String> aliases,
     bool Function() canToggle,
   ) async {
-    final account = _account;
-    final generation = _generation;
-    if (account == null || !canToggle()) return false;
-    var saved = false;
-    await _run(() async {
-      bool stillOwned() => _ownsAuthenticatedSession(generation, account);
-      bool valid() => stillOwned() && canToggle();
-      if (!valid()) return;
-      final next = _pinned.toggle(key, aliases);
-      final persisted = await _savePins(next, account, generation);
-      if (!persisted || !stillOwned()) return;
-      _pinned = next;
-      _pinsNeedSave = false;
-      saved = true;
-    });
-    return saved;
+    if (!canToggle()) return false;
+    final pin = !pinnedAssignments.containsAny([key, ...aliases]);
+    return _queuePinChange(
+      (pins) => pins.containsAny([key, ...aliases]) == pin
+          ? pins
+          : pins.toggle(key, aliases),
+      canApply: canToggle,
+    );
   }
 
   Future<bool> _reorderPinned(List<String> visibleOrderedKeys) async {
-    final account = _account;
-    final generation = _generation;
-    if (account == null || !_authenticated || !_manageBackgroundSchedule) {
+    if (_account == null || !_authenticated || !_manageBackgroundSchedule) {
       return false;
     }
     final cleanOrdered = [
@@ -944,33 +934,63 @@ extension _AssignmentStorePersonal on AssignmentStore {
         if (raw.trim().isNotEmpty) raw.trim(),
     ];
     // Filters may hide pinned slots; only the visible subset is reordered.
-    final pinnable = _pinnableKeys();
-    if (AssignmentPersonalStateCoordinator.validateAndReorderVisiblePins(
-          current: _pinned,
+    PinnedAssignments? reorder(PinnedAssignments pins) =>
+        AssignmentPersonalStateCoordinator.validateAndReorderVisiblePins(
+          current: pins,
           visibleOrderedKeys: cleanOrdered,
-          pinnableKeys: pinnable,
-        ) ==
-        null) {
-      return false;
-    }
-    final visibleKeySet = cleanOrdered.toSet();
-    var saved = false;
-    await _run(() async {
-      if (!_manageBackgroundSchedule ||
-          !_ownsAuthenticatedSession(generation, account)) {
-        return;
+          pinnableKeys: _pinnableKeys(),
+        );
+    if (reorder(pinnedAssignments) == null) return false;
+    return _queuePinChange(reorder);
+  }
+
+  Future<bool> _queuePinChange(
+    PinnedAssignments? Function(PinnedAssignments) apply, {
+    bool Function()? canApply,
+  }) {
+    final session = _captureSession();
+    final change = (epoch: session.generation, apply: apply);
+    bool current() =>
+        _isSessionCurrent(session) && _pendingPinChanges.contains(change);
+    final sessionGate = _scopedWriteGateFor(session);
+    _pendingPinChanges.add(change);
+    if (_error == AssignmentStore._pinSaveError) _error = null;
+    final write = _enqueueOperation(() async {
+      try {
+        if (!current() || !(canApply?.call() ?? true)) return false;
+        // Apply the intent to the latest committed state. An older failed
+        // write cannot leak its changes into this write or undo this edit.
+        final next = apply(_pinned);
+        if (next == null) return false;
+        final saved = await _savePins(
+          next,
+          session.account!,
+          session.generation,
+          canCommit: () async => current() && await sessionGate() && current(),
+        );
+        if (!saved || !current()) return false;
+        _pinned = next;
+        _pinsNeedSave = false;
+        return true;
+      } catch (error, stack) {
+        if (current()) {
+          assignmentStoreLogWarning?.call(
+            'storage',
+            'pin_save',
+            'Local pin change could not be saved',
+            stack,
+          );
+          _error = AssignmentStore._pinSaveError;
+        }
+        return false;
+      } finally {
+        final notify = current();
+        _pendingPinChanges.remove(change);
+        if (notify) this._notify();
       }
-      final next = _pinned.reorderVisible(cleanOrdered, visibleKeySet);
-      if (next == null) return;
-      if (!await _savePins(next, account, generation) ||
-          !_ownsAuthenticatedSession(generation, account)) {
-        return;
-      }
-      _pinned = next;
-      _pinsNeedSave = false;
-      saved = true;
     });
-    return saved;
+    this._notify();
+    return write;
   }
 
   bool _ownsAuthenticatedSession(int generation, String? account) =>
@@ -984,13 +1004,22 @@ extension _AssignmentStorePersonal on AssignmentStore {
   Future<bool> _savePins(
     PinnedAssignments pins,
     String account,
-    int generation,
-  ) async {
+    int generation, {
+    required Future<bool> Function() canCommit,
+  }) async {
     try {
-      await repository.savePinnedAssignments(pins, account);
+      await repository.savePinnedAssignments(pins, account,
+          canCommit: canCommit);
       return true;
     } on StaleSessionWriteException {
       return false;
+    } on LocalPinMirrorWriteException {
+      const warning = '置顶已保存，旧版兼容记录暂未更新';
+      if (_ownsAuthenticatedSession(generation, account) &&
+          !_recoveryWarnings.contains(warning)) {
+        _recoveryWarnings.add(warning);
+      }
+      return true;
     } on LocalStorageLeaseReleaseException {
       const warning = '置顶状态已保存，本机写入通道释放未确认，请稍后重试其他写入';
       if (_ownsAuthenticatedSession(generation, account) &&
@@ -1024,9 +1053,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (retained == _pinned && !_pinsNeedSave) return;
     _pinned = retained;
     _pinsNeedSave = true;
-    final generation = _generation;
+    final session = _captureSession();
+    final generation = session.generation;
     try {
-      final persisted = await _savePins(_pinned, account, generation);
+      final persisted = await _savePins(_pinned, account, generation,
+          canCommit: _scopedWriteGateFor(session));
       if (persisted && _ownsAuthenticatedSession(generation, account)) {
         _pinsNeedSave = false;
       }

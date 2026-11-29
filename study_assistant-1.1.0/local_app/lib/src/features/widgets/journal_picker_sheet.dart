@@ -493,9 +493,11 @@ class _JournalPickerSheetBodyState<T>
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(minHeight: 48),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
+                                padding: const EdgeInsetsDirectional.fromSTEB(
+                                  16,
+                                  12,
+                                  13,
+                                  12,
                                 ),
                                 child: Row(
                                   children: [
@@ -608,12 +610,14 @@ class _JournalPickerSheetBodyState<T>
                     Expanded(
                       child: Text(widget.title, style: journal.section),
                     ),
-                    IconButton(
-                      tooltip: '关闭',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.close_rounded,
-                          size: 20, color: journal.muted),
-                      onPressed: _close,
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 12),
+                      child: JournalTrailingIconButton(
+                        tooltip: '关闭',
+                        icon: Icon(Icons.close_rounded,
+                            size: 20, color: journal.muted),
+                        onPressed: _close,
+                      ),
                     ),
                   ],
                 ),

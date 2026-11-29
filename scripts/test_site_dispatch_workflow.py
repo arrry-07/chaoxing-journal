@@ -11,6 +11,7 @@ from pathlib import Path
 import textwrap
 import unittest
 from unittest import mock
+from urllib.error import HTTPError
 
 
 WORKFLOW = (
@@ -107,14 +108,14 @@ class SiteDispatchWorkflowTests(unittest.TestCase):
         handle.__enter__.return_value = response
         return handle
 
-    def test_inline_script_fails_without_token_for_formal_release(self) -> None:
+    def test_inline_script_skips_without_token_for_formal_release(self) -> None:
         urlopen = mock.Mock()
         code, output = self._run_inline(
             {"RELEASE_TAG": "v1.9.0", "RELEASE_DRAFT": "false"},
             urlopen,
         )
-        self.assertEqual(1, code)
-        self.assertIn("is not configured", output)
+        self.assertEqual(0, code)
+        self.assertIn("[SKIP] SITE_DISPATCH_TOKEN is not configured", output)
         urlopen.assert_not_called()
 
     def test_inline_script_skips_draft_and_prerelease(self) -> None:
@@ -195,6 +196,15 @@ class SiteDispatchWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(1, code)
         self.assertIn("HTTP 500", output)
+
+    def test_inline_script_reports_real_http_error_with_configured_token(self) -> None:
+        error = HTTPError("https://api.github.com/", 403, "Forbidden", {}, None)
+        code, output = self._run_inline(
+            {"SITE_DISPATCH_TOKEN": "t", "RELEASE_TAG": "v1.9.0"},
+            mock.Mock(side_effect=error),
+        )
+        self.assertEqual(1, code)
+        self.assertIn("HTTP 403", output)
 
 
 if __name__ == "__main__":

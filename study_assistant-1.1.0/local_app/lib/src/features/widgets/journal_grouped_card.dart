@@ -35,8 +35,8 @@ class JournalGroupedCard extends StatelessWidget {
     final hasHeader = title != null ||
         trailing != null ||
         (infoItems != null && infoItems!.isNotEmpty);
-    final compactTrailingHeader =
-        trailing != null && (infoItems == null || infoItems!.isEmpty);
+    final hasInfo = infoItems?.isNotEmpty ?? false;
+    final compactTrailingHeader = trailing != null && !hasInfo;
     final headerFill = journal.sectionHeaderFill;
 
     return DecoratedBox(
@@ -96,7 +96,9 @@ class JournalGroupedCard extends StatelessWidget {
                   ),
                   padding: compactTrailingHeader
                       ? const EdgeInsets.fromLTRB(16, 2, 8, 2)
-                      : const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                      : hasInfo
+                          ? const EdgeInsetsDirectional.fromSTEB(16, 6, 14, 4)
+                          : const EdgeInsets.fromLTRB(16, 12, 12, 10),
                   child: Row(
                     children: [
                       if (title != null)
@@ -109,8 +111,9 @@ class JournalGroupedCard extends StatelessWidget {
                       else
                         const Spacer(),
                       if (trailing != null) trailing!,
-                      if (infoItems != null && infoItems!.isNotEmpty)
+                      if (hasInfo)
                         JournalInfoButton(
+                          alignTrailing: true,
                           title: infoTitle ?? title ?? '说明',
                           items: infoItems!,
                         ),
@@ -286,7 +289,7 @@ class JournalGroupTile extends StatelessWidget {
     this.trailing,
     this.showChevron = true,
     this.onTap,
-    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+    this.padding,
   });
 
   final String title;
@@ -297,16 +300,19 @@ class JournalGroupTile extends StatelessWidget {
   final Widget? trailing;
   final bool showChevron;
   final VoidCallback? onTap;
-  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? padding;
 
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final effectiveIconColor = iconColor ?? journal.ink;
+    final hasChevron = trailing == null && onTap != null && showChevron;
     final row = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 50),
       child: Padding(
-        padding: padding,
+        // The 20dp chevron glyph leaves 7dp of blank space on its end.
+        padding: padding ??
+            EdgeInsetsDirectional.fromSTEB(16, 13, hasChevron ? 9 : 16, 13),
         child: Row(
           children: [
             if (icon != null) ...[
@@ -334,7 +340,7 @@ class JournalGroupTile extends StatelessWidget {
             ),
             if (trailingText != null && trailingText!.isNotEmpty) ...[
               const SizedBox(width: 8),
-              Flexible(
+              Expanded(
                 child: Text(
                   trailingText!,
                   maxLines: 1,
@@ -347,7 +353,7 @@ class JournalGroupTile extends StatelessWidget {
             if (trailing != null) ...[
               const SizedBox(width: 8),
               trailing!,
-            ] else if (onTap != null && showChevron) ...[
+            ] else if (hasChevron) ...[
               const SizedBox(width: 4),
               Icon(
                 Icons.chevron_right_rounded,

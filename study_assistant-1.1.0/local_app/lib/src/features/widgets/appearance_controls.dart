@@ -121,6 +121,7 @@ class AppearanceControls extends StatelessWidget {
             ),
             Divider(height: 1, indent: 16, endIndent: 16, color: journal.rule),
             SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               secondary: Icon(
                 Icons.volume_up_outlined,
                 color: journal.ink,
@@ -143,6 +144,7 @@ class AppearanceControls extends StatelessWidget {
             ),
             Divider(height: 1, indent: 56, endIndent: 16, color: journal.rule),
             SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               secondary: Icon(
                 Icons.vibration_rounded,
                 color: journal.ink,
@@ -167,6 +169,8 @@ class AppearanceControls extends StatelessWidget {
               Divider(
                   height: 1, indent: 56, endIndent: 16, color: journal.rule),
               ListTile(
+                contentPadding:
+                    const EdgeInsetsDirectional.only(start: 16, end: 8),
                 leading: Icon(
                   Icons.widgets_outlined,
                   color: journal.ink,

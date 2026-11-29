@@ -138,6 +138,12 @@ class LocalStorageLeaseReleaseException extends StateError {
       : super('本机数据已写入，但写租约释放未确认：$error');
 }
 
+/// The ordered v2 pins are durable, but their legacy mirror was not saved.
+class LocalPinMirrorWriteException extends StateError {
+  LocalPinMirrorWriteException(Object error)
+      : super('置顶已保存，但旧版兼容记录写入未确认：$error');
+}
+
 /// A serialized write was aborted because the active account or native session
 /// changed before the transaction could commit.
 class StaleSessionWriteException extends StateError {
@@ -313,10 +319,11 @@ class LocalAssignmentRepository {
     return PinnedAssignments.fromLegacyV1(legacy);
   }
 
-  Future<void> _writePinnedAssignments(
+  Future<({Object error, StackTrace stack})?> _writePinnedAssignments(
     SharedPreferences prefs,
-    PinnedAssignments pins,
-  ) async {
+    PinnedAssignments pins, {
+    Future<bool> Function()? canCommit,
+  }) async {
     await _protectExisting(
       prefs,
       _pinnedV2Key,
@@ -325,13 +332,16 @@ class LocalAssignmentRepository {
     );
     final raw = pins.encode();
     PinnedAssignments.decode(raw);
+    if (canCommit != null && !await canCommit()) {
+      throw StaleSessionWriteException('账号会话已变化，旧置顶写入已拒绝提交');
+    }
     await _writeVerified(prefs, _pinnedV2Key, raw, '置顶状态保存失败');
     final sorted = pins.keys.toSet().toList()..sort();
     try {
       await _require(prefs.setStringList(_pinnedKey, sorted));
-    } catch (_) {
-      await prefs.reload();
-      rethrow;
+      return null;
+    } catch (error, stack) {
+      return (error: error, stack: stack);
     }
   }
 
@@ -342,12 +352,23 @@ class LocalAssignmentRepository {
         return _readPinnedAssignments(prefs);
       });
 
-  Future<void> savePinnedAssignments(PinnedAssignments pins, String account) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        _checkOwner(prefs, account);
-        await _writePinnedAssignments(prefs, pins);
-      });
+  Future<void> savePinnedAssignments(
+    PinnedAssignments pins,
+    String account, {
+    Future<bool> Function()? canCommit,
+  }) async {
+    final mirrorFailure = await runScopedWrite(
+      (prefs) => _writePinnedAssignments(prefs, pins, canCommit: canCommit),
+      account: account,
+      canCommit: canCommit,
+    );
+    if (mirrorFailure != null) {
+      Error.throwWithStackTrace(
+        LocalPinMirrorWriteException(mirrorFailure.error),
+        mirrorFailure.stack,
+      );
+    }
+  }
 
   Future<Set<String>> loadPinnedIds(String account) => _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -1063,7 +1084,12 @@ class LocalAssignmentRepository {
           if (validated.pinned.isNotEmpty || validated.pinned.manuallyOrdered) {
             final localPins = await _readPinnedAssignments(prefs);
             final mergedPins = localPins.mergeBackup(validated.pinned);
-            await _writePinnedAssignments(prefs, mergedPins);
+            final mirrorFailure =
+                await _writePinnedAssignments(prefs, mergedPins);
+            if (mirrorFailure != null) {
+              Error.throwWithStackTrace(
+                  mirrorFailure.error, mirrorFailure.stack);
+            }
           }
           if (validated.courseworkState.isNotEmpty) {
             final localCoursework = await _readCourseworkState(prefs);
