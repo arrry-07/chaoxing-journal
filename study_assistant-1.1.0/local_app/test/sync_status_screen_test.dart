@@ -32,6 +32,19 @@ void main() {
   const examRedirect =
       SyncIssue(SyncIssueKind.schemaChanged, '考试页面跳转未通过安全检查', stage: 'exam');
 
+  testWidgets('single-course report describes other courses as outside scope',
+      (tester) async {
+    final store = await _storeWithCachedRecords(const SyncReport(
+      phase: SyncPhase.success,
+      syncScope: AssignmentSyncScope.targeted,
+      plannedCourses: 1,
+      skippedCourses: 39,
+    ));
+    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+
+    expect(find.textContaining('定向课程 · 已扫描 1 门，其余 39 门未纳入本次'), findsOneWidget);
+  });
+
   testWidgets('exam read stages display localized pause information',
       (tester) async {
     final report = SyncReport(

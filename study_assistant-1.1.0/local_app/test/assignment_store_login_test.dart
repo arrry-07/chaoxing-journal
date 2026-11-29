@@ -363,7 +363,7 @@ void main() {
   });
 
   test(
-      'login and daytime use the same account baseline; manual refresh rechecks',
+      'login, daytime and quick refresh reuse same-account details; deep check revalidates',
       () async {
     var detailReads = 0;
     var unexpectedArchivedReads = 0;
@@ -466,11 +466,15 @@ void main() {
     expect(store.syncReport.reusedWorkDetails, 1);
 
     await store.syncAssignments();
+    expect(detailReads, 1);
+    expect(store.syncReport.reusedWorkDetails, 1);
+
+    await store.syncDeepCheck();
     expect(detailReads, 2);
     expect(store.syncReport.reusedWorkDetails, 0);
 
     directoryStatus = 302;
-    await store.syncAssignments();
+    await store.syncDeepCheck();
     expect(store.syncReport.phase, SyncPhase.failed);
     expect(store.syncReport.issues.single.httpStatus, 302);
     expect(store.syncReport.courseListShape?.isRedirect, isTrue);
@@ -486,7 +490,8 @@ void main() {
     expect(unexpectedArchivedReads, 0);
   });
 
-  test('first login skips task-engine probing while manual refresh keeps it',
+  test(
+      'login and quick refresh skip task-engine probing while deep check keeps it',
       () async {
     final client = _LoginProbeClient();
     final store = AssignmentStore(
@@ -506,6 +511,9 @@ void main() {
     expect(client.lastEnableTaskEngineProbe, isFalse);
 
     await store.syncAssignments();
+    expect(client.lastEnableTaskEngineProbe, isFalse);
+
+    await store.syncDeepCheck();
     expect(client.lastEnableTaskEngineProbe, isTrue);
   });
 }

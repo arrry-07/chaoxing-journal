@@ -551,7 +551,7 @@ void main() {
         .setMockMethodCallHandler(_channel, null));
 
     await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.partial);
+    expect(store.syncReport.phase, SyncPhase.failed);
     expect(
       store.syncReport.issues
           .any((issue) => issue.kind == SyncIssueKind.verificationRequired),
@@ -685,7 +685,7 @@ void main() {
         .setMockMethodCallHandler(_channel, null));
 
     await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.partial);
+    expect(store.syncReport.phase, SyncPhase.failed);
     expect(await store.chaoxingClient.verifyInBrowser(), isFalse);
     expect(await store.chaoxingClient.verifyInBrowser(), isTrue);
     await store.syncAssignments();
@@ -757,7 +757,7 @@ void main() {
     expect(await store.togglePin(pinned), isTrue);
 
     server.detailTimeout = true;
-    await store.syncAssignments();
+    await store.syncDeepCheck();
     expect(store.syncReport.phase, SyncPhase.partial);
     expect(
       store.syncReport.issues.any(
@@ -771,7 +771,7 @@ void main() {
     expect(store.pinnedKeys, contains(AssignmentStore.pinKeyOf(pinned)));
 
     server.detailTimeout = false;
-    await store.syncAssignments();
+    await store.syncDeepCheck();
     expect(store.syncReport.phase, SyncPhase.success);
     expect(store.syncReport.issues, isEmpty);
     expect(store.assignments.single.deadlineAt!.toUtc(), priorDeadline);

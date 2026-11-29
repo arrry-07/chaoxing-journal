@@ -7,6 +7,7 @@ import '../app/journal.dart';
 import '../app/transient_feedback.dart';
 import '../local/chaoxing_local_client.dart';
 import '../models/sync_report.dart';
+import '../models/sync_scope.dart';
 import '../services/assignment_store.dart';
 import '../services/daytime_check_policy.dart';
 import '../services/interaction_feedback_service.dart';
@@ -125,8 +126,9 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
       animation: store,
       builder: (context, _) {
         final journal = Journal.of(context);
+        final report = store.syncReport;
         final lastSyncAt = store.lastSyncAt;
-        final currentSyncAt = store.syncReport.lastCurrentSuccessAt;
+        final currentSyncAt = report.lastCurrentSuccessAt;
         final effectiveSyncAt = currentSyncAt ?? lastSyncAt;
         final stale = effectiveSyncAt == null ||
             DateTime.now().difference(effectiveSyncAt).inHours >= 24;
@@ -137,6 +139,13 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
             issue.kind == SyncIssueKind.schemaChanged &&
             issue.stage == 'coursePage' &&
             issue.message.endsWith('课程页未生成作业读取凭证，可在应用内检查访问'));
+        final otherCourses = switch (report.syncScope) {
+          _ when report.skippedCourses == 0 => '',
+          AssignmentSyncScope.targeted => '，其余 ${report.skippedCourses} 门未纳入本次',
+          _ when report.skippedEndedCourses > 0 =>
+            '，跳过往期、结课等 ${report.skippedCourses} 门',
+          _ => '，跳过往期/归档 ${report.skippedCourses} 门',
+        };
 
         return Scaffold(
           backgroundColor: journal.paper,
@@ -177,11 +186,10 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                         if (currentSyncAt != null &&
                             currentSyncAt != lastSyncAt)
                           '最近本学期同步：${DateFormat('M月d日 HH:mm', 'zh_CN').format(currentSyncAt.toLocal())}',
-                        if (store.syncReport.plannedCourses > 0 ||
-                            store.syncReport.skippedCourses > 0)
-                          '本次范围：${store.syncReport.syncScope.label} · '
-                              '已扫描 ${store.syncReport.plannedCourses} 门'
-                              '${store.syncReport.skippedCourses > 0 ? '，跳过${store.syncReport.skippedEndedCourses == 0 ? '往期/归档' : '往期、结课等'} ${store.syncReport.skippedCourses} 门' : ''}',
+                        if (report.plannedCourses > 0 ||
+                            report.skippedCourses > 0)
+                          '本次范围：${report.syncScope.label} · '
+                              '已扫描 ${report.plannedCourses} 门$otherCourses',
                         if (store.syncReport.reusedWorkDetails > 0)
                           '跳过未变详情 ${store.syncReport.reusedWorkDetails} 项',
                         if (store.syncReport.reusedWorkLists > 0)

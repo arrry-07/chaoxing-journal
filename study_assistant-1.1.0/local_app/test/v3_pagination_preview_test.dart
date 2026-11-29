@@ -290,8 +290,13 @@ void main() {
       if (courseId == '2' && page == '2') {
         if (!secondPageStarted.isCompleted) secondPageStarted.complete();
         await secondPageGate.future;
-        handler.reject(DioException(
-            requestOptions: request, type: DioExceptionType.connectionTimeout));
+        // A repeated row makes this course incomplete without opening a
+        // request circuit, which would stop the whole quick refresh.
+        handler.resolve(_ok(request, {
+          'status': true,
+          'total': 2,
+          'data': [_row(2, courseId: '2')],
+        }));
         return;
       }
       final total = courseId == '2' ? 2 : 1;
@@ -320,7 +325,12 @@ void main() {
     final syncing = store.syncAssignments();
     await secondPageStarted.future;
     secondPageGate.complete();
-    await repository.courseSaveStarted.future;
+    await Future.any([
+      repository.courseSaveStarted.future,
+      syncing.then((_) => fail('Sync ended before saving: '
+          '${store.syncReport.phase}, '
+          '${store.syncReport.issues.map((i) => '${i.kind}/${i.circuitOpen}')}')),
+    ]);
     await pumpEventQueue();
 
     expect(store.homeSyncProgress?.stage, AssignmentSyncStage.saving);
