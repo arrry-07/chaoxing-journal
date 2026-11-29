@@ -45,14 +45,17 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   creating the Draft GitHub Release, uploading assets, and authenticated draft
   redownload verification with the running Tag CI, while keeping Tag CI
   `success` as a hard prerequisite before publishing (`--draft=false --latest`).
-- Once the release PR is created or updated (whether PR CI has not started, is
-  running, or has already completed) and a formal Release is in scope,
-  immediately dispatch one read-only `research` subagent in the background (when
-  available) to audit live Git commits/diff, `PROJECT_STATE.md`, `ROADMAP.md`,
-  `docs/待处理体验反馈.md`, and touched code while main release gates proceed.
+- For release review, reuse the existing review record covering the final source
+  HEAD when subsequent commits only freeze version metadata or release docs
+  (per `docs/ai-workflow/VALIDATION.md`). Only dispatch a read-only release
+  audit subagent when packaging inputs/docs materially diverge or the maintainer
+  explicitly requests one.
 - For docs/workflow-only work, run affected checks and one final main CI; skip a
   local full Flutter run.
-- Group release documentation into one final edit that does not move the Tag.
+- Group release closing documentation into one edit that does not move the Tag;
+  because `main` enforces PR + required CI with zero bypass, deliver closing
+  docs via `dev` into a normal PR (never push directly to `main` and never add
+  `[skip ci]` to a PR targeting `main`).
 - Treat GitHub Release as mandatory for every formal package. Every published
   Release triggers the repository's two-step progressive Gitee sync: Step A
   updates the small index within seconds, and Step B runs `mode=latest --upload-missing`
@@ -103,6 +106,6 @@ Report the changed scope, version/build code, commit, CI runs, candidate/final
 APK hashes, MuMu evidence, and the required GitHub URL. For every formal release
 report the Gitee index result and actual manual/stable versions separately
 from the APK mirror version. Include batch upload/retention details only when
-selected. List every unverified item. Append a fact-checked "项目现存问题与下一轮迭代建议"
-section synthesized from the PR-stage read-only subagent review (or evaluated
-directly from live repo state after publication when subagents are unavailable).
+selected. List every unverified item. Note the release review status (reusing
+the final-HEAD PR review record by default, or appending fact-checked findings
+only when an extra release audit was explicitly run).

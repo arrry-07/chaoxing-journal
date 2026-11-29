@@ -99,7 +99,7 @@ python scripts/verify_local_gate.py --mode full --release
 - **两阶段推进顺序**
   - **Stage 1（开发、验收与日常集成）**。普通开发默认停在已验证并推送的 `dev`，留下终版差异、审查结论和证据。正式下载文档指向当前正式版。
     1. **做到发布前**。执行任务要求「做到发布前」时，授权包含创建或续用 `dev → main` 的日常集成 PR，以及跟进 CI 和审查。对待集成输入执行[本地 UTC 全量门禁](#pwsh-utc-gate)，通过 PR 前检查并推送后，创建或续用 PR。
-    2. **PR 可合并**。GitHub [规则集](https://github.com/arrry-07/chaoxing-journal/rules/28336562)要求 `main` 经 PR 且 `Analyze, test and build Android` 通过。跟进最新 PR HEAD 的全部必需 CI 和适用审查，排查失败、按需修复并核对新 HEAD 的结果。汇报 PR 链接、HEAD、CI、审查结论及剩余阻断。
+    2. **PR 可合并**。GitHub [规则集](https://github.com/arrry-07/chaoxing-journal/rules/28336562)要求 `main` 经 PR 且 `Analyze, test and build Android` 通过（零绕过）。跟进最新 PR HEAD 的全部必需 CI 和适用审查，排查失败、按需修复并核对新 HEAD 的结果；面向 `main` 的 PR 不得使用 `[skip ci]`（会跳过必需检查导致永久阻断），发版后收口文档亦不直推 `main`，改走正常 PR 或合入下一日常集成 PR。汇报 PR 链接、HEAD、CI、审查结论及剩余阻断。
     3. **合入 `main`**。获合并授权后，核对最新 HEAD 的合并门禁，执行合并并验证 `main` CI `success`。正式版本冻结、Tag、Release 与线上更新索引进入 Stage 2 后处理。
   - **Stage 2（正式发布）**。仅在维护者明确下达正式发版指令、Stage 1 适用门禁通过后进入。业务源码与测试保持只读，仅允许冻结版本元数据及维护发布文档。发现代码或测试缺陷即停止发布，回 `dev` 修复、重审，并在最终输入上重跑适用检查。
     1. 在与 `main` 对齐的 `dev` 先新增目标版本的 `CHANGELOG.md` 条目，再运行 `python scripts/freeze_release.py --apply --mode formal --version <X.Y.Z+build>`。脚本默认探测上一正式版，也可用 `--previous` 明确指定。正式冻结将当前版本和构建号写入 `pubspec.yaml` 的 `# formal-release:` 标记，紧急热修同样适用。下一次用 `--apply --mode dev` 升预览版时自动移除标记。用[正式冻结 UTC 门禁](#pwsh-utc-gate)核对版本、正式文档与全量检查。紧急 Hotfix 从最新正式版 Tag 起步，发布后将修复同步到 `main` 与 `dev`。
