@@ -15,7 +15,7 @@ returns boolean language sql immutable set search_path = '' as $$
       or raw_text collate "C" ~* $re$(JSESSIONID|vc3|_d|UID|FID|password|passwd|authorization|cookie|bearer|access[_-]?token|refresh[_-]?token|token|api[_-]?key|session([_-]?id)?|secret|student[_-]?id|account|credential|密码|学号|账号|凭据|口令)["']?[ \t\n]*[:=：][ \t\n]*[^ \t\n,;}\]]$re$
       or raw_text collate "C" ~* $re$(^|[^a-z0-9_])Bearer[ \t\n]+[A-Za-z0-9._~+/-]+$re$
       or raw_text collate "C" ~* $re$https?://[^[:space:]<>"'\\]+$re$
-      or raw_text collate "C" ~* $re$[?&#](enc|sign(ature)?|sig|token|access[_-]?token|refresh[_-]?token|api[_-]?key|session([_-]?id)?|secret|credential|authorization|bearer|cookie|password|passwd|jsessionid|_d|vc3|uid|fid|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)=$re$
+      or raw_text collate "C" ~* $re$[?&#]([^[:space:]<>"'\\=&#?]*%[0-9a-f]{2}[^[:space:]<>"'\\=&#?]*|enc|sign(ature)?|sig|token|access[_-]?token|refresh[_-]?token|api[_-]?key|session([_-]?id)?|secret|credential|authorization|bearer|cookie|password|passwd|jsessionid|_d|vc3|uid|fid|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)=$re$
       or raw_text ~ U&'[\200B\200E\200F\202A-\202E\2060-\206F\FEFF]';
 $$;
 

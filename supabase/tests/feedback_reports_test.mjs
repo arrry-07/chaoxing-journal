@@ -265,6 +265,8 @@ test("diagnostics reject private data while scrubbed text and ordinary contact p
     "session: sample",
     "https://downloads.example.test/files?download=1&signature=sample",
     "downloads.example.test/files?X-Amz-Signature=sample",
+    "downloads.example.test/files?%74oken=sample",
+    "downloads.example.test/files?%73%69%67=sample",
     "https://downloads.example.test/files?%74oken=sample",
     "https://downloads.example.test/files",
     "sync\u200b failed",

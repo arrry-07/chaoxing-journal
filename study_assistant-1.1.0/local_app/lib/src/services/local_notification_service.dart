@@ -78,6 +78,7 @@ class LocalNotificationService {
   bool showDetails = false;
   bool allowUrgentNightBreakthrough = false;
   LocalCourseworkState courseworkState = const LocalCourseworkState.empty();
+  Map<String, Assignment>? planAssignmentsById;
   String activeDeadlineChannelId = assignmentV3Channel;
   static const assignmentChannel = NotificationSchedulePolicy.assignmentChannel;
   static const assignmentV2Channel =

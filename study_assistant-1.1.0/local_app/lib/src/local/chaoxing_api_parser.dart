@@ -249,13 +249,17 @@ class ChaoxingApiParser {
           ChaoxingParamHelper.singleMapValue(content, primaryClazzKeys);
       final joinedClazzAlias =
           ChaoxingParamHelper.singleMapValue(content, joinedClazzKeys);
+      final needsJoinedClazzFallback = clazzData?['id'] == null &&
+          channel['key'] == null &&
+          primaryClazzAlias == null;
       final clazzAlias = primaryClazzAlias ?? joinedClazzAlias;
       if ((courseAlias == null &&
               ChaoxingParamHelper.hasAnyKey(
                   content, ChaoxingParamHelper.courseIdKeys)) ||
           (primaryClazzAlias == null &&
               ChaoxingParamHelper.hasAnyKey(content, primaryClazzKeys)) ||
-          (joinedClazzAlias == null &&
+          (needsJoinedClazzFallback &&
+              joinedClazzAlias == null &&
               ChaoxingParamHelper.hasAnyKey(content, joinedClazzKeys))) {
         reject('idAliasConflict');
         continue;

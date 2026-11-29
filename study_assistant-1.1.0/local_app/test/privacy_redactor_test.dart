@@ -33,6 +33,12 @@ void main() {
       () {
     expect(PrivacyRedactor.redactText('mooc.chaoxing.com/a?enc=synthetic'),
         'mooc.chaoxing.com/a');
+    expect(
+        PrivacyRedactor.redactText(
+            'downloads.example.test/files?X-Amz-Signature=sample'),
+        'downloads.example.test/files');
+    expect(PrivacyRedactor.redactText('bearer: opaque-secret session: sid123'),
+        '[REDACTED] [REDACTED]');
     expect(PrivacyRedactor.redactText('${'字' * 239}🙂'), '字' * 239);
   });
 

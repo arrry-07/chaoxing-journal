@@ -20,12 +20,14 @@ class DailySummary {
     DateTime now,
     DateTime? synced, {
     LocalCourseworkState coursework = const LocalCourseworkState.empty(),
+    Map<String, Assignment>? planAssignmentsById,
     bool Function(Assignment assignment)? isEffectivelyCompleted,
   }) {
     if (!personal.summaryEnabled) return [];
-    final assignmentsById = <String, Assignment>{
-      for (final assignment in rows) assignment.id: assignment,
-    };
+    final assignmentsById = planAssignmentsById ??
+        <String, Assignment>{
+          for (final assignment in rows) assignment.id: assignment,
+        };
     final effectiveDone = isEffectivelyCompleted ??
         (Assignment assignment) =>
             CourseworkDeadline.isEffectivelyCompleted(assignment, coursework);

@@ -912,6 +912,12 @@ void main() {
       final morningEvents = plan.deadlineEvents
           .where((e) => e.assignmentId == morningWork.id)
           .toList();
+      expect(morningEvents.map((e) => e.slotKind).toList(), [
+        'preNight',
+        'offset',
+      ]);
+      expect(morningEvents.first.toJson()['slotKind'], 'preNight');
+      expect(morningEvents.last.toJson()['slotKind'], 'offset');
       expect(morningEvents.map((e) => e.notifyAt.toUtc()).toList(), [
         tz.TZDateTime(shanghai, 2026, 11, 20, 22, 30).toUtc(),
         tz.TZDateTime(shanghai, 2026, 11, 21, 8, 0).toUtc(),

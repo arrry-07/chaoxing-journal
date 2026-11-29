@@ -255,6 +255,7 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       now,
       lastSync,
       coursework: courseworkState,
+      planAssignmentsById: planAssignmentsById,
     );
     if (desired.isNotEmpty) {
       await _ensureAndroidChannel(LocalNotificationService.summaryV3Channel);

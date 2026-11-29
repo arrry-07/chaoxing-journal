@@ -145,6 +145,7 @@ data class StoredReminderEvent(
     val eventKind: String = "deadline",
     val updatedAt: Long = 0L,
     val deadlineSource: String = "official",
+    val slotKind: String = "offset",
 )
 
 data class ReminderHistoryRow(
@@ -267,6 +268,7 @@ class ReminderDatabase private constructor(
                 event_kind TEXT NOT NULL DEFAULT 'deadline',
                 deadline_source TEXT NOT NULL DEFAULT 'unknown',
                 offsets TEXT NOT NULL DEFAULT '[]',
+                slot_kind TEXT NOT NULL DEFAULT 'offset',
                 batch_id TEXT,
                 status TEXT NOT NULL,
                 notification_id INTEGER NOT NULL,
@@ -365,6 +367,12 @@ class ReminderDatabase private constructor(
             db.execSQL(
                 "UPDATE accounts SET deadline_channel_id = 'assignment_deadlines_v3' " +
                     "WHERE deadline_channel_id IN ('assignment_deadlines', 'assignment_deadlines_v2')",
+            )
+        }
+        if (oldVersion < 11 && newVersion >= 11) {
+            db.execSQL(
+                "ALTER TABLE events ADD COLUMN slot_kind " +
+                    "TEXT NOT NULL DEFAULT 'offset'",
             )
         }
     }
@@ -934,6 +942,7 @@ class ReminderDatabase private constructor(
                 put("event_kind", event.eventKind)
                 put("deadline_source", event.deadlineSource)
                 put("offsets", JSONArray(event.offsets).toString())
+                put("slot_kind", event.slotKind)
                 put("status", status)
                 put("updated_at", now)
             },
@@ -2062,6 +2071,7 @@ class ReminderDatabase private constructor(
                 put("deadline_source", event.deadlineSource)
                 event.deadlineAt?.let { put("deadline_at", it) } ?: putNull("deadline_at")
                 put("offsets", JSONArray(event.offsets).toString())
+                put("slot_kind", event.slotKind)
                 event.batchId?.let { put("batch_id", it) } ?: putNull("batch_id")
                 put("status", STATUS_PENDING)
                 put("notification_id", event.notificationId)
@@ -2190,6 +2200,7 @@ class ReminderDatabase private constructor(
         notifyAt = getLong(getColumnIndexOrThrow("notify_at")),
         deadlineAt = nullableLong("deadline_at"),
         offsets = intList(getString(getColumnIndexOrThrow("offsets"))),
+        slotKind = getString(getColumnIndexOrThrow("slot_kind")),
         batchId = nullableString("batch_id"),
         status = getString(getColumnIndexOrThrow("status")),
         notificationId = getInt(getColumnIndexOrThrow("notification_id")),
@@ -2252,7 +2263,7 @@ class ReminderDatabase private constructor(
         const val STATUS_INVALID = "invalid"
 
         private const val DATABASE_NAME = "assignment_reminders_v1.db"
-        private const val DATABASE_VERSION = 10
+        private const val DATABASE_VERSION = 11
         private const val DAY_MILLIS = 86_400_000L
         private const val TAG = "ReminderDatabase"
 
@@ -2317,6 +2328,7 @@ class ReminderDatabase private constructor(
                     for (index in 0 until array.length()) add(array.optInt(index))
                 }
             }.orEmpty()
+            val slotKind = json.optString("slotKind").takeIf { it.isNotBlank() } ?: "offset"
             return StoredReminderEvent(
                 eventId = eventId,
                 accountHash = accountHash,
@@ -2331,6 +2343,7 @@ class ReminderDatabase private constructor(
                 notifyAt = parseInstant(json.optString("notifyAt")) ?: 0L,
                 deadlineAt = parseInstant(json.opt("deadlineAt")),
                 offsets = offsets,
+                slotKind = slotKind,
                 batchId = json.optString("batchId").takeIf { it.isNotBlank() },
                 status = STATUS_PENDING,
                 notificationId = stableNotificationId(eventId),

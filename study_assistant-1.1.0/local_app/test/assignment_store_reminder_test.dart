@@ -44,6 +44,7 @@ void main() {
         .map((line) => jsonDecode(line) as Map<String, dynamic>)
         .toList();
     expect(entries.map((entry) => entry['code']).toSet(), {
+      'deadline_schedule_failed',
       'summary_schedule_failed',
       'manual_schedule_failed',
     });
@@ -54,6 +55,7 @@ void main() {
     }
     expect(raw, isNot(contains('Synthetic course title')));
     expect(raw, isNot(contains('Synthetic personal event')));
+    expect(raw, isNot(contains('Synthetic deadline')));
     expect(raw, isNot(contains('C:/private')));
   });
 
@@ -193,6 +195,14 @@ class _TestPathProvider extends PathProviderPlatform {
 }
 
 class _FailingScheduleService extends _RecordingNotificationService {
+  @override
+  Future<void> rescheduleAssignments(
+    List<Assignment> assignments, {
+    List<int>? offsetsMinutes,
+  }) async {
+    throw StateError('Synthetic deadline C:/private');
+  }
+
   @override
   Future<void> rescheduleSummary(
     List<Assignment> assignments,

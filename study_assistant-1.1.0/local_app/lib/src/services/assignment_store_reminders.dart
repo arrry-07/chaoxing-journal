@@ -529,6 +529,8 @@ extension _AssignmentStoreReminders on AssignmentStore {
         ? _courseworkState
         : const LocalCourseworkState.empty();
     notificationService.courseworkState = effectiveCoursework;
+    notificationService.planAssignmentsById =
+        snap.authenticated ? dailyPlanAssignmentLookup : const {};
     notificationService.allowUrgentNightBreakthrough =
         snap.authenticated && _allowUrgentDeadlineNightBreakthrough;
     notificationService.activeDeadlineChannelId = snap.authenticated
@@ -541,6 +543,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
           if (!controlsApplied) {
             // Fail closed: publishing a plan while showDetails/schedule settings
             // were not applied would activate the previous native settings.
+            unawaited(AppLogRecorder.foreground.recordWarning(
+              tag: 'reminder',
+              code: 'deadline_schedule_failed',
+              message: 'Background reminder controls were not applied',
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.deadline,
               _backgroundWarning ?? '后台提醒设置未能应用，本次未更新提醒计划',
@@ -557,7 +564,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
                   completedAt: completedAt,
                 );
               }
-            } catch (error) {
+            } catch (error, stack) {
+              unawaited(AppLogRecorder.foreground.recordError(
+                tag: 'reminder',
+                code: 'deadline_schedule_failed',
+                message: 'Native deadline reminder scheduling failed',
+                stackTrace: stack,
+              ));
               _warningBuckets.addBucketWarning(
                 ReminderWarningBucket.deadline,
                 '后台作业提醒状态未能更新：$error',
@@ -570,7 +583,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
               scoped,
               offsetsMinutes: _reminderOffsetsMinutes,
             );
-          } catch (_) {
+          } catch (_, stack) {
+            unawaited(AppLogRecorder.foreground.recordError(
+              tag: 'reminder',
+              code: 'deadline_schedule_failed',
+              message: 'Deadline reminder scheduling failed',
+              stackTrace: stack,
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.deadline,
               '提醒安排失败，请检查通知权限后重试',

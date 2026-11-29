@@ -130,6 +130,7 @@ class AssignmentReminderEvent {
     this.batchId,
     this.eventKind = 'deadline',
     this.deadlineSource = DeadlineScheduleSource.official,
+    this.slotKind = 'offset',
   });
 
   final String eventId;
@@ -143,6 +144,7 @@ class AssignmentReminderEvent {
   final String? batchId;
   final String eventKind;
   final DeadlineScheduleSource deadlineSource;
+  final String slotKind;
 
   Map<String, dynamic> toJson() => {
         'eventId': eventId,
@@ -155,6 +157,7 @@ class AssignmentReminderEvent {
         'deadlineAt': deadlineAt?.toUtc().toIso8601String(),
         'deadlineSource': deadlineSource.wireValue,
         'offsets': offsetMinutes,
+        'slotKind': slotKind,
         if (batchId != null) 'batchId': batchId,
       };
 }
@@ -286,7 +289,7 @@ class AssignmentReminderPlanner {
       if (source == DeadlineScheduleSource.unknown) continue;
       final deadline = _trustedDeadline(snapshot);
       if (deadline == null || !deadline.isAfter(now)) continue;
-      final slots = DeadlineQuietHoursPolicy.planDeadlineSlots(
+      final slots = DeadlineQuietHoursPolicy.planDeadlineSlotsDetailed(
         deadlineAt: deadline,
         now: now,
         offsetsMinutes: reminderOffsetsMinutes,
@@ -308,6 +311,7 @@ class AssignmentReminderPlanner {
           eventKind: snapshot.eventKind,
           deadlineSource: source,
           offsetMinutes: slot.offsetMinutes,
+          slotKind: slot.isPreNight ? 'preNight' : 'offset',
         ));
       }
     }

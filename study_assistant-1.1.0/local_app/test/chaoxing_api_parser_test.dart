@@ -873,5 +873,27 @@ void main() {
       final c4 = result.refs.singleWhere((c) => c.courseId == '604');
       expect(c4.courseStartAt, isNull);
     });
+
+    test(
+        'primary clazzId keeps course even when joined jclassId alias conflicts',
+        () {
+      final result = ChaoxingApiParser.parseCourseRefsDetailed({
+        'channelList': [
+          {
+            'content': {
+              'courseId': '101',
+              'clazzId': '202',
+              'jclassId': '303',
+              'jclassid': '404',
+              'courseName': '主班号明确课',
+            },
+          },
+        ],
+      });
+
+      expect(result.rejected, 0);
+      expect(result.refs.single.courseId, '101');
+      expect(result.refs.single.clazzId, '202');
+    });
   });
 }

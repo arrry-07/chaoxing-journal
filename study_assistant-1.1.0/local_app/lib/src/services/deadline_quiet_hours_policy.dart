@@ -24,6 +24,11 @@ enum DeadlineScheduleSource {
 }
 
 typedef PlannedDeadlineSlot = ({DateTime notifyAt, List<int> offsetMinutes});
+typedef DetailedPlannedDeadlineSlot = ({
+  DateTime notifyAt,
+  List<int> offsetMinutes,
+  bool isPreNight,
+});
 
 /// Pure cross-timezone quiet-hours rules for audible deadline & personal
 /// notifications.
@@ -172,6 +177,30 @@ class DeadlineQuietHoursPolicy {
     required String eventKind,
     required bool allowUrgentNightBreakthrough,
     tz.Location? location,
+  }) =>
+      [
+        for (final slot in planDeadlineSlotsDetailed(
+          deadlineAt: deadlineAt,
+          now: now,
+          offsetsMinutes: offsetsMinutes,
+          source: source,
+          eventKind: eventKind,
+          allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,
+          location: location,
+        ))
+          (notifyAt: slot.notifyAt, offsetMinutes: slot.offsetMinutes),
+      ];
+
+  /// Plans deduplicated notification slots sorted chronologically with pre-night
+  /// slot identity preserved for timezone rescheduling.
+  static List<DetailedPlannedDeadlineSlot> planDeadlineSlotsDetailed({
+    required DateTime deadlineAt,
+    required DateTime now,
+    required List<int> offsetsMinutes,
+    required DeadlineScheduleSource source,
+    required String eventKind,
+    required bool allowUrgentNightBreakthrough,
+    tz.Location? location,
   }) {
     final nowUtc = now.toUtc();
     final deadlineUtc = deadlineAt.toUtc();
@@ -180,7 +209,8 @@ class DeadlineQuietHoursPolicy {
       return const [];
     }
 
-    final slotsByEpoch = <int, (DateTime notifyAt, Set<int> offsets)>{};
+    final slotsByEpoch =
+        <int, (DateTime notifyAt, Set<int> offsets, bool isPreNight)>{};
     for (final offset in offsetsMinutes) {
       if (offset <= 0) continue;
       final candidateUtc = deadlineUtc.subtract(Duration(minutes: offset));
@@ -201,7 +231,7 @@ class DeadlineQuietHoursPolicy {
       final epochMs = shiftedUtc.millisecondsSinceEpoch;
       final existing = slotsByEpoch[epochMs];
       if (existing == null) {
-        slotsByEpoch[epochMs] = (shifted, <int>{offset});
+        slotsByEpoch[epochMs] = (shifted, <int>{offset}, false);
       } else {
         existing.$2.add(offset);
       }
@@ -218,7 +248,7 @@ class DeadlineQuietHoursPolicy {
       if (!slotsByEpoch.containsKey(epochMs)) {
         final remainingMinutes =
             deadlineUtc.difference(preNight.toUtc()).inMinutes.clamp(1, 525600);
-        slotsByEpoch[epochMs] = (preNight, <int>{remainingMinutes});
+        slotsByEpoch[epochMs] = (preNight, <int>{remainingMinutes}, true);
       }
     }
 
@@ -231,6 +261,7 @@ class DeadlineQuietHoursPolicy {
           offsetMinutes: List<int>.unmodifiable(
             entry.value.$2.toList()..sort((a, b) => b.compareTo(a)),
           ),
+          isPreNight: entry.value.$3,
         ),
     ];
   }

@@ -1669,6 +1669,9 @@ extension _AssignmentStoreSync on AssignmentStore {
       return;
     }
     if (!result.success) {
+      if (result.issue case final issue?) {
+        throw SyncReadException(issue);
+      }
       throw StateError(result.message ?? '登录失败');
     }
     _account = account;

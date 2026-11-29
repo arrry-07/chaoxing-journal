@@ -98,6 +98,7 @@ abstract final class ChaoxingRequestPolicy {
   }
 
   static String stageForKind(String kind) => switch (kind) {
+        '登录' => 'login',
         '课程列表' => 'courses',
         '课程入口' => 'coursePage',
         '课程导航' || '作业列表' => 'workList',

@@ -4,7 +4,7 @@ abstract final class PrivacyRedactor {
   static const _feedbackKeys =
       'JSESSIONID|vc3|_d|UID|FID|password|passwd|Authorization|Cookie|密码|学号|账号';
   static const _diagnosticKeys =
-      'access[_-]?token|refresh[_-]?token|token|api[_-]?key|session[_-]?id|'
+      'bearer|access[_-]?token|refresh[_-]?token|token|api[_-]?key|session([_-]?id)?|'
       'secret|student[_-]?id|account|credential|凭据|口令';
   static final _credential = RegExp(
     '($_feedbackKeys)' r'[ \t\n]*[:=：][ \t\n]*[^ \t\n]',
@@ -31,7 +31,7 @@ abstract final class PrivacyRedactor {
   );
   static final _bareSignedLink = RegExp(
     r'(^|[^a-z0-9./@-])'
-    '($_chaoxingHost'
+    r'((?:[a-z0-9-]+\.)+[a-z]{2,}(?::[0-9]{1,5})?'
     r'''(?:/[^\s?#<>"'\\]*)?)[?#][^\s<>"'\\]*''',
     caseSensitive: false,
   );

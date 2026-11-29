@@ -146,6 +146,7 @@ object AssignmentAlarmScheduler {
                     offsets = event.offsets,
                     deadlineSource = verifiedSource,
                     eventKind = event.eventKind,
+                    slotKind = event.slotKind,
                 )
             }
             val actions = DeadlineQuietHoursPolicy.recomputeGroupSlots(

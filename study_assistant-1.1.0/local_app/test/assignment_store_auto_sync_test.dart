@@ -322,6 +322,124 @@ void main() {
     expect(row.status, 'reviewing');
   });
 
+  test(
+      'manual refresh detail deadline survives subsequent background poll within and after 6h TTL',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    var now = DateTime(2026, 11, 11, 10);
+    final requests = <String>[];
+    var detailDeadline = '2026-11-15 20:00';
+    final dio = _formalSyncDio([_formalCourse('1')], (request) async {
+      if (request.uri.path == '/mooc-ans/work/api/task') {
+        return (
+          200,
+          _formalWorkList(request, dated: true),
+          const <String, List<String>>{}
+        );
+      }
+      return (
+        200,
+        '截止时间：$detailDeadline <p class="status">待提交</p>',
+        const <String, List<String>>{},
+      );
+    }, requests);
+    final store = _formalSyncStore(dio, () => now);
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    // 1. Manual refresh fetches detail page and saves T2 (2026-11-15 20:00+08:00).
+    await store.syncAssignments();
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 15, 12));
+
+    // 2. Background poll within 6h TTL reuses detail T2 without re-reading detail.
+    requests.clear();
+    now = now.add(const Duration(hours: 2));
+    await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(requests.where((p) => p == '/work/task:1'), isEmpty);
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 15, 12));
+
+    // 3. Background poll after 6h TTL re-reads detail instead of reverting to list endTime.
+    requests.clear();
+    detailDeadline = '2026-11-16 20:00';
+    now = now.add(const Duration(hours: 5));
+    await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 16, 12));
+  });
+
+  for (final (status, body) in [
+    (429, <String, Object>{'status': false, 'msg': 'too many requests'}),
+    (200, <String, Object>{'status': false, 'code': '9010', 'mes': '请输入验证码'}),
+  ]) {
+    test(
+        'background login $status persists 4h backoff during session init and reauth',
+        () async {
+      for (final needsInit in [true, false]) {
+        SharedPreferences.setMockInitialValues({});
+        final now = DateTime(2026, 11, 11, 10);
+        var stage = 0;
+        final dio = Dio()
+          ..interceptors
+              .add(InterceptorsWrapper(onRequest: (options, handler) async {
+            if (options.uri.path == '/v11/loginregister') {
+              handler.resolve(Response(
+                requestOptions: options,
+                statusCode: status,
+                data: body,
+                headers: Headers.fromMap({
+                  if (status == 429) 'retry-after': ['30'],
+                }),
+              ));
+              return;
+            }
+            if (options.uri.path == '/mycourse/backclazzdata' &&
+                !needsInit &&
+                stage++ == 0) {
+              handler.resolve(Response(
+                requestOptions: options,
+                statusCode: 302,
+                data: '',
+                headers: Headers.fromMap({
+                  'location': ['https://passport2.chaoxing.com/login']
+                }),
+              ));
+              return;
+            }
+            throw StateError('unexpected ${options.uri.path}');
+          }));
+        final client = _ColdLoginClient(dio: dio, ready: !needsInit);
+        final store = AssignmentStore(
+          sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+          notificationService: _RecordingNotificationService(),
+          widgetSnapshotService: _NoopWidgetSnapshotService(),
+          chaoxingClient: client,
+          clock: () => now,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+
+        final result = await store
+            .runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+        final expected = now.add(const Duration(hours: 4));
+        expect(result.success, isFalse);
+        expect(result.nextTargetAt, expected);
+        expect(
+          store.syncReport.issues.map((issue) => issue.kind),
+          contains(status == 429
+              ? SyncIssueKind.rateLimited
+              : SyncIssueKind.verificationRequired),
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('background_server_backoff_until_v1'),
+            expected.toUtc().toIso8601String());
+      }
+    });
+  }
+
   test('background 429 persists across restore and allows manual retry',
       () async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 60});
@@ -1090,6 +1208,7 @@ AssignmentStore _formalSyncStore(Dio dio, DateTime Function() clock,
       chaoxingClient: _ScopedAutoSyncClient(
         dio: dio,
         enableExams: false,
+        clock: clock,
         wait: (delay) async {
           waits?.add(delay);
         },
@@ -1324,9 +1443,20 @@ class _ScopedAutoSyncClient extends ChaoxingLocalClient {
     required super.dio,
     super.enableClassroomTasks = false,
     super.enableExams,
+    super.clock,
     super.wait,
   });
 
   @override
   bool get needsSessionInitialization => false;
+}
+
+class _ColdLoginClient extends ChaoxingLocalClient {
+  _ColdLoginClient({required super.dio, this.ready = false})
+      : super(enableClassroomTasks: false, enableExams: false);
+
+  final bool ready;
+
+  @override
+  bool get needsSessionInitialization => !ready;
 }

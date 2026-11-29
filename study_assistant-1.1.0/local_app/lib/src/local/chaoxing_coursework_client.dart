@@ -1404,15 +1404,23 @@ extension _CourseworkClient on ChaoxingLocalClient {
       }
       final revalidate =
           sync?.forceDetailRevalidation == true && !item.isCompleted;
-      if (completedDeadlineKnown && !revalidate) {
+      if (!revalidate) {
+        final cached = sync?.reuseDetail(item);
+        if (cached != null) {
+          result.add(cached);
+          progress?.resolve(cached.id, cached);
+          continue;
+        }
+      }
+      final priorConflictsWithListDeadline = prior != null &&
+          prior.deadlineTrusted &&
+          prior.deadlineAt != null &&
+          prior.deadlineAt != item.deadlineAt;
+      if (completedDeadlineKnown &&
+          !revalidate &&
+          !priorConflictsWithListDeadline) {
         result.add(item);
         progress?.replace(item);
-        continue;
-      }
-      final cached = sync?.reuseDetail(item);
-      if (cached != null) {
-        result.add(cached);
-        progress?.resolve(cached.id, cached);
         continue;
       }
       DeadlineEvidence evidence = const DeadlineEvidence();

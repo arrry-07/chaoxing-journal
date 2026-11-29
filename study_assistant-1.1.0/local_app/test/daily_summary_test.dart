@@ -124,5 +124,22 @@ void main() {
 
     expect(summary.body, contains('今日截止 1 项'));
     expect(summary.body, contains('个人计划 1 项'));
+
+    // Hidden completed assignments stay excluded from due/exam counts, while
+    // planAssignmentsById keeps daily-plan completion aligned with Home/DailyPlan.
+    final hiddenSummary = DailySummary.build(
+      [stillPending],
+      workspace,
+      now,
+      now,
+      coursework: coursework,
+      planAssignmentsById: {
+        cloudDone.id: cloudDone,
+        localDone.id: localDone,
+        stillPending.id: stillPending,
+      },
+    ).first;
+    expect(hiddenSummary.body, contains('今日截止 1 项'));
+    expect(hiddenSummary.body, contains('个人计划 1 项'));
   });
 }

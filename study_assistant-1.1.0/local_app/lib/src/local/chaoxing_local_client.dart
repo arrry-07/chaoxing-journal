@@ -46,12 +46,14 @@ class ChaoxingLoginResult {
     this.message,
     this.displayName,
     this.avatarUrl,
+    this.issue,
   });
 
   final bool success;
   final String? message;
   final String? displayName;
   final String? avatarUrl;
+  final SyncIssue? issue;
 }
 
 class ChaoxingLocalClient {

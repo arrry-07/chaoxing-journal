@@ -33,6 +33,7 @@ object DeadlineQuietHoursPolicy {
         val offsets: List<Int>,
         val deadlineSource: String?,
         val eventKind: String,
+        val slotKind: String = "offset",
     )
 
     data class RescheduledEventAction(
@@ -267,7 +268,9 @@ object DeadlineQuietHoursPolicy {
                             offset == remaining &&
                             offset !in STANDARD_REGULAR_OFFSETS
                     }
-                val isPreNight = isExactPreNight || isSyntheticPreNight
+                val isPreNight = event.slotKind == "preNight" ||
+                    isExactPreNight ||
+                    isSyntheticPreNight
                 val target = if (isPreNight) preNight else offsetTarget
                 Computed(
                     event = event,

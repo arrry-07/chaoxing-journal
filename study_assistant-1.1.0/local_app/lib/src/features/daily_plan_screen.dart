@@ -529,6 +529,8 @@ class _PlannerSheetState extends State<_PlannerSheet> {
         budgetMinutes: budget,
         now: DateTime.now(),
         accountEpoch: widget.store.accountEpoch,
+        planAssignmentsById: widget.store.dailyPlanAssignmentLookup,
+        isEffectivelyCompleted: widget.store.isEffectivelyCompleted,
       );
       setState(() {
         preview = next;
@@ -599,6 +601,8 @@ class _PlannerSheetState extends State<_PlannerSheet> {
         budgetMinutes: currentPreview.budgetMinutes,
         now: now,
         accountEpoch: currentPreview.accountEpoch,
+        planAssignmentsById: widget.store.dailyPlanAssignmentLookup,
+        isEffectivelyCompleted: widget.store.isEffectivelyCompleted,
       );
       if (refreshed.suggested.length != chosen.length) {
         stale = true;

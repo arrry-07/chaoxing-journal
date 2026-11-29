@@ -430,6 +430,40 @@ class NativeReminderPolicyTest {
         assertEquals(preNightTokyo, tokyoActions["acc|w1|deadline:${deadline.toEpochMilli()}|600"]?.notifyAt)
         assertEquals(sixtyBefore, tokyoActions["acc|w1|deadline:${deadline.toEpochMilli()}|60"]?.notifyAt)
         assertEquals(2, tokyoActions.values.mapNotNull { it.notifyAt }.distinct().size)
+
+        // Second consecutive switch Tokyo -> UTC must preserve preNight identity
+        // instead of falling back to the stored 600-minute offset (14:30 UTC).
+        val utc = ZoneId.of("UTC")
+        val afterFirstShift = listOf(
+            DeadlineQuietHoursPolicy.ReschedulableEvent(
+                eventId = "acc|w1|deadline:${deadline.toEpochMilli()}|600",
+                notifyAt = preNightTokyo,
+                deadlineAt = deadline,
+                offsets = listOf(600),
+                deadlineSource = "official",
+                eventKind = "deadline",
+                slotKind = "preNight",
+            ),
+            DeadlineQuietHoursPolicy.ReschedulableEvent(
+                eventId = "acc|w1|deadline:${deadline.toEpochMilli()}|60",
+                notifyAt = sixtyBefore,
+                deadlineAt = deadline,
+                offsets = listOf(60),
+                deadlineSource = "official",
+                eventKind = "deadline",
+                slotKind = "offset",
+            ),
+        )
+        val utcActions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = afterFirstShift,
+            now = now,
+            allowUrgentNightBreakthrough = false,
+            zone = utc,
+        ).associateBy { it.eventId }
+
+        val preNightUtc = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, utc).toInstant()
+        assertEquals(preNightUtc, utcActions["acc|w1|deadline:${deadline.toEpochMilli()}|600"]?.notifyAt)
+        assertNull(utcActions["acc|w1|deadline:${deadline.toEpochMilli()}|60"]?.notifyAt)
     }
 
     @Test
