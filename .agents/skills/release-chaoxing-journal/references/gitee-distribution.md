@@ -9,7 +9,7 @@ batch synchronization, manifest failures, or client fallback behavior.
 - Client manifests:
   `https://raw.giteeusercontent.com/arrry-07/chaoxing-journal-updates/raw/master/update-stable.json`
   and `update-manual.json`.
-- Publishing on GitHub triggers the small manual index update. Stable promotion requires the explicit workflow-dispatch option and authorization. Disclose this coupling before a GitHub-only release; resolve an explicit Gitee write exclusion before publishing. APK URLs point to GitHub until the Gitee batch mirror is verified.
+- Disclose both automatic Gitee writes before a GitHub-only release. Resolve any explicit restriction on Gitee writes before publishing.
 - GitHub Release is mandatory for every formal package. Every published
   Release triggers the two-step progressive Gitee sync: Step A (`mode=index`)
   publishes the lightweight GitHub-backed `update-manual.json` within seconds,
@@ -42,10 +42,10 @@ batch synchronization, manifest failures, or client fallback behavior.
   same-version GitHub asset as backup. Both carry size, SHA-256, package, and
   version identity.
 
-## Upload the latest APK
+## Manual recovery after an automatic mirror failure
 
-1. Build a GitHub APK candidate/final artifact and record its size, SHA-256,
-   package, version, and signature.
+1. Check the failed run and current remote attachment first. For an authorized
+   repair, use the exact published APK and its verified size, SHA-256 and signer.
 2. Confirm the Gitee Release tag and filename:
    `chaoxing-journal-VERSION.apk`.
 3. Before browser upload, ensure the Chrome automation extension has
@@ -90,9 +90,8 @@ use seed to repeat large historical transfers during normal operation.
   newest version.
 - Signature mismatch: verify the public APK hash locally with the pinned tool;
   check output stream and certificate parsing before declaring the APK wrong.
-- Upload connection stalls: inspect whether upload is still required by current
-  policy. Actions must not be the default APK uploader. If a local web upload
-  fails, check browser file permission and release page state.
+- Upload connection stalls: inspect the automatic run and remote attachment
+  before retrying. Use the manual recovery steps for an authorized repair.
 - Gitee batch download timeout: retry once after reading the run and remote
   asset state. Repeated failure requires a network/rate-limit diagnosis; never
   publish a manifest from partial bytes.
@@ -136,10 +135,12 @@ Bind tests to observable invariants:
 - Historical attachments are present with exact names; do not claim their bytes
   were rehashed when policy intentionally skipped that download.
 - Gitee APK Release count is within the approved limit.
-- Both manifests contain Gitee primary and same-version GitHub backup URLs.
+- After a verified mirror, the manual manifest points to Gitee with a same-version
+  GitHub backup. Check the stable manifest against its own authorized version.
 - MuMu from the installed previous client checks updates through the Gitee
   manifest and reaches the expected current-version result.
 - Record the actual workflow run, release IDs/URLs, manifest values, and any
   remaining external-network limitation.
-- For a GitHub-only patch, run/verify index automation but do not run the Gitee
-  batch section; record that manual points to GitHub and no APK was uploaded.
+- If the automatic mirror fails, report the actual manual URL and mirror status.
+  Claim domestic APK availability once its anonymous full download matches the
+  published size and SHA-256. Record GitHub publication separately.

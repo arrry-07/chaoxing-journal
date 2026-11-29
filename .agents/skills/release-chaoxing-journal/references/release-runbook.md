@@ -111,9 +111,11 @@ not reuse old `build/` output.
   signature before publication.
 - Publish without overwriting older Releases. Verify `releases/latest` and the
   applicable update path and anonymous full asset download after publication.
-  Verify the resulting Gitee small-index run; a failure must be disclosed and
-  prevents claiming dual-channel completion, not the already-verified GitHub
-  publication. Do not upload APK mirror bytes unless a batch is in scope.
+  Follow the published-release workflow through the Gitee index and automatic
+  APK mirror steps. Check the public manual index and the mirror's anonymous
+  full-download size and SHA-256 against the final APK. Cite matching run
+  evidence when available. Record failures or pending steps separately from
+  GitHub publication. Check remote state and authorization before manual repair.
 
 ## 7. Close the record
 

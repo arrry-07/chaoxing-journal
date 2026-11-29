@@ -84,17 +84,19 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   both MuMu emulator and physical devices, drive app launch, taps, swipes, text
   entry, and screenshots through T3 `device_list` -> `device_open` and its
   bound `agent-device` CLI (never hand-rolled `adb shell input`/`screencap`
-  scripts; reserve `adb` for `install -r`, `pm path`, `dumpsys`, and `logcat`),
-  and delegate `.png` visual audits to a read-only subagent returning text-only
-  findings.
+  scripts; reserve `adb` for `install -r`, `pm path`, `dumpsys`, and `logcat`).
+  Inspect representative original screenshots in the current session and record
+  the observed behavior. Delegate read-only visual inspection when the reviewer
+  lacks access to the originals, batch review is useful, or independent visual
+  review was requested. Bind findings to the original screenshots.
 - A candidate is not final until bound to final main. Rebuild when any build
   input changed; promote an intact candidate only with recorded equality of
   all build inputs, including revision-derived metadata and private build
   configuration, not just the source tree. Bind GitHub, device, and APK
-  evidence to that hash. Check the small Gitee index after every formal GitHub
-  publication; an index failure must be disclosed and blocks claiming
-  dual-channel completion, not the GitHub release. APK mirror evidence is
-  required only for an explicitly selected batch.
+  evidence to that hash. After every formal GitHub publication, record the
+  public Gitee index result and the mirror result separately. Confirm the
+  mirrored APK by anonymous full download matching the final size and SHA-256.
+  Report pending or failed checks as such. GitHub retains its verified status.
 - Missing, mismatched, or failed required evidence stops the corresponding
   publication step. Record optional gaps and current accepted limits without
   marking them passed; never update a manifest to hide a missing asset.
