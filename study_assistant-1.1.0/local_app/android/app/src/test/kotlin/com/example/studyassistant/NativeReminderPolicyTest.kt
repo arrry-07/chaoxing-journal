@@ -397,6 +397,7 @@ class NativeReminderPolicyTest {
                 offsets = listOf(600),
                 deadlineSource = "official",
                 eventKind = "deadline",
+                slotKind = "offsetAndPreNight",
             ),
             DeadlineQuietHoursPolicy.ReschedulableEvent(
                 eventId = "acc|w1|deadline:${deadline.toEpochMilli()}|60",
@@ -405,6 +406,7 @@ class NativeReminderPolicyTest {
                 offsets = listOf(60),
                 deadlineSource = "official",
                 eventKind = "deadline",
+                slotKind = "offset",
             ),
         )
 
@@ -528,9 +530,17 @@ class NativeReminderPolicyTest {
         val bangkok = ZoneId.of("Asia/Bangkok")
         val now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, shanghai).toInstant()
 
-        // 1. Legacy v10 synthetic 06:15 [465] row starts with slotKind='offset' -> shifts Shanghai -> Tokyo -> Bangkok.
+        // 1. Legacy v10 synthetic 06:15 [465] inferred at upgrade -> shifts Shanghai -> Tokyo -> Bangkok.
         val due0615 = ZonedDateTime.of(2026, 11, 21, 6, 15, 0, 0, shanghai).toInstant()
         val preNight0615 = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
+        val upgraded0615SlotKind = DeadlineQuietHoursPolicy.inferLegacySlotKind(
+            eventKind = "deadline",
+            notifyAt = preNight0615,
+            deadlineAt = due0615,
+            offsets = listOf(465),
+            zone = tokyo,
+        )
+        assertEquals("preNight", upgraded0615SlotKind)
         val tokyoAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
             events = listOf(
                 DeadlineQuietHoursPolicy.ReschedulableEvent(
@@ -540,7 +550,7 @@ class NativeReminderPolicyTest {
                     offsets = listOf(465),
                     deadlineSource = "official",
                     eventKind = "deadline",
-                    slotKind = "offset",
+                    slotKind = upgraded0615SlotKind,
                 ),
             ),
             now = now,
@@ -633,47 +643,60 @@ class NativeReminderPolicyTest {
             sydneyActions["acc|w5|deadline:${due0830.toEpochMilli()}|30"]?.notifyAt,
         )
 
-        // 3. Regular 18:00 deadline with custom [90] offset is NEVER mislabeled preNight.
-        val due1800 = ZonedDateTime.of(2026, 11, 21, 18, 0, 0, 0, shanghai).toInstant()
-        val regular90Action = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+        // 3. Regular 09:30 Tokyo [90] explicitly marked 'offset' shifting to London
+        // at 07:45 Tokyo (22:45 London) must keep 23:00 London instead of guessing preNight.
+        val london = ZoneId.of("Europe/London")
+        val due0930Tokyo = ZonedDateTime.of(2026, 11, 21, 9, 30, 0, 0, tokyo).toInstant()
+        val shiftAt0745Tokyo = ZonedDateTime.of(2026, 11, 21, 7, 45, 0, 0, tokyo).toInstant()
+        val london90Action = DeadlineQuietHoursPolicy.recomputeGroupSlots(
             events = listOf(
                 DeadlineQuietHoursPolicy.ReschedulableEvent(
-                    eventId = "acc|w6|deadline:${due1800.toEpochMilli()}|90",
-                    notifyAt = due1800.minusSeconds(90 * 60L),
-                    deadlineAt = due1800,
+                    eventId = "acc|w6|deadline:${due0930Tokyo.toEpochMilli()}|90",
+                    notifyAt = due0930Tokyo.minusSeconds(90 * 60L),
+                    deadlineAt = due0930Tokyo,
                     offsets = listOf(90),
                     deadlineSource = "official",
                     eventKind = "deadline",
                     slotKind = "offset",
                 ),
             ),
-            now = now,
+            now = shiftAt0745Tokyo,
             allowUrgentNightBreakthrough = false,
-            zone = tokyo,
+            zone = london,
         ).single()
-        assertEquals(due1800.minusSeconds(90 * 60L), regular90Action.notifyAt)
-        assertEquals("offset", regular90Action.slotKind)
+        assertEquals(due0930Tokyo.minusSeconds(90 * 60L), london90Action.notifyAt)
+        assertEquals("offset", london90Action.slotKind)
 
-        // 4. Legacy v10 00:30 Shanghai [120] pre-shifted into Bangkok recovers 22:30 Bangkok.
-        val due0030 = ZonedDateTime.of(2026, 11, 21, 0, 30, 0, 0, shanghai).toInstant()
-        val preNight0030 = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
-        val bangkok120Action = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+        // 4. Legacy v10 custom 07:00 [510] inferred as 'offsetAndPreNight' when
+        // configured -> shifts Shanghai -> Sydney (10:00) cleanly to 07:30 instead of cancelling.
+        val due0700 = ZonedDateTime.of(2026, 11, 21, 7, 0, 0, 0, shanghai).toInstant()
+        val preNight0700 = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
+        val inferred510 = DeadlineQuietHoursPolicy.inferLegacySlotKind(
+            eventKind = "deadline",
+            notifyAt = preNight0700,
+            deadlineAt = due0700,
+            offsets = listOf(510),
+            zone = shanghai,
+            configuredOffsets = setOf(510),
+        )
+        assertEquals("offsetAndPreNight", inferred510)
+        val sydney510 = DeadlineQuietHoursPolicy.recomputeGroupSlots(
             events = listOf(
                 DeadlineQuietHoursPolicy.ReschedulableEvent(
-                    eventId = "acc|w7|deadline:${due0030.toEpochMilli()}|120",
-                    notifyAt = preNight0030,
-                    deadlineAt = due0030,
-                    offsets = listOf(120),
+                    eventId = "acc|w7|deadline:${due0700.toEpochMilli()}|510",
+                    notifyAt = preNight0700,
+                    deadlineAt = due0700,
+                    offsets = listOf(510),
                     deadlineSource = "official",
                     eventKind = "deadline",
-                    slotKind = "offset",
+                    slotKind = inferred510,
                 ),
             ),
             now = now,
             allowUrgentNightBreakthrough = false,
-            zone = bangkok,
+            zone = sydney,
         ).single()
-        assertEquals(expectedBangkok, bangkok120Action.notifyAt)
-        assertEquals("offsetAndPreNight", bangkok120Action.slotKind)
+        assertEquals(ZonedDateTime.of(2026, 11, 21, 7, 30, 0, 0, sydney).toInstant(), sydney510.notifyAt)
+        assertEquals("offsetAndPreNight", sydney510.slotKind)
     }
 }

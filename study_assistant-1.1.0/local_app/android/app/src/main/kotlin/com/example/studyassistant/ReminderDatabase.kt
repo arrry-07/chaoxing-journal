@@ -8,6 +8,9 @@ import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import io.flutter.plugins.sharedpreferences.JSON_LIST_PREFIX
+import io.flutter.plugins.sharedpreferences.LIST_PREFIX
+import io.flutter.plugins.sharedpreferences.ListEncoder
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -194,6 +197,7 @@ class ReminderDatabase private constructor(
     databaseName: String = DATABASE_NAME,
     private val upgradeZone: ZoneId? = null,
 ) : SQLiteOpenHelper(context.applicationContext, databaseName, null, DATABASE_VERSION) {
+    private val appContext = context.applicationContext
 
     override fun onCreate(db: SQLiteDatabase) = logSchemaFailure("onCreate") {
         db.execSQL(
@@ -406,10 +410,28 @@ class ReminderDatabase private constructor(
                     }
                 }
             }
+            val prefsOffsets = readConfiguredReminderOffsets()
             val groups = rows.groupBy { row ->
                 Triple(row.accountHash, row.assignmentId, row.deadlineAt to row.eventKind)
             }
-            for ((_, groupRows) in groups) {
+            val inferredAccountOffsets = mutableMapOf<String, MutableSet<Int>>()
+            for (row in rows) {
+                if (row.offsets.size > 1 ||
+                    DeadlineQuietHoursPolicy.preNightWarningAt(
+                        deadlineAt = row.deadlineAt,
+                        now = row.deadlineAt.minusSeconds(86_400L),
+                        eventKind = row.eventKind,
+                        zone = zone,
+                    ) == null
+                ) {
+                    inferredAccountOffsets
+                        .getOrPut(row.accountHash) { mutableSetOf() }
+                        .addAll(row.offsets)
+                }
+            }
+            for ((groupKey, groupRows) in groups) {
+                val configuredOffsets = prefsOffsets +
+                    inferredAccountOffsets[groupKey.first].orEmpty()
                 val exactOwners = groupRows.filter { row ->
                     val preNightAtUpgrade = DeadlineQuietHoursPolicy.preNightWarningAt(
                         deadlineAt = row.deadlineAt,
@@ -428,6 +450,7 @@ class ReminderDatabase private constructor(
                         offsets = row.offsets,
                         zone = zone,
                         hasExactPreNightSibling = hasExactSibling,
+                        configuredOffsets = configuredOffsets,
                     )
                     if (slotKind != "offset") {
                         db.execSQL(
@@ -439,6 +462,30 @@ class ReminderDatabase private constructor(
             }
         }
     }
+
+    private fun readConfiguredReminderOffsets(): Set<Int> = runCatching {
+        val prefs = appContext.getSharedPreferences(
+            "FlutterSharedPreferences",
+            Context.MODE_PRIVATE,
+        )
+        val rawValue = prefs.all["flutter.reminder_offsets_minutes"] ?: return@runCatching emptySet()
+        val rawItems = when (rawValue) {
+            is String -> when {
+                rawValue.startsWith(JSON_LIST_PREFIX) -> {
+                    val array = JSONArray(rawValue.substring(JSON_LIST_PREFIX.length))
+                    buildList {
+                        for (i in 0 until array.length()) add(array.optString(i))
+                    }
+                }
+                rawValue.startsWith(LIST_PREFIX) ->
+                    ListEncoder().decode(rawValue.substring(LIST_PREFIX.length))
+                else -> emptyList()
+            }
+            is Set<*> -> rawValue.filterIsInstance<String>()
+            else -> emptyList()
+        }
+        rawItems.mapNotNull { it.toIntOrNull() }.filter { it > 0 }.toSet()
+    }.getOrDefault(emptySet())
 
     private inline fun logSchemaFailure(stage: String, changeSchema: () -> Unit) {
         try {

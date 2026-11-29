@@ -53,6 +53,7 @@ object DeadlineQuietHoursPolicy {
         offsets: List<Int>,
         zone: ZoneId = ZoneId.systemDefault(),
         hasExactPreNightSibling: Boolean = false,
+        configuredOffsets: Set<Int> = emptySet(),
     ): String {
         if (eventKind != "deadline") return "offset"
         val preNightInZone = preNightWarningAt(
@@ -78,7 +79,9 @@ object DeadlineQuietHoursPolicy {
             singleOffset in PRE_NIGHT_MIN_OFFSET_MINUTES..PRE_NIGHT_MAX_OFFSET_MINUTES &&
             singleOffset == remaining
         if (!isExactPreNight && !isShiftedPreNight) return "offset"
-        return if (singleOffset != null && singleOffset in STANDARD_REGULAR_OFFSETS) {
+        return if (singleOffset != null &&
+            (singleOffset in STANDARD_REGULAR_OFFSETS || singleOffset in configuredOffsets)
+        ) {
             "offsetAndPreNight"
         } else {
             "preNight"
@@ -281,19 +284,6 @@ object DeadlineQuietHoursPolicy {
             val isExactMatch: Boolean,
         )
 
-        val exactPreNightOwnersByGroup = events
-            .filter { event ->
-                if (!isTrustedSource(event.deadlineSource) || !event.deadlineAt.isAfter(now)) {
-                    false
-                } else {
-                    val preNight = preNightWarningAt(event.deadlineAt, now, event.eventKind, zone)
-                    event.slotKind == "preNight" ||
-                        event.slotKind == "offsetAndPreNight" ||
-                        (preNight != null && event.eventKind == "deadline" && event.notifyAt == preNight)
-                }
-            }
-            .groupBy { it.deadlineAt to it.eventKind }
-
         val preliminary = events.map { event ->
             if (!isTrustedSource(event.deadlineSource) || !event.deadlineAt.isAfter(now)) {
                 Computed(
@@ -313,20 +303,9 @@ object DeadlineQuietHoursPolicy {
                     allowUrgentNightBreakthrough = allowUrgentNightBreakthrough,
                     zone = zone,
                 )
-                val groupOwners = exactPreNightOwnersByGroup[event.deadlineAt to event.eventKind].orEmpty()
-                val hasExactPreNightSibling = groupOwners.any { it !== event }
-                val effectiveSlotKind = if (event.slotKind == "offset") {
-                    inferLegacySlotKind(
-                        eventKind = event.eventKind,
-                        notifyAt = event.notifyAt,
-                        deadlineAt = event.deadlineAt,
-                        offsets = event.offsets,
-                        zone = zone,
-                        hasExactPreNightSibling = hasExactPreNightSibling,
-                    )
-                } else {
-                    event.slotKind
-                }
+                // Respect the persisted v11 slotKind strictly; never re-guess
+                // explicit 'offset' events during timezone rescheduling.
+                val effectiveSlotKind = event.slotKind
                 val isPreNight = effectiveSlotKind == "preNight" ||
                     (effectiveSlotKind == "offsetAndPreNight" && preNight != null)
                 val target = when (effectiveSlotKind) {
