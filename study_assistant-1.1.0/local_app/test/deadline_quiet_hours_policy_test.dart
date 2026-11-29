@@ -84,6 +84,10 @@ void main() {
         location: shanghai,
       );
       expect(detailed.map((s) => s.isPreNight).toList(), [true, false]);
+      expect(
+        detailed.map((s) => s.slotKind).toList(),
+        ['offsetAndPreNight', 'offset'],
+      );
 
       // 01:00 minus 150m (2.5h) = 22:30 previous night
       final due0100 = tz.TZDateTime(shanghai, 2026, 11, 21, 1, 0);
@@ -109,6 +113,10 @@ void main() {
         location: shanghai,
       );
       expect(detailedNight.map((s) => s.isPreNight).toList(), [true]);
+      expect(
+        detailedNight.map((s) => s.slotKind).toList(),
+        ['offsetAndPreNight'],
+      );
     });
 
     test('excludes 10:00 exact and examStart from pre-night warning', () {

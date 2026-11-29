@@ -373,7 +373,7 @@ void main() {
   });
 
   test(
-      'manual refresh revalidates completed dated item and expired-TTL 403 retains confirmed detail for reminders',
+      'manual refresh revalidates completed dated item and expired-TTL 403 retains confirmed detail without renewing cache',
       () async {
     SharedPreferences.setMockInitialValues({});
     var now = DateTime(2026, 11, 11, 10);
@@ -403,7 +403,7 @@ void main() {
       sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
       notificationService: notifications,
       widgetSnapshotService: _NoopWidgetSnapshotService(),
-      chaoxingClient: _ScopedAutoSyncClient(dio: dio),
+      chaoxingClient: _ScopedAutoSyncClient(dio: dio, clock: () => now),
       clock: () => now,
     );
     addTearDown(store.dispose);
@@ -417,10 +417,13 @@ void main() {
         DateTime.utc(2026, 11, 15, 12));
     expect(store.assignments.single.deadlineReadFailed, isFalse);
 
-    // 2. After 6h TTL expires, list still shows stale endTime (Nov 18) and
-    // detail returns 403: keep confirmed Nov 15 deadline trusted for reminders.
-    requests.clear();
+    // Prepare unsubmitted list state whose status remains identical afterward.
     workStatus = 0;
+    await store.syncAssignments();
+
+    // 2. After 6h TTL expires (list unchanged), detail returns 403: keep
+    // confirmed Nov 15 deadline trusted for reminders and avoid renewing cache.
+    requests.clear();
     detailStatus = 403;
     detailBody = '没有此页面访问权限';
     now = now.add(const Duration(hours: 7));
@@ -437,6 +440,17 @@ void main() {
           .toUtc(),
       DateTime.utc(2026, 11, 15, 12),
     );
+
+    // 3. Next due poll at +4h (still < 6h watermark TTL, list unchanged) retries
+    // detail once recovered instead of skipping for 6 hours.
+    requests.clear();
+    detailStatus = 200;
+    detailBody = '截止时间：2026-11-16 20:00 <p class="status">待提交</p>';
+    now = now.add(const Duration(hours: 4));
+    await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 16, 12));
   });
 
   for (final (status, body) in [

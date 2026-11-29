@@ -311,7 +311,7 @@ class AssignmentReminderPlanner {
           eventKind: snapshot.eventKind,
           deadlineSource: source,
           offsetMinutes: slot.offsetMinutes,
-          slotKind: slot.isPreNight ? 'preNight' : 'offset',
+          slotKind: slot.slotKind,
         ));
       }
     }

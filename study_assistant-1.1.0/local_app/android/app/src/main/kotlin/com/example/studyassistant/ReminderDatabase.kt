@@ -192,6 +192,7 @@ enum class ReminderHistoryInsertResult {
 class ReminderDatabase private constructor(
     context: Context,
     databaseName: String = DATABASE_NAME,
+    private val upgradeZone: ZoneId? = null,
 ) : SQLiteOpenHelper(context.applicationContext, databaseName, null, DATABASE_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) = logSchemaFailure("onCreate") {
@@ -374,32 +375,64 @@ class ReminderDatabase private constructor(
                 "ALTER TABLE events ADD COLUMN slot_kind " +
                     "TEXT NOT NULL DEFAULT 'offset'",
             )
-            db.rawQuery(
-                "SELECT event_id, event_kind, notify_at, deadline_at, offsets " +
-                    "FROM events WHERE status = ? AND event_kind = ? AND deadline_at IS NOT NULL",
-                arrayOf(STATUS_PENDING, "deadline"),
-            ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val eventId = cursor.getString(0)
-                    val eventKind = cursor.getString(1)
-                    val notifyAt = Instant.ofEpochMilli(cursor.getLong(2))
-                    val deadlineAt = Instant.ofEpochMilli(cursor.getLong(3))
-                    val offsets = intList(cursor.getString(4))
+            data class LegacyDeadlineRow(
+                val eventId: String,
+                val accountHash: String,
+                val assignmentId: String,
+                val eventKind: String,
+                val notifyAt: Instant,
+                val deadlineAt: Instant,
+                val offsets: List<Int>,
+            )
+            val zone = upgradeZone ?: ZoneId.systemDefault()
+            val rows = buildList {
+                db.rawQuery(
+                    "SELECT event_id, account_hash, assignment_id, event_kind, notify_at, deadline_at, offsets " +
+                        "FROM events WHERE status = ? AND event_kind = ? AND deadline_at IS NOT NULL",
+                    arrayOf(STATUS_PENDING, "deadline"),
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        add(
+                            LegacyDeadlineRow(
+                                eventId = cursor.getString(0),
+                                accountHash = cursor.getString(1),
+                                assignmentId = cursor.getString(2),
+                                eventKind = cursor.getString(3),
+                                notifyAt = Instant.ofEpochMilli(cursor.getLong(4)),
+                                deadlineAt = Instant.ofEpochMilli(cursor.getLong(5)),
+                                offsets = intList(cursor.getString(6)),
+                            ),
+                        )
+                    }
+                }
+            }
+            val groups = rows.groupBy { row ->
+                Triple(row.accountHash, row.assignmentId, row.deadlineAt to row.eventKind)
+            }
+            for ((_, groupRows) in groups) {
+                val exactOwners = groupRows.filter { row ->
                     val preNightAtUpgrade = DeadlineQuietHoursPolicy.preNightWarningAt(
-                        deadlineAt = deadlineAt,
-                        now = notifyAt.minusSeconds(1),
-                        eventKind = eventKind,
+                        deadlineAt = row.deadlineAt,
+                        now = row.deadlineAt.minusSeconds(86_400L),
+                        eventKind = row.eventKind,
+                        zone = zone,
                     )
-                    val isPreNight = DeadlineQuietHoursPolicy.isSyntheticPreNightSlot(
-                        eventKind = eventKind,
-                        notifyAt = notifyAt,
-                        deadlineAt = deadlineAt,
-                        offsets = offsets,
-                    ) || (preNightAtUpgrade != null && preNightAtUpgrade == notifyAt)
-                    if (isPreNight) {
+                    preNightAtUpgrade != null && preNightAtUpgrade == row.notifyAt
+                }
+                for (row in groupRows) {
+                    val hasExactSibling = exactOwners.any { it.eventId != row.eventId }
+                    val slotKind = DeadlineQuietHoursPolicy.inferLegacySlotKind(
+                        eventKind = row.eventKind,
+                        notifyAt = row.notifyAt,
+                        deadlineAt = row.deadlineAt,
+                        offsets = row.offsets,
+                        zone = zone,
+                        hasExactPreNightSibling = hasExactSibling,
+                    )
+                    if (slotKind != "offset") {
                         db.execSQL(
-                            "UPDATE events SET slot_kind = 'preNight' WHERE event_id = ?",
-                            arrayOf(eventId),
+                            "UPDATE events SET slot_kind = ? WHERE event_id = ?",
+                            arrayOf(slotKind, row.eventId),
                         )
                     }
                 }
@@ -2310,8 +2343,12 @@ class ReminderDatabase private constructor(
             }
 
         @VisibleForTesting
-        fun openForTest(context: Context, databaseName: String): ReminderDatabase =
-            ReminderDatabase(context.applicationContext, databaseName)
+        fun openForTest(
+            context: Context,
+            databaseName: String,
+            upgradeZone: ZoneId? = null,
+        ): ReminderDatabase =
+            ReminderDatabase(context.applicationContext, databaseName, upgradeZone)
 
         fun parseInstant(value: Any?): Long? {
             val text = value as? String ?: return null

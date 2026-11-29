@@ -989,6 +989,12 @@ extension _AssignmentStoreReminders on AssignmentStore {
                 );
                 if (!_isSessionCurrent(snap)) return false;
                 if (notificationService.lastDeadlineScheduleFailed) {
+                  unawaited(_logRecorder.recordWarning(
+                    tag: 'reminder',
+                    code: 'deadline_schedule_failed',
+                    message:
+                        'Legacy channel upgrade deadline reschedule incomplete',
+                  ));
                   final reason = notificationService.lastWarning ?? '截止提醒重排未完成';
                   _warningBuckets.addBucketWarning(
                     ReminderWarningBucket.deadline,
@@ -1000,9 +1006,15 @@ extension _AssignmentStoreReminders on AssignmentStore {
               }
             : null,
       );
-    } catch (error) {
+    } catch (error, stack) {
       if (!_isSessionCurrent(snap)) return;
       if (deadlineRescheduledForV3) {
+        unawaited(_logRecorder.recordError(
+          tag: 'reminder',
+          code: 'deadline_schedule_failed',
+          message: 'Legacy channel upgrade deadline reschedule failed',
+          stackTrace: stack,
+        ));
         _warningBuckets.addBucketWarning(
           ReminderWarningBucket.deadline,
           '截止提醒渠道升级重排未完成：$error',
@@ -1019,8 +1031,21 @@ extension _AssignmentStoreReminders on AssignmentStore {
             courseAssignments,
             offsetsMinutes: _reminderOffsetsMinutes,
           );
-        } catch (error) {
+          if (notificationService.lastWarning != null) {
+            unawaited(_logRecorder.recordWarning(
+              tag: 'reminder',
+              code: 'deadline_schedule_failed',
+              message: 'Legacy channel upgrade deadline reschedule warning',
+            ));
+          }
+        } catch (error, stack) {
           if (!_isSessionCurrent(snap)) return;
+          unawaited(_logRecorder.recordError(
+            tag: 'reminder',
+            code: 'deadline_schedule_failed',
+            message: 'Legacy channel upgrade deadline reschedule failed',
+            stackTrace: stack,
+          ));
           _warningBuckets.addBucketWarning(
             ReminderWarningBucket.deadline,
             '截止提醒渠道升级重排未完成：$error',

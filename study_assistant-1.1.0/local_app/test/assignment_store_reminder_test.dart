@@ -95,6 +95,10 @@ void main() {
       'summary_schedule_failed',
       'manual_schedule_failed',
     });
+    expect(
+      entries.map((entry) => entry['message']).toSet(),
+      contains('Legacy channel upgrade deadline reschedule incomplete'),
+    );
     expect(entries.every((entry) => entry['level'] == 'warn'), isTrue);
   });
 
@@ -263,10 +267,21 @@ class _WarningAndUnmigratedNotificationService
   Future<bool> isLegacyAssignmentMigrationComplete() async => false;
 
   @override
+  Future<void> retireLegacyUpdatesAndDeadlineChannelsIfNeeded({
+    required bool retireDeadlineV1,
+    Future<bool> Function()? beforeRetireDeadlineV1,
+  }) async {
+    if (retireDeadlineV1) {
+      await beforeRetireDeadlineV1?.call();
+    }
+  }
+
+  @override
   Future<void> rescheduleAssignments(
     List<Assignment> assignments, {
     List<int>? offsetsMinutes,
   }) async {
+    lastDeadlineScheduleFailed = true;
     lastWarning = '精确提醒不可用';
   }
 

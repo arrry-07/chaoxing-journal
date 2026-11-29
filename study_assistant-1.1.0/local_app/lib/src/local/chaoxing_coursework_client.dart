@@ -1551,6 +1551,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
           : null;
       final keepTrustedPriorDeadline =
           priorConflictsWithListDeadline && retained == prior && readFailed;
+      if (keepTrustedPriorDeadline) {
+        sync?.markDetailRevalidationFailed(item.id);
+      }
       final retainedDeadline = retained?.deadlineAt;
       final rawText = evidence.missingYear
           ? '${evidence.rawText}（年份待确认）'
@@ -1987,10 +1990,15 @@ class _CourseWorkSync {
   final DateTime _now;
   final Map<String, Assignment> _previous;
   final CourseSyncWatermark? _prior;
+  final Set<String> _unconfirmedRevalidations = {};
   String? _validatorResource, _etag, _lastModified;
   CourseSyncWatermark? watermark;
   int reusedDetails = 0;
   bool reusedList = false;
+
+  void markDetailRevalidationFailed(String id) {
+    _unconfirmedRevalidations.add(id);
+  }
 
   static String _listEntry(Assignment row) => CourseSyncWatermark.fingerprint([
         row.id,
@@ -2100,7 +2108,9 @@ class _CourseWorkSync {
       workListEntries: {for (final row in listRows) row.id: _listEntry(row)},
       cachedDetails: {
         for (final row in hydrated)
-          if (_hasTrustedDeadline(row)) row.id: _cachedDetail(row),
+          if (_hasTrustedDeadline(row) &&
+              !_unconfirmedRevalidations.contains(row.id))
+            row.id: _cachedDetail(row),
       },
       validatorResource: _validatorResource,
       etag: _etag,

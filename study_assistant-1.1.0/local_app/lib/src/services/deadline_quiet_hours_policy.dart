@@ -28,6 +28,7 @@ typedef DetailedPlannedDeadlineSlot = ({
   DateTime notifyAt,
   List<int> offsetMinutes,
   bool isPreNight,
+  String slotKind,
 });
 
 /// Pure cross-timezone quiet-hours rules for audible deadline & personal
@@ -210,7 +211,7 @@ class DeadlineQuietHoursPolicy {
     }
 
     final slotsByEpoch =
-        <int, (DateTime notifyAt, Set<int> offsets, bool isPreNight)>{};
+        <int, (DateTime notifyAt, Set<int> offsets, String slotKind)>{};
     for (final offset in offsetsMinutes) {
       if (offset <= 0) continue;
       final candidateUtc = deadlineUtc.subtract(Duration(minutes: offset));
@@ -231,7 +232,7 @@ class DeadlineQuietHoursPolicy {
       final epochMs = shiftedUtc.millisecondsSinceEpoch;
       final existing = slotsByEpoch[epochMs];
       if (existing == null) {
-        slotsByEpoch[epochMs] = (shifted, <int>{offset}, false);
+        slotsByEpoch[epochMs] = (shifted, <int>{offset}, 'offset');
       } else {
         existing.$2.add(offset);
       }
@@ -249,11 +250,16 @@ class DeadlineQuietHoursPolicy {
       if (existing == null) {
         final remainingMinutes =
             deadlineUtc.difference(preNight.toUtc()).inMinutes.clamp(1, 525600);
-        slotsByEpoch[epochMs] = (preNight, <int>{remainingMinutes}, true);
+        slotsByEpoch[epochMs] = (preNight, <int>{remainingMinutes}, 'preNight');
       } else {
-        // When a regular offset coincides with 22:30, preserve the pre-night
-        // identity so subsequent timezone changes keep the 22:30 warning.
-        slotsByEpoch[epochMs] = (existing.$1, existing.$2, true);
+        // When a regular offset coincides with 22:30, retain both identities
+        // so switching into another morning-critical timezone keeps 22:30 and
+        // switching into a daytime timezone falls back to the regular offset.
+        slotsByEpoch[epochMs] = (
+          existing.$1,
+          existing.$2,
+          'offsetAndPreNight',
+        );
       }
     }
 
@@ -266,7 +272,8 @@ class DeadlineQuietHoursPolicy {
           offsetMinutes: List<int>.unmodifiable(
             entry.value.$2.toList()..sort((a, b) => b.compareTo(a)),
           ),
-          isPreNight: entry.value.$3,
+          isPreNight: entry.value.$3 != 'offset',
+          slotKind: entry.value.$3,
         ),
     ];
   }
