@@ -1,6 +1,6 @@
 ---
 name: agency-ui-finish-gate
-description: 学习通课业手记专属 UI 终审门禁（改编自 msitarzewski/agency-agents）。仅在明确要求 UI 改版、新页面或界面验收时使用，通过产品视角与 PASS/HOLD 硬门禁拦截“通用 AI 模板感”、信息层级失焦与异常态缺失；无 UI 改版要求时遵守项目最小界面改动约束。
+description: 学习通课业手记专属 UI 终审门禁（改编自 msitarzewski/agency-agents）。仅在用户明确点名要求做 UI 终审审计时使用，不作为日常迭代默认环节；无 UI 改版要求时遵守项目最小界面改动约束。
 ---
 
 # UI Finish-Gate Reviewer（学习通课业手记精简版）

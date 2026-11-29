@@ -23,7 +23,7 @@
 - **视觉改动**在首个可运行的代表性页面先做 [MuMu 保数据预览](docs/guides/开发与贡献.md#mumu-自测包)，及时确认方向。
 - **日常集成与正式发布**的版本号、紧急 Hotfix、原签名与分发要求见[验证规则](docs/ai-workflow/VALIDATION.md#版本号与迭代分级规则)。
 - GitHub 每个正式包均发布。Gitee 自动更新小索引，APK 按需手动镜像，见[分发指南](docs/guides/更新渠道与国内分发.md)。
-- 并行任务先划定文件与资源归属；正式发布的独立审读、Git 与验收责任见[协作与发布审读](docs/ai-workflow/VALIDATION.md#协作与发布审读)。
+- 并行任务先划定文件与资源归属；正式发布的审读、Git 与验收责任见[协作与发布审读](docs/ai-workflow/VALIDATION.md#协作与发布审读)。
 
 ## 事实源与归档
 
