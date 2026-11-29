@@ -9,6 +9,8 @@
 | L2 冷层 | 普通搜索由根 `.ignore` 排除归档、架构 HTML/SVG。为核实当前任务的旧契约、回退原因或验收证据，可沿活跃状态页、计划或验收记录的明确链接定点读归档，或按用户指定路径读取。日常禁止扫归档或读取架构渲染产物。 |
 | Skill 路由 | 动手出方案、改代码、查疑难 Bug、审代码或打包发版前**必查** [Skill 强制路由表](.agents/rules/skill-routing.md)，命中场景须先 `read_file` 加载对应 `SKILL.md`（提示词再长也不得跳过）。 |
 
+压缩后或换窗续接时，先重读热层、当前授权和实际 Git 状态。派工、设备验收和外部写入分别回查额度、MuMu 保数据和 [交付关卡](docs/ai-workflow/VALIDATION.md#集成验收与正式发布)，再执行剩余动作。
+
 ## 日常开发与正式发布
 
 - 日常在 `dev` 工作，通过定向快检后提交并轻量推送 `origin/dev`（无需重复确认；阶段收口或停机交接时同步更新 [dev 本地状态](docs/ai-workflow/DEV_STATE.md)，里程碑/打包收口时更新 [PROJECT_STATE.md](docs/ai-workflow/PROJECT_STATE.md)，不必为每个中间小提交重复刷写），细则见[日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)。
@@ -22,7 +24,7 @@
 - **研发风险分档**读全局 `staged-release-gate`，项目执行与验证看 [VALIDATION.md](docs/ai-workflow/VALIDATION.md)。按功能模块就地维护契约测试，阶段收口更新 `DEV_STATE.md`。
 - **视觉改动**在首个可运行的代表性页面先做 [MuMu 保数据预览](docs/guides/开发与贡献.md#mumu-自测包)，及时确认方向。
 - **日常集成与正式发布**的版本号、紧急 Hotfix、原签名与分发要求见[验证规则](docs/ai-workflow/VALIDATION.md#版本号与迭代分级规则)。
-- GitHub 每个正式包均发布。Gitee 自动更新小索引，APK 按需手动镜像，见[分发指南](docs/guides/更新渠道与国内分发.md)。
+- 每个正式包均发布到 GitHub。公开后触发 Gitee 索引与适用的 APK 镜像，失败时按需补传，见[分发指南](docs/guides/更新渠道与国内分发.md)。
 - 并行任务先划定文件与资源归属；正式发布的审读、Git 与验收责任见[协作与发布审读](docs/ai-workflow/VALIDATION.md#协作与发布审读)。
 
 ## 事实源与归档

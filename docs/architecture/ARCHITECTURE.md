@@ -101,6 +101,7 @@
 | 改动或排查场景 | 优先查看目录 / 入口文件 |
 | --- | --- |
 | 首页筛选、分组、置顶、`FB-005` 排序与卡片展示 | `lib/src/features/assignment_list_screen.dart` 管理页面状态。操作栏和排序菜单看 `widgets/home_action_bar.dart`，搜索和筛选看 `widgets/home_filter_sheet.dart`，同步状态与分组标题看 `widgets/home_list_sections.dart`，时间线与卡片看 `widgets/home_timeline_list.dart`。排序与分组规则看 `lib/src/services/assignment_query.dart`、`assignment_grouping.dart` |
+| 今日计划展示及完成状态 | `lib/main.dart` 注册 `DailyPlanScreen`，页面和课业查找入口在 `lib/src/features/daily_plan_screen.dart` |
 | 共享底部弹窗的进出场或减弱动态 | `lib/src/features/widgets/journal_modal_sheet.dart`、`lib/src/app/journal_motion.dart` |
 | 个人待办、置顶、手动截止或课程设置写入 | `lib/src/services/assignment_store_personal.dart`、`assignment_personal_state_coordinator.dart` |
 | 课业同步、自动检查、选课范围或退避 | `lib/src/services/assignment_store_sync.dart`、`assignment_sync_coordinator.dart` |
