@@ -6,19 +6,19 @@
 [![Release](https://img.shields.io/github/v/release/arrry-07/chaoxing-journal)](https://github.com/arrry-07/chaoxing-journal/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-243e34.svg)](LICENSE)
 
-**[下载 Android 安装包：1.93.0+136](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.93.0/chaoxing-journal-1.93.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.93.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
+**[下载 Android 安装包：1.94.0+140](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.94.0/chaoxing-journal-1.94.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.94.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
 
 这是社区维护的第三方工具，与学习通官方没有隶属关系。作业作答与提交仍需在学习通完成。
 
-**1.93.0+136 已正式发布。**围绕视觉降噪、Clawd 屋顶舞台、统计口径根治、热路径提速与 Gitee 自动镜像全面升级：全站卡片改为无阴影极简暖纸细边光学层并精简「我的」页顶栏与分组；首页「课业手记」新增 `31dp` 屋顶净空带文字舞台与探头下望/弹跳/伸懒腰三套新动作，并在 `>= 350dp`（含 `360dp`）主流手机统一四主页 `34dp` Clawd 物理像素对齐尺寸；根治历史无课程键与纯通知考试落入本学期「提交未知」的统计失真并升级 `45°` 细斜纹扇区；首页投影缓存、LRU 拼音自然排序、`> 32 KiB` 后台 `Isolate.run` 解析与主快照缓存协同降帧耗；发布工作流升级为 Gitee 双步渐进式自动同步，自动校验并镜像 APK 至 Gitee Release 后切换主链。历次变更见[版本记录](CHANGELOG.md)。
+**1.94.0（140）** 修复每日计划的完成态与课程列表解析，支持日历议程滑动、登录后本学期增量同步、早间截止预警、白天后台检查档位和反馈诊断预览。历次变更见[版本记录](CHANGELOG.md)。
 
 ## 功能
 
-- **作业时间轴**：按北京时间用日期标题分隔作业，卡片左栏只显示截止时刻，按所选时间或课程排序；不确定的日期或提交状态单独保留，不靠猜测补全。
+- **作业时间轴**：按北京时间用日期标题分隔作业，按所选时间或课程排序。非置顶条目的色条区分三天内和两周内的可信截止，不确定的日期和提交状态单独保留。
 - **搜索、期限筛选与排序**：按作业标题或课程搜索，期限固定为“全部 / 未逾期 / 已逾期”；可按时间近到远、时间远到近或课程排序，中文拼音、英文和数字自然排序，并记住账号隔离偏好。
-- **明确的同步反馈**：首次同步先显示课程和作业，逐份确认截止时间时即时更新；完成、部分成功和失败分别提示，并支持登录失效和安全验证后的恢复。
+- **明确的同步反馈**：登录后自动检查本学期，复用符合条件的未变作业详情。首次同步逐份确认截止时间，手动刷新重新核对详情，部分成功和失败分别提示。
 - **近期考试与快捷操作**：首页展示未来 14 天近期考试细条；右上角「更多」浮层可脱敏复制近 7 天待办，并保留同步详情入口。
-- **白天后台检查与本地提醒**：学习通作业默认每 4 小时在 08:00—次日 00:00 内由 WorkManager 兜底检查，可选 2/4/6 小时；新增作业/任务与截止提醒分别设置，截止提醒默认在 `[23:30, 07:30)` 夜间静音顺延并支持三档频率预设，桌面小组件显示最近保存的本机快照。
+- **白天后台检查与本地提醒**：检查可关闭，或选择每 4 小时和每 1 小时。默认每 4 小时在手机本地时间 08:00—次日 00:00 由 WorkManager 调度。早间截止作业可在前一晚 22:30 收到预警。
 - **每日计划与个人记录**：安排作业日期和预计耗时，保存个人清单、备注、HTTPS资料链接及本机文件关联；规则规划可按预算预览候选，用户填写耗时并确认后才保存，个人完成与学习通提交状态分开。
 - **提醒体检与每日摘要**：核对系统权限与通知数量，主动发送测试通知；可选的每日摘要默认关闭。
 - **个人待办、考试与学期快照**：手动安排日程并接入日历与提醒，命名保存只读学期快照，回看作业、个人笔记和填写过的预计耗时。
@@ -36,20 +36,20 @@
 
 ## 下载安装
 
-**当前正式包为 1.93.0（136）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
+**当前正式包为 1.94.0（140）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
 
-1. [下载 chaoxing-journal-1.93.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.93.0/chaoxing-journal-1.93.0.apk)。发布说明及校验文件见 [1.93.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.93.0)。
+1. [下载 chaoxing-journal-1.94.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.94.0/chaoxing-journal-1.94.0.apk)。发布说明及校验文件见 [1.94.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.94.0)。
 2. 按[安装指南](docs/guides/安装与使用.md#下载安装)核对 SHA-256，在手机上打开 APK 并按系统提示安装。
 3. 使用自己的学习通账号登录，点击首页右上角刷新；遇到验证提示时按应用指引处理。
 
 <details>
-<summary>已经安装：如何升级到 1.93.0？</summary>
+<summary>已经安装：如何升级到 1.94.0？</summary>
 
 1.7.56 起默认同时检查 Gitee 小索引与 GitHub 正式 Release；`1.93.0+136` 已推进 `update-manual.json` 与 `update-stable.json` 双清单并完成 Gitee Release APK 镜像回下载校验（Gitee 国内主链 + GitHub 官方备用链）。详见[更新渠道指南](docs/guides/更新渠道与国内分发.md)。
 
 </details>
 
-正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。1.93.0 继续沿用既有包名与体验证书。
+正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。1.94.0 继续沿用既有包名与体验证书。
 
 ## 使用边界
 
