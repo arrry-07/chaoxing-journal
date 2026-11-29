@@ -74,6 +74,16 @@ void main() {
         tz.TZDateTime(shanghai, 2026, 11, 20, 22, 30).toUtc(),
         tz.TZDateTime(shanghai, 2026, 11, 21, 8, 0).toUtc(),
       ]);
+      final detailed = DeadlineQuietHoursPolicy.planDeadlineSlotsDetailed(
+        deadlineAt: due0830,
+        now: now,
+        offsetsMinutes: const [600, 30],
+        source: DeadlineScheduleSource.manual,
+        eventKind: 'deadline',
+        allowUrgentNightBreakthrough: false,
+        location: shanghai,
+      );
+      expect(detailed.map((s) => s.isPreNight).toList(), [true, false]);
 
       // 01:00 minus 150m (2.5h) = 22:30 previous night
       final due0100 = tz.TZDateTime(shanghai, 2026, 11, 21, 1, 0);
@@ -89,6 +99,16 @@ void main() {
       expect(nightSlots.map((s) => s.notifyAt.toUtc()).toList(), [
         tz.TZDateTime(shanghai, 2026, 11, 20, 22, 30).toUtc(),
       ]);
+      final detailedNight = DeadlineQuietHoursPolicy.planDeadlineSlotsDetailed(
+        deadlineAt: due0100,
+        now: now,
+        offsetsMinutes: const [150, 30],
+        source: DeadlineScheduleSource.official,
+        eventKind: 'deadline',
+        allowUrgentNightBreakthrough: false,
+        location: shanghai,
+      );
+      expect(detailedNight.map((s) => s.isPreNight).toList(), [true]);
     });
 
     test('excludes 10:00 exact and examStart from pre-night warning', () {

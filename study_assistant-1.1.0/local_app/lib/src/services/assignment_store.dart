@@ -128,6 +128,7 @@ class AssignmentStore extends ChangeNotifier {
     this.backgroundSignalVersion,
     this.reminderHistoryEnabled = false,
     this.nativeReminderDeliveryEnabled = false,
+    AppLogRecorder? logRecorder,
     DateTime Function()? clock,
   })  : manualAttachmentService =
             manualAttachmentService ?? ManualAttachmentService(),
@@ -140,9 +141,11 @@ class AssignmentStore extends ChangeNotifier {
         reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
         backgroundReminderGateway = backgroundReminderGateway,
         _manageBackgroundSchedule = manageBackgroundSchedule,
+        _logRecorder = logRecorder ?? AppLogRecorder.foreground,
         _clock = clock ?? DateTime.now;
 
   final DateTime Function() _clock;
+  final AppLogRecorder _logRecorder;
 
   final SecureSessionStore sessionStore;
   final LocalNotificationService notificationService;

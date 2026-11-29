@@ -39,11 +39,29 @@ object DeadlineQuietHoursPolicy {
     data class RescheduledEventAction(
         val eventId: String,
         val notifyAt: Instant?,
+        val slotKind: String = "offset",
     )
 
     private val STANDARD_REGULAR_OFFSETS = setOf(30, 60, 120, 180, 360, 720, 1440, 2880)
     private const val PRE_NIGHT_MIN_OFFSET_MINUTES = 60
     private const val PRE_NIGHT_MAX_OFFSET_MINUTES = 689
+
+    fun isSyntheticPreNightSlot(
+        eventKind: String,
+        notifyAt: Instant,
+        deadlineAt: Instant,
+        offsets: List<Int>,
+    ): Boolean {
+        if (eventKind != "deadline" || offsets.size != 1) return false
+        val offset = offsets.single()
+        val remaining = Duration.between(notifyAt, deadlineAt)
+            .toMinutes()
+            .coerceIn(1L, 525_600L)
+            .toInt()
+        return offset in PRE_NIGHT_MIN_OFFSET_MINUTES..PRE_NIGHT_MAX_OFFSET_MINUTES &&
+            offset == remaining &&
+            offset !in STANDARD_REGULAR_OFFSETS
+    }
 
     fun isTrustedSource(source: String?): Boolean =
         source == "official" || source == "manual"
@@ -256,18 +274,12 @@ object DeadlineQuietHoursPolicy {
                 val isExactPreNight = preNight != null &&
                     event.eventKind == "deadline" &&
                     event.notifyAt == preNight
-                val isSyntheticPreNight = event.eventKind == "deadline" &&
-                    event.offsets.size == 1 &&
-                    run {
-                        val offset = event.offsets.single()
-                        val remaining = Duration.between(event.notifyAt, event.deadlineAt)
-                            .toMinutes()
-                            .coerceIn(1L, 525_600L)
-                            .toInt()
-                        offset in PRE_NIGHT_MIN_OFFSET_MINUTES..PRE_NIGHT_MAX_OFFSET_MINUTES &&
-                            offset == remaining &&
-                            offset !in STANDARD_REGULAR_OFFSETS
-                    }
+                val isSyntheticPreNight = isSyntheticPreNightSlot(
+                    eventKind = event.eventKind,
+                    notifyAt = event.notifyAt,
+                    deadlineAt = event.deadlineAt,
+                    offsets = event.offsets,
+                )
                 val isPreNight = event.slotKind == "preNight" ||
                     isExactPreNight ||
                     isSyntheticPreNight
@@ -329,6 +341,7 @@ object DeadlineQuietHoursPolicy {
             RescheduledEventAction(
                 eventId = item.event.eventId,
                 notifyAt = if (keep) target else null,
+                slotKind = if (item.isPreNight) "preNight" else "offset",
             )
         }
     }

@@ -1402,8 +1402,10 @@ extension _CourseworkClient on ChaoxingLocalClient {
         progress?.replace(completed);
         continue;
       }
+      final canFetchDetail =
+          item.submitUrl != null && item.submitUrl!.isNotEmpty;
       final revalidate =
-          sync?.forceDetailRevalidation == true && !item.isCompleted;
+          sync?.forceDetailRevalidation == true && canFetchDetail;
       if (!revalidate) {
         final cached = sync?.reuseDetail(item);
         if (cached != null) {
@@ -1412,10 +1414,13 @@ extension _CourseworkClient on ChaoxingLocalClient {
           continue;
         }
       }
-      final priorConflictsWithListDeadline = prior != null &&
+      final priorConflictsWithListDeadline = completedDeadlineKnown &&
+          prior != null &&
           prior.deadlineTrusted &&
+          !prior.deadlineReadFailed &&
           prior.deadlineAt != null &&
-          prior.deadlineAt != item.deadlineAt;
+          prior.deadlineAt != item.deadlineAt &&
+          canFetchDetail;
       if (completedDeadlineKnown &&
           !revalidate &&
           !priorConflictsWithListDeadline) {
@@ -1536,12 +1541,16 @@ extension _CourseworkClient on ChaoxingLocalClient {
       if (failure != null) issues.add(failure);
       final startEvidenceConflict = evidence.startEvidenceConflict;
       final retained = !evidence.noLimit && evidence.deadlineAt == null
-          ? completedDeadlineKnown
-              ? item
-              : !readFailed && priorDeadlineKnown
-                  ? prior
-                  : null
+          ? priorConflictsWithListDeadline
+              ? prior
+              : completedDeadlineKnown
+                  ? item
+                  : !readFailed && priorDeadlineKnown
+                      ? prior
+                      : null
           : null;
+      final keepTrustedPriorDeadline =
+          priorConflictsWithListDeadline && retained == prior && readFailed;
       final retainedDeadline = retained?.deadlineAt;
       final rawText = evidence.missingYear
           ? '${evidence.rawText}（年份待确认）'
@@ -1553,7 +1562,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
           deadlineTrusted: evidence.deadlineAt != null ||
               retainedDeadline != null ||
               evidence.noLimit,
-          deadlineReadFailed: readFailed,
+          deadlineReadFailed: readFailed && !keepTrustedPriorDeadline,
           deadlineRawText: rawText,
           clearDeadlineRawText: rawText == null,
           availableFromAt: startEvidenceConflict

@@ -18,6 +18,7 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/services/coursework_deadline.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -371,8 +372,76 @@ void main() {
         DateTime.utc(2026, 11, 16, 12));
   });
 
+  test(
+      'manual refresh revalidates completed dated item and expired-TTL 403 retains confirmed detail for reminders',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    var now = DateTime(2026, 11, 11, 10);
+    final requests = <String>[];
+    var workStatus = 4; // completed on list initially
+    var detailStatus = 200;
+    var detailBody = '截止时间：2026-11-15 20:00 <p class="status">待提交</p>';
+    final dio = _formalSyncDio([_formalCourse('1')], (request) async {
+      if (request.uri.path == '/mooc-ans/work/api/task') {
+        final raw = _formalWorkList(request, dated: true);
+        final rows = raw['data']! as List<Object?>;
+        final row = Map<String, Object?>.from(rows.single! as Map);
+        row['stuStatus'] = workStatus;
+        return (
+          200,
+          {
+            ...raw,
+            'data': [row]
+          },
+          const <String, List<String>>{},
+        );
+      }
+      return (detailStatus, detailBody, const <String, List<String>>{});
+    }, requests);
+    final notifications = _RecordingNotificationService();
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: notifications,
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: _ScopedAutoSyncClient(dio: dio),
+      clock: () => now,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    // 1. Manual refresh still revalidates even when list row is completed+dated.
+    await store.syncAssignments();
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    expect(store.assignments.single.status, 'pending');
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 15, 12));
+    expect(store.assignments.single.deadlineReadFailed, isFalse);
+
+    // 2. After 6h TTL expires, list still shows stale endTime (Nov 18) and
+    // detail returns 403: keep confirmed Nov 15 deadline trusted for reminders.
+    requests.clear();
+    workStatus = 0;
+    detailStatus = 403;
+    detailBody = '没有此页面访问权限';
+    now = now.add(const Duration(hours: 7));
+    await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    final retained = store.assignments.single;
+    expect(retained.deadlineAt?.toUtc(), DateTime.utc(2026, 11, 15, 12));
+    expect(retained.deadlineTrusted, isTrue);
+    expect(retained.deadlineReadFailed, isFalse);
+    expect(notifications.lastAssignments, hasLength(1));
+    expect(
+      CourseworkDeadline.resolve(notifications.lastAssignments.single, null)
+          ?.at
+          .toUtc(),
+      DateTime.utc(2026, 11, 15, 12),
+    );
+  });
+
   for (final (status, body) in [
     (429, <String, Object>{'status': false, 'msg': 'too many requests'}),
+    (429, <String, Object>{'status': false, 'msg': '请重新登录'}),
     (200, <String, Object>{'status': false, 'code': '9010', 'mes': '请输入验证码'}),
   ]) {
     test(

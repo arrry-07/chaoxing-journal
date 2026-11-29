@@ -245,10 +245,15 @@ class DeadlineQuietHoursPolicy {
     );
     if (preNight != null) {
       final epochMs = preNight.toUtc().millisecondsSinceEpoch;
-      if (!slotsByEpoch.containsKey(epochMs)) {
+      final existing = slotsByEpoch[epochMs];
+      if (existing == null) {
         final remainingMinutes =
             deadlineUtc.difference(preNight.toUtc()).inMinutes.clamp(1, 525600);
         slotsByEpoch[epochMs] = (preNight, <int>{remainingMinutes}, true);
+      } else {
+        // When a regular offset coincides with 22:30, preserve the pre-night
+        // identity so subsequent timezone changes keep the 22:30 warning.
+        slotsByEpoch[epochMs] = (existing.$1, existing.$2, true);
       }
     }
 

@@ -374,6 +374,36 @@ class ReminderDatabase private constructor(
                 "ALTER TABLE events ADD COLUMN slot_kind " +
                     "TEXT NOT NULL DEFAULT 'offset'",
             )
+            db.rawQuery(
+                "SELECT event_id, event_kind, notify_at, deadline_at, offsets " +
+                    "FROM events WHERE status = ? AND event_kind = ? AND deadline_at IS NOT NULL",
+                arrayOf(STATUS_PENDING, "deadline"),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val eventId = cursor.getString(0)
+                    val eventKind = cursor.getString(1)
+                    val notifyAt = Instant.ofEpochMilli(cursor.getLong(2))
+                    val deadlineAt = Instant.ofEpochMilli(cursor.getLong(3))
+                    val offsets = intList(cursor.getString(4))
+                    val preNightAtUpgrade = DeadlineQuietHoursPolicy.preNightWarningAt(
+                        deadlineAt = deadlineAt,
+                        now = notifyAt.minusSeconds(1),
+                        eventKind = eventKind,
+                    )
+                    val isPreNight = DeadlineQuietHoursPolicy.isSyntheticPreNightSlot(
+                        eventKind = eventKind,
+                        notifyAt = notifyAt,
+                        deadlineAt = deadlineAt,
+                        offsets = offsets,
+                    ) || (preNightAtUpgrade != null && preNightAtUpgrade == notifyAt)
+                    if (isPreNight) {
+                        db.execSQL(
+                            "UPDATE events SET slot_kind = 'preNight' WHERE event_id = ?",
+                            arrayOf(eventId),
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1085,11 +1115,14 @@ class ReminderDatabase private constructor(
     }
 
     @Synchronized
-    fun updateEventNotifyAt(eventId: String, notifyAt: Long) {
+    fun updateEventNotifyAt(eventId: String, notifyAt: Long, slotKind: String? = null) {
         writableDatabase.update(
             "events",
             ContentValues().apply {
                 put("notify_at", notifyAt)
+                if (slotKind != null) {
+                    put("slot_kind", slotKind)
+                }
                 put("updated_at", System.currentTimeMillis())
             },
             "event_id = ? AND status = ?",

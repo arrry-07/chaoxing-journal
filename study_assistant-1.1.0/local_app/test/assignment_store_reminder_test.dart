@@ -60,6 +60,45 @@ void main() {
   });
 
   test(
+      'background reminder warnings and incomplete migration log deadline_schedule_failed to bg recorder',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final dir = await Directory.systemTemp.createTemp('reminder_bg_log_test');
+    addTearDown(() => dir.delete(recursive: true));
+    final previousProvider = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _TestPathProvider(dir.path);
+    addTearDown(() => PathProviderPlatform.instance = previousProvider);
+
+    final bgRecorder = AppLogRecorder(background: true);
+    final notificationService = _WarningAndUnmigratedNotificationService();
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student'),
+      notificationService: notificationService,
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      logRecorder: bgRecorder,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    await store.refreshAssignments();
+    await bgRecorder.flush();
+
+    final bgLog = File('${dir.path}/app_logs/bg.jsonl');
+    final fgLog = File('${dir.path}/app_logs/fg.jsonl');
+    expect(await bgLog.exists(), isTrue);
+    expect(await fgLog.exists(), isFalse);
+    final entries = const LineSplitter()
+        .convert(await bgLog.readAsString())
+        .map((line) => jsonDecode(line) as Map<String, dynamic>)
+        .toList();
+    expect(entries.map((entry) => entry['code']).toSet(), {
+      'deadline_schedule_failed',
+      'summary_schedule_failed',
+      'manual_schedule_failed',
+    });
+    expect(entries.every((entry) => entry['level'] == 'warn'), isTrue);
+  });
+
+  test(
     'saveReminderRule persists custom offsets and reschedules assignments',
     () async {
       SharedPreferences.setMockInitialValues({});
@@ -215,6 +254,34 @@ class _FailingScheduleService extends _RecordingNotificationService {
   @override
   Future<void> rescheduleManual(List<ManualEntry> entries) async {
     throw StateError('Synthetic personal event C:/private');
+  }
+}
+
+class _WarningAndUnmigratedNotificationService
+    extends _RecordingNotificationService {
+  @override
+  Future<bool> isLegacyAssignmentMigrationComplete() async => false;
+
+  @override
+  Future<void> rescheduleAssignments(
+    List<Assignment> assignments, {
+    List<int>? offsetsMinutes,
+  }) async {
+    lastWarning = '精确提醒不可用';
+  }
+
+  @override
+  Future<void> rescheduleSummary(
+    List<Assignment> assignments,
+    PersonalWorkspace workspace,
+    DateTime? lastSyncAt,
+  ) async {
+    lastWarning = '精确提醒不可用';
+  }
+
+  @override
+  Future<void> rescheduleManual(List<ManualEntry> entries) async {
+    lastWarning = '精确提醒不可用';
   }
 }
 

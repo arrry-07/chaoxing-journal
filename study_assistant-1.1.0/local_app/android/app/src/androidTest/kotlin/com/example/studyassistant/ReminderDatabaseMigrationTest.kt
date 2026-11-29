@@ -14,6 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 @RunWith(AndroidJUnit4::class)
 class ReminderDatabaseMigrationTest {
@@ -415,14 +418,96 @@ class ReminderDatabaseMigrationTest {
             )
             insertAccount(db, account, pendingVersion = 2, consumedVersion = 1)
             seedLegacyRows(db, account)
+            val shanghai = ZoneId.of("Asia/Shanghai")
+            val due0615 = ZonedDateTime.of(2026, 11, 21, 6, 15, 0, 0, shanghai).toInstant()
+            val preNight0615 = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
+            val preNightEventId = "$account|cx:work:1:2:prenight|deadline:${due0615.toEpochMilli()}|465"
+            db.insertOrThrow(
+                "events",
+                null,
+                ContentValues().apply {
+                    put("event_id", preNightEventId)
+                    put("account_hash", account)
+                    put("session_epoch", 4L)
+                    put("type", "deadline")
+                    put("assignment_id", "cx:work:1:2:prenight")
+                    put("course_name", "迁移测试课程")
+                    put("title", "06:15 睡前预警测试")
+                    put("notify_at", preNight0615.toEpochMilli())
+                    put("deadline_at", due0615.toEpochMilli())
+                    put("event_kind", "deadline")
+                    put("offsets", "[465]")
+                    putNull("batch_id")
+                    put("status", "pending")
+                    put("notification_id", ReminderDatabase.stableNotificationId(preNightEventId))
+                    put("created_at", due0615.toEpochMilli() - 86_400_000L)
+                    put("updated_at", due0615.toEpochMilli() - 86_400_000L)
+                },
+            )
         }
 
         val database = ReminderDatabase.openForTest(context, name)
         try {
             assertEquals(11, database.readableDatabase.version)
-            val event = database.eventsForAccount(account).single()
-            assertEquals("offset", event.slotKind)
-            assertEquals("迁移测试作业", event.title)
+            val events = database.eventsForAccount(account).associateBy { it.assignmentId }
+            val regularEvent = events["cx:work:1:2:migrated"]!!
+            assertEquals("offset", regularEvent.slotKind)
+            assertEquals("迁移测试作业", regularEvent.title)
+
+            val preNightEvent = events["cx:work:1:2:prenight"]!!
+            assertEquals("preNight", preNightEvent.slotKind)
+
+            // Persist two consecutive timezone shifts and verify 22:30 pre-night survives.
+            val shanghai = ZoneId.of("Asia/Shanghai")
+            val tokyo = ZoneId.of("Asia/Tokyo")
+            val bangkok = ZoneId.of("Asia/Bangkok")
+            val now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, shanghai).toInstant()
+            val tokyoAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = listOf(
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = preNightEvent.eventId,
+                        notifyAt = Instant.ofEpochMilli(preNightEvent.notifyAt),
+                        deadlineAt = Instant.ofEpochMilli(preNightEvent.deadlineAt!!),
+                        offsets = preNightEvent.offsets,
+                        deadlineSource = "official",
+                        eventKind = preNightEvent.eventKind,
+                        slotKind = preNightEvent.slotKind,
+                    ),
+                ),
+                now = now,
+                allowUrgentNightBreakthrough = false,
+                zone = tokyo,
+            ).single()
+            database.updateEventNotifyAt(
+                preNightEvent.eventId,
+                tokyoAction.notifyAt!!.toEpochMilli(),
+                tokyoAction.slotKind,
+            )
+            val shiftedOnce = database.eventsForAccount(account).single {
+                it.eventId == preNightEvent.eventId
+            }
+            assertEquals("preNight", shiftedOnce.slotKind)
+            val bangkokAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = listOf(
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = shiftedOnce.eventId,
+                        notifyAt = Instant.ofEpochMilli(shiftedOnce.notifyAt),
+                        deadlineAt = Instant.ofEpochMilli(shiftedOnce.deadlineAt!!),
+                        offsets = shiftedOnce.offsets,
+                        deadlineSource = "official",
+                        eventKind = shiftedOnce.eventKind,
+                        slotKind = shiftedOnce.slotKind,
+                    ),
+                ),
+                now = now,
+                allowUrgentNightBreakthrough = false,
+                zone = bangkok,
+            ).single()
+            assertEquals(
+                ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, bangkok).toInstant(),
+                bangkokAction.notifyAt,
+            )
+            assertEquals("preNight", bangkokAction.slotKind)
         } finally {
             database.close()
         }

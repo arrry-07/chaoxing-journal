@@ -232,9 +232,18 @@ abstract final class ChaoxingRequestPolicy {
         ? (payload['msg'] ?? payload['message'] ?? payload['errorMsg'] ?? '')
             .toString()
         : '';
-    // The explicit challenge code takes precedence over generic login text.
+    // The explicit challenge code and HTTP 429 rate-limit response take
+    // precedence over generic login text so rate-limited login responses never
+    // mask server backoff behind authExpired.
     if (payload is Map && payload['code']?.toString() == '9010') {
       return verificationRequired();
+    }
+    if (status == 429) {
+      final retryAfter = parseRetryAfter(retryAfterRaw, now: now);
+      return ChaoxingResponseDecision.issue(
+          httpIssueForStatus(status, kind,
+              retryAfterRaw: retryAfterRaw, retryAfter: retryAfter),
+          retryAfter: retryAfter);
     }
     if (payload is Map &&
         isNegativeResult(payload) &&
@@ -259,7 +268,7 @@ abstract final class ChaoxingRequestPolicy {
                 body.contains('passport2.chaoxing.com/login')))) {
       return const ChaoxingResponseDecision.authExpired();
     }
-    if (status == 403 || status == 404 || status == 429 || status >= 500) {
+    if (status == 403 || status == 404 || status >= 500) {
       final retryAfter = parseRetryAfter(retryAfterRaw, now: now);
       return ChaoxingResponseDecision.issue(
           httpIssueForStatus(status, kind,

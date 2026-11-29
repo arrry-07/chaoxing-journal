@@ -186,6 +186,7 @@ Future<void> backgroundMain() async {
       backgroundSignalVersion: (arguments['signalVersion'] as num?)?.toInt(),
       reminderHistoryEnabled: true,
       nativeReminderDeliveryEnabled: true,
+      logRecorder: recorder,
     );
     activeStore = store;
     try {

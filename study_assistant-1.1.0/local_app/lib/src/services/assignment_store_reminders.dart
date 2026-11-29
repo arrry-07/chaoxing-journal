@@ -543,7 +543,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
           if (!controlsApplied) {
             // Fail closed: publishing a plan while showDetails/schedule settings
             // were not applied would activate the previous native settings.
-            unawaited(AppLogRecorder.foreground.recordWarning(
+            unawaited(_logRecorder.recordWarning(
               tag: 'reminder',
               code: 'deadline_schedule_failed',
               message: 'Background reminder controls were not applied',
@@ -565,7 +565,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
                 );
               }
             } catch (error, stack) {
-              unawaited(AppLogRecorder.foreground.recordError(
+              unawaited(_logRecorder.recordError(
                 tag: 'reminder',
                 code: 'deadline_schedule_failed',
                 message: 'Native deadline reminder scheduling failed',
@@ -584,7 +584,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
               offsetsMinutes: _reminderOffsetsMinutes,
             );
           } catch (_, stack) {
-            unawaited(AppLogRecorder.foreground.recordError(
+            unawaited(_logRecorder.recordError(
               tag: 'reminder',
               code: 'deadline_schedule_failed',
               message: 'Deadline reminder scheduling failed',
@@ -596,6 +596,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
             );
           }
           if (notificationService.lastWarning != null) {
+            unawaited(_logRecorder.recordWarning(
+              tag: 'reminder',
+              code: 'deadline_schedule_failed',
+              message: 'Deadline reminder scheduling returned warning',
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.deadline,
               notificationService.lastWarning!,
@@ -611,13 +616,18 @@ extension _AssignmentStoreReminders on AssignmentStore {
             _lastSyncAt,
           );
           if (notificationService.lastWarning != null) {
+            unawaited(_logRecorder.recordWarning(
+              tag: 'reminder',
+              code: 'summary_schedule_failed',
+              message: 'Summary reminder scheduling returned warning',
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.summary,
               notificationService.lastWarning!,
             );
           }
         } catch (error, stack) {
-          unawaited(AppLogRecorder.foreground.recordError(
+          unawaited(_logRecorder.recordError(
             tag: 'reminder',
             code: 'summary_schedule_failed',
             message: 'Summary reminder scheduling failed',
@@ -642,13 +652,18 @@ extension _AssignmentStoreReminders on AssignmentStore {
           manualRescheduleSucceeded = !notificationService.lastScheduleOutcomes
               .any((item) => item.stage == 'scheduleFailed');
           if (notificationService.lastWarning != null) {
+            unawaited(_logRecorder.recordWarning(
+              tag: 'reminder',
+              code: 'manual_schedule_failed',
+              message: 'Personal reminder scheduling returned warning',
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.manual,
               '个人日程：${notificationService.lastWarning!}',
             );
           }
         } catch (error, stack) {
-          unawaited(AppLogRecorder.foreground.recordError(
+          unawaited(_logRecorder.recordError(
             tag: 'reminder',
             code: 'manual_schedule_failed',
             message: 'Personal reminder scheduling failed',
@@ -1026,12 +1041,24 @@ extension _AssignmentStoreReminders on AssignmentStore {
       }
       await notificationService.removeLegacyAssignmentSchedules();
       if (!await notificationService.isLegacyAssignmentMigrationComplete()) {
+        unawaited(_logRecorder.recordWarning(
+          tag: 'reminder',
+          code: 'deadline_schedule_failed',
+          message:
+              'Legacy assignment migration verification remained incomplete',
+        ));
         _warningBuckets.addServiceWarning('旧作业提醒迁移未完成，已暂缓原生提醒计划');
         return false;
       }
       await _mirrorLegacyCleanupMarker();
       return true;
-    } catch (error) {
+    } catch (error, stack) {
+      unawaited(_logRecorder.recordError(
+        tag: 'reminder',
+        code: 'deadline_schedule_failed',
+        message: 'Legacy assignment migration verification failed',
+        stackTrace: stack,
+      ));
       _warningBuckets.addServiceWarning('旧作业提醒迁移尚未完成：$error');
       return false;
     }
@@ -1106,6 +1133,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
     );
     _backgroundWarning = result.warning;
     if (result.warning != null) {
+      unawaited(_logRecorder.recordWarning(
+        tag: 'reminder',
+        code: 'deadline_schedule_failed',
+        message: 'Native reminder plan returned warning',
+      ));
       _warningBuckets.addServiceWarning(result.warning!);
     }
   }

@@ -520,4 +520,95 @@ class NativeReminderPolicyTest {
         assertEquals(listOf(quietEnd), collapsed.mapNotNull { it.notifyAt })
         assertEquals(1, collapsed.count { it.notifyAt == null })
     }
+
+    @Test
+    fun syntheticAndCollidingPreNightSlotsRetainIdentityAcrossConsecutiveTimezoneShifts() {
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val bangkok = ZoneId.of("Asia/Bangkok")
+        val now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, shanghai).toInstant()
+
+        // 1. Legacy v10 synthetic 06:15 [465] row starts with slotKind='offset' -> shifts Shanghai -> Tokyo -> Bangkok.
+        val due0615 = ZonedDateTime.of(2026, 11, 21, 6, 15, 0, 0, shanghai).toInstant()
+        val preNight0615 = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
+        val tokyoAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = listOf(
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = "acc|w4|deadline:${due0615.toEpochMilli()}|465",
+                    notifyAt = preNight0615,
+                    deadlineAt = due0615,
+                    offsets = listOf(465),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                    slotKind = "offset",
+                ),
+            ),
+            now = now,
+            allowUrgentNightBreakthrough = false,
+            zone = tokyo,
+        ).single()
+        val expectedTokyo = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, tokyo).toInstant()
+        assertEquals(expectedTokyo, tokyoAction.notifyAt)
+        assertEquals("preNight", tokyoAction.slotKind)
+
+        val bangkokAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = listOf(
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = tokyoAction.eventId,
+                    notifyAt = tokyoAction.notifyAt!!,
+                    deadlineAt = due0615,
+                    offsets = listOf(465),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                    slotKind = tokyoAction.slotKind,
+                ),
+            ),
+            now = now,
+            allowUrgentNightBreakthrough = false,
+            zone = bangkok,
+        ).single()
+        val expectedBangkok = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, bangkok).toInstant()
+        assertEquals(expectedBangkok, bangkokAction.notifyAt)
+        assertEquals("preNight", bangkokAction.slotKind)
+
+        // 2. Coinciding [600, 30] row saved with slotKind='preNight' keeps 22:30 in Bangkok.
+        val due0830 = ZonedDateTime.of(2026, 11, 21, 8, 30, 0, 0, shanghai).toInstant()
+        val coincidingActions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = listOf(
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = "acc|w5|deadline:${due0830.toEpochMilli()}|600",
+                    notifyAt = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant(),
+                    deadlineAt = due0830,
+                    offsets = listOf(600),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                    slotKind = "preNight",
+                ),
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = "acc|w5|deadline:${due0830.toEpochMilli()}|30",
+                    notifyAt = due0830.minusSeconds(30 * 60L),
+                    deadlineAt = due0830,
+                    offsets = listOf(30),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                    slotKind = "offset",
+                ),
+            ),
+            now = now,
+            allowUrgentNightBreakthrough = false,
+            zone = bangkok,
+        ).associateBy { it.eventId }
+        assertEquals(
+            expectedBangkok,
+            coincidingActions["acc|w5|deadline:${due0830.toEpochMilli()}|600"]?.notifyAt,
+        )
+        assertEquals(
+            "preNight",
+            coincidingActions["acc|w5|deadline:${due0830.toEpochMilli()}|600"]?.slotKind,
+        )
+        // 08:30 Shanghai is 07:30 Bangkok, so 30m before falls inside quiet hours and cancels.
+        assertNull(
+            coincidingActions["acc|w5|deadline:${due0830.toEpochMilli()}|30"]?.notifyAt,
+        )
+    }
 }

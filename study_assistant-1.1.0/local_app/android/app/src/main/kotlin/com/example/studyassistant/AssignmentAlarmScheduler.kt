@@ -162,8 +162,15 @@ object AssignmentAlarmScheduler {
                     database.cancelEvent(event.eventId)
                     cancelDeadline(context, event)
                 } else {
-                    val updated = event.copy(notifyAt = nextNotifyAt.toEpochMilli())
-                    database.updateEventNotifyAt(updated.eventId, updated.notifyAt)
+                    val updated = event.copy(
+                        notifyAt = nextNotifyAt.toEpochMilli(),
+                        slotKind = action.slotKind,
+                    )
+                    database.updateEventNotifyAt(
+                        updated.eventId,
+                        updated.notifyAt,
+                        updated.slotKind,
+                    )
                     scheduleDeadline(context, updated)
                 }
             }
