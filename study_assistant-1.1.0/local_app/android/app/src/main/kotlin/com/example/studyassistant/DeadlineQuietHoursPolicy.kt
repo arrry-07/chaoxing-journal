@@ -54,6 +54,7 @@ object DeadlineQuietHoursPolicy {
         zone: ZoneId = ZoneId.systemDefault(),
         hasExactPreNightSibling: Boolean = false,
         configuredOffsets: Set<Int> = emptySet(),
+        hasMultipleQuietCandidatesInGroup: Boolean = false,
     ): String {
         if (eventKind != "deadline") return "offset"
         val singleOffset = offsets.singleOrNull()
@@ -70,16 +71,17 @@ object DeadlineQuietHoursPolicy {
             zone = zone,
         )
         if (preNightInZone == null) {
-            // A regular offset > 60m can never be scheduled inside [23:30, 07:30)
-            // quiet hours in the creation timezone. If a v10 single-offset row sits
-            // inside local quiet hours on upgrade (e.g. 07:00 Shanghai [510] shifted
-            // to 10:00 Sydney at 01:30), it must have originated as a 22:30 pre-night.
-            val isQuietPreNightRemainder = singleOffset != null &&
+            // Only non-standard single offsets > 60m sitting solo inside quiet
+            // hours can uniquely identify a shifted v10 pre-night slot (such as
+            // 07:00 Shanghai [510] opened in Sydney), avoiding NY [360]/[180] rows.
+            val isQuietPreNightRemainder = !hasMultipleQuietCandidatesInGroup &&
+                singleOffset != null &&
                 singleOffset in (PRE_NIGHT_MIN_OFFSET_MINUTES + 1)..PRE_NIGHT_MAX_OFFSET_MINUTES &&
+                singleOffset !in STANDARD_REGULAR_OFFSETS &&
                 singleOffset == remaining &&
                 isQuiet(notifyAt, zone)
             if (!isQuietPreNightRemainder) return "offset"
-            return if (isRegularConfigured) "offsetAndPreNight" else "preNight"
+            return if (singleOffset in configuredOffsets) "offsetAndPreNight" else "preNight"
         }
         val isExactPreNight = notifyAt == preNightInZone
         val localNotify = notifyAt.atZone(zone)

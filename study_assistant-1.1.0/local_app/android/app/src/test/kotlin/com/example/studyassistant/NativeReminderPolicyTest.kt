@@ -744,5 +744,64 @@ class NativeReminderPolicyTest {
         ).single()
         assertEquals(due1300.minusSeconds(30 * 60L), restoredShanghai.notifyAt)
         assertEquals("offsetAndPreNight", restoredShanghai.slotKind)
+
+        // 6. NY 18:00 [360]/[180] opened in Sydney (10:00) stay regular 'offset'
+        // and fire at 19:00 / 22:00 when shifted to Johannesburg.
+        val ny = ZoneId.of("America/New_York")
+        val joburg = ZoneId.of("Africa/Johannesburg")
+        val dueNy = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, ny).toInstant()
+        val ny360 = dueNy.minusSeconds(360 * 60L)
+        val ny180 = dueNy.minusSeconds(180 * 60L)
+        assertEquals(
+            "offset",
+            DeadlineQuietHoursPolicy.inferLegacySlotKind(
+                eventKind = "deadline",
+                notifyAt = ny360,
+                deadlineAt = dueNy,
+                offsets = listOf(360),
+                zone = sydney,
+                configuredOffsets = setOf(360, 180),
+                hasMultipleQuietCandidatesInGroup = true,
+            ),
+        )
+        assertEquals(
+            "offset",
+            DeadlineQuietHoursPolicy.inferLegacySlotKind(
+                eventKind = "deadline",
+                notifyAt = ny180,
+                deadlineAt = dueNy,
+                offsets = listOf(180),
+                zone = sydney,
+                configuredOffsets = setOf(360, 180),
+                hasMultipleQuietCandidatesInGroup = false,
+            ),
+        )
+        val joburgActions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = listOf(
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = "acc|w9|deadline:${dueNy.toEpochMilli()}|360",
+                    notifyAt = ny360,
+                    deadlineAt = dueNy,
+                    offsets = listOf(360),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                    slotKind = "offset",
+                ),
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = "acc|w9|deadline:${dueNy.toEpochMilli()}|180",
+                    notifyAt = ny180,
+                    deadlineAt = dueNy,
+                    offsets = listOf(180),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                    slotKind = "offset",
+                ),
+            ),
+            now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, joburg).toInstant(),
+            allowUrgentNightBreakthrough = false,
+            zone = joburg,
+        ).associateBy { it.eventId }
+        assertEquals(ny360, joburgActions["acc|w9|deadline:${dueNy.toEpochMilli()}|360"]?.notifyAt)
+        assertEquals(ny180, joburgActions["acc|w9|deadline:${dueNy.toEpochMilli()}|180"]?.notifyAt)
     }
 }

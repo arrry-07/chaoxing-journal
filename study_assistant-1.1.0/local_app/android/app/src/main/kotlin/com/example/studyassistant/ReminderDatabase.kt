@@ -424,6 +424,11 @@ class ReminderDatabase private constructor(
                     )
                     preNightAtUpgrade != null && preNightAtUpgrade == row.notifyAt
                 }
+                val quietCandidateCount = groupRows.count { row ->
+                    val singleOffset = row.offsets.singleOrNull()
+                    singleOffset != null &&
+                        DeadlineQuietHoursPolicy.isQuiet(row.notifyAt, zone)
+                }
                 for (row in groupRows) {
                     val hasExactSibling = exactOwners.any { it.eventId != row.eventId }
                     val slotKind = DeadlineQuietHoursPolicy.inferLegacySlotKind(
@@ -434,6 +439,7 @@ class ReminderDatabase private constructor(
                         zone = zone,
                         hasExactPreNightSibling = hasExactSibling,
                         configuredOffsets = configuredOffsets,
+                        hasMultipleQuietCandidatesInGroup = quietCandidateCount > 1,
                     )
                     if (slotKind != "offset") {
                         db.execSQL(

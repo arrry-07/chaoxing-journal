@@ -769,6 +769,93 @@ class ReminderDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun v10ToV11DoesNotPromoteNewYorkRegular360And180UpgradedInSydney() {
+        val name = "migration-v10-ny-${System.nanoTime()}.db"
+        val account = "migration-v10-ny"
+        names.add(name)
+        val ny = ZoneId.of("America/New_York")
+        val sydney = ZoneId.of("Australia/Sydney")
+        val joburg = ZoneId.of("Africa/Johannesburg")
+        // Nov 20 NY 18:00 EST (UTC-5) = Nov 20 23:00Z = Nov 21 10:00 AEDT (Sydney)
+        // and Nov 21 01:00 SAST (Johannesburg).
+        val dueNy = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, ny).toInstant()
+        val notify360 = dueNy.minusSeconds(360 * 60L) // 12:00 NY = 04:00 Sydney = 19:00 Joburg
+        val notify180 = dueNy.minusSeconds(180 * 60L) // 15:00 NY = 07:00 Sydney = 22:00 Joburg
+        createDatabase(name, version = 10, includeAttemptColumns = true, includeClaimToken = true) { db ->
+            seedV6Schema(db)
+            db.execSQL("CREATE INDEX IF NOT EXISTS events_notification_id ON events(notification_id)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS events_account_assignment " +
+                    "ON events(account_hash, assignment_id, updated_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS notification_signals_received_at " +
+                    "ON notification_signals(account_hash, received_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS reminder_schedule_evidence_subject " +
+                    "ON reminder_schedule_evidence(" +
+                    "account_hash, history_generation, subject_kind, subject_id, confirmed_at)",
+            )
+            db.execSQL("ALTER TABLE accounts ADD COLUMN allow_urgent_night_breakthrough INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE accounts ADD COLUMN deadline_channel_id TEXT NOT NULL DEFAULT 'assignment_deadlines_v3'")
+            db.execSQL("ALTER TABLE snapshots ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
+            db.execSQL("ALTER TABLE events ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
+            insertAccount(db, account, pendingVersion = 2, consumedVersion = 1)
+            for ((offset, notify) in listOf(360 to notify360, 180 to notify180)) {
+                val id = "$account|cx:work:1:2:ny|deadline:${dueNy.toEpochMilli()}|$offset"
+                db.insertOrThrow(
+                    "events",
+                    null,
+                    ContentValues().apply {
+                        put("event_id", id)
+                        put("account_hash", account)
+                        put("session_epoch", 4L)
+                        put("type", "deadline")
+                        put("assignment_id", "cx:work:1:2:ny")
+                        put("course_name", "迁移测试课程")
+                        put("title", "纽约 18:00")
+                        put("notify_at", notify.toEpochMilli())
+                        put("deadline_at", dueNy.toEpochMilli())
+                        put("event_kind", "deadline")
+                        put("offsets", "[$offset]")
+                        putNull("batch_id")
+                        put("status", "pending")
+                        put("notification_id", ReminderDatabase.stableNotificationId(id))
+                        put("created_at", notify.toEpochMilli())
+                        put("updated_at", notify.toEpochMilli())
+                    },
+                )
+            }
+        }
+        val database = ReminderDatabase.openForTest(context, name, upgradeZone = sydney)
+        try {
+            val migrated = database.eventsForAccount(account).sortedBy { it.offsets.single() }
+            assertEquals(listOf("offset", "offset"), migrated.map { it.slotKind })
+            val joburgActions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = migrated.map { event ->
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = event.eventId,
+                        notifyAt = Instant.ofEpochMilli(event.notifyAt),
+                        deadlineAt = Instant.ofEpochMilli(event.deadlineAt!!),
+                        offsets = event.offsets,
+                        deadlineSource = "official",
+                        eventKind = event.eventKind,
+                        slotKind = event.slotKind,
+                    )
+                },
+                now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, joburg).toInstant(),
+                allowUrgentNightBreakthrough = false,
+                zone = joburg,
+            ).associateBy { it.eventId }
+            assertEquals(notify180, joburgActions["$account|cx:work:1:2:ny|deadline:${dueNy.toEpochMilli()}|180"]?.notifyAt)
+            assertEquals(notify360, joburgActions["$account|cx:work:1:2:ny|deadline:${dueNy.toEpochMilli()}|360"]?.notifyAt)
+        } finally {
+            database.close()
+        }
+    }
+
     private fun seedV6Schema(db: SQLiteDatabase) {
         db.execSQL("CREATE INDEX events_account_status ON events(account_hash, status, notify_at)")
         db.execSQL(
