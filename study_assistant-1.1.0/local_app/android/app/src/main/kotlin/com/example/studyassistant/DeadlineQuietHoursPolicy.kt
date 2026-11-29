@@ -56,18 +56,32 @@ object DeadlineQuietHoursPolicy {
         configuredOffsets: Set<Int> = emptySet(),
     ): String {
         if (eventKind != "deadline") return "offset"
+        val singleOffset = offsets.singleOrNull()
+        val remaining = Duration.between(notifyAt, deadlineAt)
+            .toMinutes()
+            .coerceIn(1L, 525_600L)
+            .toInt()
+        val isRegularConfigured = singleOffset != null &&
+            (singleOffset in STANDARD_REGULAR_OFFSETS || singleOffset in configuredOffsets)
         val preNightInZone = preNightWarningAt(
             deadlineAt = deadlineAt,
             now = deadlineAt.minusSeconds(86_400L),
             eventKind = eventKind,
             zone = zone,
-        ) ?: return "offset"
-        val singleOffset = offsets.singleOrNull()
+        )
+        if (preNightInZone == null) {
+            // A regular offset > 60m can never be scheduled inside [23:30, 07:30)
+            // quiet hours in the creation timezone. If a v10 single-offset row sits
+            // inside local quiet hours on upgrade (e.g. 07:00 Shanghai [510] shifted
+            // to 10:00 Sydney at 01:30), it must have originated as a 22:30 pre-night.
+            val isQuietPreNightRemainder = singleOffset != null &&
+                singleOffset in (PRE_NIGHT_MIN_OFFSET_MINUTES + 1)..PRE_NIGHT_MAX_OFFSET_MINUTES &&
+                singleOffset == remaining &&
+                isQuiet(notifyAt, zone)
+            if (!isQuietPreNightRemainder) return "offset"
+            return if (isRegularConfigured) "offsetAndPreNight" else "preNight"
+        }
         val isExactPreNight = notifyAt == preNightInZone
-        val remaining = Duration.between(notifyAt, deadlineAt)
-            .toMinutes()
-            .coerceIn(1L, 525_600L)
-            .toInt()
         val localNotify = notifyAt.atZone(zone)
         val localMinutes = localNotify.hour * 60 + localNotify.minute
         // Allow ±3h around 22:30 only for legacy v10 rows shifted prior to v11
@@ -79,13 +93,7 @@ object DeadlineQuietHoursPolicy {
             singleOffset in PRE_NIGHT_MIN_OFFSET_MINUTES..PRE_NIGHT_MAX_OFFSET_MINUTES &&
             singleOffset == remaining
         if (!isExactPreNight && !isShiftedPreNight) return "offset"
-        return if (singleOffset != null &&
-            (singleOffset in STANDARD_REGULAR_OFFSETS || singleOffset in configuredOffsets)
-        ) {
-            "offsetAndPreNight"
-        } else {
-            "preNight"
-        }
+        return if (isRegularConfigured) "offsetAndPreNight" else "preNight"
     }
 
     fun isTrustedSource(source: String?): Boolean =
@@ -345,7 +353,7 @@ object DeadlineQuietHoursPolicy {
                     item.copy(
                         target = preNight,
                         isPreNight = true,
-                        effectiveSlotKind = "preNight",
+                        effectiveSlotKind = "offsetAndPreNight",
                         isExactMatch = preNight == item.event.notifyAt,
                     )
                 } else {

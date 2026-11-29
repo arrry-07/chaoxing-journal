@@ -698,5 +698,51 @@ class NativeReminderPolicyTest {
         ).single()
         assertEquals(ZonedDateTime.of(2026, 11, 21, 7, 30, 0, 0, sydney).toInstant(), sydney510.notifyAt)
         assertEquals("offsetAndPreNight", sydney510.slotKind)
+
+        // 5. Fallback promotion of regular 13:00 Shanghai [30] in London (05:00)
+        // must preserve offset identity as offsetAndPreNight so switching back to
+        // Shanghai before 22:30 recovers 12:30 Shanghai instead of cancelling.
+        val due1300 = ZonedDateTime.of(2026, 11, 21, 13, 0, 0, 0, shanghai).toInstant()
+        val beforeLondonPreNight = ZonedDateTime.of(2026, 11, 20, 21, 0, 0, 0, london).toInstant()
+        val promotedLondon = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = listOf(
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = "acc|w8|deadline:${due1300.toEpochMilli()}|30",
+                    notifyAt = due1300.minusSeconds(30 * 60L),
+                    deadlineAt = due1300,
+                    offsets = listOf(30),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                    slotKind = "offset",
+                ),
+            ),
+            now = beforeLondonPreNight,
+            allowUrgentNightBreakthrough = false,
+            zone = london,
+        ).single()
+        assertEquals(
+            ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, london).toInstant(),
+            promotedLondon.notifyAt,
+        )
+        assertEquals("offsetAndPreNight", promotedLondon.slotKind)
+
+        val restoredShanghai = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = listOf(
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = promotedLondon.eventId,
+                    notifyAt = promotedLondon.notifyAt!!,
+                    deadlineAt = due1300,
+                    offsets = listOf(30),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                    slotKind = promotedLondon.slotKind,
+                ),
+            ),
+            now = beforeLondonPreNight,
+            allowUrgentNightBreakthrough = false,
+            zone = shanghai,
+        ).single()
+        assertEquals(due1300.minusSeconds(30 * 60L), restoredShanghai.notifyAt)
+        assertEquals("offsetAndPreNight", restoredShanghai.slotKind)
     }
 }

@@ -410,28 +410,11 @@ class ReminderDatabase private constructor(
                     }
                 }
             }
-            val prefsOffsets = readConfiguredReminderOffsets()
+            val configuredOffsets = readConfiguredReminderOffsets()
             val groups = rows.groupBy { row ->
                 Triple(row.accountHash, row.assignmentId, row.deadlineAt to row.eventKind)
             }
-            val inferredAccountOffsets = mutableMapOf<String, MutableSet<Int>>()
-            for (row in rows) {
-                if (row.offsets.size > 1 ||
-                    DeadlineQuietHoursPolicy.preNightWarningAt(
-                        deadlineAt = row.deadlineAt,
-                        now = row.deadlineAt.minusSeconds(86_400L),
-                        eventKind = row.eventKind,
-                        zone = zone,
-                    ) == null
-                ) {
-                    inferredAccountOffsets
-                        .getOrPut(row.accountHash) { mutableSetOf() }
-                        .addAll(row.offsets)
-                }
-            }
-            for ((groupKey, groupRows) in groups) {
-                val configuredOffsets = prefsOffsets +
-                    inferredAccountOffsets[groupKey.first].orEmpty()
+            for ((_, groupRows) in groups) {
                 val exactOwners = groupRows.filter { row ->
                     val preNightAtUpgrade = DeadlineQuietHoursPolicy.preNightWarningAt(
                         deadlineAt = row.deadlineAt,
