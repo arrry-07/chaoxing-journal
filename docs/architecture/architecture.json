@@ -3,21 +3,21 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "学习通课业手记 · 系统架构与模块边界",
-    "subtitle": "v1.93.3 dev · 2026-11-29",
+    "subtitle": "v1.94.1 dev · 2026-11-30",
     "locale": "zh-CN",
     "output": "docs/architecture/architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "48ebea426871889d6f10d6e128f5a2e30365ee01"
+      "revision": "68b84bdc16ac23480ec8bb608e5de6ab43bbb5a8"
     },
     "views": [
       {
         "id": "sync_main_flow",
         "label": "课业同步主链路",
         "focus": ["ui_shell", "assignment_store", "chaoxing_client", "local_storage", "chaoxing_remote"],
-        "note": "学习通多源课业、按账号的本学期增量缓存与手动复核"
+        "note": "默认快速刷新、单课定向合并与显式深度核对"
       },
       {
         "id": "background_reminder_flow",
@@ -55,12 +55,12 @@
           "label": "main 与会话恢复启动"
         },
         {
-          "path": "study_assistant-1.1.0/local_app/lib/src/features/widgets/clawd_title_stage.dart",
-          "line": 802,
-          "label": "Clawd 屋顶舞台标题测量缓存"
+          "path": "study_assistant-1.1.0/local_app/lib/src/app/app_shell.dart",
+          "line": 201,
+          "label": "Clawd 行动气泡与账号检查"
         }
       ],
-      "explanation": "AppShell 管理四个主标签页。AssignmentListScreen 组装首页交互和时间线列表，筛选面板使用共享弹窗入口。 Clawd 屋顶标题舞台缓存测量结果。"
+      "explanation": "AppShell 管理四个主标签页。AssignmentListScreen 组装首页交互和时间线列表，筛选面板使用共享弹窗入口。Clawd 沿用屋顶舞台，通过行动气泡打开课业或每日计划。"
     },
     {
       "id": "home_interactions",
@@ -182,15 +182,16 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services/assignment_store_sync.dart",
-          "line": 1234,
-          "label": "增量入口和账号缓存"
+          "line": 1159,
+          "label": "快速增量、课业合并与快照写入"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services/assignment_sync_coordinator.dart",
           "line": 12,
           "label": "同步选课、补扫、退避与报告"
         }
-      ]
+      ],
+      "explanation": "普通刷新检查本学期活跃课，保留仍有未完成课业的课程。单课读取只合并该课，深度核对重读课表和详情。"
     },
     {
       "id": "assignment_session",
@@ -224,8 +225,8 @@
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_coursework_client.dart",
-          "line": 214,
-          "label": "正式作业与 35/42/77 活动采集"
+          "line": 472,
+          "label": "正式作业 3 路读取与统一止损"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_exam_client.dart",
@@ -233,7 +234,7 @@
           "label": "考试与通知多源采集"
         }
       ],
-      "explanation": "会话和传输保留代次、取消和重试。9010 暂停尚未读取的来源。课程活动逐条校验，损坏条目维持来源不完整。签名作业与同页通知采用异步大文本解析。"
+      "explanation": "快速刷新为同会话课表提供 30 分钟缓存，正式作业列表最多 3 路读取。命中指纹及 6 小时有效期的可信详情可复用。429 或 9010 停止后续请求，保留原课业快照。"
     },
     {
       "id": "local_storage",

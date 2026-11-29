@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "48ebea426871889d6f10d6e128f5a2e30365ee01"
+      "revision": "68b84bdc16ac23480ec8bb608e5de6ab43bbb5a8"
     }
   },
   "stages": [
@@ -77,8 +77,8 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_coursework_client.dart",
-          "line": 1205,
-          "label": "按课程读取作业和增量缓存"
+          "line": 472,
+          "label": "最多 3 路课程作业列表与详情复用"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_assignment_parser.dart",
@@ -91,7 +91,7 @@
           "label": "同一 isolate 完成判定与通知投影"
         }
       ],
-      "explanation": "课业逐条校验与按身份归并。大文本在 isolate 中解析。通知响应分类与考试、课程通知共用一次解码。"
+      "explanation": "快速刷新仍逐课读取作业和课堂活动列表，复用未变的可信作业详情。课堂已完成或已结束记录留在本地。通知遇到已知页或 5 页上限后停止回翻。"
     },
     {
       "id": "session_lease_gate",
@@ -104,7 +104,7 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services/assignment_store_sync.dart",
-          "line": 553,
+          "line": 645,
           "label": "同步触发与租约获取"
         },
         {

@@ -242,6 +242,20 @@ void main() {
     expect(controller.activeBubble, isNull);
   });
 
+  test('Clawd rotates six eligible lines before repeating a recent line', () {
+    final controller = ClawdCompanionController();
+    addTearDown(controller.dispose);
+    controller.updateEnvironment(reducedMotion: true);
+    String lineAfterTap() {
+      controller.registerTap();
+      return controller.activeBubble!.text;
+    }
+
+    final lines = List.generate(6, (_) => lineAfterTap());
+    expect(lines.toSet(), hasLength(6));
+    expect(lineAfterTap(), lines.first);
+  });
+
   testWidgets(
       'Clawd action opens course work and its shortcuts open the plan at 360dp',
       (tester) async {
@@ -279,6 +293,20 @@ void main() {
     expect(find.text(work.id), findsOneWidget);
     router.pop();
     await tester.pumpAndSettle();
+
+    final controller = ClawdCompanionScope.of(
+      tester.element(find.byType(AssignmentListScreen)),
+    );
+    controller.reportBusinessEvent(
+      ClawdBusinessEvent.newWork,
+      assignmentId: 'deleted',
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 170));
+    await tester.tap(bubble);
+    await tester.pumpAndSettle();
+    expect(AppShell.currentLocationOf(router), '/assignments');
+    expect(bubble, findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
     await tester.pump();

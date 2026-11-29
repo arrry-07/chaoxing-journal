@@ -1,7 +1,7 @@
 # 学习通课业手记 · 架构导航（人机共用）
 
-- **基线 Commit**　架构总图、同步数据流及 SQLite v11 物理表图锚定 `48ebea4`（`v1.93.3+139`）。架构漫游锚定 `13d2a94`（`v1.93.1+137` Wave B），用于定位共享同步、时间信任和持久化链路。
-- **更新日期** 2026-11-29
+- **基线 Commit**　架构总图和同步数据流锚定 `68b84bd`（v1.94.1 Wave 2）。SQLite v11 物理表图锚定 `48ebea4`（`v1.93.3+139`）。架构漫游锚定 `13d2a94`（`v1.93.1+137` Wave B），用于定位共享同步、时间信任和持久化链路。
+- **更新日期** 2026-11-30
 - **适用范围**：`study_assistant-1.1.0/local_app/`（Flutter 业务层与 Android 原生宿主/后台层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考
 
 ## 架构与数据流图入口
@@ -75,7 +75,7 @@
    - 前台 `main` 初始化通知服务与 `AssignmentStore` 后，**先完成本机会话与快照恢复**，再挂载 `StudyAssistantApp` 与 `AppShell`（`GoRouter` + 4 主 Tab），保证通知点击深链与首页渲染不会读取到未恢复的空白状态。
 2. **学习通多源采集、时间信任裁决与排序投影链路**
    - `AssignmentStore` 驱动 `ChaoxingLocalClient` 拉取课程、作业、考试、课堂与通知等接口响应 → 经各 `Parser` 与 `AssignmentGrouping` 归并 → `CourseworkDeadline` 与 `AssignmentQuery` 裁决官方可信时间、手动截止与展示范围 → 写入按账号隔离的 `LocalAssignmentRepository` 并驱动首页/日历/统计及桌面小组件更新。
-   - 登录与白天后台轮询按本学期做增量同步。`CourseTermCatalog` 保留学期未知或人工召回的课程。课程作业列表持有可选的 HTTP 缓存标记，可信且未变的作业详情可在有效期内复用。手动刷新强制复核详情，`429` 或 `9010` 触发自动检查退避，读失败保留已有快照。
+   - 首页默认快速刷新。课表同会话可复用 30 分钟，跳过明确已结课或归档且没有未完成课业的课程，保留人工恢复和召回。正式作业列表最多 3 路读取，指纹未变且可信的详情可复用 6 小时，通知读取到已知页时停止回翻。单课刷新只合并所选课程，显式深度核对重读课表与详情。快速刷新遇到 `429`、`9010` 或打开的断路器会停止后续请求，保留已有课业快照。登录与白天轮询继续按本学期增量同步，自动检查沿用原有退避。
 3. **前后台双引擎检查与版本化原生提醒链路**
    - 触发源包括前台同步、WorkManager 定时检查（`FlutterCheckWorker` 拉起无界面 `backgroundMain`）及系统通知监听（`ChaoxingNotificationListener` 写入增量信号）。
    - 写入前先通过 `BackgroundReminderBridge` 获取跨引擎同步/写租约并校对 `sessionEpoch`，在原生 `ReminderDatabase` 标记挂起更新后再持久化 `SharedPreferences`，随后凭读取时的 `mutationVersion` 提交提醒计划并调度 `AssignmentAlarmScheduler`；闹钟到期后经原生二次校验资格与夜间静音窗，再通过版本化有声渠道投递或延后。
