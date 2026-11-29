@@ -340,17 +340,34 @@ void main() {
       final store = _store(gateway: gateway, client: client);
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
+      await store
+          .syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
       expect(client.calls, 0);
       expect(gateway.syncReleases, gateway.syncAcquisitions);
       expect(gateway.syncReleases, hasLength(1));
-      await store.syncAssignments();
+      await store
+          .syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
       expect(gateway.syncReleases, hasLength(2));
       expect(gateway.syncAcquisitions, hasLength(2));
       expect(gateway.syncAcquisitions.toSet(), hasLength(2),
           reason: '每次同步必须使用唯一的原生 requestId');
     });
   }
+
+  test('manual refresh keeps its own read after waiting for another engine',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final gateway = _FakeGateway()..waitedResult = true;
+    final client = _ClientQueue([<Assignment>[]]);
+    final store = _store(gateway: gateway, client: client);
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    await store.syncAssignments();
+
+    expect(client.calls, 1);
+    expect(gateway.syncReleases, gateway.syncAcquisitions);
+  });
 
   test('reloadFailureStillReleasesLease', () async {
     SharedPreferences.setMockInitialValues({});
@@ -361,7 +378,7 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     repository.failReload = true;
-    await store.syncAssignments();
+    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
     expect(store.error, contains('synthetic reload failure'));
     expect(gateway.syncReleases, gateway.syncAcquisitions);
   });

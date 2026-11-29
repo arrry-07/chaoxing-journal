@@ -1,6 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
+
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
+import 'package:study_assistant_mobile/src/models/study_notebook.dart';
+import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
@@ -8,6 +16,47 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('schedule failures enter the diagnostic log without user data',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final dir = await Directory.systemTemp.createTemp('reminder_error_test');
+    addTearDown(() => dir.delete(recursive: true));
+    final previousProvider = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _TestPathProvider(dir.path);
+    addTearDown(() => PathProviderPlatform.instance = previousProvider);
+
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student'),
+      notificationService: _FailingScheduleService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    await store.refreshAssignments();
+    await AppLogRecorder.foreground.flush();
+
+    final log = File('${dir.path}/app_logs/fg.jsonl');
+    expect(await log.exists(), isTrue);
+    final raw = await log.readAsString();
+    final entries = const LineSplitter()
+        .convert(raw)
+        .map((line) => jsonDecode(line) as Map<String, dynamic>)
+        .toList();
+    expect(entries.map((entry) => entry['code']).toSet(), {
+      'summary_schedule_failed',
+      'manual_schedule_failed',
+    });
+    for (final entry in entries) {
+      expect(entry['level'], 'error');
+      expect(entry['frames'],
+          contains(contains('assignment_store_reminders.dart:')));
+    }
+    expect(raw, isNot(contains('Synthetic course title')));
+    expect(raw, isNot(contains('Synthetic personal event')));
+    expect(raw, isNot(contains('C:/private')));
+  });
+
   test(
     'saveReminderRule persists custom offsets and reschedules assignments',
     () async {
@@ -131,6 +180,31 @@ class _RecordingNotificationService extends LocalNotificationService {
             a.deadlineAt!.isAfter(now))
           a.id,
     ];
+  }
+}
+
+class _TestPathProvider extends PathProviderPlatform {
+  _TestPathProvider(this.path);
+
+  final String path;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
+}
+
+class _FailingScheduleService extends _RecordingNotificationService {
+  @override
+  Future<void> rescheduleSummary(
+    List<Assignment> assignments,
+    PersonalWorkspace workspace,
+    DateTime? lastSyncAt,
+  ) async {
+    throw StateError('Synthetic course title C:/private');
+  }
+
+  @override
+  Future<void> rescheduleManual(List<ManualEntry> entries) async {
+    throw StateError('Synthetic personal event C:/private');
   }
 }
 

@@ -262,6 +262,7 @@ extension _TransportClient on ChaoxingLocalClient {
     final breakerKind = circuitKind ?? kind;
     final generation = _sessionGeneration;
     final requestToken = _activeRequestToken;
+    final readOptions = _syncReadOptions[this];
     var attempt = 0;
     while (true) {
       if (_stopRequested) {
@@ -275,6 +276,7 @@ extension _TransportClient on ChaoxingLocalClient {
           requestToken?.isCancelled == true) {
         return null;
       }
+      readOptions?.throwIfRestricted();
       // The exam collector stops the group immediately once its circuit opens.
       final reportExamCircuit =
           breakerKind == '课程考试' || breakerKind == '课程考试补充';
@@ -329,6 +331,7 @@ extension _TransportClient on ChaoxingLocalClient {
       if (transportError != null) {
         final failure = _networkFailure(transportError, kind);
         _recordHttp(kind, httpElapsedMs, failed: true);
+        readOptions?.stopOnRestriction(failure.issue);
         final opened = _registerTransientFailure(breakerKind, failure);
         final delay = ChaoxingRequestPolicy.computeRetryDelay(
             attempt: attempt,
@@ -387,12 +390,25 @@ extension _TransportClient on ChaoxingLocalClient {
         parseFailed:
             !httpFailed && (outcome.authExpired || outcome.issue != null),
       );
+      if (readOptions?.automatic == true && status == 429) {
+        // HTTP throttling also applies when a source parser interprets its
+        // response body as a login page or as malformed data.
+        final raw = received.headers['retry-after']?.singleOrNull;
+        readOptions!.stopOnRestriction(ChaoxingRequestPolicy.httpIssueForStatus(
+          status,
+          kind,
+          retryAfterRaw: raw,
+          retryAfter:
+              ChaoxingRequestPolicy.parseRetryAfter(raw, now: DateTime.now()),
+        ));
+      }
       if (outcome.authExpired) {
         _consecutiveTransientFailures.remove(breakerKind);
         throw ChaoxingAuthenticationException(status);
       }
       final issue = outcome.issue;
       if (issue != null) {
+        readOptions?.stopOnRestriction(issue);
         final failure = _AttemptFailure(
           issue,
           transient: ChaoxingRequestPolicy.isTransientIssue(issue),

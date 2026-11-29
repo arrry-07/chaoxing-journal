@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,7 +10,9 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
+import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
@@ -66,8 +70,34 @@ class _NoopSnapshot extends WidgetSnapshotService {
   Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
+class _PreviewSyncClient extends ChaoxingLocalClient {
+  _PreviewSyncClient({
+    required this.onStart,
+    required this.gate,
+  });
+
+  final void Function(void Function(AssignmentSyncProgress) onProgress) onStart;
+  final Completer<List<Assignment>> gate;
+
+  @override
+  bool get needsSessionInitialization => false;
+
+  @override
+  Future<ChaoxingLoginResult> login({
+    required String account,
+    required String password,
+  }) async =>
+      const ChaoxingLoginResult(success: true);
+
+  @override
+  Future<List<Assignment>> fetchAssignments() async {
+    onStart(onProgress!);
+    return gate.future;
+  }
+}
+
 class _SpySaveStore extends AssignmentStore {
-  _SpySaveStore()
+  _SpySaveStore({super.chaoxingClient, super.clock})
       : super(
           sessionStore: _MemorySessionStore(),
           notificationService: _NoopNotifications(),
@@ -107,10 +137,12 @@ Assignment _work(
 Future<_SpySaveStore> _setupStore(
   List<Assignment> items, {
   List<ManualEntry> manualEntries = const [],
+  ChaoxingLocalClient? chaoxingClient,
+  DateTime Function()? clock,
 }) async {
   SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
   FlutterSecureStorage.setMockInitialValues({});
-  final store = _SpySaveStore();
+  final store = _SpySaveStore(chaoxingClient: chaoxingClient, clock: clock);
   await store.restoreSession();
   if (items.isNotEmpty) {
     await store.repository.mergeAndSave(items);
@@ -283,6 +315,167 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('今日计划 · 已完成1/2'), findsOneWidget);
+    });
+
+    testWidgets(
+        'HomeTodayPlanBanner and DailyPlanScreen stay consistent during sync preview before persistence',
+        (tester) async {
+      clearHomeProjectionCacheForTesting();
+      final now = DateTime.now();
+      final today = PersonalWorkspace.dayKey(now);
+      final due = now.add(const Duration(days: 1));
+      final persistedPending = _work('preview-sync',
+          title: '同步预览一致性作业', status: 'pending', due: due, syncedAt: now);
+      final previewSubmitted = _work(
+        'preview-sync',
+        title: '同步预览一致性作业',
+        status: 'submitted',
+        due: due,
+        syncedAt: now.add(const Duration(minutes: 1)),
+      );
+      final gate = Completer<List<Assignment>>();
+      final previewPublished = Completer<void>();
+      final client = _PreviewSyncClient(
+        gate: gate,
+        onStart: (onProgress) {
+          onProgress(
+            AssignmentSyncProgress(
+              stage: AssignmentSyncStage.details,
+              assignments: [previewSubmitted],
+              pendingDetailIds: const {},
+              resolvedCount: 1,
+              attemptedCount: 1,
+            ),
+          );
+          if (!previewPublished.isCompleted) previewPublished.complete();
+        },
+      );
+
+      final store = await _setupStore(
+        [persistedPending],
+        chaoxingClient: client,
+        clock: () => now,
+      );
+      addTearDown(() async {
+        if (!gate.isCompleted) gate.complete([previewSubmitted]);
+        store.dispose();
+      });
+
+      await store.savePersonal(
+        (w) => w.withPlans([
+          DailyPlanItem(persistedPending.id, today, 30, done: false),
+        ]),
+        store.accountEpoch,
+      );
+
+      final syncFuture = store.syncAssignments();
+      await previewPublished.future;
+
+      expect(
+        store.assignmentForDailyPlan(persistedPending.id)?.isCompleted,
+        isTrue,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: AssignmentListScreen(store: store, clock: () => now),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('今日计划 · 已完成1/1'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: DailyPlanScreen(store: store),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('1/1 项已完成 · 预计剩余 0 分钟'), findsOneWidget);
+      expect(find.text('同步预览一致性作业'), findsOneWidget);
+      final tile =
+          tester.widget<CheckboxListTile>(find.byType(CheckboxListTile));
+      expect(tile.value, isTrue);
+
+      gate.complete([previewSubmitted]);
+      await syncFuture;
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'HomeTodayPlanBanner and DailyPlanScreen keep completed status when assignment is hidden',
+        (tester) async {
+      clearHomeProjectionCacheForTesting();
+      final now = DateTime.now();
+      final today = PersonalWorkspace.dayKey(now);
+      final due = now.add(const Duration(days: 1));
+      final cloudHidden = _work('hidden-cloud',
+          title: '隐藏云端完成作业', status: 'submitted', due: due, syncedAt: now);
+      final localHidden = _work('hidden-local',
+          title: '隐藏本机完成作业', status: 'pending', due: due, syncedAt: now);
+      final stillPending = _work('visible-pending',
+          title: '未完成保留作业', status: 'pending', due: due, syncedAt: now);
+
+      final store = await _setupStore(
+        [cloudHidden, localHidden, stillPending],
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+
+      await store.setLocallyCompleted(localHidden, true);
+      await store.savePersonal(
+        (w) => w.withPlans([
+          DailyPlanItem(cloudHidden.id, today, 20, done: false),
+          DailyPlanItem(localHidden.id, today, 25, done: false),
+          DailyPlanItem(stillPending.id, today, 40, done: false),
+        ]),
+        store.accountEpoch,
+      );
+      expect(
+        await store.setAssignmentsHidden(
+          [cloudHidden.id, localHidden.id],
+          true,
+        ),
+        isTrue,
+      );
+      expect(store.findAssignment(cloudHidden.id), isNull);
+      expect(store.findAssignment(localHidden.id), isNull);
+      expect(store.assignmentForDailyPlan(cloudHidden.id), isNotNull);
+      expect(store.assignmentForDailyPlan(localHidden.id), isNotNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: AssignmentListScreen(store: store, clock: () => now),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('今日计划 · 已完成2/3'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: DailyPlanScreen(store: store),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2/3 项已完成 · 预计剩余 40 分钟'), findsOneWidget);
+      expect(find.text('隐藏云端完成作业'), findsOneWidget);
+      expect(find.text('隐藏本机完成作业'), findsOneWidget);
+      expect(find.text('本机未找到此作业，请同步核对'), findsNothing);
+
+      final checkboxes = tester
+          .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+          .toList();
+      expect(checkboxes.length, 3);
+      expect(checkboxes[0].value, isTrue);
+      expect(checkboxes[1].value, isTrue);
+      expect(checkboxes[2].value, isFalse);
     });
   });
 

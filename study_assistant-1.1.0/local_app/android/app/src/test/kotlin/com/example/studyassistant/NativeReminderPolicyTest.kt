@@ -379,4 +379,111 @@ class NativeReminderPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun timezoneRecomputePreservesNormalTierAndDeduplicatesPreNightForMorningCritical() {
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, shanghai).toInstant()
+        val deadline = ZonedDateTime.of(2026, 11, 21, 8, 30, 0, 0, shanghai).toInstant()
+        val preNightShanghai = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
+        val sixtyBefore = ZonedDateTime.of(2026, 11, 21, 7, 30, 0, 0, shanghai).toInstant()
+
+        val persistedGroup = listOf(
+            DeadlineQuietHoursPolicy.ReschedulableEvent(
+                eventId = "acc|w1|deadline:${deadline.toEpochMilli()}|600",
+                notifyAt = preNightShanghai,
+                deadlineAt = deadline,
+                offsets = listOf(600),
+                deadlineSource = "official",
+                eventKind = "deadline",
+            ),
+            DeadlineQuietHoursPolicy.ReschedulableEvent(
+                eventId = "acc|w1|deadline:${deadline.toEpochMilli()}|60",
+                notifyAt = sixtyBefore,
+                deadlineAt = deadline,
+                offsets = listOf(60),
+                deadlineSource = "official",
+                eventKind = "deadline",
+            ),
+        )
+
+        val sameZoneActions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = persistedGroup,
+            now = now,
+            allowUrgentNightBreakthrough = false,
+            zone = shanghai,
+        ).associateBy { it.eventId }
+
+        assertEquals(preNightShanghai, sameZoneActions["acc|w1|deadline:${deadline.toEpochMilli()}|600"]?.notifyAt)
+        assertEquals(sixtyBefore, sameZoneActions["acc|w1|deadline:${deadline.toEpochMilli()}|60"]?.notifyAt)
+        assertEquals(2, sameZoneActions.values.mapNotNull { it.notifyAt }.distinct().size)
+
+        val tokyoActions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = persistedGroup,
+            now = now,
+            allowUrgentNightBreakthrough = false,
+            zone = tokyo,
+        ).associateBy { it.eventId }
+
+        val preNightTokyo = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, tokyo).toInstant()
+        assertEquals(preNightTokyo, tokyoActions["acc|w1|deadline:${deadline.toEpochMilli()}|600"]?.notifyAt)
+        assertEquals(sixtyBefore, tokyoActions["acc|w1|deadline:${deadline.toEpochMilli()}|60"]?.notifyAt)
+        assertEquals(2, tokyoActions.values.mapNotNull { it.notifyAt }.distinct().size)
+    }
+
+    @Test
+    fun timezoneRecomputeDeduplicatesCollidingRegularOffsetsAndPreservesSingleQuietShift() {
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val la = ZoneId.of("America/Los_Angeles")
+        val now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, shanghai).toInstant()
+        val deadline = ZonedDateTime.of(2026, 11, 21, 9, 0, 0, 0, shanghai).toInstant()
+        val quietEnd = ZonedDateTime.of(2026, 11, 21, 7, 30, 0, 0, shanghai).toInstant()
+
+        // Single regular offset [180] in quiet hours shifts to 07:30 instead of being swallowed by 22:30.
+        val singleShift = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = listOf(
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = "acc|w2|deadline:${deadline.toEpochMilli()}|180",
+                    notifyAt = deadline.minusSeconds(180 * 60L),
+                    deadlineAt = deadline,
+                    offsets = listOf(180),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                ),
+            ),
+            now = now,
+            allowUrgentNightBreakthrough = false,
+            zone = shanghai,
+        )
+        assertEquals(listOf(quietEnd), singleShift.map { it.notifyAt })
+
+        // Two regular events from LA collapsing onto 07:30 in Shanghai keep only one 07:30 alarm.
+        val deadline0830 = ZonedDateTime.of(2026, 11, 21, 8, 30, 0, 0, shanghai).toInstant()
+        val collapsed = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+            events = listOf(
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = "acc|w3|deadline:${deadline0830.toEpochMilli()}|180",
+                    notifyAt = deadline0830.minusSeconds(180 * 60L).atZone(la).toInstant(),
+                    deadlineAt = deadline0830,
+                    offsets = listOf(180),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                ),
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = "acc|w3|deadline:${deadline0830.toEpochMilli()}|60",
+                    notifyAt = quietEnd,
+                    deadlineAt = deadline0830,
+                    offsets = listOf(60),
+                    deadlineSource = "official",
+                    eventKind = "deadline",
+                ),
+            ),
+            now = now,
+            allowUrgentNightBreakthrough = false,
+            zone = shanghai,
+        )
+        assertEquals(listOf(quietEnd), collapsed.mapNotNull { it.notifyAt })
+        assertEquals(1, collapsed.count { it.notifyAt == null })
+    }
 }

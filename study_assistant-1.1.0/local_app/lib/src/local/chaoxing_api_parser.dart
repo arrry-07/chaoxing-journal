@@ -230,6 +230,7 @@ class ChaoxingApiParser {
     void reject(String reason) =>
         rejectReasons.update(reason, (count) => count + 1, ifAbsent: () => 1);
     const primaryClazzKeys = {'clazzid', 'classid'};
+    const joinedClazzKeys = {'jclassid'};
     var duplicates = 0;
     for (final entry in flattenChannels(channels ?? const [])) {
       final channel = _asMap(entry.item);
@@ -246,13 +247,16 @@ class ChaoxingApiParser {
           content, ChaoxingParamHelper.courseIdKeys);
       final primaryClazzAlias =
           ChaoxingParamHelper.singleMapValue(content, primaryClazzKeys);
-      final clazzAlias = primaryClazzAlias ??
-          ChaoxingParamHelper.singleMapValue(content, const {'jclassid'});
+      final joinedClazzAlias =
+          ChaoxingParamHelper.singleMapValue(content, joinedClazzKeys);
+      final clazzAlias = primaryClazzAlias ?? joinedClazzAlias;
       if ((courseAlias == null &&
               ChaoxingParamHelper.hasAnyKey(
                   content, ChaoxingParamHelper.courseIdKeys)) ||
           (primaryClazzAlias == null &&
-              ChaoxingParamHelper.hasAnyKey(content, primaryClazzKeys))) {
+              ChaoxingParamHelper.hasAnyKey(content, primaryClazzKeys)) ||
+          (joinedClazzAlias == null &&
+              ChaoxingParamHelper.hasAnyKey(content, joinedClazzKeys))) {
         reject('idAliasConflict');
         continue;
       }

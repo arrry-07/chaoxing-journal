@@ -187,13 +187,19 @@ class _DailyPlanState extends State<DailyPlanScreen> {
         final journal = Journal.of(context);
         final plans =
             widget.store.personal.plans.where((p) => p.day == day).toList();
+        final planAssignmentsById = widget.store.dailyPlanAssignmentLookup;
         bool isPlanDone(DailyPlanItem plan) =>
             AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
               plan,
-              assignment: widget.store.findAssignment(plan.assignmentId),
+              assignment: planAssignmentsById[plan.assignmentId],
               isEffectivelyCompleted: widget.store.isEffectivelyCompleted,
             );
-        final doneCount = plans.where(isPlanDone).length;
+        final doneCount =
+            AssignmentPersonalStateCoordinator.countCompletedDailyPlans(
+          plans,
+          assignmentsById: planAssignmentsById,
+          isEffectivelyCompleted: widget.store.isEffectivelyCompleted,
+        );
         final remaining = plans
             .where((p) => !isPlanDone(p))
             .fold<int>(0, (v, p) => v + p.minutes);
@@ -288,7 +294,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                         for (final p in plans)
                           Builder(builder: (context) {
                             final assignment =
-                                widget.store.findAssignment(p.assignmentId);
+                                planAssignmentsById[p.assignmentId];
                             final effectiveDone =
                                 AssignmentPersonalStateCoordinator
                                     .isDailyPlanEffectivelyDone(

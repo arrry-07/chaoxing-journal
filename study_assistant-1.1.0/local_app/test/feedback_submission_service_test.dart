@@ -98,6 +98,61 @@ void main() {
     }
   });
 
+  test('a timed-out downgrade stays identical after the migration', () async {
+    final content = FeedbackContent(
+      category: FeedbackCategory.bug,
+      problem: '合成问题',
+      platform: 'android',
+      osVersion: 'Android 15',
+      diagnostics: '同步部分成功',
+    );
+    final draft = FeedbackDraft.create(content);
+    final newDraft = FeedbackDraft.create(content);
+    final attempts = <(String, Map<String, dynamic>)>[];
+    late final _Adapter adapter;
+    adapter = _Adapter((options) async {
+      final key = options.headers['x-feedback-submission-key'] as String;
+      final body =
+          jsonDecode(utf8.decode(adapter.body!)) as Map<String, dynamic>;
+      attempts.add((key, body));
+      if (attempts.length == 1) {
+        return ResponseBody.fromString(
+          '{"code":"PGRST204","message":"Column diagnostics missing"}',
+          400,
+        );
+      }
+      if (attempts.length == 2) {
+        throw DioException(
+            requestOptions: options, type: DioExceptionType.receiveTimeout);
+      }
+      if (key == newDraft.submissionKey) {
+        return ResponseBody.fromString('', 201);
+      }
+      return ResponseBody.fromString(
+          body.containsKey('diagnostics')
+              ? '{"code":"PT409","message":"feedback_submission_conflict"}'
+              : _confirmed,
+          409);
+    });
+    final service = _service(adapter);
+
+    expect(await service.submit(draft), FeedbackSubmissionResult.unconfirmed);
+    expect(await service.submit(draft), FeedbackSubmissionResult.received);
+    expect(await service.submit(newDraft), FeedbackSubmissionResult.received);
+    expect(attempts.map((attempt) => attempt.$1), [
+      draft.submissionKey,
+      draft.submissionKey,
+      draft.submissionKey,
+      newDraft.submissionKey,
+    ]);
+    expect(attempts.map((attempt) => attempt.$2), [
+      draft.toSupabaseJson(),
+      draft.toSupabaseJson()..remove('diagnostics'),
+      draft.toSupabaseJson()..remove('diagnostics'),
+      newDraft.toSupabaseJson(),
+    ]);
+  });
+
   test('posts exactly the safe JSON and only feedback-specific headers',
       () async {
     final adapter = _Adapter((_) async => ResponseBody.fromString('', 201));

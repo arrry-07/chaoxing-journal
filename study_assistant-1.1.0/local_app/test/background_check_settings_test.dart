@@ -14,6 +14,28 @@ void main() {
     expect(settings.newAssignmentReminderEnabled, isTrue);
   });
 
+  test('non-integer intervals use the default in both settings schemas',
+      () async {
+    for (final raw in ['60', false, 60.0]) {
+      SharedPreferences.setMockInitialValues(
+          {'auto_sync_interval_minutes': raw});
+      final legacy =
+          await const BackgroundCheckSettingsStore().loadAndMigrate();
+      expect(legacy.enabled, isTrue);
+      expect(legacy.intervalMinutes, 240);
+
+      SharedPreferences.setMockInitialValues({
+        BackgroundCheckSettingsStore.legacyMigrationKey: true,
+        'background_check_enabled_v1': false,
+        'background_check_interval_minutes_v1': raw,
+      });
+      final current =
+          await const BackgroundCheckSettingsStore().loadAndMigrate();
+      expect(current.enabled, isFalse);
+      expect(current.intervalMinutes, 240);
+    }
+  });
+
   test('legacy disabled remains disabled', () async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final settings = await store.loadAndMigrate();

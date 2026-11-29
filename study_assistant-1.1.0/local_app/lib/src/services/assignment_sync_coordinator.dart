@@ -8,6 +8,9 @@ import '../models/sync_scope.dart';
 import 'course_term_catalog.dart';
 import 'daytime_check_policy.dart';
 
+// AssignmentStore's scheduling part shares the store library's imports.
+export 'app_log_recorder.dart' show AppLogRecorder;
+
 /// Pure course selection, background sweep, and reporting rules for a sync.
 abstract final class AssignmentSyncCoordinator {
   static SyncCourseSelector buildSyncCourseSelector({

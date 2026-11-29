@@ -597,7 +597,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
               notificationService.lastWarning!,
             );
           }
-        } catch (error) {
+        } catch (error, stack) {
+          unawaited(AppLogRecorder.foreground.recordError(
+            tag: 'reminder',
+            code: 'summary_schedule_failed',
+            message: 'Summary reminder scheduling failed',
+            stackTrace: stack,
+          ));
           final detail = notificationService.lastWarning ?? error.toString();
           _warningBuckets.addBucketWarning(
             ReminderWarningBucket.summary,
@@ -622,7 +628,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
               '个人日程：${notificationService.lastWarning!}',
             );
           }
-        } catch (error) {
+        } catch (error, stack) {
+          unawaited(AppLogRecorder.foreground.recordError(
+            tag: 'reminder',
+            code: 'manual_schedule_failed',
+            message: 'Personal reminder scheduling failed',
+            stackTrace: stack,
+          ));
           manualRescheduleSucceeded = false;
           final detail = notificationService.lastWarning ?? error.toString();
           _warningBuckets.addBucketWarning(

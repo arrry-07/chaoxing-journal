@@ -61,11 +61,9 @@ class BackgroundCheckSettingsStore {
     final hasNewInterval = p.containsKey(_intervalKey);
 
     if (!migrated || !hasNewInterval) {
-      final legacy = p.getInt(legacyIntervalKey);
-      final enabled = legacy != 0;
-      final interval = DaytimeCheckPolicy.normalizeIntervalMinutes(
-        legacy ?? DaytimeCheckPolicy.defaultIntervalMinutes,
-      );
+      final legacy = p.get(legacyIntervalKey);
+      final enabled = legacy is! int || legacy != 0;
+      final interval = _readInterval(legacy);
       await _writeVerified(p, _enabledKey, enabled);
       await _writeVerified(p, _intervalKey, interval);
       if (!p.containsKey(_listenerKey)) {
@@ -88,14 +86,17 @@ class BackgroundCheckSettingsStore {
 
     return BackgroundCheckSettings(
       enabled: p.getBool(_enabledKey) ?? true,
-      intervalMinutes: DaytimeCheckPolicy.normalizeIntervalMinutes(
-        p.getInt(_intervalKey) ?? DaytimeCheckPolicy.defaultIntervalMinutes,
-      ),
+      intervalMinutes: _readInterval(p.get(_intervalKey)),
       notificationListenerEnabled: p.getBool(_listenerKey) ?? false,
       newAssignmentReminderEnabled: p.getBool(_newAssignmentKey) ?? true,
       migratedFromLegacy: false,
     );
   }
+
+  static int _readInterval(Object? raw) =>
+      DaytimeCheckPolicy.normalizeIntervalMinutes(
+        raw is int ? raw : DaytimeCheckPolicy.defaultIntervalMinutes,
+      );
 
   Future<void> save(
     BackgroundCheckSettings settings, {

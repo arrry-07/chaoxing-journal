@@ -3,6 +3,29 @@ import 'package:study_assistant_mobile/src/local/chaoxing_api_parser.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_classroom_parser.dart';
 
 void main() {
+  test('conflicting merged-class aliases cannot fall back to content id', () {
+    final result = ChaoxingApiParser.parseCourseRefsDetailed({
+      'channelList': [
+        {
+          'content': {
+            'course': {'id': '1', 'name': '甲'},
+            'id': '9',
+            'jclassId': '2',
+            'JCLASSID': '3'
+          }
+        },
+        {
+          'content': {
+            'course': {'id': '4', 'name': '乙'},
+            'id': '10'
+          }
+        },
+      ],
+    });
+    expect(result.refs.map((ref) => ref.clazzId), ['10']);
+    expect(result.rejectReasons, {'idAliasConflict': 1});
+  });
+
   for (final classKey in ['classId', 'classid', 'jclassId', 'JcLaSsId']) {
     test('course refs accept $classKey on a course with a child list', () {
       final result = ChaoxingApiParser.parseCourseRefsDetailed({

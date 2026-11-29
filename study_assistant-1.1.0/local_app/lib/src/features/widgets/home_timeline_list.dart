@@ -425,19 +425,13 @@ HomeViewData prepareHomeViewData({
     final today = PersonalWorkspace.dayKey(now);
     plans = store.personal.plans.where((p) => p.day == today).toList();
     plannedIds = plans.map((p) => p.assignmentId).toSet();
-    final catalogById = <String, Assignment>{
-      for (final a in catalogAssignments) a.id: a,
-    };
-    completedPlanCount = plans
-        .where(
-          (p) => AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
-            p,
-            assignment: catalogById[p.assignmentId] ??
-                store.findAssignment(p.assignmentId),
-            isEffectivelyCompleted: store.isEffectivelyCompleted,
-          ),
-        )
-        .length;
+    final planAssignmentsById = store.dailyPlanAssignmentLookup;
+    completedPlanCount =
+        AssignmentPersonalStateCoordinator.countCompletedDailyPlans(
+      plans,
+      assignmentsById: planAssignmentsById,
+      isEffectivelyCompleted: store.isEffectivelyCompleted,
+    );
     dueSummary = HomeDueSummary.from(
       catalogAssignments,
       now: now,

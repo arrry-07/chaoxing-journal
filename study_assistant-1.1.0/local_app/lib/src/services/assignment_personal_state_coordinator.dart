@@ -24,6 +24,26 @@ class AssignmentPersonalStateCoordinator {
   }) =>
       plan.done || (assignment != null && isEffectivelyCompleted(assignment));
 
+  /// Counts how many [plans] are effectively completed using the unified
+  /// [assignmentsById] lookup and [isEffectivelyCompleted] predicate.
+  static int countCompletedDailyPlans(
+    Iterable<DailyPlanItem> plans, {
+    required Map<String, Assignment> assignmentsById,
+    required bool Function(Assignment assignment) isEffectivelyCompleted,
+  }) {
+    var count = 0;
+    for (final plan in plans) {
+      if (isDailyPlanEffectivelyDone(
+        plan,
+        assignment: assignmentsById[plan.assignmentId],
+        isEffectivelyCompleted: isEffectivelyCompleted,
+      )) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   /// Returns `true` when two daily plan lists differ in length or fields.
   static bool dailyPlansChanged(
     List<DailyPlanItem> a,

@@ -250,6 +250,34 @@ test("enqueue failure leaves the accepted report pending with no extra queue row
   }
 });
 
+test("diagnostics reject private data while scrubbed text and ordinary contact pass", async () => {
+  const ip = "192.0.2.43";
+  for (const diagnostics of [
+    "contact fixture@example.test",
+    "phone 13800138000",
+    "Bearer abc",
+    'Authorization": "sample"',
+    'Cookie": "sample"',
+    "Set-Cookie: sample",
+    "token: sample",
+    "secret = sample",
+    "apikey: sample",
+    "session: sample",
+    "https://downloads.example.test/files?download=1&signature=sample",
+    "downloads.example.test/files?X-Amz-Signature=sample",
+    "https://downloads.example.test/files?%74oken=sample",
+    "https://downloads.example.test/files",
+    "sync\u200b failed",
+  ]) {
+    await assert.rejects(insert(403, { ip, fields: { diagnostics } }),
+      failure("PT422", "feedback_sensitive_content"), diagnostics);
+  }
+  const diagnostics = "sync: [REDACTED]\ncontact f***@*** phone 138****8000\nexample.test/files";
+  await insert(403, { ip, fields: { diagnostics, contact: "fixture@example.test" } });
+  await assert.rejects(insert(403, { ip, fields: { diagnostics, contact: "fixture@example.test" } }),
+    failure("PT409", "feedback_already_received"));
+});
+
 test("validates and deduplicates diagnostics, and notifies with their length only", async () => {
   const ip = "192.0.2.42";
   const n = 402;

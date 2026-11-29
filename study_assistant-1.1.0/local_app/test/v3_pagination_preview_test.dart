@@ -44,8 +44,9 @@ Dio _v3Dio(
   List<Map<String, dynamic>> courses,
   Future<void> Function(
           RequestOptions request, RequestInterceptorHandler handler)
-      onWorkPage,
-) {
+      onWorkPage, {
+  String? detailBody,
+}) {
   final dio = Dio();
   dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) async {
     final path = request.uri.path;
@@ -58,6 +59,8 @@ Dio _v3Dio(
       handler.resolve(_ok(request, {'status': true, 'navigationList': []}));
     } else if (path == '/mooc-ans/work/api/task') {
       await onWorkPage(request, handler);
+    } else if (path == '/work/task' && detailBody != null) {
+      handler.resolve(_ok(request, detailBody));
     } else {
       throw StateError('unexpected endpoint $path');
     }
@@ -297,7 +300,7 @@ void main() {
         'total': total,
         'data': [_row(int.parse(courseId), courseId: courseId)],
       }));
-    });
+    }, detailBody: '作答时间：2026-11-04 08:00 至 2026-11-07 20:00');
     final repository = _BlockingCourseRepository();
     await repository.mergeAndSave([_oldWork(99, courseId: '2')]);
     final store = AssignmentStore(

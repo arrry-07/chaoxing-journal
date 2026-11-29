@@ -118,6 +118,29 @@ abstract final class ChaoxingRequestPolicy {
       payload['result'] == 0 ||
       payload['status'] == 0;
 
+  /// Some course-directory responses use numeric zero for a readable result.
+  /// Boolean false and explicit error text still invalidate the directory.
+  static bool isNegativeCourseDirectoryResult(Map payload) {
+    if (payload['result'] == false || payload['status'] == false) return true;
+    if (!isNegativeResult(payload)) return false;
+    return [
+          payload['errorMsg'],
+          payload['errorMessage'],
+          payload['error']
+        ].any((value) =>
+            value == true || (value is String && value.trim().isNotEmpty)) ||
+        [payload['msg'], payload['message']].whereType<String>().any(
+              (message) => _courseDirectoryFailure.hasMatch(message),
+            );
+  }
+
+  static final _courseDirectoryFailure = RegExp(
+    r'失败|错误|异常|拒绝|不可用|无权限|不允许|未登录|登录失效|登录超时|登录已?过期|'
+    r'请.{0,4}登录|\b(?:error|fail(?:ed|ure)?|denied|unauthorized|forbidden|unavailable|'
+    r'login required|not logged in|session expired)\b',
+    caseSensitive: false,
+  );
+
   static dynamic decodeJsonPayload(dynamic payload) {
     if (payload is! String) {
       return payload;

@@ -3,7 +3,29 @@
 
 part of 'assignment_store.dart';
 
+class _SyncRequest {
+  _SyncRequest({
+    required this.forceDetailRevalidation,
+    required this.scope,
+    required this.targetedCourseKeys,
+    required this.skipTaskEngineProbe,
+  });
+
+  final bool forceDetailRevalidation;
+  final AssignmentSyncScope scope;
+  final Set<String> targetedCourseKeys;
+  final bool skipTaskEngineProbe;
+  bool cancelled = false;
+
+  bool canServe(_SyncRequest request) =>
+      forceDetailRevalidation &&
+      scope == request.scope &&
+      skipTaskEngineProbe == request.skipTaskEngineProbe &&
+      setEquals(targetedCourseKeys, request.targetedCourseKeys);
+}
+
 extension _AssignmentStoreSync on AssignmentStore {
+  static final _syncRequests = Expando<_SyncRequest>();
   String _exportSanitizedSyncDiagnostics() =>
       ChaoxingSyncDiagnosticsExporter.exportJson(
         appVersion: AppVersion.display,
@@ -525,6 +547,9 @@ extension _AssignmentStoreSync on AssignmentStore {
   void _cancelSynchronization() {
     _syncCancelled = true;
     _syncOperation++;
+    if (_syncInFlight case final active?) {
+      _syncRequests[active]?.cancelled = true;
+    }
     _syncInFlight = null;
     chaoxingClient.cancelActiveRequests();
     _clearHomePreview(notify: true);
@@ -559,31 +584,66 @@ extension _AssignmentStoreSync on AssignmentStore {
     AssignmentSyncScope? scope,
     Set<String>? targetedCourseKeys,
   }) {
-    if (!_authenticated) return Future.value();
+    if (!_authenticated || _disposed) return Future.value();
+    final request = _SyncRequest(
+      forceDetailRevalidation:
+          trigger == BackgroundSyncTrigger.manual && !preferIncrementalDetails,
+      scope: trigger == BackgroundSyncTrigger.daytime
+          ? AssignmentSyncScope.current
+          : scope ?? AssignmentSyncScope.current,
+      targetedCourseKeys: Set.unmodifiable(targetedCourseKeys ?? const {}),
+      skipTaskEngineProbe: skipTaskEngineProbe,
+    );
     final existing = _syncInFlight;
-    if (existing != null) return existing;
+    if (existing != null) {
+      final activeRequest = _syncRequests[existing]!;
+      if (!request.forceDetailRevalidation || activeRequest.canServe(request)) {
+        return existing;
+      }
+      // A manual refresh needs its own detail read after an incremental or
+      // differently scoped sync. Re-enter so equivalent queued requests share it.
+      final generation = _generation;
+      Future<String?> refreshAfterExisting() async {
+        try {
+          await existing;
+        } catch (_) {
+          // The earlier request's caller receives its own failure.
+        }
+        if (_disposed ||
+            activeRequest.cancelled ||
+            _syncCancelled ||
+            generation != _generation) {
+          return null;
+        }
+        return _syncForTrigger(
+          trigger,
+          skipTaskEngineProbe: request.skipTaskEngineProbe,
+          scope: request.scope,
+          targetedCourseKeys: request.targetedCourseKeys,
+        );
+      }
+
+      return refreshAfterExisting();
+    }
     late final Future<String?> currentFuture;
     currentFuture = _performCoordinatedSync(
       trigger,
-      skipTaskEngineProbe: skipTaskEngineProbe,
+      request: request,
       preferIncrementalDetails: preferIncrementalDetails,
-      scope: scope,
-      targetedCourseKeys: targetedCourseKeys,
     ).whenComplete(() {
       if (identical(_syncInFlight, currentFuture)) {
         _syncInFlight = null;
       }
     });
+    _syncRequests[currentFuture] = request;
     _syncInFlight = currentFuture;
     return currentFuture;
   }
 
   Future<String?> _performCoordinatedSync(
     BackgroundSyncTrigger trigger, {
-    bool skipTaskEngineProbe = false,
-    bool preferIncrementalDetails = false,
-    AssignmentSyncScope? scope,
-    Set<String>? targetedCourseKeys,
+    required _SyncRequest request,
+    required bool preferIncrementalDetails,
   }) async {
     final operation = ++_syncOperation;
     final generation = _generation;
@@ -633,7 +693,8 @@ extension _AssignmentStoreSync on AssignmentStore {
       )) {
         return null;
       }
-      if (lease != null &&
+      if (!request.forceDetailRevalidation &&
+          lease != null &&
           lease.waited &&
           leaseRequestedAt != null &&
           (lease.lastAttemptAt?.isAfter(leaseRequestedAt) ?? false)) {
@@ -674,10 +735,8 @@ extension _AssignmentStoreSync on AssignmentStore {
           await _syncAssignmentsBody(
             trigger,
             operation: operation,
-            skipTaskEngineProbe: skipTaskEngineProbe,
+            request: request,
             preferIncrementalDetails: preferIncrementalDetails,
-            scope: scope,
-            targetedCourseKeys: targetedCourseKeys,
           );
         } catch (error, stack) {
           if (error is! SyncCancelledException &&
@@ -698,11 +757,6 @@ extension _AssignmentStoreSync on AssignmentStore {
                 epoch: generation, syncOperation: operation)) {
           assignmentStoreLogWarning?.call('sync', 'sync_partial',
               'Assignment sync finished with warnings', null);
-        }
-        if (trigger == BackgroundSyncTrigger.daytime) {
-          await _maybeRunHistoricalSweepAfterDaytimeSync(
-            session: _captureSession(syncOperation: operation),
-          );
         }
       }, automaticSync: trigger != BackgroundSyncTrigger.manual);
       if (_syncSkipReasonOperation == operation &&
@@ -1082,135 +1136,14 @@ extension _AssignmentStoreSync on AssignmentStore {
         ),
       );
 
-  Future<void> _maybeRunHistoricalSweepAfterDaytimeSync({
-    required _SessionSnapshot session,
-  }) async {
-    if (!_isSessionCurrent(session) || _disposed || _syncCancelled) return;
-    final plan = AssignmentSyncCoordinator.planHistoricalSweep(
-      phase: syncReport.phase,
-      operationError: _error,
-      issues: chaoxingClient.issues,
-      clock: _clock,
-      serverBackoffUntil: _serverBackoffUntil,
-      readTermCatalog: () => this.termCatalog,
-      state: _historicalSweepState,
-    );
-    if (plan == null) return;
-
-    final account = session.account;
-    if (account == null) return;
-    final canCommit = _scopedWriteGateFor(session);
-
-    final savedReport = syncReport;
-    final savedError = _error;
-    final batchSet = plan.courseKeys.toSet();
-    final priorRecords = [..._assignments, ..._hiddenAssignments];
-    var swept = const <Assignment>[];
-    var abortedMidBatch = false;
-    SyncIssue? sweepReadIssue;
-    try {
-      chaoxingClient.nextSyncCourseSelector = _buildSyncCourseSelector(
-        AssignmentSyncScope.historicalSweep,
-        batchSet,
-      );
-      chaoxingClient.shouldStop =
-          () => !DaytimeCheckPolicy.isInWindow(_clock());
-      chaoxingClient.previousAssignments = {
-        for (final a in priorRecords) a.id: a,
-      };
-      swept = await chaoxingClient.fetchAssignmentsWithOptions(
-        collectCourseNotices: false,
-        enableTaskEngineProbe: false,
-      );
-    } on SyncReadException catch (error) {
-      if (error.issue.kind == SyncIssueKind.cancelled) {
-        throw const SyncCancelledException();
-      }
-      sweepReadIssue = error.issue;
-      abortedMidBatch = true;
-    } on ChaoxingAuthenticationException {
-      abortedMidBatch = true;
-    } catch (_) {
-      abortedMidBatch = true;
-    } finally {
-      chaoxingClient.onProgress = null;
-      chaoxingClient.shouldStop = null;
-      chaoxingClient.nextSyncCourseSelector = null;
-    }
-
-    if (!_isSessionCurrent(session) || _disposed || _syncCancelled) return;
-    final sweepIssues = [
-      ...chaoxingClient.issues,
-      if (sweepReadIssue != null &&
-          !chaoxingClient.issues.contains(sweepReadIssue))
-        sweepReadIssue,
-    ];
-    if (sweepIssues.isNotEmpty) {
-      try {
-        await _updateServerBackoff(sweepIssues,
-            session: session, automatic: true);
-      } catch (_) {/* Keep sweep non-blocking for daytime sync state. */}
-    }
-
-    final nextState = plan.recordResult(
-      _historicalSweepState,
-      reportedFailedKeys: chaoxingClient.lastFailedCourseKeys,
-      abortedMidBatch: abortedMidBatch,
-    );
-    try {
-      await repository.saveHistoricalSweepState(
-        nextState,
-        account,
-        canCommit: canCommit,
-      );
-      if (!_isSessionCurrent(session)) return;
-      _historicalSweepState = nextState;
-    } on StaleSessionWriteException {
-      return;
-    } catch (_) {
-      // Cursor persistence failure leaves old cursor intact without failing
-      // the primary daytime sync.
-    }
-
-    if (swept.isNotEmpty && _isSessionCurrent(session)) {
-      try {
-        await _markReminderMutationPending();
-        await repository.mergeAndSave(
-          swept,
-          completeSync: false,
-          canCommit: canCommit,
-        );
-        if (_isSessionCurrent(session)) {
-          await _reloadJournal(
-            completeSync: false,
-            detectNewAssignments: false,
-            syncCompleted: true,
-            allowSourceBaselineUpdate: false,
-          );
-        }
-      } on StaleSessionWriteException {
-        return;
-      } catch (_) {
-        // Keep primary daytime sync state intact when best-effort historical merge fails.
-      }
-    }
-    if (_isSessionCurrent(session)) {
-      syncReport = savedReport;
-      _error = savedError;
-    }
-  }
-
   Future<void> _syncAssignmentsBody(
     BackgroundSyncTrigger trigger, {
     required int operation,
-    bool skipTaskEngineProbe = false,
-    bool preferIncrementalDetails = false,
-    AssignmentSyncScope? scope,
-    Set<String>? targetedCourseKeys,
+    required _SyncRequest request,
+    required bool preferIncrementalDetails,
   }) async {
-    final requestedScope = scope ?? AssignmentSyncScope.current;
-    final targetedKeys =
-        Set<String>.unmodifiable(targetedCourseKeys ?? const {});
+    final requestedScope = request.scope;
+    final targetedKeys = request.targetedCourseKeys;
     if (trigger == BackgroundSyncTrigger.manual) {
       _lastRequestedSyncScope = requestedScope;
       _lastTargetedCourseKeys = targetedKeys;
@@ -1344,10 +1277,12 @@ extension _AssignmentStoreSync on AssignmentStore {
         targetedKeys,
       );
       try {
-        return await chaoxingClient.fetchAssignmentsWithOptions(
+        return await chaoxingClient.fetchAssignmentsForSync(
+          automatic: automatic,
+          forceDetailRevalidation: request.forceDetailRevalidation,
           collectCourseNotices: manualSync && !incremental,
           enableTaskEngineProbe:
-              manualSync && !skipTaskEngineProbe && !incremental,
+              manualSync && !request.skipTaskEngineProbe && !incremental,
           preferIncrementalDetails: incremental,
           watermarks: watermarks,
         );
@@ -1771,21 +1706,24 @@ extension _AssignmentStoreSync on AssignmentStore {
       automatic: automatic,
     );
     if (update == null) return;
-    var until = update.until;
-    final existing = _serverBackoffUntil;
-    if (until != null && existing != null && existing.isAfter(until)) {
-      until = existing;
-    }
-    final nextBackoff = until;
-    await _runScopedWrite(snap, (prefs) async {
-      if (nextBackoff == null) {
-        await prefs.remove(AssignmentStore._serverBackoffKey);
-      } else {
-        await prefs.setString(
-          AssignmentStore._serverBackoffKey,
-          nextBackoff.toUtc().toIso8601String(),
-        );
+    final nextBackoff = await _runScopedWrite(snap, (prefs) async {
+      const key = AssignmentStore._serverBackoffKey;
+      final saved = DateTime.tryParse(prefs.getString(key) ?? '')?.toLocal();
+      final now = _clock();
+      var until = update.until;
+      for (final existing
+          in [saved, _serverBackoffUntil].whereType<DateTime>()) {
+        if (existing.isAfter(until ?? now)) until = existing;
       }
+      if (until == null) {
+        if (prefs.containsKey(key)) await prefs.remove(key);
+      } else if (until != saved) {
+        final value = until.toUtc().toIso8601String();
+        if (!await _writePreferenceAndVerify(prefs, key, value)) {
+          throw StateError('后台检查退避未能保存');
+        }
+      }
+      return until;
     });
     if (_isSessionCurrent(snap)) {
       _serverBackoffUntil = nextBackoff;

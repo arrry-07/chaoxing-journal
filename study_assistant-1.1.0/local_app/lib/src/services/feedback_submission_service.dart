@@ -69,6 +69,7 @@ class FeedbackSubmissionService {
   final Uri? _endpoint;
   final String _publishableKey;
   final Dio _dio;
+  final _downgradedSubmissions = <(String, String)>{};
 
   bool get isConfigured => _endpoint != null;
 
@@ -98,7 +99,11 @@ class FeedbackSubmissionService {
         );
 
     try {
+      final identity = (draft.submissionKey, draft.reportId);
       final payload = draft.toSupabaseJson();
+      if (_downgradedSubmissions.contains(identity)) {
+        payload.remove('diagnostics');
+      }
       var response = await send(payload);
       if (payload.containsKey('diagnostics') &&
           _missingDiagnosticsColumn(response)) {
@@ -107,6 +112,9 @@ class FeedbackSubmissionService {
           code: 'diagnostics_column_unavailable',
           message: 'Feedback retried against the previous schema',
         ));
+        // The old schema may accept this insert even if its response is lost.
+        // Keep the same payload on retries after the database is migrated.
+        _downgradedSubmissions.add(identity);
         response = await send({...payload}..remove('diagnostics'));
       }
       return _classify(response.statusCode, response.data);

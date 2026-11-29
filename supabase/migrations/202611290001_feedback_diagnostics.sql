@@ -5,6 +5,23 @@ alter table public.feedback_reports
 
 grant insert (diagnostics) on public.feedback_reports to anon;
 
+-- Diagnostic exports strip complete HTTP(S) URLs and mask contact details.
+-- Keep the ordinary feedback rules for the user's free text and contact.
+create function feedback_private.has_sensitive_diagnostics(raw_text text)
+returns boolean language sql immutable set search_path = '' as $$
+  select feedback_private.has_sensitive_text(raw_text)
+      or raw_text collate "C" ~ $re$[A-Za-z0-9.!#$%&*+/=?^_{}|~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$re$
+      or raw_text collate "C" ~ $re$(?<![0-9])1[3-9][0-9]{9}(?![0-9])$re$
+      or raw_text collate "C" ~* $re$(JSESSIONID|vc3|_d|UID|FID|password|passwd|authorization|cookie|bearer|access[_-]?token|refresh[_-]?token|token|api[_-]?key|session([_-]?id)?|secret|student[_-]?id|account|credential|密码|学号|账号|凭据|口令)["']?[ \t\n]*[:=：][ \t\n]*[^ \t\n,;}\]]$re$
+      or raw_text collate "C" ~* $re$(^|[^a-z0-9_])Bearer[ \t\n]+[A-Za-z0-9._~+/-]+$re$
+      or raw_text collate "C" ~* $re$https?://[^[:space:]<>"'\\]+$re$
+      or raw_text collate "C" ~* $re$[?&#](enc|sign(ature)?|sig|token|access[_-]?token|refresh[_-]?token|api[_-]?key|session([_-]?id)?|secret|credential|authorization|bearer|cookie|password|passwd|jsessionid|_d|vc3|uid|fid|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)=$re$
+      or raw_text ~ U&'[\200B\200E\200F\202A-\202E\2060-\206F\FEFF]';
+$$;
+
+revoke all on function feedback_private.has_sensitive_diagnostics(text)
+  from public, anon, authenticated, service_role;
+
 create or replace function feedback_private.guard_insert()
 returns trigger language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -44,7 +61,7 @@ begin
      or feedback_private.has_sensitive_text(new.steps)
      or feedback_private.has_sensitive_text(new.contact)
      or feedback_private.has_sensitive_text(new.os_version)
-     or feedback_private.has_sensitive_text(new.diagnostics) then
+     or feedback_private.has_sensitive_diagnostics(new.diagnostics) then
     raise sqlstate 'PT422' using message = 'feedback_sensitive_content';
   end if;
   if current_setting('transaction_isolation') <> 'read committed'

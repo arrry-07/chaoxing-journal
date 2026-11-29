@@ -684,6 +684,56 @@ void main() {
     expect(client.diagnostics.requests['作业详情']!.failures, 1);
   });
 
+  test('course directory accepts numeric zero with an empty channelList',
+      () async {
+    final requests = <RequestOptions>[];
+    final client = ChaoxingLocalClient(
+      enableExams: false,
+      enableClassroomTasks: false,
+      dio: _dioFor(
+          (_) => const _Reply(200, {'status': 0, 'channelList': []}), requests),
+    );
+
+    expect(await client.fetchAssignments(), isEmpty);
+    expect(client.hasCourseResponse, isTrue);
+    expect(client.issues, isEmpty);
+    expect(requests, hasLength(1));
+  });
+
+  test('numeric zero retains explicit course directory errors', () async {
+    for (final (payload, expected) in [
+      (
+        {'status': 0, 'channelList': [], 'message': '接口调用失败'},
+        SyncIssueKind.schemaChanged
+      ),
+      (
+        {'status': 0, 'channelList': [], 'errorMsg': '库存不可用'},
+        SyncIssueKind.schemaChanged
+      ),
+      (
+        {'status': 0, 'channelList': [], 'message': '请先登录'},
+        SyncIssueKind.authExpired
+      ),
+      ({'status': 0}, SyncIssueKind.schemaChanged),
+      ({'status': false, 'channelList': []}, SyncIssueKind.schemaChanged),
+    ]) {
+      final requests = <RequestOptions>[];
+      final client = ChaoxingLocalClient(
+        enableExams: false,
+        enableClassroomTasks: false,
+        dio: _dioFor((_) => _Reply(200, payload), requests),
+      );
+      await expectLater(
+        client.fetchAssignments(),
+        throwsA(expected == SyncIssueKind.authExpired
+            ? isA<ChaoxingAuthenticationException>()
+            : isA<SyncReadException>()
+                .having((e) => e.issue.kind, 'kind', expected)),
+      );
+      expect(requests, hasLength(1));
+    }
+  });
+
   test('429 follows a bounded Retry-After exactly and then succeeds', () async {
     final requests = <RequestOptions>[];
     final waits = <Duration>[];

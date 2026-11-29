@@ -26,6 +26,24 @@ object DeadlineQuietHoursPolicy {
         val deferredAt: Instant? = null,
     )
 
+    data class ReschedulableEvent(
+        val eventId: String,
+        val notifyAt: Instant,
+        val deadlineAt: Instant,
+        val offsets: List<Int>,
+        val deadlineSource: String?,
+        val eventKind: String,
+    )
+
+    data class RescheduledEventAction(
+        val eventId: String,
+        val notifyAt: Instant?,
+    )
+
+    private val STANDARD_REGULAR_OFFSETS = setOf(30, 60, 120, 180, 360, 720, 1440, 2880)
+    private const val PRE_NIGHT_MIN_OFFSET_MINUTES = 60
+    private const val PRE_NIGHT_MAX_OFFSET_MINUTES = 689
+
     fun isTrustedSource(source: String?): Boolean =
         source == "official" || source == "manual"
 
@@ -153,12 +171,11 @@ object DeadlineQuietHoursPolicy {
         }
     }
 
-    fun recomputeEarliestSlot(
+    fun recomputeOffsetSlot(
         deadlineAt: Instant,
         now: Instant,
         offsets: List<Int>,
         deadlineSource: String?,
-        eventKind: String,
         allowUrgentNightBreakthrough: Boolean,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Instant? {
@@ -180,7 +197,136 @@ object DeadlineQuietHoursPolicy {
                 candidates.add(shifted)
             }
         }
+        return candidates.minOrNull()
+    }
+
+    fun recomputeEarliestSlot(
+        deadlineAt: Instant,
+        now: Instant,
+        offsets: List<Int>,
+        deadlineSource: String?,
+        eventKind: String,
+        allowUrgentNightBreakthrough: Boolean,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Instant? {
+        if (!isTrustedSource(deadlineSource) || !deadlineAt.isAfter(now)) {
+            return null
+        }
+        val candidates = mutableListOf<Instant>()
+        recomputeOffsetSlot(
+            deadlineAt = deadlineAt,
+            now = now,
+            offsets = offsets,
+            deadlineSource = deadlineSource,
+            allowUrgentNightBreakthrough = allowUrgentNightBreakthrough,
+            zone = zone,
+        )?.let(candidates::add)
         preNightWarningAt(deadlineAt, now, eventKind, zone)?.let(candidates::add)
         return candidates.minOrNull()
+    }
+
+    fun recomputeGroupSlots(
+        events: List<ReschedulableEvent>,
+        now: Instant,
+        allowUrgentNightBreakthrough: Boolean,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<RescheduledEventAction> {
+        if (events.isEmpty()) return emptyList()
+        data class Computed(
+            val event: ReschedulableEvent,
+            val target: Instant?,
+            val isPreNight: Boolean,
+            val isExactMatch: Boolean,
+        )
+
+        val preliminary = events.map { event ->
+            if (!isTrustedSource(event.deadlineSource) || !event.deadlineAt.isAfter(now)) {
+                Computed(event, target = null, isPreNight = false, isExactMatch = false)
+            } else {
+                val preNight = preNightWarningAt(event.deadlineAt, now, event.eventKind, zone)
+                val offsetTarget = recomputeOffsetSlot(
+                    deadlineAt = event.deadlineAt,
+                    now = now,
+                    offsets = event.offsets,
+                    deadlineSource = event.deadlineSource,
+                    allowUrgentNightBreakthrough = allowUrgentNightBreakthrough,
+                    zone = zone,
+                )
+                val isExactPreNight = preNight != null &&
+                    event.eventKind == "deadline" &&
+                    event.notifyAt == preNight
+                val isSyntheticPreNight = event.eventKind == "deadline" &&
+                    event.offsets.size == 1 &&
+                    run {
+                        val offset = event.offsets.single()
+                        val remaining = Duration.between(event.notifyAt, event.deadlineAt)
+                            .toMinutes()
+                            .coerceIn(1L, 525_600L)
+                            .toInt()
+                        offset in PRE_NIGHT_MIN_OFFSET_MINUTES..PRE_NIGHT_MAX_OFFSET_MINUTES &&
+                            offset == remaining &&
+                            offset !in STANDARD_REGULAR_OFFSETS
+                    }
+                val isPreNight = isExactPreNight || isSyntheticPreNight
+                val target = if (isPreNight) preNight else offsetTarget
+                Computed(
+                    event = event,
+                    target = target,
+                    isPreNight = isPreNight,
+                    isExactMatch = target != null && target == event.notifyAt,
+                )
+            }
+        }
+
+        val claimedPreNightDeadlines = preliminary
+            .filter {
+                it.target != null &&
+                    it.target == preNightWarningAt(it.event.deadlineAt, now, it.event.eventKind, zone)
+            }
+            .map { it.event.deadlineAt to it.event.eventKind }
+            .toMutableSet()
+
+        val withFallback = preliminary.map { item ->
+            if (item.target != null ||
+                item.isPreNight ||
+                !isTrustedSource(item.event.deadlineSource) ||
+                !item.event.deadlineAt.isAfter(now)
+            ) {
+                item
+            } else {
+                val preNight = preNightWarningAt(item.event.deadlineAt, now, item.event.eventKind, zone)
+                val key = item.event.deadlineAt to item.event.eventKind
+                if (preNight != null && claimedPreNightDeadlines.add(key)) {
+                    item.copy(
+                        target = preNight,
+                        isPreNight = true,
+                        isExactMatch = preNight == item.event.notifyAt,
+                    )
+                } else {
+                    item
+                }
+            }
+        }
+
+        val winnerByTarget = mutableMapOf<Instant, String>()
+        val prioritized = withFallback
+            .filter { it.target != null }
+            .sortedWith(
+                compareByDescending<Computed> { it.isExactMatch }
+                    .thenByDescending { it.isPreNight }
+                    .thenBy { it.event.eventId },
+            )
+        for (item in prioritized) {
+            winnerByTarget.putIfAbsent(item.target!!, item.event.eventId)
+        }
+
+        return withFallback.map { item ->
+            val target = item.target
+            val keep = target != null && winnerByTarget[target] == item.event.eventId
+            RescheduledEventAction(
+                eventId = item.event.eventId,
+                notifyAt = if (keep) target else null,
+            )
+        }
     }
 }
