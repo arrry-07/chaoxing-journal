@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1684 1086" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14" xmlns="http://www.w3.org/2000/svg" width="1684" height="1086" data-theme="light" data-archify-bake="static">
         <title id="archify-diagram-title">学习通课业手记 · 系统架构与模块边界</title>
-        <desc id="archify-diagram-description">v1.93.1 dev · 2026-11-28</desc>
+        <desc id="archify-diagram-description">v1.93.3 dev · 2026-11-29</desc>
         <style><![CDATA[
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
@@ -383,12 +383,12 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           <path data-edge-from="assignment_store" data-edge-to="assignment_personal" data-edge-label="个人状态" data-edge-key="2" data-edge-id="store_to_personal_part" data-composition-points="1136.1,538;1136.1,490" data-composition-crossover="halo" data-composition-independent="true" d="M 1136.1 538 L 1136.1 490" class="a-dashed" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1154.1 538 L 1154.1 522 Q 1154.1 514 1162.1 514 L 1403.8 514 Q 1411.8 514 1411.8 506 L 1411.8 162 Q 1411.8 154 1419.8 154 L 1477.3 154 Q 1485.3 154 1485.3 146 L 1485.3 130" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="assignment_reminders" data-edge-label="提醒" data-edge-key="3" data-edge-id="store_to_reminders_part" data-composition-points="1154.1,538;1154.1,514;1411.8,514;1411.8,154;1485.3,154;1485.3,130" data-composition-crossover="halo" data-composition-independent="true" d="M 1154.1 538 L 1154.1 522 Q 1154.1 514 1162.1 514 L 1403.8 514 Q 1411.8 514 1411.8 506 L 1411.8 162 Q 1411.8 154 1419.8 154 L 1477.3 154 Q 1485.3 154 1485.3 146 L 1485.3 130" class="a-dashed" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1154.1 538 L 1154.1 522 Q 1154.1 514 1162.1 514 L 1394.3 514 Q 1402.3 514 1402.3 506 L 1402.3 162 Q 1402.3 154 1410.3 154 L 1477.3 154 Q 1485.3 154 1485.3 146 L 1485.3 130" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="assignment_store" data-edge-to="assignment_reminders" data-edge-label="提醒" data-edge-key="3" data-edge-id="store_to_reminders_part" data-composition-points="1154.1,538;1154.1,514;1402.3,514;1402.3,154;1485.3,154;1485.3,130" data-composition-crossover="halo" data-composition-independent="true" d="M 1154.1 538 L 1154.1 522 Q 1154.1 514 1162.1 514 L 1394.3 514 Q 1402.3 514 1402.3 506 L 1402.3 162 Q 1402.3 154 1410.3 154 L 1477.3 154 Q 1485.3 154 1485.3 146 L 1485.3 130" class="a-dashed" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1239.1 554 L 1255.1 554 Q 1263.1 554 1263.1 546 L 1263.1 264 Q 1263.1 256 1271.1 256 L 1417.3 256" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="assignment_sync" data-edge-label="同步" data-edge-key="4" data-edge-id="store_to_sync_part" data-composition-points="1239.1,554;1263.1,554;1263.1,256;1417.3,256" data-composition-crossover="halo" data-composition-independent="true" d="M 1239.1 554 L 1255.1 554 Q 1263.1 554 1263.1 546 L 1263.1 264 Q 1263.1 256 1271.1 256 L 1417.3 256" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1239.1 554 L 1255.1 554 Q 1263.1 554 1263.1 546 L 1263.1 264 Q 1263.1 256 1271.1 256 L 1405.3 256" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="assignment_store" data-edge-to="assignment_sync" data-edge-label="同步" data-edge-key="4" data-edge-id="store_to_sync_part" data-composition-points="1239.1,554;1263.1,554;1263.1,256;1405.3,256" data-composition-crossover="halo" data-composition-independent="true" d="M 1239.1 554 L 1255.1 554 Q 1263.1 554 1263.1 546 L 1263.1 264 Q 1263.1 256 1271.1 256 L 1405.3 256" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
           <path data-graph-role="automatic-crossover-underlay" d="M 1239.1 568 L 1320.1999999999998 568 Q 1328.1999999999998 568 1328.1999999999998 560 L 1328.1999999999998 420 Q 1328.1999999999998 412 1336.1999999999998 412 L 1417.3 412" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -521,15 +521,15 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
         <text data-detail="context" x="1485.3" y="114" class="t-muted" font-size="10.5" text-anchor="middle">提醒投递 · 历史与补偿</text>
         </g>
 
-        <g id="node-assignment_sync" data-node-id="assignment_sync" data-node-label="课业同步" tabindex="0" role="button" aria-label="聚焦课业同步，触发 · 租约 · 退避, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="触发 · 租约 · 退避" data-node-context="Flutter 业务与状态层 (Dart)">
-          <title>课业同步 · 触发 · 租约 · 退避 · Flutter 业务与状态层 (Dart)</title>
-          <rect x="1417.3" y="226" width="136" height="60" rx="8" class="c-mask"/>
-          <rect x="1417.3" y="226" width="136" height="60" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1423.3 232) scale(0.6875)">
+        <g id="node-assignment_sync" data-node-id="assignment_sync" data-node-label="课业同步" tabindex="0" role="button" aria-label="聚焦课业同步，本学期增量 · 租约 · 退避, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="本学期增量 · 租约 · 退避" data-node-context="Flutter 业务与状态层 (Dart)">
+          <title>课业同步 · 本学期增量 · 租约 · 退避 · Flutter 业务与状态层 (Dart)</title>
+          <rect x="1405.3" y="226" width="160" height="60" rx="8" class="c-mask"/>
+          <rect x="1405.3" y="226" width="160" height="60" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1411.3 232) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="1485.3" y="254" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">课业同步</text>
-        <text data-detail="context" x="1485.3" y="270" class="t-muted" font-size="10.5" text-anchor="middle">触发 · 租约 · 退避</text>
+        <text data-detail="context" x="1485.3" y="270" class="t-muted" font-size="10.5" text-anchor="middle">本学期增量 · 租约 · 退避</text>
         </g>
 
         <g id="node-assignment_session" data-node-id="assignment_session" data-node-label="账号与会话" tabindex="0" role="button" aria-label="聚焦账号与会话，恢复 · 登录 · 退出, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="恢复 · 登录 · 退出" data-node-context="Flutter 业务与状态层 (Dart)">
@@ -608,8 +608,8 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
         <text data-detail="fine" x="512.2" y="990" class="t-messagebus" font-size="7" text-anchor="middle">backgroundMain + v3 渠道</text>
         </g>
 
-        <g id="node-reminder_sqlite_widget" data-node-id="reminder_sqlite_widget" data-node-label="原生提醒库与桌面小组件" tabindex="0" role="button" aria-label="聚焦原生提醒库与桌面小组件，ReminderDatabase · WidgetProvider, Android 原生宿主与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="database" data-node-sublabel="ReminderDatabase · WidgetProvider" data-node-tag="SQLite + AppWidget" data-node-context="Android 原生宿主与后台层 (Kotlin / Java)">
-          <title>原生提醒库与桌面小组件 · ReminderDatabase · WidgetProvider · Android 原生宿主与后台层 (Kotlin / Java) · SQLite + AppWidget</title>
+        <g id="node-reminder_sqlite_widget" data-node-id="reminder_sqlite_widget" data-node-label="原生提醒库与桌面小组件" tabindex="0" role="button" aria-label="聚焦原生提醒库与桌面小组件，ReminderDatabase · WidgetProvider, Android 原生宿主与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="database" data-node-sublabel="ReminderDatabase · WidgetProvider" data-node-tag="SQLite v11 + AppWidget" data-node-context="Android 原生宿主与后台层 (Kotlin / Java)">
+          <title>原生提醒库与桌面小组件 · ReminderDatabase · WidgetProvider · Android 原生宿主与后台层 (Kotlin / Java) · SQLite v11 + AppWidget</title>
           <rect x="62" y="926" width="232" height="72" rx="8" class="c-mask"/>
           <rect x="62" y="926" width="232" height="72" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(68 932) scale(0.6875)">
@@ -618,7 +618,7 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           </g>
           <text data-node-label="" data-detail-anchor="" x="178" y="960" class="t-primary" font-size="13.9" font-weight="600" text-anchor="middle">原生提醒库与桌面小组件</text>
         <text data-detail="context" x="178" y="976" class="t-muted" font-size="10.5" text-anchor="middle">ReminderDatabase · WidgetProvider</text>
-        <text data-detail="fine" x="178" y="990" class="t-database" font-size="7" text-anchor="middle">SQLite + AppWidget</text>
+        <text data-detail="fine" x="178" y="990" class="t-database" font-size="7" text-anchor="middle">SQLite v11 + AppWidget</text>
         </g>
 
         <g id="node-chaoxing_remote" data-node-id="chaoxing_remote" data-node-label="超星学习通线上服务" tabindex="0" role="button" aria-label="聚焦超星学习通线上服务，登录 · 课程 · 作业 · 考试接口, 架构组件" aria-pressed="false" data-node-kind="external" data-node-sublabel="登录 · 课程 · 作业 · 考试接口" data-node-tag="外部上游" data-node-context="架构组件">
@@ -660,12 +660,12 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           <text x="1105.8999999999999" y="517" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">个人状态</text>
         </g>
         <g data-detail="context" data-edge-from="assignment_store" data-edge-to="assignment_reminders" data-edge-label="提醒" data-edge-key="3" data-edge-id="store_to_reminders_part">
-          <rect x="1379.5272727272732" y="419.1" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="1394.5272727272732" y="429.1" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">提醒</text>
+          <rect x="1201.1499999999999" y="494" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="1216.1499999999999" y="504" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">提醒</text>
         </g>
         <g data-detail="context" data-edge-from="assignment_store" data-edge-to="assignment_sync" data-edge-label="同步" data-edge-key="4" data-edge-id="store_to_sync_part">
-          <rect x="1264.0069767441819" y="332.9" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="1279.0069767441819" y="342.9" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">同步</text>
+          <rect x="1264.0069767441819" y="338.9" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="1279.0069767441819" y="348.9" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">同步</text>
         </g>
         <g data-detail="context" data-edge-from="assignment_store" data-edge-to="assignment_session" data-edge-label="会话" data-edge-key="5" data-edge-id="store_to_session_part">
           <rect x="1329.1069767441818" y="482.9999999999999" width="30" height="14" rx="3" class="c-mask"/>
@@ -696,8 +696,8 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           <text x="1017.0999999999999" y="693" class="t-edge-security" font-size="9.5" font-weight="500" text-anchor="middle">提醒桥接与租约</text>
         </g>
         <g data-detail="context" data-edge-from="update_backup" data-edge-to="native_host" data-edge-label="APK 校验与加解密" data-edge-key="12" data-edge-id="update_to_host">
-          <rect x="929.7" y="824" width="86.8" height="14" rx="3" class="c-mask"/>
-          <text x="973.1" y="834" class="t-edge-security" font-size="9.2" font-weight="500" text-anchor="middle">APK 校验与加解密</text>
+          <rect x="974.0076923076895" y="802.5" width="86.8" height="14" rx="3" class="c-mask"/>
+          <text x="1017.4076923076894" y="812.5" class="t-edge-security" font-size="9.2" font-weight="500" text-anchor="middle">APK 校验与加解密</text>
         </g>
         <g data-detail="context" data-edge-from="update_backup" data-edge-to="release_channels" data-edge-label="拉取清单与安装包" data-edge-key="13" data-edge-id="update_to_channels">
           <rect x="1298.1999999999998" y="782" width="86.8" height="14" rx="3" class="c-mask"/>

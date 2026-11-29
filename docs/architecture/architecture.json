@@ -3,27 +3,27 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "学习通课业手记 · 系统架构与模块边界",
-    "subtitle": "v1.93.1 dev · 2026-11-28",
+    "subtitle": "v1.93.3 dev · 2026-11-29",
     "locale": "zh-CN",
     "output": "docs/architecture/architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "13d2a94f92a0633ac346c35867c93e3611cb2421"
+      "revision": "48ebea426871889d6f10d6e128f5a2e30365ee01"
     },
     "views": [
       {
         "id": "sync_main_flow",
         "label": "课业同步主链路",
         "focus": ["ui_shell", "assignment_store", "chaoxing_client", "local_storage", "chaoxing_remote"],
-        "note": "前台拉取学习通多源课业、时间信任裁决与本机按账号持久化"
+        "note": "学习通多源课业、按账号的本学期增量缓存与手动复核"
       },
       {
         "id": "background_reminder_flow",
         "label": "后台检查与原生提醒",
         "focus": ["assignment_store", "native_host", "native_reminder_worker", "reminder_sqlite_widget"],
-        "note": "WorkManager 无界面检查、SQLite 版本化提醒快照与 v3 有声渠道投递"
+        "note": "白天增量轮询、SQLite v11 档位身份与 v3 有声渠道投递"
       },
       {
         "id": "release_backup_flow",
@@ -178,12 +178,12 @@
       "id": "assignment_sync",
       "type": "backend",
       "label": "课业同步",
-      "sublabel": "触发 · 租约 · 退避",
+      "sublabel": "本学期增量 · 租约 · 退避",
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services/assignment_store_sync.dart",
-          "line": 553,
-          "label": "同步触发、租约与读写编排"
+          "line": 1234,
+          "label": "增量入口和账号缓存"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services/assignment_sync_coordinator.dart",
@@ -200,8 +200,8 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services/assignment_store_session.dart",
-          "line": 6,
-          "label": "会话恢复、切换与清理编排"
+          "line": 724,
+          "label": "登录触发本学期同步"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services/assignment_session_coordinator.dart",
@@ -335,13 +335,12 @@
       "type": "database",
       "label": "原生提醒库与桌面小组件",
       "sublabel": "ReminderDatabase · WidgetProvider",
-      "tag": "SQLite + AppWidget",
+      "tag": "SQLite v11 + AppWidget",
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 19,
-          "end_line": 129,
-          "label": "账号代次与提醒快照表"
+          "line": 377,
+          "label": "v10 到 v11 档位迁移"
         },
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/AssignmentWidgetProvider.kt",
@@ -544,8 +543,8 @@
   "cards": [
     {
       "dot": "cyan",
-      "title": "双入口同源业务核",
-      "items": ["前台 main 与后台无界面 backgroundMain 共享 AssignmentStore 与解析层", "启动阶段强制先恢复本机快照再挂载路由，防止通知深链读到空白状态", "配套 sync-reminder.dataflow 子图展开双端同步、时间信任与提醒链路"]
+      "title": "双入口同步与反馈诊断",
+      "items": ["前台 main 与后台无界面 backgroundMain 共享 AssignmentStore 与解析层", "启动阶段先恢复本机快照再挂载路由，防止通知深链读到空白状态", "前后台滚动保存脱敏日志，反馈允许预览和关闭诊断附件"]
     },
     {
       "dot": "emerald",

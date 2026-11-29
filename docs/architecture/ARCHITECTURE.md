@@ -1,7 +1,7 @@
 # 学习通课业手记 · 架构导航（人机共用）
 
-- **基线 Commit**　架构总图、同步数据流及漫游源码定位锚定 `13d2a94`（`v1.93.1+137` Wave B）。SQLite v10 物理表图锚定 `d8b7f47`。正式版本 `v1.93.0+136` 对应 `e7e3408`。
-- **更新日期**：2026-11-28
+- **基线 Commit**　架构总图、同步数据流及 SQLite v11 物理表图锚定 `48ebea4`（`v1.93.3+139`）。架构漫游锚定 `13d2a94`（`v1.93.1+137` Wave B），用于定位共享同步、时间信任和持久化链路。
+- **更新日期** 2026-11-29
 - **适用范围**：`study_assistant-1.1.0/local_app/`（Flutter 业务层与 Android 原生宿主/后台层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考
 
 ## 架构与数据流图入口
@@ -14,9 +14,9 @@
 
 - 交互式同步与提醒数据流子图：[打开同步与提醒交互式数据流图](./sync-reminder.dataflow.html)
 
-![原生提醒 SQLite v10 物理表结构](./reminder-db.erd.svg)
+![原生提醒 SQLite v11 物理表结构](./reminder-db.erd.svg)
 
-- 原生提醒 `SQLite v10`（7 表 107 列）交互式表结构图：[打开物理表结构图](./reminder-db.erd.html)（Schema 定义：[`reminder-db.erd.json`](./reminder-db.erd.json)）
+- [原生提醒 SQLite v11 物理表结构](./reminder-db.erd.html)包含 7 表 108 列，结构定义见 [reminder-db.erd.json](./reminder-db.erd.json)。
 
 ![源码联动架构漫游（浅色首帧预览）](./architecture-tour-still-1-light.svg)
 
@@ -53,7 +53,7 @@
 | 课业协调中枢与领域模型 | `study_assistant-1.1.0/local_app/lib/src/services/assignment_store.dart`、`.../services/`、`.../models/` | `AssignmentStore` 保留公共接口、共享状态与事务协调，使用 `CourseworkDeadline` 和 `AssignmentQuery` 处理时间信任与排序投影 |
 | Store · 个人状态 | `assignment_store_personal.dart`、`assignment_personal_state_coordinator.dart` | 编排个人待办、置顶、手动截止及课程设置的读写。协调器计算个人状态变更 |
 | Store · 提醒 | `assignment_store_reminders.dart`、`assignment_reminder_coordinator.dart` | 编排提醒计划、历史、通知补偿和桌面小组件刷新。协调器提供提醒判断、取消结果和提醒解释 |
-| Store · 同步 | `assignment_store_sync.dart`、`assignment_sync_coordinator.dart` | 编排多源同步与跨引擎同步租约。协调器计算同步选课、历史补扫、服务端退避和报告 |
+| Store · 同步 | `assignment_store_sync.dart`、`assignment_sync_coordinator.dart`、`sync_watermark_state.dart` | 编排多源同步、跨引擎租约与账号隔离的增量缓存。协调器计算同步选课、历史补扫、服务端退避和报告 |
 | Store · 会话 | `assignment_store_session.dart`、`assignment_session_coordinator.dart` | 编排恢复、登录、账号切换、退出和备份恢复。协调器提供会话转换及恢复决策 |
 | 学习通公共接口与采集 | `lib/src/local/chaoxing_local_client.dart`、`chaoxing_coursework_client.dart`、`chaoxing_exam_client.dart`、`chaoxing_*_parser.dart` | 公共类持有状态并保留可覆写接口。采集读取正式作业、课程章节、课堂活动、考试与通知。大文本移入 `Isolate.run`，通知响应判定与两个通知投影共用一次解码 |
 | 学习通会话与传输 | `lib/src/local/chaoxing_session_client.dart`、`chaoxing_transport_client.dart`、`chaoxing_request_policy.dart` | 处理登录和验证回写、请求取消和熔断。纯策略判定 `9010` 与退避，安全验证返回时校对会话代次和 Cookie 域 |
@@ -63,6 +63,7 @@
 | 后台检查与原生提醒引擎 | `study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/`（`FlutterCheckWorker.kt`、`BackgroundReminderBridge.kt`、`ReminderDatabase.kt`、`AssignmentAlarmScheduler.kt`、`AssignmentNotificationPublisher.kt`、`ChaoxingNotificationListener.kt`） | 统筹 WorkManager 后台检查、通知信号监听、跨引擎租约、SQLite 账号代次与提醒快照库、AlarmManager 精确闹钟与多版本有声通知渠道投递 |
 | 桌面小组件 | `.../services/widget_snapshot_service.dart`、`.../android/.../AssignmentWidgetProvider.kt` | 同步账号认证态与待办范围快照，并在系统字号、暗黑模式或尺寸变化时渲染 Android 原生桌面小组件 |
 | 应用更新与加密备份 | `.../services/app_update_service.dart`、`app_update_controller.dart`、`backup_service.dart` | 管理冷启动稳定源检查与手动双源（Gitee + GitHub）合并更新、分片下载校验，以及口令加密备份导入导出 |
+| 意见反馈与脱敏日志 | `.../services/app_log_recorder.dart`、`privacy_redactor.dart`、`feedback_submission_service.dart`、`supabase/` | 前后台分别在应用私有目录滚动保存脱敏日志。用户可预览和关闭诊断附带，飞书通知只显示附件长度 |
 | 工程门禁与发布脚本 | `scripts/`（`verify_local_gate.py`、`run_android_tests.py`、`verify_apk_and_report.py` 等）、`.github/workflows/` | 提供本地秒级定向/全量门禁、ASCII 缓存 Android 测试编译、APK 校验报告、CI 检查及 GitHub/Gitee 分发同步 |
 | 只读参考实现 | `references/xuexitong-cli/` | 上游超星协议只读对照参考，不参与构建且严禁直接修改 |
 
@@ -74,10 +75,11 @@
    - 前台 `main` 初始化通知服务与 `AssignmentStore` 后，**先完成本机会话与快照恢复**，再挂载 `StudyAssistantApp` 与 `AppShell`（`GoRouter` + 4 主 Tab），保证通知点击深链与首页渲染不会读取到未恢复的空白状态。
 2. **学习通多源采集、时间信任裁决与排序投影链路**
    - `AssignmentStore` 驱动 `ChaoxingLocalClient` 拉取课程、作业、考试、课堂与通知等接口响应 → 经各 `Parser` 与 `AssignmentGrouping` 归并 → `CourseworkDeadline` 与 `AssignmentQuery` 裁决官方可信时间、手动截止与展示范围 → 写入按账号隔离的 `LocalAssignmentRepository` 并驱动首页/日历/统计及桌面小组件更新。
-   - `9010` 暂停同批未读来源，既有快照继续可用。单条活动异常时有效兄弟条目继续读取，受影响来源标为不完整。`CourseTermCatalog` 对没有 `courseKey` 的记录分层核对学期证据，普通首页继续使用 `AssignmentQuery` 的 30 天与可信截止规则。
+   - 登录与白天后台轮询按本学期做增量同步。`CourseTermCatalog` 保留学期未知或人工召回的课程。课程作业列表持有可选的 HTTP 缓存标记，可信且未变的作业详情可在有效期内复用。手动刷新强制复核详情，`429` 或 `9010` 触发自动检查退避，读失败保留已有快照。
 3. **前后台双引擎检查与版本化原生提醒链路**
    - 触发源包括前台同步、WorkManager 定时检查（`FlutterCheckWorker` 拉起无界面 `backgroundMain`）及系统通知监听（`ChaoxingNotificationListener` 写入增量信号）。
    - 写入前先通过 `BackgroundReminderBridge` 获取跨引擎同步/写租约并校对 `sessionEpoch`，在原生 `ReminderDatabase` 标记挂起更新后再持久化 `SharedPreferences`，随后凭读取时的 `mutationVersion` 提交提醒计划并调度 `AssignmentAlarmScheduler`；闹钟到期后经原生二次校验资格与夜间静音窗，再通过版本化有声渠道投递或延后。
+   - `DeadlineUrgencyPolicy` 提供非置顶色条和早间临界预警的截止策略。Flutter 合并同一时刻的普通和睡前提醒，SQLite v11 通过 `events.slot_kind` 保存身份供原生跨时区重排。
 4. **双源应用更新与口令加密备份链路**
    - 更新模块在冷启动仅查稳定清单，手动检查则并行合并 Gitee 清单与 GitHub Release，下载后经原生宿主校验包名、原体验签名指纹、递增版本码、SDK 与双 ABI（`arm64-v8a` / `x86_64`）再拉起安装；备份模块经原生 `BackupCrypto` 与系统文件选择器完成口令加密快照导入导出。
    - GitHub Release 触发 Gitee 小索引同步。镜像 APK 完整回下载并核对签名与哈希后，更新清单才将 Gitee 设为主链。

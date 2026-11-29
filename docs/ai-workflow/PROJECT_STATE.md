@@ -2,10 +2,10 @@
 
 <a id="dev-当前迭代进度"></a>
 
-## 当前迭代进度（正式版 1.93.0+136；dev 预览 1.93.2+138）
+## 当前迭代进度（正式版 1.93.0+136，dev 预览 1.93.3+139）
 
 - **1.93.0+136 正式基线（当前最新）**：PR [#72](https://github.com/arrry-07/chaoxing-journal/pull/72) 合入 `e7e3408`，annotated Tag `v1.93.0`（`5f4b3f32` → `e7e3408`），GitHub Release `460984901`（`latest`，`64,738,962` B，SHA-256 `59e54262...`）与 Gitee `v1.93.0` Release（`1378249`）APK 镜像均已就绪并完成匿名完整回下载与 `aapt`/`apksigner`/SHA-256 核验；MuMu「学习通」（API 35）保数据覆盖双主题 12 屏审图 **`OVERALL: PASS`**（`logcat` 0 崩溃/0 溢出，4 条 `v3` 渠道就绪，真实账号本学期 0「提交未知」）；Gitee `update-manual.json` 与 `update-stable.json` 双清单均已切至 `1.93.0+136`（Gitee 主链 + GitHub 备用，`site-release-dispatch` 因未配 `SITE_DISPATCH_TOKEN` 明确失败）。详见[验收与发布记录](../reviews/2026-11-28-v1.93.0-UI精修Clawd屋顶舞台统计口径性能与Gitee自动镜像正式发布验收记录.md)。
-- **dev 当前状态**：`1.93.2+138` FB-017 已通过隔离后端、UTC 全量检查、独立代码复审及原签名 MuMu 保数据双主题验收。托管直发、同回执的飞书单卡和只读保活已验证，测试后匿名写入口关闭，默认分支保活调度待验。详见[dev 本地状态](DEV_STATE.md)。
+- **dev 当前状态**：`1.93.3+139` 已通过七项迭代集成检查、Smart 迁移复审及原签名 MuMu 和华为保数据覆盖。华为真实刷新成功，隔离模拟器完成 v10→v11 用例。详见[dev 本地状态](DEV_STATE.md)和[本轮方案](../plans/2026-11-29-v1.93.3-全量缺陷修复与体验同步后台日志升级方案.md)。
 
 ## 最近 2 个正式发布版本
 
