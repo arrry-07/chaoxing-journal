@@ -16,6 +16,8 @@ abstract final class AssignmentSyncCoordinator {
   static SyncCourseSelector buildSyncCourseSelector({
     required AssignmentSyncScope scope,
     required Set<String> targetedCourseKeys,
+    DateTime? quickRefreshAt,
+    Set<String> unfinishedCourseKeys = const {},
     required CourseTermCatalog Function(List<CourseRef>) buildTermCatalog,
   }) {
     return (catalog) {
@@ -37,6 +39,8 @@ abstract final class AssignmentSyncCoordinator {
         scope: scope,
         termCatalog: liveCatalog,
         targetedCourseKeys: targetedCourseKeys,
+        quickRefreshAt: quickRefreshAt,
+        unfinishedCourseKeys: unfinishedCourseKeys,
       );
     };
   }
@@ -112,6 +116,7 @@ abstract final class AssignmentSyncCoordinator {
         syncScope: current.syncScope,
         plannedCourses: current.plannedCourses,
         skippedCourses: current.skippedCourses,
+        skippedEndedCourses: current.skippedEndedCourses,
         courseListShape: current.courseListShape,
         reusedWorkDetails: current.reusedWorkDetails,
         reusedWorkLists: current.reusedWorkLists,
@@ -142,6 +147,7 @@ abstract final class AssignmentSyncCoordinator {
         syncScope: current.syncScope,
         plannedCourses: current.plannedCourses,
         skippedCourses: current.skippedCourses,
+        skippedEndedCourses: current.skippedEndedCourses,
         courseListShape: current.courseListShape,
         reusedWorkDetails: current.reusedWorkDetails,
         reusedWorkLists: current.reusedWorkLists,

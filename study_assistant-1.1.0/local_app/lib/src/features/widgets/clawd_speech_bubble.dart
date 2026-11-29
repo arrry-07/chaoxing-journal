@@ -21,6 +21,8 @@ class ClawdSpeechBubble extends StatelessWidget {
     super.key,
     required this.message,
     required this.onTap,
+    this.onOpenShortcuts,
+    this.onShortcut,
     this.maxWidth = 220.0,
     this.pointerDirection = ClawdBubblePointerDirection.up,
     this.pointerOffsetFromLeft,
@@ -31,6 +33,8 @@ class ClawdSpeechBubble extends StatelessWidget {
 
   final ClawdSpeechMessage message;
   final VoidCallback onTap;
+  final VoidCallback? onOpenShortcuts;
+  final ValueChanged<ClawdBubbleActionKind>? onShortcut;
   final double maxWidth;
   final ClawdBubblePointerDirection pointerDirection;
   final double? pointerOffsetFromLeft;
@@ -70,62 +74,116 @@ class ClawdSpeechBubble extends StatelessWidget {
         Color.lerp(journal.sheetElevated, journal.parchment, 0.22)!;
     final borderColor = message.isTsundere
         ? Color.lerp(journal.ruleStrong, journal.berry, 0.42)!
-        : journal.ruleStrong;
+        : message.action != null
+            ? Color.lerp(journal.ruleStrong, journal.accent, 0.36)!
+            : journal.ruleStrong;
     final safeMaxWidth = math.max(36.0, maxWidth);
     final pointsUp = pointerDirection == ClawdBubblePointerDirection.up;
     final rightAnchored = pointerOffsetFromRight != null;
 
-    final composed = Semantics(
+    final actionHint = switch (message.action?.kind) {
+      ClawdBubbleActionKind.openAssignment => '查看课业',
+      ClawdBubbleActionKind.openDailyPlan => '打开今日计划',
+      _ => null,
+    };
+    final offersShortcuts = message.offersShortcuts &&
+        onOpenShortcuts != null &&
+        safeMaxWidth >= 104;
+    final speech = Semantics(
       button: true,
       liveRegion: true,
-      label: '${message.text}，点击收起',
+      label: '${message.text}，${actionHint ?? '点击收起'}',
       onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: CustomPaint(
-          painter: _ClawdBubblePainter(
-            fillColor: fillColor,
-            borderColor: borderColor,
-            shadowColor: journal.cardShadowContact,
-            borderWidth: _borderWidth,
-            borderRadius: _borderRadius,
-            pointerWidth: _pointerWidth,
-            pointerHeight: _pointerHeight,
-            pointsUp: pointsUp,
-            pointerOffsetFromLeft: pointerOffsetFromLeft,
-            pointerOffsetFromRight: pointerOffsetFromRight,
-            pointerAnchor: pointerAnchor,
-            layoutVersion: pointerAnchorVersion,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: actionHint != null || offersShortcuts ? 48 : 30,
           ),
           child: Padding(
-            padding: EdgeInsets.only(
-              top: pointsUp ? _pointerHeight : 0.0,
-              bottom: pointsUp ? 0.0 : _pointerHeight,
-            ),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: math.min(36.0, safeMaxWidth),
-                maxWidth: safeMaxWidth,
-                minHeight: 30.0,
-              ),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Text(
-                  message.text,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: journal.metadata.copyWith(
-                    fontSize: 12.5,
-                    height: 1.32,
-                    color: journal.ink,
-                  ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Align(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                actionHint == null ? message.text : '${message.text} ›',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: journal.metadata.copyWith(
+                  fontSize: 12.5,
+                  height: 1.32,
+                  color: journal.ink,
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+    final composed = CustomPaint(
+      painter: _ClawdBubblePainter(
+        fillColor: fillColor,
+        borderColor: borderColor,
+        shadowColor: journal.cardShadowContact,
+        borderWidth: _borderWidth,
+        borderRadius: _borderRadius,
+        pointerWidth: _pointerWidth,
+        pointerHeight: _pointerHeight,
+        pointsUp: pointsUp,
+        pointerOffsetFromLeft: pointerOffsetFromLeft,
+        pointerOffsetFromRight: pointerOffsetFromRight,
+        pointerAnchor: pointerAnchor,
+        layoutVersion: pointerAnchorVersion,
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(
+          top: pointsUp ? _pointerHeight : 0.0,
+          bottom: pointsUp ? 0.0 : _pointerHeight,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: math.min(36.0, safeMaxWidth),
+            maxWidth: safeMaxWidth,
+          ),
+          child: message.showShortcuts
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (kind, label) in const [
+                      (ClawdBubbleActionKind.openDailyPlan, '今日计划'),
+                      (ClawdBubbleActionKind.quickRefresh, '快速刷新'),
+                      (ClawdBubbleActionKind.quiet, '安静一会'),
+                    ])
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: journal.ink,
+                          minimumSize: const Size(48, 48),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: journal.metadata,
+                        ),
+                        onPressed:
+                            onShortcut == null ? null : () => onShortcut!(kind),
+                        child: Text(label),
+                      ),
+                  ],
+                )
+              : offersShortcuts
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(child: speech),
+                        IconButton(
+                          tooltip: '像素伙伴快捷操作',
+                          onPressed: onOpenShortcuts,
+                          icon: Icon(Icons.more_horiz_rounded,
+                              size: 18, color: journal.ink),
+                        ),
+                      ],
+                    )
+                  : speech,
         ),
       ),
     );
@@ -169,6 +227,8 @@ class ClawdAnchoredSpeechBubble extends StatelessWidget {
     super.key,
     required this.message,
     required this.onTap,
+    this.onOpenShortcuts,
+    this.onShortcut,
     required this.anchorX,
     required this.top,
     required this.minLeft,
@@ -180,6 +240,8 @@ class ClawdAnchoredSpeechBubble extends StatelessWidget {
 
   final ClawdSpeechMessage message;
   final VoidCallback onTap;
+  final VoidCallback? onOpenShortcuts;
+  final ValueChanged<ClawdBubbleActionKind>? onShortcut;
   final double anchorX;
   final double top;
   final double minLeft;
@@ -216,6 +278,8 @@ class ClawdAnchoredSpeechBubble extends StatelessWidget {
           effectiveMaxWidth.round(),
         ),
         onTap: onTap,
+        onOpenShortcuts: onOpenShortcuts,
+        onShortcut: onShortcut,
       ),
     );
   }

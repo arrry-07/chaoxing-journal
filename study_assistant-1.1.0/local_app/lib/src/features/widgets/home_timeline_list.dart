@@ -525,13 +525,13 @@ HomeViewData prepareHomeViewData({
                       sortedTimelineItems.isEmpty))
               ? JournalPixelBuddyMood.allClear
               : JournalPixelBuddyMood.idle;
-  final homeSnapshot = ClawdPageContextSnapshot(
-    tab: ClawdPrimaryTab.home,
-    dueToday: dueSummary.dueToday,
-    dueIn3Days: dueSummary.dueIn3Days,
-    completedToday: dueSummary.completedToday,
-    followedCourseCount: followedCourses,
-    activeAgendaCount: activeAgenda,
+  final homeSnapshot = _buildClawdSnapshot(
+    store,
+    now,
+    displayAssignments,
+    dueSummary,
+    followedCourses,
+    activeAgenda,
   );
   return HomeViewData(
     filtersActive: filtersActive,
@@ -637,15 +637,61 @@ HomeViewData prepareHomeViewData({
   final followedCourses =
       store.courses.where((c) => store.follows(c.key)).length;
   final activeAgenda = store.notebook.entries.where((e) => !e.done).length;
-  final snapshot = ClawdPageContextSnapshot(
+  final snapshot = _buildClawdSnapshot(
+    store,
+    now,
+    displayAssignments,
+    dueSummary,
+    followedCourses,
+    activeAgenda,
+  );
+  return (mood: mood, snapshot: snapshot);
+}
+
+ClawdPageContextSnapshot _buildClawdSnapshot(
+  AssignmentStore store,
+  DateTime now,
+  List<Assignment> assignments,
+  HomeDueSummary dueSummary,
+  int followedCourses,
+  int activeAgenda,
+) {
+  Assignment? urgent;
+  DateTime? earliest;
+  final horizon = now.add(const Duration(hours: 2));
+  for (final row in assignments) {
+    if (row.isExam && (!row.timelineTrusted || row.exam!.noticeOnly)) continue;
+    final at =
+        row.isExam ? row.exam!.startAt : store.effectiveDeadlineFor(row)?.at;
+    if (at != null &&
+        at.isAfter(now) &&
+        !at.isAfter(horizon) &&
+        (earliest == null || at.isBefore(earliest))) {
+      earliest = at;
+      urgent = row;
+    }
+  }
+  final day = PersonalWorkspace.dayKey(now);
+  final plans = store.personal.plans.where((plan) => plan.day == day).toList();
+  final planDone = plans.isEmpty
+      ? 0
+      : AssignmentPersonalStateCoordinator.countCompletedDailyPlans(
+          plans,
+          assignmentsById: store.dailyPlanAssignmentLookup,
+          isEffectivelyCompleted: store.isEffectivelyCompleted,
+        );
+  return ClawdPageContextSnapshot(
     tab: ClawdPrimaryTab.home,
     dueToday: dueSummary.dueToday,
     dueIn3Days: dueSummary.dueIn3Days,
     completedToday: dueSummary.completedToday,
     followedCourseCount: followedCourses,
     activeAgendaCount: activeAgenda,
+    urgentAssignmentId: urgent?.id,
+    urgentIsExam: urgent?.isExam ?? false,
+    todayPlanCount: plans.length,
+    todayPlanDone: planDone,
   );
-  return (mood: mood, snapshot: snapshot);
 }
 
 class HomeTimelineList extends StatelessWidget {

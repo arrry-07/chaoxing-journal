@@ -939,7 +939,7 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    await store.syncAssignments();
+    await store.syncDeepCheck();
 
     expect(store.syncReport.syncScope, AssignmentSyncScope.current);
     expect(store.syncReport.plannedCourses, 1);
@@ -995,7 +995,7 @@ void main() {
         'folderName': '大二专业课',
       },
     ];
-    await store.syncAssignments();
+    await store.syncDeepCheck();
     expect(store.syncReport.plannedCourses, 1);
     expect(store.syncReport.skippedCourses, 0);
   });

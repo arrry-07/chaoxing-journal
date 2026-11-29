@@ -500,6 +500,15 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
             ),
             title: const Text('课程通知与章节'),
             actions: [
+              if (_selectedCourseKey case final courseKey?)
+                IconButton(
+                  tooltip: '刷新本课',
+                  icon: const Icon(Icons.refresh_rounded),
+                  onPressed:
+                      widget.store.isLoading || !widget.store.isAuthenticated
+                          ? null
+                          : () => widget.store.refreshSingleCourse(courseKey),
+                ),
               if (_tab == 'notices') ...[
                 IconButton(
                   tooltip: '全部标为已读',

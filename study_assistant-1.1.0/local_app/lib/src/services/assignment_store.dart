@@ -248,6 +248,14 @@ class AssignmentStore extends ChangeNotifier {
   int _nextConfirmationId = 0;
   ReturnCheckConfirmation? _pendingReturnConfirmation;
 
+  ({
+    int accountEpoch,
+    DateTime observedAt,
+    String? assignmentId
+  })? _lastQuickRefreshDiscovery;
+  ({int accountEpoch, DateTime observedAt, String? assignmentId})?
+      get lastQuickRefreshDiscovery => _lastQuickRefreshDiscovery;
+
   ReturnCheckConfirmation? get pendingReturnConfirmation =>
       _pendingReturnConfirmation;
 
@@ -270,6 +278,7 @@ class AssignmentStore extends ChangeNotifier {
   HistoricalSweepState get historicalSweepState => _historicalSweepState;
   AssignmentSyncScope _lastRequestedSyncScope = AssignmentSyncScope.current;
   Set<String> _lastTargetedCourseKeys = const {};
+  bool _lastManualSyncWasQuick = false;
   List<SyncSourceResult> _lastSyncSourceResults = const [];
   int _generation = 0;
   bool _disposed = false, _loginRunning = false;
@@ -662,8 +671,21 @@ class AssignmentStore extends ChangeNotifier {
   /// be committed as a successful empty sync.
   void cancelSynchronization() => _cancelSynchronization();
 
-  Future<void> syncAssignments() =>
+  Future<void> syncAssignments() => syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.manual,
+        preferIncrementalDetails: true,
+      );
+
+  Future<void> syncDeepCheck() =>
       syncAssignmentsForTrigger(BackgroundSyncTrigger.manual);
+
+  Future<void> refreshSingleCourse(String courseKey) =>
+      syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.manual,
+        preferIncrementalDetails: true,
+        scope: AssignmentSyncScope.targeted,
+        targetedCourseKeys: {courseKey},
+      );
 
   Future<void> syncAllTerms() => syncAssignmentsForTrigger(
         BackgroundSyncTrigger.manual,
@@ -679,6 +701,7 @@ class AssignmentStore extends ChangeNotifier {
 
   Future<void> retryLastSyncAfterVerification() => syncAssignmentsForTrigger(
         BackgroundSyncTrigger.manual,
+        preferIncrementalDetails: _lastManualSyncWasQuick,
         scope: _lastRequestedSyncScope,
         targetedCourseKeys: _lastTargetedCourseKeys,
       );

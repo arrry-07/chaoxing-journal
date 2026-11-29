@@ -85,10 +85,14 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
     );
   }
 
-  Future<void> _runAllTermsSync() async {
+  Future<void> _runDeepSync({required bool allTerms}) async {
     final before = store.syncReport;
     final epoch = store.accountEpoch;
-    await store.syncAllTerms();
+    if (allTerms) {
+      await store.syncAllTerms();
+    } else {
+      await store.syncDeepCheck();
+    }
     if (!mounted) return;
     InteractionFeedback.triggerSyncDoneIfReady(
       prefs: store.display,
@@ -177,7 +181,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             store.syncReport.skippedCourses > 0)
                           '本次范围：${store.syncReport.syncScope.label} · '
                               '已扫描 ${store.syncReport.plannedCourses} 门'
-                              '${store.syncReport.skippedCourses > 0 ? '，跳过往期/归档 ${store.syncReport.skippedCourses} 门' : ''}',
+                              '${store.syncReport.skippedCourses > 0 ? '，跳过${store.syncReport.skippedEndedCourses == 0 ? '往期/归档' : '往期、结课等'} ${store.syncReport.skippedCourses} 门' : ''}',
                         if (store.syncReport.reusedWorkDetails > 0)
                           '跳过未变详情 ${store.syncReport.reusedWorkDetails} 项',
                         if (store.syncReport.reusedWorkLists > 0)
@@ -274,9 +278,14 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 ],
               ),
               const SizedBox(height: 14),
+              if (store.syncReport.skippedEndedCourses > 0)
+                Text(
+                  '已跳过 ${store.syncReport.skippedEndedCourses} 门已结课课程',
+                  style: journal.metadata,
+                ),
               JournalPrimaryButton(
                 icon: Icons.sync_rounded,
-                label: store.isLoading ? '正在刷新...' : '刷新作业数据',
+                label: store.isLoading ? '正在刷新...' : '快速刷新（本学期活跃课）',
                 loading: store.isLoading,
                 onPressed: store.isLoading ? null : _runSync,
               ),
@@ -285,7 +294,8 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 key: const ValueKey('sync-all-terms-button'),
                 icon: Icons.manage_search_rounded,
                 label: '全量扫描全部学期',
-                onPressed: store.isLoading ? null : _runAllTermsSync,
+                onPressed:
+                    store.isLoading ? null : () => _runDeepSync(allTerms: true),
               ),
               if (needsVerification || canInspectCoursePage) ...[
                 const SizedBox(height: 10),
@@ -316,6 +326,14 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                         },
                 ),
               ],
+              const SizedBox(height: 10),
+              JournalSecondaryButton(
+                icon: Icons.fact_check_outlined,
+                label: '深度核对（本学期）',
+                onPressed: store.isLoading
+                    ? null
+                    : () => _runDeepSync(allTerms: false),
+              ),
               const SizedBox(height: 10),
               JournalSecondaryButton(
                 icon: Icons.copy_all_outlined,

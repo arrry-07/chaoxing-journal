@@ -5,6 +5,7 @@ import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
+import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 
 class ClassroomFixture {
   bool formalFails = false,
@@ -153,6 +154,40 @@ class ClassroomFixture {
 }
 
 void main() {
+  test('quick refresh checks active tasks and leaves completed activity alone',
+      () async {
+    final f = ClassroomFixture();
+    final client = ChaoxingLocalClient(dio: f.dio, enableExams: false);
+    final rows = await client.fetchAssignments();
+    final completed = rows
+        .singleWhere((r) => r.activityId == '35')
+        .copyWith(status: 'submitted');
+    client.previousAssignments = {
+      for (final row in rows) row.id: row,
+      completed.id: completed,
+    };
+    client.trackedActivityIds = client.previousAssignments.keys.toSet();
+    f.paths.clear();
+    f.answered = true;
+
+    final incoming = await client.fetchAssignmentsForSync(
+      automatic: false,
+      forceDetailRevalidation: false,
+      quickManual: true,
+      collectCourseNotices: false,
+      enableTaskEngineProbe: false,
+      preferIncrementalDetails: true,
+      watermarks: const SyncWatermarkState.empty(),
+    );
+
+    expect(f.paths, contains('/v2/apis/active/student/activelist'));
+    expect(f.paths, isNot(contains('/v2/apis/taskStu/getActiveInfoForMe')));
+    expect(f.paths, contains('/v2/apis/quiz/quizDetail2'));
+    expect(
+        incoming.singleWhere((r) => r.activityId == '42').isCompleted, isTrue);
+    expect(incoming.any((r) => r.id == completed.id), isFalse);
+  });
+
   test('an unparsed course keeps both classroom baselines incomplete',
       () async {
     final f = ClassroomFixture()..invalidExtraCourse = true;

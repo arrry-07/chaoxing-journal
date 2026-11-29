@@ -621,7 +621,7 @@ void main() {
       for (var i = 0; i < 4; i++) {
         kinds.clear();
         mode = i;
-        await tester.tap(find.text('刷新作业数据'));
+        await tester.tap(find.text('快速刷新（本学期活跃课）'));
         await tester.pumpAndSettle();
         expect(
           kinds.where((k) => k == 'syncDone').toList(),
@@ -713,6 +713,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.backgroundCheckIntervalMinutes, 60);
 
+    await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(store.backgroundCheckEnabled, isFalse);

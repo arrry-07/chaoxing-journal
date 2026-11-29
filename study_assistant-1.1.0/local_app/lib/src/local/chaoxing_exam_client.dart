@@ -42,7 +42,8 @@ extension _ExamCollection on ChaoxingLocalClient {
       bool includeAccount = true,
       bool collectCourseNotices = false,
       Set<String> skippedCourseKeys = const {},
-      List<ChaoxingCourseRef>? noticeCatalog}) async {
+      List<ChaoxingCourseRef>? noticeCatalog,
+      Set<String>? knownNoticeIds}) async {
     if (!enableExams) return const [];
     if (_verificationRequiredThisSync) {
       sourceResults = [
@@ -430,7 +431,8 @@ extension _ExamCollection on ChaoxingLocalClient {
       try {
         final cursors = <String>{}, ids = <String>{};
         var cursor = '', done = false;
-        for (var page = 0; !noticeFailed && page < 100; page++) {
+        final pageLimit = knownNoticeIds == null ? 100 : 5;
+        for (var page = 0; !noticeFailed && page < pageLimit; page++) {
           pageFeedsCourseNotices =
               collectCourseNotices && !courseNoticeWindowDone && page < 5;
           checkWindow();
@@ -489,7 +491,16 @@ extension _ExamCollection on ChaoxingLocalClient {
               }
             }
           }
-          if (parsed.cursor == null) {
+          final courseRows = parsed.courseRows;
+          final knownPage = knownNoticeIds != null &&
+              courseRows != null &&
+              courseRows.isNotEmpty &&
+              courseRows.every((row) => knownNoticeIds.contains(row.id)) &&
+              parsed.rows
+                  .every((row) => previousAssignments.containsKey(row.id));
+          if (parsed.cursor == null ||
+              knownPage ||
+              (knownNoticeIds != null && page == pageLimit - 1)) {
             if (pageFeedsCourseNotices) courseNoticeWindowDone = true;
             done = true;
             break;
@@ -557,8 +568,12 @@ extension _ExamCollection on ChaoxingLocalClient {
           (!includeAccount && !keys.contains(old.courseKey))) {
         continue;
       }
+      if (!includeAccount &&
+          (old.id.startsWith('cx:exam:account:') || old.exam!.noticeOnly)) {
+        continue;
+      }
       if (old.exam!.noticeOnly
-          ? noticeVerificationPaused
+          ? (noticeVerificationPaused || knownNoticeIds != null)
           : accountVerificationPaused) {
         continue;
       }

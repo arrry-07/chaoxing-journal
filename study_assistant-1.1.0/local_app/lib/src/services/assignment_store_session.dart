@@ -109,6 +109,8 @@ extension _AssignmentStoreSession on AssignmentStore {
     _historicalSweepState = const HistoricalSweepState.empty();
     _lastRequestedSyncScope = AssignmentSyncScope.current;
     _lastTargetedCourseKeys = const {};
+    _lastManualSyncWasQuick = false;
+    _lastQuickRefreshDiscovery = null;
     _lastSyncSourceResults = const [];
     _termCatalogCache = null;
     _visitedAssignment = null;
@@ -929,6 +931,8 @@ extension _AssignmentStoreSession on AssignmentStore {
       _historicalSweepState = const HistoricalSweepState.empty();
       _lastRequestedSyncScope = AssignmentSyncScope.current;
       _lastTargetedCourseKeys = const {};
+      _lastManualSyncWasQuick = false;
+      _lastQuickRefreshDiscovery = null;
       _lastSyncSourceResults = const [];
       _termCatalogCache = null;
       _pinsNeedSave = false;

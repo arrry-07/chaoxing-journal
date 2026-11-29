@@ -13,6 +13,7 @@ import 'package:study_assistant_mobile/src/models/course_notice.dart';
 import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/models/sync_scope.dart';
+import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 import 'package:study_assistant_mobile/src/services/assignment_web_link.dart';
 import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'package:study_assistant_mobile/src/services/course_term_catalog.dart';
@@ -648,6 +649,39 @@ void main() {
       expect(retained.lastSyncedAt.toUtc(), completedAt);
     });
   }
+
+  test('quick notices stop at a known page and preserve unread history',
+      () async {
+    final f = ExamFixture();
+    final client = f.client();
+    final before =
+        await client.fetchAssignmentsWithOptions(collectCourseNotices: true);
+    final oldExamNotice =
+        before.singleWhere((row) => row.exam?.noticeOnly == true);
+    client.previousAssignments = {for (final row in before) row.id: row};
+    final ids = client.lastFetchedNotices.map((notice) => notice.id).toSet();
+    expect(ids, hasLength(2));
+    f.noticeRows = [
+      {'uuid': 'notice-2', 'title': '普通通知', 'content': '欢迎'}
+    ];
+    f.requests.clear();
+
+    final incoming = await client.fetchAssignmentsForSync(
+      automatic: false,
+      forceDetailRevalidation: false,
+      quickManual: true,
+      knownNoticeIds: ids,
+      collectCourseNotices: true,
+      enableTaskEngineProbe: false,
+      preferIncrementalDetails: true,
+      watermarks: const SyncWatermarkState.empty(),
+    );
+
+    expect(f.requests.where((r) => r.uri.path.endsWith('/getNoticeList')),
+        hasLength(1));
+    expect(incoming.any((row) => row.id == oldExamNotice.id), isFalse);
+    expect(client.lastFetchedNotices, hasLength(1));
+  });
 
   for (final (route, stage) in [
     ('/phone/moocAnalysis/examList', 'exam'),

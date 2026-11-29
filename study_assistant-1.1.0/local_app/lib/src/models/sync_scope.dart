@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../local/chaoxing_api_parser.dart';
 import '../services/course_term_catalog.dart';
+import 'course_term_preferences.dart';
 
 enum AssignmentSyncScope {
   current('本学期优先'),
@@ -35,6 +36,7 @@ class SyncScopeSelection {
     required List<ChaoxingCourseRef> targetCourses,
     required Set<String> skippedCourseKeys,
     required this.includeAccountExams,
+    this.skippedEndedCourses = 0,
   })  : targetCourses = List.unmodifiable(targetCourses),
         skippedCourseKeys = Set.unmodifiable(skippedCourseKeys);
 
@@ -42,6 +44,7 @@ class SyncScopeSelection {
   final List<ChaoxingCourseRef> targetCourses;
   final Set<String> skippedCourseKeys;
   final bool includeAccountExams;
+  final int skippedEndedCourses;
 
   static String courseKeyOf(ChaoxingCourseRef ref) =>
       '${ref.courseId}:${ref.clazzId}';
@@ -61,18 +64,35 @@ class SyncScopeSelection {
     required AssignmentSyncScope scope,
     required CourseTermCatalog termCatalog,
     Set<String> targetedCourseKeys = const {},
+    DateTime? quickRefreshAt,
+    Set<String> unfinishedCourseKeys = const {},
   }) {
     final targets = <ChaoxingCourseRef>[];
     final skipped = <String>{};
+    var skippedEndedCourses = 0;
     for (final ref in catalog) {
       final key = courseKeyOf(ref);
-      final include = switch (scope) {
-        AssignmentSyncScope.all => !termCatalog.isBlocked(key),
-        AssignmentSyncScope.current => termCatalog.isActiveOrRecalled(key),
-        AssignmentSyncScope.targeted ||
-        AssignmentSyncScope.historicalSweep =>
-          targetedCourseKeys.contains(key),
-      };
+      final ended = quickRefreshAt != null &&
+          scope == AssignmentSyncScope.current &&
+          !termCatalog.isBlocked(key) &&
+          !termCatalog.isRecalled(key) &&
+          termCatalog.entryFor(key)?.override.archiveMode !=
+              CourseArchiveMode.restored &&
+          !unfinishedCourseKeys.contains(key) &&
+          (ref.courseEndAt?.isBefore(quickRefreshAt) ?? false);
+      if (ended) skippedEndedCourses++;
+      final include = !ended &&
+          switch (scope) {
+            AssignmentSyncScope.all => !termCatalog.isBlocked(key),
+            AssignmentSyncScope.current =>
+              termCatalog.isActiveOrRecalled(key) ||
+                  (quickRefreshAt != null &&
+                      !termCatalog.isBlocked(key) &&
+                      unfinishedCourseKeys.contains(key)),
+            AssignmentSyncScope.targeted ||
+            AssignmentSyncScope.historicalSweep =>
+              targetedCourseKeys.contains(key),
+          };
       if (include) {
         targets.add(ref);
       } else {
@@ -84,6 +104,7 @@ class SyncScopeSelection {
       scope: scope,
       targetCourses: targets,
       skippedCourseKeys: skipped,
+      skippedEndedCourses: skippedEndedCourses,
       includeAccountExams: scope == AssignmentSyncScope.current ||
           scope == AssignmentSyncScope.all,
     );

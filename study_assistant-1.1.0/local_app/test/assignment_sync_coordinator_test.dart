@@ -68,6 +68,39 @@ void main() {
     }
   });
 
+  test('quick scope skips ended courses unless recalled or unfinished', () {
+    final refs = [
+      for (var id = 1; id <= 5; id++)
+        ChaoxingCourseRef(
+          courseId: '$id',
+          clazzId: 'a',
+          courseName: 'Course $id',
+          courseEndAt:
+              id == 5 ? null : daytime.subtract(const Duration(days: 1)),
+        ),
+    ];
+    final selected = AssignmentSyncCoordinator.buildSyncCourseSelector(
+      scope: AssignmentSyncScope.current,
+      targetedCourseKeys: const {},
+      quickRefreshAt: daytime,
+      unfinishedCourseKeys: const {'2:a', '4:a'},
+      buildTermCatalog: (courses) => _catalog(
+        courses,
+        now: daytime,
+        preferences: CourseTermPreferences(entries: const {
+          '1:a': CourseTermOverride(manualTermKey: '2026-fall'),
+          '2:a': CourseTermOverride(manualTermKey: '2026-fall'),
+          '3:a': CourseTermOverride(archiveMode: CourseArchiveMode.restored),
+          '4:a': CourseTermOverride(archiveMode: CourseArchiveMode.archived),
+        }),
+      ),
+    )(refs);
+
+    expect(selected.targetCourses, refs.skip(1));
+    expect(selected.skippedCourseKeys, {'1:a'});
+    expect(selected.skippedEndedCourses, 1);
+  });
+
   group('historical sweep', () {
     final catalog = _catalog(
       [
