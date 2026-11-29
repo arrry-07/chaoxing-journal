@@ -10,6 +10,7 @@ FeedbackContent content({
   String problem = '合成问题',
   String steps = '',
   String contact = '',
+  String diagnostics = '',
   String platform = 'android',
   String osVersion = 'Android 15',
 }) =>
@@ -18,11 +19,34 @@ FeedbackContent content({
       problem: problem,
       steps: steps,
       contact: contact,
+      diagnostics: diagnostics,
       platform: platform,
       osVersion: osVersion,
     );
 
 void main() {
+  test(
+      'optional diagnostics are normalized, validated, and included in both exports',
+      () {
+    final value = content(diagnostics: ' \r\n同步摘要\r\n报错记录 \t');
+    expect(value.diagnostics, '同步摘要\n报错记录');
+    expect(value, isNot(content()));
+    final draft = FeedbackDraft.create(value);
+    expect(draft.toSupabaseJson()['diagnostics'], value.diagnostics);
+    expect(FeedbackReportFormatter.plainText(draft),
+        endsWith('脱敏诊断：\n同步摘要\n报错记录'));
+    for (final diagnostic in [
+      'Cookie: session=fixture',
+      'token="fixture"',
+      '13812345678',
+      'synthetic@example.invalid',
+      '字' * 4001,
+    ]) {
+      expect(() => content(diagnostics: diagnostic),
+          throwsA(isA<FeedbackValidationException>()));
+    }
+  });
+
   test('normalization, equality and code point counts use the same text', () {
     final a = content(problem: '\t 问题🙂\r\n下一行\t内容  \r');
     final b = content(problem: '问题🙂\n下一行\t内容');

@@ -1,6 +1,7 @@
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
@@ -8,7 +9,10 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
+import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
+import 'package:study_assistant_mobile/src/models/sync_scope.dart';
+import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
@@ -358,6 +362,130 @@ void main() {
     );
   });
 
+  test(
+      'login and daytime use the same account baseline; manual refresh rechecks',
+      () async {
+    var detailReads = 0;
+    var unexpectedArchivedReads = 0;
+    var directoryStatus = 200;
+    var now = DateTime(2026, 11, 29, 12);
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+        final dynamic body;
+        switch (request.uri.path) {
+          case '/v11/loginregister':
+            body = {'status': true};
+          case '/mycourse/backclazzdata':
+            body = {
+              'courses': [
+                // Unknown term remains active even when these opaque flags
+                // look inactive. They are not reliable term evidence.
+                {
+                  'courseId': '1',
+                  'clazzId': '2',
+                  'name': '未知学期',
+                  'state': 0,
+                  'isEnd': true
+                },
+                {
+                  'courseId': '3',
+                  'clazzId': '4',
+                  'name': '归档课程',
+                  'folderName': '2024年秋'
+                },
+              ],
+            };
+          case '/visit/stucoursemiddle':
+            if (request.uri.queryParameters['courseid'] == '3') {
+              unexpectedArchivedReads++;
+            }
+            body = '<input id="workEnc" value="signed">';
+          case '/mooc2/work/list':
+            final id = request.uri.queryParameters['courseId'] == '1' ? 9 : 10;
+            body = '<li onclick="goTask(this);" data="/work/task?workId=$id">'
+                '<p class="overHidden2 fl">合成作业</p><p class="status fl">未提交</p></li>';
+          case '/work/task':
+            detailReads++;
+            body = '截止时间：2026-12-04 12:00';
+          default:
+            fail('unexpected endpoint ${request.uri.path}');
+        }
+        final status = request.uri.path == '/mycourse/backclazzdata'
+            ? directoryStatus
+            : 200;
+        handler.resolve(Response(
+            requestOptions: request,
+            statusCode: status,
+            data: body,
+            headers: status == 302
+                ? Headers.fromMap({
+                    'location': ['https://example.invalid/stale']
+                  })
+                : null));
+      }));
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(),
+      notificationService: _NoopNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: ChaoxingLocalClient(
+        dio: dio,
+        clock: () => now,
+        enableClassroomTasks: false,
+        enableExams: false,
+      ),
+      clock: () => now,
+      manageBackgroundSchedule: false,
+    );
+    addTearDown(store.dispose);
+
+    Future<void> login(String account) async {
+      await store.loginChaoxing(
+          account: account, password: 'synthetic', agreementAccepted: true);
+      // Login returns while its asynchronous sync is running. Let the mocked
+      // network and preferences settle before reading the committed report.
+      await pumpEventQueue();
+      expect(store.isAuthenticated, isTrue, reason: store.error);
+      expect(store.syncReport.phase, SyncPhase.success, reason: store.error);
+      expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+    }
+
+    await login('synthetic-a');
+    expect(detailReads, 1);
+    expect(store.syncReport.reusedWorkDetails, 0);
+    expect(
+        (await store.repository.loadSyncWatermarks('synthetic-a')).courses.keys,
+        ['1:2']);
+
+    now = now.add(const Duration(minutes: 15));
+    await login('synthetic-a');
+    expect(detailReads, 1);
+    expect(store.syncReport.reusedWorkDetails, 1);
+
+    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
+    expect(detailReads, 1);
+    expect(store.syncReport.reusedWorkDetails, 1);
+
+    await store.syncAssignments();
+    expect(detailReads, 2);
+    expect(store.syncReport.reusedWorkDetails, 0);
+
+    directoryStatus = 302;
+    await store.syncAssignments();
+    expect(store.syncReport.phase, SyncPhase.failed);
+    expect(store.syncReport.issues.single.httpStatus, 302);
+    expect(store.syncReport.courseListShape?.isRedirect, isTrue);
+    expect((await store.repository.loadJournal()).single.id, 'cx:work:1:2:9');
+    directoryStatus = 200;
+
+    await login('synthetic-b');
+    expect(detailReads, 3);
+    expect(store.syncReport.reusedWorkDetails, 0);
+    await login('synthetic-a');
+    expect(detailReads, 4);
+    expect(store.syncReport.reusedWorkDetails, 0);
+    expect(unexpectedArchivedReads, 0);
+  });
+
   test('first login skips task-engine probing while manual refresh keeps it',
       () async {
     final client = _LoginProbeClient();
@@ -444,6 +572,8 @@ class _LoginProbeClient extends ChaoxingLocalClient {
   Future<List<Assignment>> fetchAssignmentsWithOptions({
     bool collectCourseNotices = false,
     bool enableTaskEngineProbe = false,
+    bool preferIncrementalDetails = false,
+    SyncWatermarkState watermarks = const SyncWatermarkState.empty(),
   }) async {
     lastEnableTaskEngineProbe = enableTaskEngineProbe;
     return const [];

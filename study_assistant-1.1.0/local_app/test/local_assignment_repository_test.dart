@@ -10,8 +10,53 @@ import 'package:study_assistant_mobile/src/models/course.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
+import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 
 void main() {
+  test('sync watermarks are validated and cleared on account switch and logout',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = LocalAssignmentRepository();
+    final watermark = CourseSyncWatermark(
+      lastSyncedAtUtc: DateTime.utc(2026, 11, 29, 2),
+      workListEntries: const {},
+      cachedDetails: const {},
+      etag: '"etag"\r\nX-Extra: bad',
+      lastModified: 'invalid',
+    );
+    final state = SyncWatermarkState({'1:2': watermark});
+    await repository.activateAccount('alice');
+    await repository.saveSyncWatermarks(state, 'alice');
+    final restored =
+        (await LocalAssignmentRepository().loadSyncWatermarks('alice'))
+            .courses['1:2']!;
+    expect(restored.workListFingerprint, watermark.workListFingerprint);
+    expect(restored.lastSyncedAtUtc, watermark.lastSyncedAtUtc);
+    expect(restored.lastModified, isNull);
+    expect(restored.etag, isNull);
+
+    await repository.activateAccount('bob');
+    expect((await repository.loadSyncWatermarks('bob')).courses, isEmpty);
+    await expectLater(repository.saveSyncWatermarks(state, 'alice'),
+        throwsA(isA<StaleSessionWriteException>()));
+    await expectLater(repository.loadSyncWatermarks('alice'),
+        throwsA(isA<StaleSessionWriteException>()));
+    await repository.saveSyncWatermarks(state, 'bob');
+    await repository.activateAccount('alice');
+    expect((await repository.loadSyncWatermarks('alice')).courses, isEmpty);
+    await repository.activateAccount('bob');
+    expect((await repository.loadSyncWatermarks('bob')).courses, isEmpty);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'sync_watermarks_v1', '{"version":1,"courses":{"1:2":[]}}');
+    expect((await repository.loadSyncWatermarks('bob')).courses, isEmpty);
+    await repository.saveSyncWatermarks(state, 'bob');
+    await repository.clear();
+    await repository.activateAccount('bob');
+    expect((await repository.loadSyncWatermarks('bob')).courses, isEmpty);
+  });
+
   for (final persisted in [false, true]) {
     test(
         'personal writes reload when the platform reports failure (durable: $persisted)',

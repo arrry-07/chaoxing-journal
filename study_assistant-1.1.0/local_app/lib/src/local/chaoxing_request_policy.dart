@@ -98,6 +98,7 @@ abstract final class ChaoxingRequestPolicy {
   }
 
   static String stageForKind(String kind) => switch (kind) {
+        '登录' => 'login',
         '课程列表' => 'courses',
         '课程入口' => 'coursePage',
         '课程导航' || '作业列表' => 'workList',
@@ -111,6 +112,35 @@ abstract final class ChaoxingRequestPolicy {
         '课堂活动列表' || '个人分组任务' || '随堂练习' || 'AI实践' => 'classroom',
         _ => 'courses',
       };
+
+  static bool isNegativeResult(Map payload) =>
+      payload['result'] == false ||
+      payload['status'] == false ||
+      payload['result'] == 0 ||
+      payload['status'] == 0;
+
+  /// Some course-directory responses use numeric zero for a readable result.
+  /// Boolean false and explicit error text still invalidate the directory.
+  static bool isNegativeCourseDirectoryResult(Map payload) {
+    if (payload['result'] == false || payload['status'] == false) return true;
+    if (!isNegativeResult(payload)) return false;
+    return [
+          payload['errorMsg'],
+          payload['errorMessage'],
+          payload['error']
+        ].any((value) =>
+            value == true || (value is String && value.trim().isNotEmpty)) ||
+        [payload['msg'], payload['message']].whereType<String>().any(
+              (message) => _courseDirectoryFailure.hasMatch(message),
+            );
+  }
+
+  static final _courseDirectoryFailure = RegExp(
+    r'失败|错误|异常|拒绝|不可用|无权限|不允许|未登录|登录失效|登录超时|登录已?过期|'
+    r'请.{0,4}登录|\b(?:error|fail(?:ed|ure)?|denied|unauthorized|forbidden|unavailable|'
+    r'login required|not logged in|session expired)\b',
+    caseSensitive: false,
+  );
 
   static dynamic decodeJsonPayload(dynamic payload) {
     if (payload is! String) {
@@ -157,6 +187,7 @@ abstract final class ChaoxingRequestPolicy {
     required String location,
     required String? retryAfterRaw,
     required DateTime now,
+    bool allowRedirect = false,
   }) =>
       evaluateDecodedResponse(
         status: status,
@@ -167,6 +198,7 @@ abstract final class ChaoxingRequestPolicy {
         location: location,
         retryAfterRaw: retryAfterRaw,
         now: now,
+        allowRedirect: allowRedirect,
       );
 
   static ChaoxingResponseDecision evaluateDecodedResponse({
@@ -178,19 +210,44 @@ abstract final class ChaoxingRequestPolicy {
     required String location,
     required String? retryAfterRaw,
     required DateTime now,
+    bool allowRedirect = false,
   }) {
     final stage = stageForKind(kind);
+    ChaoxingResponseDecision verificationRequired() {
+      final retryAfter = parseRetryAfter(retryAfterRaw, now: now);
+      return ChaoxingResponseDecision.issue(
+        SyncIssue(
+          SyncIssueKind.verificationRequired,
+          '学习通要求人工验证，请点击完成安全验证',
+          stage: stage,
+          httpStatus: status,
+          retryAfter: retryAfterRaw,
+          retryAfterSeconds: retryAfter?.inSeconds,
+        ),
+        retryAfter: retryAfter,
+      );
+    }
+
     final message = payload is Map
         ? (payload['msg'] ?? payload['message'] ?? payload['errorMsg'] ?? '')
             .toString()
         : '';
-    // The explicit challenge code takes precedence over generic login text.
+    // The explicit challenge code and HTTP 429 rate-limit response take
+    // precedence over generic login text so rate-limited login responses never
+    // mask server backoff behind authExpired.
     if (payload is Map && payload['code']?.toString() == '9010') {
-      return _verificationRequired(status, stage);
+      return verificationRequired();
+    }
+    if (status == 429) {
+      final retryAfter = parseRetryAfter(retryAfterRaw, now: now);
+      return ChaoxingResponseDecision.issue(
+          httpIssueForStatus(status, kind,
+              retryAfterRaw: retryAfterRaw, retryAfter: retryAfter),
+          retryAfter: retryAfter);
     }
     if (payload is Map &&
-        (payload['result'] == false || payload['status'] == false) &&
-        RegExp(r'未登录|请先登录|登录已失效|登录失效|登录超时|login required|unauthorized',
+        isNegativeResult(payload) &&
+        RegExp(r'未登录|请先登录|登录已失效|登录失效|登录超时|登录已?过期|请重新登录|login required|not logged in|session expired|unauthorized',
                 caseSensitive: false)
             .hasMatch(message)) {
       return const ChaoxingResponseDecision.authExpired();
@@ -200,7 +257,7 @@ abstract final class ChaoxingRequestPolicy {
             RegExp(r'请输入验证码|请完成.{0,12}(?:验证|校验)|安全验证|访问异常|人机验证|verify\.chaoxing',
                     caseSensitive: false)
                 .hasMatch(message))) {
-      return _verificationRequired(status, stage);
+      return verificationRequired();
     }
     if (status == 401 ||
         (status >= 300 &&
@@ -211,7 +268,7 @@ abstract final class ChaoxingRequestPolicy {
                 body.contains('passport2.chaoxing.com/login')))) {
       return const ChaoxingResponseDecision.authExpired();
     }
-    if (status == 403 || status == 404 || status == 429 || status >= 500) {
+    if (status == 403 || status == 404 || status >= 500) {
       final retryAfter = parseRetryAfter(retryAfterRaw, now: now);
       return ChaoxingResponseDecision.issue(
           httpIssueForStatus(status, kind,
@@ -234,7 +291,17 @@ abstract final class ChaoxingRequestPolicy {
             .hasMatch(visibleText) ||
         (visibleText.contains('9010') && visibleText.contains('验证码')) ||
         location.contains('antispider');
-    if (challenge) return _verificationRequired(status, stage);
+    if (challenge) return verificationRequired();
+    // Some course surfaces follow validated redirects in their own caller.
+    // A 304 is an HTTP cache response; its caller checks for a usable snapshot.
+    if (status >= 300 &&
+        status < 400 &&
+        !allowRedirect &&
+        (status != 304 || uri.path == '/mycourse/backclazzdata')) {
+      return ChaoxingResponseDecision.issue(SyncIssue(
+          SyncIssueKind.schemaChanged, '$kind收到意外重定向（HTTP $status）',
+          stage: stage, httpStatus: status));
+    }
     if (status >= 200 && status < 400) {
       return const ChaoxingResponseDecision.success();
     }
@@ -242,12 +309,6 @@ abstract final class ChaoxingRequestPolicy {
         SyncIssueKind.network, '接口返回 HTTP $status，请稍后重试',
         stage: stage, httpStatus: status));
   }
-
-  static ChaoxingResponseDecision _verificationRequired(
-          int status, String stage) =>
-      ChaoxingResponseDecision.issue(SyncIssue(
-          SyncIssueKind.verificationRequired, '学习通要求人工验证，请点击完成安全验证',
-          stage: stage, httpStatus: status));
 
   static Uri? trustedVerificationUri(String? raw) {
     final uri = Uri.tryParse(raw ?? '');

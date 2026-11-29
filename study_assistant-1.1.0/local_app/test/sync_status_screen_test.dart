@@ -652,6 +652,8 @@ void main() {
         syncScope: AssignmentSyncScope.current,
         plannedCourses: 2,
         skippedCourses: 3,
+        reusedWorkDetails: 7,
+        reusedWorkLists: 1,
       )
       ..onSyncAllTerms = () async {
         fullScanCalled = true;
@@ -668,10 +670,14 @@ void main() {
       findsOneWidget,
     );
 
+    expect(find.textContaining('跳过未变详情 7 项'), findsOneWidget);
+    expect(find.textContaining('复用作业列表 1 门'), findsOneWidget);
+
     final allBtn = find.byKey(const ValueKey('sync-all-terms-button'));
     expect(allBtn, findsOneWidget);
     expect(find.text('全量扫描全部学期'), findsOneWidget);
-    await tester.ensureVisible(allBtn);
+    await Scrollable.ensureVisible(tester.element(allBtn), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(allBtn);
     await tester.pumpAndSettle();
     expect(fullScanCalled, isTrue);
@@ -698,17 +704,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
 
-    final chip120 = find.byKey(const ValueKey('sync-background-interval-120'));
-    await tester.ensureVisible(chip120);
-    await tester.tap(chip120);
+    final medium = find.byKey(const ValueKey('sync-background-interval-60'));
+    expect(find.text('低频 · 每 4 小时'), findsOneWidget);
+    expect(find.text('中频 · 每 1 小时'), findsOneWidget);
+    expect(find.textContaining('非实时推送'), findsOneWidget);
+    await tester.ensureVisible(medium);
+    await tester.tap(medium);
     await tester.pumpAndSettle();
-    expect(store.backgroundCheckIntervalMinutes, 120);
+    expect(store.backgroundCheckIntervalMinutes, 60);
 
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(store.backgroundCheckEnabled, isFalse);
     expect(
-      tester.widget<ChoiceChip>(chip120).onSelected,
+      tester.widget<ChoiceChip>(medium).onSelected,
       isNull,
     );
   });

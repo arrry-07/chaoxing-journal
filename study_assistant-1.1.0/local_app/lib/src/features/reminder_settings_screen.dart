@@ -11,6 +11,7 @@ import '../models/reminder_rule_limits.dart';
 import '../services/assignment_store.dart';
 import '../services/background_reminder_gateway.dart';
 import '../services/daily_summary.dart';
+import '../services/daytime_check_policy.dart';
 import '../services/local_notification_service.dart';
 import '../services/permission_settings_service.dart';
 import '../services/reminder_rule_store.dart';
@@ -960,11 +961,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               title: const Text('本应用电池与后台设置'),
               subtitle: Text(_batterySettingsText),
               trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _openPermissionSettings(
-                widget.permissionSettingsService.openBatterySettingsResult,
-                destination: '本应用电池与后台设置',
-                batterySettings: true,
-              ),
+              onTap: _openBatterySettings,
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
@@ -1283,7 +1280,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                         const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
                     title: Text('白天后台检查', style: journal.entryTitle),
                     subtitle: Text(
-                      '08:00 至次日 00:00 低频检查；不承诺整点准时执行',
+                      '白天 08:00–24:00 定时轮询检查更新（非实时推送），实际执行受系统省电与国产 ROM 策略影响',
                       style: journal.metadata,
                     ),
                     value: widget.assignmentStore.backgroundCheckEnabled,
@@ -1295,26 +1292,49 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        for (final option in const {
-                          120: '2 小时',
-                          240: '4 小时',
-                          360: '6 小时',
-                        }.entries)
+                        for (final minutes in DaytimeCheckPolicy
+                            .allowedIntervalsMinutes.reversed)
                           ChoiceChip(
-                            key: ValueKey('background-interval-${option.key}'),
-                            label: Text(option.value),
+                            key: ValueKey('background-interval-$minutes'),
+                            label: Text(
+                              minutes ==
+                                      DaytimeCheckPolicy.mediumIntervalMinutes
+                                  ? '中频 · 每 1 小时'
+                                  : '低频 · 每 4 小时',
+                            ),
                             selected: widget.assignmentStore
                                     .backgroundCheckIntervalMinutes ==
-                                option.key,
+                                minutes,
                             onSelected: _saving ||
                                     !widget
                                         .assignmentStore.backgroundCheckEnabled
                                 ? null
-                                : (_) => _saveBackgroundInterval(option.key),
+                                : (_) => _saveBackgroundInterval(minutes),
                           ),
                       ],
                     ),
                   ),
+                  if (widget.assignmentStore.backgroundCheckEnabled &&
+                      widget.assignmentStore.backgroundCheckIntervalMinutes ==
+                          DaytimeCheckPolicy.mediumIntervalMinutes &&
+                      _health?.ignoringBatteryOptimizations == false)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('系统省电策略可能延迟中频后台检查。', style: journal.metadata),
+                          const SizedBox(height: 6),
+                          JournalSecondaryButton(
+                            expanded: false,
+                            height: 40,
+                            icon: Icons.battery_saver_outlined,
+                            label: '打开电池与后台设置',
+                            onPressed: _openBatterySettings,
+                          ),
+                        ],
+                      ),
+                    ),
                   SwitchListTile(
                     key: const ValueKey('notification-listener-switch'),
                     contentPadding:
@@ -1680,6 +1700,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
         () => widget.permissionSettingsService
             .openNotificationChannelSettingsResult(channelId),
         destination: destination,
+      );
+
+  Future<void> _openBatterySettings() => _openPermissionSettings(
+        widget.permissionSettingsService.openBatterySettingsResult,
+        destination: '本应用电池与后台设置',
+        batterySettings: true,
       );
 
   Future<void> _openPermissionSettings(

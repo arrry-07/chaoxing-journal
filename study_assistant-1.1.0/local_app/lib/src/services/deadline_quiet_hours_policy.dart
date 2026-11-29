@@ -1,5 +1,7 @@
 import 'package:timezone/timezone.dart' as tz;
 
+import 'deadline_urgency_policy.dart';
+
 /// Provenance of a scheduled deadline anchor.
 ///
 /// Only explicit [official] and user-set [manual] deadlines may drive audible
@@ -22,6 +24,12 @@ enum DeadlineScheduleSource {
 }
 
 typedef PlannedDeadlineSlot = ({DateTime notifyAt, List<int> offsetMinutes});
+typedef DetailedPlannedDeadlineSlot = ({
+  DateTime notifyAt,
+  List<int> offsetMinutes,
+  bool isPreNight,
+  String slotKind,
+});
 
 /// Pure cross-timezone quiet-hours rules for audible deadline & personal
 /// notifications.
@@ -118,24 +126,38 @@ class DeadlineQuietHoursPolicy {
   }
 
   /// Returns a deduplicated `22:30` pre-night warning instant when a coursework
-  /// `deadline` falls inside `[23:30, 07:30)`. Never emits past times or for
-  /// `examStart`.
+  /// `deadline` falls inside `[23:30, 10:00)` (via [DeadlineUrgencyPolicy] for
+  /// `[00:00, 10:00)` and local quiet-evening rule for `[23:30, 24:00)`).
+  /// Never emits past times or for `examStart`.
   static DateTime? preNightWarningAt({
     required DateTime deadlineAt,
     required DateTime now,
     required String eventKind,
     tz.Location? location,
   }) {
-    if (eventKind != 'deadline' || !isQuiet(deadlineAt, location: location)) {
+    if (eventKind != 'deadline') {
       return null;
+    }
+    if (DeadlineUrgencyPolicy.isMorningCritical(
+      deadlineAt,
+      location: location,
+    )) {
+      return DeadlineUrgencyPolicy.morningCriticalWarningAt(
+        deadlineAt: deadlineAt,
+        now: now,
+        eventKind: eventKind,
+        location: location,
+      );
     }
     final zonedDeadline = _inZone(deadlineAt, location);
     final minuteOfDay = _minuteOfDay(zonedDeadline);
     const start = quietStartHour * 60 + quietStartMinute;
-    final dayDelta = minuteOfDay >= start ? 0 : -1;
+    if (minuteOfDay < start) {
+      return null;
+    }
     final preNight = _atLocalWallTime(
       zonedDeadline,
-      dayDelta,
+      0,
       preNightHour,
       preNightMinute,
       location,
@@ -156,6 +178,30 @@ class DeadlineQuietHoursPolicy {
     required String eventKind,
     required bool allowUrgentNightBreakthrough,
     tz.Location? location,
+  }) =>
+      [
+        for (final slot in planDeadlineSlotsDetailed(
+          deadlineAt: deadlineAt,
+          now: now,
+          offsetsMinutes: offsetsMinutes,
+          source: source,
+          eventKind: eventKind,
+          allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,
+          location: location,
+        ))
+          (notifyAt: slot.notifyAt, offsetMinutes: slot.offsetMinutes),
+      ];
+
+  /// Plans deduplicated notification slots sorted chronologically with pre-night
+  /// slot identity preserved for timezone rescheduling.
+  static List<DetailedPlannedDeadlineSlot> planDeadlineSlotsDetailed({
+    required DateTime deadlineAt,
+    required DateTime now,
+    required List<int> offsetsMinutes,
+    required DeadlineScheduleSource source,
+    required String eventKind,
+    required bool allowUrgentNightBreakthrough,
+    tz.Location? location,
   }) {
     final nowUtc = now.toUtc();
     final deadlineUtc = deadlineAt.toUtc();
@@ -164,7 +210,8 @@ class DeadlineQuietHoursPolicy {
       return const [];
     }
 
-    final slotsByEpoch = <int, (DateTime notifyAt, Set<int> offsets)>{};
+    final slotsByEpoch =
+        <int, (DateTime notifyAt, Set<int> offsets, String slotKind)>{};
     for (final offset in offsetsMinutes) {
       if (offset <= 0) continue;
       final candidateUtc = deadlineUtc.subtract(Duration(minutes: offset));
@@ -185,7 +232,7 @@ class DeadlineQuietHoursPolicy {
       final epochMs = shiftedUtc.millisecondsSinceEpoch;
       final existing = slotsByEpoch[epochMs];
       if (existing == null) {
-        slotsByEpoch[epochMs] = (shifted, <int>{offset});
+        slotsByEpoch[epochMs] = (shifted, <int>{offset}, 'offset');
       } else {
         existing.$2.add(offset);
       }
@@ -199,10 +246,20 @@ class DeadlineQuietHoursPolicy {
     );
     if (preNight != null) {
       final epochMs = preNight.toUtc().millisecondsSinceEpoch;
-      if (!slotsByEpoch.containsKey(epochMs)) {
+      final existing = slotsByEpoch[epochMs];
+      if (existing == null) {
         final remainingMinutes =
             deadlineUtc.difference(preNight.toUtc()).inMinutes.clamp(1, 525600);
-        slotsByEpoch[epochMs] = (preNight, <int>{remainingMinutes});
+        slotsByEpoch[epochMs] = (preNight, <int>{remainingMinutes}, 'preNight');
+      } else {
+        // When a regular offset coincides with 22:30, retain both identities
+        // so switching into another morning-critical timezone keeps 22:30 and
+        // switching into a daytime timezone falls back to the regular offset.
+        slotsByEpoch[epochMs] = (
+          existing.$1,
+          existing.$2,
+          'offsetAndPreNight',
+        );
       }
     }
 
@@ -215,6 +272,8 @@ class DeadlineQuietHoursPolicy {
           offsetMinutes: List<int>.unmodifiable(
             entry.value.$2.toList()..sort((a, b) => b.compareTo(a)),
           ),
+          isPreNight: entry.value.$3 != 'offset',
+          slotKind: entry.value.$3,
         ),
     ];
   }

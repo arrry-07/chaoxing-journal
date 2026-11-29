@@ -16,6 +16,7 @@ import androidx.core.app.NotificationManagerCompat
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -310,9 +311,11 @@ object AssignmentNotificationPublisher {
             )
         }
 
-        val remaining = formatRemaining(
-            Duration.ofMillis(deadline - now.toEpochMilli()).toMinutes(),
-            event.eventKind,
+        val remaining = formatDeadlineStatusText(
+            deadline = Instant.ofEpochMilli(deadline),
+            now = now,
+            eventKind = event.eventKind,
+            zone = zone,
         )
         val title = if (event.eventKind == "examStart") "考试即将开考" else "作业即将截止"
         val anonymousBody = if (event.eventKind == "examStart") {
@@ -1320,6 +1323,31 @@ object AssignmentNotificationPublisher {
             "click:${eventId ?: accountHash}",
         )
         return PendingIntent.getActivity(context, requestCode, intent, flags)
+    }
+
+    private val MORNING_CRITICAL_TIME_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("HH:mm")
+
+    internal fun formatDeadlineStatusText(
+        deadline: Instant,
+        now: Instant,
+        eventKind: String = "deadline",
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        if (DeadlineQuietHoursPolicy.isPreNightMorningCriticalActive(
+                deadlineAt = deadline,
+                now = now,
+                eventKind = eventKind,
+                zone = zone,
+            )
+        ) {
+            val timeText = deadline.atZone(zone).format(MORNING_CRITICAL_TIME_FORMAT)
+            return "明早 $timeText 截止"
+        }
+        return formatRemaining(
+            Duration.ofMillis(deadline.toEpochMilli() - now.toEpochMilli()).toMinutes(),
+            eventKind,
+        )
     }
 
     private fun formatRemaining(minutes: Long, eventKind: String = "deadline"): String {

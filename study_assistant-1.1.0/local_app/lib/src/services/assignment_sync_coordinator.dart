@@ -8,6 +8,9 @@ import '../models/sync_scope.dart';
 import 'course_term_catalog.dart';
 import 'daytime_check_policy.dart';
 
+// AssignmentStore's scheduling part shares the store library's imports.
+export 'app_log_recorder.dart' show AppLogRecorder;
+
 /// Pure course selection, background sweep, and reporting rules for a sync.
 abstract final class AssignmentSyncCoordinator {
   static SyncCourseSelector buildSyncCourseSelector({
@@ -77,11 +80,17 @@ abstract final class AssignmentSyncCoordinator {
     required Iterable<SyncIssue> issues,
     required SyncPhase phase,
     required DateTime Function() clock,
+    bool automatic = false,
   }) {
-    final seconds = issues
-        .map((issue) => issue.retryAfterSeconds ?? 0)
-        .where((value) => value > 0)
-        .fold<int>(0, max);
+    var seconds = 0;
+    for (final issue in issues) {
+      seconds = max(seconds, issue.retryAfterSeconds ?? 0);
+      if (automatic &&
+          (issue.kind == SyncIssueKind.rateLimited ||
+              issue.kind == SyncIssueKind.verificationRequired)) {
+        seconds = max(seconds, const Duration(hours: 4).inSeconds);
+      }
+    }
     if (seconds == 0 && phase != SyncPhase.success) return null;
     return (
       until: seconds == 0 ? null : clock().add(Duration(seconds: seconds))
@@ -103,6 +112,9 @@ abstract final class AssignmentSyncCoordinator {
         syncScope: current.syncScope,
         plannedCourses: current.plannedCourses,
         skippedCourses: current.skippedCourses,
+        courseListShape: current.courseListShape,
+        reusedWorkDetails: current.reusedWorkDetails,
+        reusedWorkLists: current.reusedWorkLists,
         succeededCourses: succeededCourses,
         failedCourses: failedCourses,
         issues: const [
@@ -130,19 +142,26 @@ abstract final class AssignmentSyncCoordinator {
         syncScope: current.syncScope,
         plannedCourses: current.plannedCourses,
         skippedCourses: current.skippedCourses,
+        courseListShape: current.courseListShape,
+        reusedWorkDetails: current.reusedWorkDetails,
+        reusedWorkLists: current.reusedWorkLists,
         issues: [
           ...readIssues,
           if (error is LocalStorageWriteException)
             SyncIssue(SyncIssueKind.storage, message, stage: 'persistence')
+          else if (error is SyncReadException &&
+              !readIssues.contains(error.issue))
+            error.issue
           else if (readIssues.isEmpty)
-            error is SyncReadException
-                ? error.issue
-                : SyncIssue(
-                    error is ChaoxingAuthenticationException
-                        ? SyncIssueKind.authExpired
-                        : SyncIssueKind.network,
-                    message,
-                  ),
+            SyncIssue(
+              error is ChaoxingAuthenticationException
+                  ? SyncIssueKind.authExpired
+                  : SyncIssueKind.network,
+              message,
+              httpStatus: error is ChaoxingAuthenticationException
+                  ? error.httpStatus
+                  : null,
+            ),
         ],
       );
 }

@@ -83,6 +83,8 @@ void main() {
       expect(palette.cardEmphasisTintEnd, const Color(0x003D63DD));
       expect(palette.cardEmphasisBar, const Color(0xCC3D63DD));
       expect(palette.cardEmphasisBarGlow, const Color(0x2E3D63DD));
+      expect(palette.urgencySoonBar, const Color(0x8A5B7FE6));
+      expect(palette.urgencyUpcomingBar, const Color(0x528FA3C7));
       // Existing tokens must not drift while the optical layer is added.
       expect(palette.paper, Journal.paper);
       expect(palette.sheet, Journal.sheet);
@@ -100,6 +102,8 @@ void main() {
       expect(palette.cardEmphasisTintEnd, const Color(0x0488A8F8));
       expect(palette.cardEmphasisBar, const Color(0xCC88A8F8));
       expect(palette.cardEmphasisBarGlow, const Color(0x3688A8F8));
+      expect(palette.urgencySoonBar, const Color(0x8A7EA0F0));
+      expect(palette.urgencyUpcomingBar, const Color(0x52647898));
       expect(palette.cardBorder, const Color(0x14FFF8EB));
       expect(palette.sageBorder, const Color(0xFF3D4C6E));
     });
@@ -117,6 +121,8 @@ void main() {
         cardEmphasisTintEnd: changed,
         cardEmphasisBar: changed,
         cardEmphasisBarGlow: changed,
+        urgencySoonBar: changed,
+        urgencyUpcomingBar: changed,
       );
       expect(copy.ambientPrimaryGlow, changed);
       expect(copy.ambientWarmGlow, changed);
@@ -127,6 +133,8 @@ void main() {
       expect(copy.cardEmphasisTintEnd, changed);
       expect(copy.cardEmphasisBar, changed);
       expect(copy.cardEmphasisBarGlow, changed);
+      expect(copy.urgencySoonBar, changed);
+      expect(copy.urgencyUpcomingBar, changed);
       expect(copy.paper, light.paper);
       expect(copy.cardBorder, light.cardBorder);
       expect(copy, isNot(equals(light)));
@@ -159,6 +167,10 @@ void main() {
             .copyWith(cardEmphasisBar: const Color(0xFF000008)),
         'cardEmphasisBarGlow': () => JournalPalette.light
             .copyWith(cardEmphasisBarGlow: const Color(0xFF000009)),
+        'urgencySoonBar': () => JournalPalette.light
+            .copyWith(urgencySoonBar: const Color(0xFF00000A)),
+        'urgencyUpcomingBar': () => JournalPalette.light
+            .copyWith(urgencyUpcomingBar: const Color(0xFF00000B)),
       };
       for (final entry in mutations.entries) {
         final mutated = entry.value();
@@ -194,6 +206,10 @@ void main() {
           Color.lerp(light.cardEmphasisBar, dark.cardEmphasisBar, 0.5));
       expect(mid.cardEmphasisBarGlow,
           Color.lerp(light.cardEmphasisBarGlow, dark.cardEmphasisBarGlow, 0.5));
+      expect(mid.urgencySoonBar,
+          Color.lerp(light.urgencySoonBar, dark.urgencySoonBar, 0.5));
+      expect(mid.urgencyUpcomingBar,
+          Color.lerp(light.urgencyUpcomingBar, dark.urgencyUpcomingBar, 0.5));
       expect(light.lerp(dark, 0), equals(light));
       expect(light.lerp(dark, 1), equals(dark));
     });

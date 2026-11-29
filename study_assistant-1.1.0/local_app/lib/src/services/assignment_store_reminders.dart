@@ -529,6 +529,8 @@ extension _AssignmentStoreReminders on AssignmentStore {
         ? _courseworkState
         : const LocalCourseworkState.empty();
     notificationService.courseworkState = effectiveCoursework;
+    notificationService.planAssignmentsById =
+        snap.authenticated ? dailyPlanAssignmentLookup : const {};
     notificationService.allowUrgentNightBreakthrough =
         snap.authenticated && _allowUrgentDeadlineNightBreakthrough;
     notificationService.activeDeadlineChannelId = snap.authenticated
@@ -541,6 +543,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
           if (!controlsApplied) {
             // Fail closed: publishing a plan while showDetails/schedule settings
             // were not applied would activate the previous native settings.
+            unawaited(_logRecorder.recordWarning(
+              tag: 'reminder',
+              code: 'deadline_schedule_failed',
+              message: 'Background reminder controls were not applied',
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.deadline,
               _backgroundWarning ?? '后台提醒设置未能应用，本次未更新提醒计划',
@@ -557,7 +564,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
                   completedAt: completedAt,
                 );
               }
-            } catch (error) {
+            } catch (error, stack) {
+              unawaited(_logRecorder.recordError(
+                tag: 'reminder',
+                code: 'deadline_schedule_failed',
+                message: 'Native deadline reminder scheduling failed',
+                stackTrace: stack,
+              ));
               _warningBuckets.addBucketWarning(
                 ReminderWarningBucket.deadline,
                 '后台作业提醒状态未能更新：$error',
@@ -570,13 +583,24 @@ extension _AssignmentStoreReminders on AssignmentStore {
               scoped,
               offsetsMinutes: _reminderOffsetsMinutes,
             );
-          } catch (_) {
+          } catch (_, stack) {
+            unawaited(_logRecorder.recordError(
+              tag: 'reminder',
+              code: 'deadline_schedule_failed',
+              message: 'Deadline reminder scheduling failed',
+              stackTrace: stack,
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.deadline,
               '提醒安排失败，请检查通知权限后重试',
             );
           }
           if (notificationService.lastWarning != null) {
+            unawaited(_logRecorder.recordWarning(
+              tag: 'reminder',
+              code: 'deadline_schedule_failed',
+              message: 'Deadline reminder scheduling returned warning',
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.deadline,
               notificationService.lastWarning!,
@@ -592,12 +616,23 @@ extension _AssignmentStoreReminders on AssignmentStore {
             _lastSyncAt,
           );
           if (notificationService.lastWarning != null) {
+            unawaited(_logRecorder.recordWarning(
+              tag: 'reminder',
+              code: 'summary_schedule_failed',
+              message: 'Summary reminder scheduling returned warning',
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.summary,
               notificationService.lastWarning!,
             );
           }
-        } catch (error) {
+        } catch (error, stack) {
+          unawaited(_logRecorder.recordError(
+            tag: 'reminder',
+            code: 'summary_schedule_failed',
+            message: 'Summary reminder scheduling failed',
+            stackTrace: stack,
+          ));
           final detail = notificationService.lastWarning ?? error.toString();
           _warningBuckets.addBucketWarning(
             ReminderWarningBucket.summary,
@@ -617,12 +652,23 @@ extension _AssignmentStoreReminders on AssignmentStore {
           manualRescheduleSucceeded = !notificationService.lastScheduleOutcomes
               .any((item) => item.stage == 'scheduleFailed');
           if (notificationService.lastWarning != null) {
+            unawaited(_logRecorder.recordWarning(
+              tag: 'reminder',
+              code: 'manual_schedule_failed',
+              message: 'Personal reminder scheduling returned warning',
+            ));
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.manual,
               '个人日程：${notificationService.lastWarning!}',
             );
           }
-        } catch (error) {
+        } catch (error, stack) {
+          unawaited(_logRecorder.recordError(
+            tag: 'reminder',
+            code: 'manual_schedule_failed',
+            message: 'Personal reminder scheduling failed',
+            stackTrace: stack,
+          ));
           manualRescheduleSucceeded = false;
           final detail = notificationService.lastWarning ?? error.toString();
           _warningBuckets.addBucketWarning(
@@ -943,6 +989,12 @@ extension _AssignmentStoreReminders on AssignmentStore {
                 );
                 if (!_isSessionCurrent(snap)) return false;
                 if (notificationService.lastDeadlineScheduleFailed) {
+                  unawaited(_logRecorder.recordWarning(
+                    tag: 'reminder',
+                    code: 'deadline_schedule_failed',
+                    message:
+                        'Legacy channel upgrade deadline reschedule incomplete',
+                  ));
                   final reason = notificationService.lastWarning ?? '截止提醒重排未完成';
                   _warningBuckets.addBucketWarning(
                     ReminderWarningBucket.deadline,
@@ -954,9 +1006,15 @@ extension _AssignmentStoreReminders on AssignmentStore {
               }
             : null,
       );
-    } catch (error) {
+    } catch (error, stack) {
       if (!_isSessionCurrent(snap)) return;
       if (deadlineRescheduledForV3) {
+        unawaited(_logRecorder.recordError(
+          tag: 'reminder',
+          code: 'deadline_schedule_failed',
+          message: 'Legacy channel upgrade deadline reschedule failed',
+          stackTrace: stack,
+        ));
         _warningBuckets.addBucketWarning(
           ReminderWarningBucket.deadline,
           '截止提醒渠道升级重排未完成：$error',
@@ -973,8 +1031,21 @@ extension _AssignmentStoreReminders on AssignmentStore {
             courseAssignments,
             offsetsMinutes: _reminderOffsetsMinutes,
           );
-        } catch (error) {
+          if (notificationService.lastWarning != null) {
+            unawaited(_logRecorder.recordWarning(
+              tag: 'reminder',
+              code: 'deadline_schedule_failed',
+              message: 'Legacy channel upgrade deadline reschedule warning',
+            ));
+          }
+        } catch (error, stack) {
           if (!_isSessionCurrent(snap)) return;
+          unawaited(_logRecorder.recordError(
+            tag: 'reminder',
+            code: 'deadline_schedule_failed',
+            message: 'Legacy channel upgrade deadline reschedule failed',
+            stackTrace: stack,
+          ));
           _warningBuckets.addBucketWarning(
             ReminderWarningBucket.deadline,
             '截止提醒渠道升级重排未完成：$error',
@@ -995,12 +1066,24 @@ extension _AssignmentStoreReminders on AssignmentStore {
       }
       await notificationService.removeLegacyAssignmentSchedules();
       if (!await notificationService.isLegacyAssignmentMigrationComplete()) {
+        unawaited(_logRecorder.recordWarning(
+          tag: 'reminder',
+          code: 'deadline_schedule_failed',
+          message:
+              'Legacy assignment migration verification remained incomplete',
+        ));
         _warningBuckets.addServiceWarning('旧作业提醒迁移未完成，已暂缓原生提醒计划');
         return false;
       }
       await _mirrorLegacyCleanupMarker();
       return true;
-    } catch (error) {
+    } catch (error, stack) {
+      unawaited(_logRecorder.recordError(
+        tag: 'reminder',
+        code: 'deadline_schedule_failed',
+        message: 'Legacy assignment migration verification failed',
+        stackTrace: stack,
+      ));
       _warningBuckets.addServiceWarning('旧作业提醒迁移尚未完成：$error');
       return false;
     }
@@ -1075,6 +1158,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
     );
     _backgroundWarning = result.warning;
     if (result.warning != null) {
+      unawaited(_logRecorder.recordWarning(
+        tag: 'reminder',
+        code: 'deadline_schedule_failed',
+        message: 'Native reminder plan returned warning',
+      ));
       _warningBuckets.addServiceWarning(result.warning!);
     }
   }
@@ -1098,7 +1186,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
     if (backoff != null && backoff.isAfter(target)) {
       target = backoff;
     }
-    return target;
+    return DaytimeCheckPolicy.isInWindow(target)
+        ? target
+        : DaytimeCheckPolicy.nextWindowStart(target);
   }
 
   DateTime? _nextNotificationWindowTarget(DateTime now) {

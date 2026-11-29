@@ -330,21 +330,23 @@ void main() {
     expect(
       plan.deadlineEvents
           .where((event) => event.assignmentId == 'cx:work:1:2:early-valid')
-          .single
-          .notifyAt,
-      DateTime(2026, 11, 11, 7, 30),
+          .map((event) => event.notifyAt)
+          .toList(),
+      [DateTime(2026, 11, 10, 22, 30), DateTime(2026, 11, 11, 7, 30)],
     );
     expect(
       plan.deadlineEvents
-          .where((event) => event.assignmentId == 'cx:work:1:2:early-invalid'),
-      isEmpty,
+          .where((event) => event.assignmentId == 'cx:work:1:2:early-invalid')
+          .map((event) => event.notifyAt)
+          .toList(),
+      [DateTime(2026, 11, 10, 22, 30)],
     );
     expect(
       plan.deadlineEvents
           .where((event) => event.assignmentId == 'cx:work:1:2:at-eight')
-          .single
-          .notifyAt,
-      DateTime(2026, 11, 11, 7, 30),
+          .map((event) => event.notifyAt)
+          .toList(),
+      [DateTime(2026, 11, 10, 22, 30), DateTime(2026, 11, 11, 7, 30)],
     );
   });
 
@@ -361,7 +363,7 @@ void main() {
       offsets: [240, 180],
     );
 
-    expect(plan.deadlineEvents, hasLength(1));
+    expect(plan.deadlineEvents, hasLength(2));
     final shifted = plan.deadlineEvents.singleWhere(
         (event) => event.notifyAt == DateTime(2026, 11, 12, 7, 30));
     expect(shifted.offsetMinutes, [240, 180]);
@@ -390,8 +392,10 @@ void main() {
       complete: true,
       offsets: [30],
     );
-    expect(first.deadlineEvents.single.eventId,
-        isNot(second.deadlineEvents.single.eventId));
+    expect(
+      first.deadlineEvents.map((e) => e.eventId).toList(),
+      isNot(second.deadlineEvents.map((e) => e.eventId).toList()),
+    );
   });
 
   test('conflicting overdue status never schedules a deadline reminder', () {
@@ -426,8 +430,10 @@ void main() {
           complete: true,
           offsets: [30],
         );
-    expect(run().deadlineEvents.single.eventId,
-        run().deadlineEvents.single.eventId);
+    expect(
+      run().deadlineEvents.map((e) => e.eventId).toList(),
+      run().deadlineEvents.map((e) => e.eventId).toList(),
+    );
   });
 
   test(
@@ -849,6 +855,103 @@ void main() {
         tz.TZDateTime(shanghai, 2026, 11, 20, 18, 0).toUtc(),
         tz.TZDateTime(shanghai, 2026, 11, 21, 15, 0).toUtc(),
       ]);
+    });
+
+    test(
+        'morning-critical [07:30, 10:00) schedules pre-night 22:30 with 明早 HH:mm 截止 summary',
+        () {
+      final shanghai = tz.getLocation('Asia/Shanghai');
+      final now = tz.TZDateTime(shanghai, 2026, 11, 20, 18, 0);
+      final morningWork = _assignment(
+        id: 'cx:work:1:2:morning',
+        deadline: tz.TZDateTime(shanghai, 2026, 11, 21, 8, 30),
+      );
+      final tenAmWork = _assignment(
+        id: 'cx:work:1:2:tenam',
+        deadline: tz.TZDateTime(shanghai, 2026, 11, 21, 10, 0),
+      );
+      final morningExam = Assignment(
+        id: 'cx:exam:1:2:ex-morning',
+        courseName: '大学物理',
+        title: '早间考试',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+        source: AssignmentSource.exam,
+        submitUrl: 'https://mooc1.chaoxing.com/exam/test',
+        exam: ExamInfo(
+          examId: 'ex-morning',
+          courseId: '1',
+          clazzId: '2',
+          startAt: tz.TZDateTime(shanghai, 2026, 11, 21, 8, 30),
+          endAt: tz.TZDateTime(shanghai, 2026, 11, 21, 10, 30),
+          startTrusted: true,
+          endTrusted: true,
+          lifecycle: 'scheduled',
+        ),
+      );
+
+      final plan = AssignmentReminderPlanner.planAfterSync(
+        accountHash: 'account-hash',
+        sessionEpoch: 1,
+        assignments: [morningWork, tenAmWork, morningExam],
+        hiddenAssignmentIds: const {},
+        unfollowedCourseKeys: const {},
+        knownAssignmentIds: {morningWork.id, tenAmWork.id, morningExam.id},
+        sentNewAssignmentIds: const {},
+        baselineCompleted: true,
+        completeSync: true,
+        detectNewAssignments: false,
+        newAssignmentReminderEnabled: false,
+        reminderOffsetsMinutes: const [30],
+        now: now,
+        location: shanghai,
+      );
+
+      final morningEvents = plan.deadlineEvents
+          .where((e) => e.assignmentId == morningWork.id)
+          .toList();
+      expect(morningEvents.map((e) => e.slotKind).toList(), [
+        'preNight',
+        'offset',
+      ]);
+      expect(morningEvents.first.toJson()['slotKind'], 'preNight');
+      expect(morningEvents.last.toJson()['slotKind'], 'offset');
+      expect(morningEvents.map((e) => e.notifyAt.toUtc()).toList(), [
+        tz.TZDateTime(shanghai, 2026, 11, 20, 22, 30).toUtc(),
+        tz.TZDateTime(shanghai, 2026, 11, 21, 8, 0).toUtc(),
+      ]);
+      expect(
+        AssignmentReminderPlanner.preNightMorningCriticalText(
+          morningEvents.first,
+          location: shanghai,
+        ),
+        '明早 08:30 截止',
+      );
+      expect(
+        AssignmentReminderPlanner.preNightMorningCriticalText(
+          morningEvents.last,
+          location: shanghai,
+        ),
+        isNull,
+      );
+
+      // 10:00 exact and examStart do not emit 22:30 pre-night slot.
+      expect(
+        plan.deadlineEvents
+            .where((e) => e.assignmentId == tenAmWork.id)
+            .map((e) => e.notifyAt.toUtc())
+            .toList(),
+        [tz.TZDateTime(shanghai, 2026, 11, 21, 9, 30).toUtc()],
+      );
+      expect(
+        plan.deadlineEvents
+            .where((e) => e.assignmentId == morningExam.id)
+            .map((e) => e.notifyAt.toUtc())
+            .toList(),
+        [tz.TZDateTime(shanghai, 2026, 11, 21, 8, 0).toUtc()],
+      );
     });
   });
 }

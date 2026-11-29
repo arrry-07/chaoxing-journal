@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1146 1498" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-quality-profile="showcase" data-erd-ui="cards" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" xmlns="http://www.w3.org/2000/svg" width="1146" height="1498" data-theme="light" data-archify-bake="static">
-        <title id="archify-diagram-title">原生提醒状态库物理表结构 (SQLite v10)</title>
+        <title id="archify-diagram-title">原生提醒状态库物理表结构 (SQLite v11)</title>
         <desc id="archify-diagram-description">由 Archify 生成的实体关系图。</desc>
         <style><![CDATA[
 /*
@@ -466,7 +466,7 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
           <text data-domain-label="" x="444" y="417.6" class="t-muted er-band-label" font-size="9" font-weight="700">账号代次中枢</text>
         </g>
         <g data-domain-band="课业快照与闹钟" class="er-hue-backend">
-          <rect x="851" y="22" width="283" height="794" rx="12" class="c-lane er-band" stroke-width="1"/>
+          <rect x="851" y="22" width="283" height="814" rx="12" class="c-lane er-band" stroke-width="1"/>
           <rect x="859" y="15" width="101" height="15" rx="7.5" class="c-mask"/>
           <rect x="859" y="15" width="101" height="15" rx="7.5" class="er-band-pill"/>
           <text data-domain-label="" x="866" y="25.6" class="t-muted er-band-label" font-size="9" font-weight="700">课业快照与闹钟</text>
@@ -489,7 +489,7 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
         <path data-edge-from="notification_signals" data-edge-to="accounts" data-edge-label="增量信号" data-edge-key="0" data-edge-id="signals_account" data-er-ends="many one" data-composition-points="301,118;425,118;425,728;441,728" d="M 301 118 L 425 118 M 425 728 L 441 728" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="notification_attempts" data-edge-to="accounts" data-edge-label="认领租约" data-edge-key="1" data-edge-id="attempts_account" data-er-ends="one optional" data-composition-points="330,550;425,550;425,752;441,752" d="M 330 550 L 425 550 M 425 752 L 441 752" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.5" marker-start="url(#er-one-optional-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="snapshots" data-edge-to="accounts" data-edge-label="所属账号" data-edge-key="2" data-edge-id="snapshots_account" data-er-ends="many one" data-composition-points="863,218;768,218;768,716;752,716" d="M 863 218 L 768 218 M 768 716 L 752 716" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
-        <path data-edge-from="events" data-edge-to="accounts" data-edge-label="所属账号" data-edge-key="3" data-edge-id="events_account" data-er-ends="many one" data-composition-points="872.5,620;768,620;768,740;752,740" d="M 872.5 620 L 768 620 M 768 740 L 752 740" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
+        <path data-edge-from="events" data-edge-to="accounts" data-edge-label="所属账号" data-edge-key="3" data-edge-id="events_account" data-er-ends="many one" data-composition-points="872.5,630;768,630;768,740;752,740" d="M 872.5 630 L 768 630 M 768 740 L 752 740" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="events" data-edge-to="snapshots" data-edge-label="对应课业" data-edge-key="4" data-edge-id="events_snapshot" data-er-ends="many one optional" data-composition-points="992.5,432;992.5,396" d="M 992.5 432 L 992.5 396" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-start="url(#er-many-optional-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="reminder_history" data-edge-to="accounts" data-edge-label="观测流水" data-edge-key="5" data-edge-id="history_account" data-er-ends="many one" data-composition-points="596.5,1084;596.5,1048" d="M 596.5 1084 L 596.5 1048" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="reminder_schedule_evidence" data-edge-to="accounts" data-edge-label="调度证据" data-edge-key="6" data-edge-id="evidence_account" data-er-ends="many one" data-composition-points="870,1232;768,1232;768,764;752,764" d="M 870 1232 L 768 1232 M 768 764 L 752 764" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
@@ -980,8 +980,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
 
         <g id="node-events" data-node-id="events" data-node-label="events" tabindex="0" role="button" aria-label="聚焦events，已规划闹钟提醒事件, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="已规划闹钟提醒事件" data-node-tag="课业快照与闹钟" data-node-context="实体" class="er-hue-backend">
           <title>events · 已规划闹钟提醒事件 · 实体 · 课业快照与闹钟</title>
-          <rect x="872.5" y="432" width="240" height="376" rx="8" class="c-mask"/>
-          <rect x="872.5" y="432" width="240" height="376" rx="8" class="c-database er-table" data-animate="node" style="--step:3" stroke-width="1.2"/>
+          <rect x="872.5" y="432" width="240" height="396" rx="8" class="c-mask"/>
+          <rect x="872.5" y="432" width="240" height="396" rx="8" class="c-database er-table" data-animate="node" style="--step:3" stroke-width="1.2"/>
           <path class="er-table-header" d="M 880.5 432 H 1104.5 A 8 8 0 0 1 1112.5 440 V 462 H 872.5 V 440 A 8 8 0 0 1 880.5 432 Z"/>
           <path class="er-table-cap" d="M 884.5 433.4 H 1100.5" stroke-width="2.6" stroke-linecap="round" fill="none"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(880.5 439) scale(0.875)">
@@ -1078,36 +1078,43 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
             <line x1="872.5" y1="702" x2="1112.5" y2="702" class="c-grid er-row-rule" stroke-width="0.5"/>
 
 
-            <text data-detail="context" x="914.5" y="717" class="t-primary" font-size="11">batch_id</text>
+            <text data-detail="context" x="914.5" y="717" class="t-primary" font-size="11">slot_kind</text>
             <text data-detail="context" x="1100.5" y="717" class="er-type" font-size="10.5" text-anchor="end">TEXT</text>
           </g>
           <g data-detail="context" data-er-row="13">
             <line x1="872.5" y1="722" x2="1112.5" y2="722" class="c-grid er-row-rule" stroke-width="0.5"/>
             <rect x="876.5" y="723" width="232" height="18" rx="4" class="er-zebra"/>
 
-            <text data-detail="context" x="914.5" y="737" class="t-primary" font-size="11">status</text>
+            <text data-detail="context" x="914.5" y="737" class="t-primary" font-size="11">batch_id</text>
             <text data-detail="context" x="1100.5" y="737" class="er-type" font-size="10.5" text-anchor="end">TEXT</text>
           </g>
           <g data-detail="context" data-er-row="14">
             <line x1="872.5" y1="742" x2="1112.5" y2="742" class="c-grid er-row-rule" stroke-width="0.5"/>
 
 
-            <text data-detail="context" x="914.5" y="757" class="t-primary" font-size="11">notification_id</text>
-            <text data-detail="context" x="1100.5" y="757" class="er-type" font-size="10.5" text-anchor="end">INTEGER</text>
+            <text data-detail="context" x="914.5" y="757" class="t-primary" font-size="11">status</text>
+            <text data-detail="context" x="1100.5" y="757" class="er-type" font-size="10.5" text-anchor="end">TEXT</text>
           </g>
           <g data-detail="context" data-er-row="15">
             <line x1="872.5" y1="762" x2="1112.5" y2="762" class="c-grid er-row-rule" stroke-width="0.5"/>
             <rect x="876.5" y="763" width="232" height="18" rx="4" class="er-zebra"/>
 
-            <text data-detail="context" x="914.5" y="777" class="t-primary" font-size="11">created_at</text>
+            <text data-detail="context" x="914.5" y="777" class="t-primary" font-size="11">notification_id</text>
             <text data-detail="context" x="1100.5" y="777" class="er-type" font-size="10.5" text-anchor="end">INTEGER</text>
           </g>
           <g data-detail="context" data-er-row="16">
             <line x1="872.5" y1="782" x2="1112.5" y2="782" class="c-grid er-row-rule" stroke-width="0.5"/>
 
 
-            <text data-detail="context" x="914.5" y="797" class="t-primary" font-size="11">updated_at</text>
+            <text data-detail="context" x="914.5" y="797" class="t-primary" font-size="11">created_at</text>
             <text data-detail="context" x="1100.5" y="797" class="er-type" font-size="10.5" text-anchor="end">INTEGER</text>
+          </g>
+          <g data-detail="context" data-er-row="17">
+            <line x1="872.5" y1="802" x2="1112.5" y2="802" class="c-grid er-row-rule" stroke-width="0.5"/>
+            <rect x="876.5" y="803" width="232" height="18" rx="4" class="er-zebra"/>
+
+            <text data-detail="context" x="914.5" y="817" class="t-primary" font-size="11">updated_at</text>
+            <text data-detail="context" x="1100.5" y="817" class="er-type" font-size="10.5" text-anchor="end">INTEGER</text>
           </g>
         </g>
 
@@ -1356,8 +1363,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
           <text x="815.5" y="200" class="t-muted" font-size="9" text-anchor="middle">所属账号</text>
         </g>
         <g data-detail="context" data-edge-from="events" data-edge-to="accounts" data-edge-label="所属账号" data-edge-key="3" data-edge-id="events_account" data-er-ends="many one">
-          <rect x="792.93" y="600" width="54.64" height="14" rx="3" class="c-mask"/>
-          <text x="820.25" y="610" class="t-muted" font-size="9" text-anchor="middle">所属账号</text>
+          <rect x="792.93" y="610" width="54.64" height="14" rx="3" class="c-mask"/>
+          <text x="820.25" y="620" class="t-muted" font-size="9" text-anchor="middle">所属账号</text>
         </g>
         <g data-detail="context" data-edge-from="events" data-edge-to="snapshots" data-edge-label="对应课业" data-edge-key="4" data-edge-id="events_snapshot" data-er-ends="many one optional">
           <rect x="923.8599999999999" y="407" width="54.64" height="14" rx="3" class="c-mask"/>

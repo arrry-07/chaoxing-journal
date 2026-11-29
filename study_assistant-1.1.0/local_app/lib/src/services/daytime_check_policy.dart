@@ -6,8 +6,12 @@ class DaytimeCheckPolicy {
   const DaytimeCheckPolicy._();
 
   static const startHour = 8;
-  static const allowedIntervalsMinutes = [120, 240, 360];
+  static const mediumIntervalMinutes = 60;
   static const defaultIntervalMinutes = 240;
+  static const allowedIntervalsMinutes = [
+    mediumIntervalMinutes,
+    defaultIntervalMinutes,
+  ];
 
   static bool isInWindow(DateTime localNow) =>
       localNow.toLocal().hour >= startHour;
@@ -89,10 +93,10 @@ class DaytimeCheckPolicy {
     return !target.isAfter(localNow);
   }
 
-  static int normalizeIntervalMinutes(int minutes) {
-    if (allowedIntervalsMinutes.contains(minutes)) return minutes;
-    return defaultIntervalMinutes;
-  }
+  static int normalizeIntervalMinutes(int minutes) => switch (minutes) {
+        mediumIntervalMinutes || 120 => mediumIntervalMinutes,
+        _ => defaultIntervalMinutes,
+      };
 
   static String _localDate(DateTime value) =>
       '${value.year}-${value.month}-${value.day}';

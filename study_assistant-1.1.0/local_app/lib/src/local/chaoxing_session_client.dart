@@ -113,6 +113,8 @@ extension _SessionClient on ChaoxingLocalClient {
     courses = [];
     hasCourseResponse = false;
     nextSyncCourseSelector = null;
+    _nextWatermarks = null;
+    _preferIncrementalDetailsInNextSync = false;
     lastSyncScope = AssignmentSyncScope.all;
     plannedCourses = 0;
     skippedCourses = 0;
@@ -147,21 +149,34 @@ extension _SessionClient on ChaoxingLocalClient {
       return const ChaoxingLoginResult(success: false, message: '请输入账号和密码');
     }
 
-    final response = await _dio.post<dynamic>(
-      'https://passport2-api.chaoxing.com/v11/loginregister',
-      data: FormData.fromMap({
-        'uname': account.trim(),
-        'code': password,
-        'loginType': '1',
-        'roleSelect': 'true',
-      }),
-      cancelToken: cancelToken,
-    );
+    Response<dynamic> response;
+    try {
+      response = await _dio.post<dynamic>(
+        'https://passport2-api.chaoxing.com/v11/loginregister',
+        data: FormData.fromMap({
+          'uname': account.trim(),
+          'code': password,
+          'loginType': '1',
+          'roleSelect': 'true',
+        }),
+        options: Options(
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 500,
+        ),
+        cancelToken: cancelToken,
+      );
+    } on DioException catch (error) {
+      if (error.response == null) rethrow;
+      response = error.response!;
+    }
     if (generation != _sessionGeneration) {
       return const ChaoxingLoginResult(success: false, message: '会话已切换，请重试');
     }
     _rememberCookies(response);
     final payload = ChaoxingRequestPolicy.decodeJsonPayload(response.data);
+    final status = response.statusCode ?? 0;
+    final location = response.headers.value('location') ?? '';
+    final retryAfterRaw = response.headers.value('retry-after');
     if (const bool.fromEnvironment('AUTH_DIAGNOSTICS')) {
       // Local diagnostic builds record shape only, never response values,
       // credentials, cookies, redirect URLs or personal identifiers.
@@ -187,9 +202,34 @@ extension _SessionClient on ChaoxingLocalClient {
     final success = payload is Map &&
         (payload['status'] == true || payload['result'] == true);
     if (!success) {
+      final decision = ChaoxingRequestPolicy.evaluateDecodedResponse(
+        status: status,
+        uri: response.realUri,
+        kind: '登录',
+        body: response.data is String ? response.data as String : '',
+        payload: payload,
+        location: location,
+        retryAfterRaw: retryAfterRaw,
+        now: _clock(),
+        allowRedirect: true,
+      );
+      final issue = decision.issue;
+      if (issue?.kind == SyncIssueKind.verificationRequired) {
+        _verificationTarget ??=
+            ChaoxingRequestPolicy.trustedVerificationUri(location) ??
+                response.realUri;
+      }
+      final trackedIssue = issue != null &&
+              (issue.kind == SyncIssueKind.rateLimited ||
+                  issue.kind == SyncIssueKind.verificationRequired)
+          ? issue
+          : null;
       return ChaoxingLoginResult(
         success: false,
-        message: _extractMessage(payload) ?? '学习通未确认登录，请稍后重试',
+        message: _extractMessage(payload) ??
+            trackedIssue?.message ??
+            '学习通未确认登录，请稍后重试',
+        issue: trackedIssue,
       );
     }
     final sessionProfile = await _completeLoginSession(response.data);

@@ -3,6 +3,10 @@
 
 part of 'assignment_store.dart';
 
+// The entry point binds this per isolate. Store tests can run without logger IO.
+void Function(String tag, String code, String message, StackTrace? stackTrace)?
+    assignmentStoreLogWarning;
+
 extension _AssignmentStoreSession on AssignmentStore {
   Future<void> _restoreSession() async {
     _warningBuckets.clearAll();
@@ -22,7 +26,9 @@ extension _AssignmentStoreSession on AssignmentStore {
         _error = notificationClickMessage;
         await prefs.remove(AssignmentStore._notificationClickMissingKey);
       }
-    } catch (error) {
+    } catch (error, stack) {
+      assignmentStoreLogWarning?.call('session', 'restore_identity',
+          'Local login state could not be read', stack);
       debugPrint('[AssignmentStore] restoreIdentity: ${error.runtimeType}');
       _recoveryWarnings.add('本机数据恢复未完成：登录信息暂时无法读取，请重新登录');
     }
@@ -38,7 +44,9 @@ extension _AssignmentStoreSession on AssignmentStore {
         await repository.activateAccount(_account!, previousAccount: _account);
       }
       await _restoreAccountData();
-    } catch (error) {
+    } catch (error, stack) {
+      assignmentStoreLogWarning?.call(
+          'session', 'restore_account', 'Local account recovery failed', stack);
       debugPrint('[AssignmentStore] restoreAccount: ${error.runtimeType}');
       _authenticated = false;
       _assignments.clear();
@@ -445,19 +453,31 @@ extension _AssignmentStoreSession on AssignmentStore {
     _pendingReturnConfirmation = null;
     returnCheckMessage = null;
     var loginSucceeded = false;
+    var preferIncrementalDetails = false;
     chaoxingClient.deferProfile = true;
     try {
       await _run(() async {
         if (generation != _generation || _disposed) return;
-        final result = await chaoxingClient.login(
-          account: account,
-          password: password,
-        );
+        final ChaoxingLoginResult result;
+        try {
+          result = await chaoxingClient.login(
+            account: account,
+            password: password,
+          );
+        } catch (_, stack) {
+          if (generation == _generation && !_disposed) {
+            assignmentStoreLogWarning?.call(
+                'session', 'login_request', 'Login request failed', stack);
+          }
+          rethrow;
+        }
         if (generation != _generation || _disposed) {
           chaoxingClient.clearSession();
           return;
         }
         if (!result.success) {
+          assignmentStoreLogWarning?.call(
+              'session', 'login_rejected', 'Login was rejected', null);
           chaoxingClient.clearSession();
           throw StateError(result.message ?? '登录失败');
         }
@@ -545,7 +565,11 @@ extension _AssignmentStoreSession on AssignmentStore {
             displayName: result.displayName,
             avatarUrl: result.avatarUrl,
           );
-        } catch (error) {
+        } catch (error, stack) {
+          if (error is! _LoginInterruptedException) {
+            assignmentStoreLogWarning?.call('session', 'login_commit',
+                'Local account activation failed', stack);
+          }
           // The server has already authenticated the new account. A local
           // rollback must also invalidate those cookies before any old-account sync.
           chaoxingClient.clearSession();
@@ -685,6 +709,8 @@ extension _AssignmentStoreSession on AssignmentStore {
         _agreementAccepted = true;
         _authenticated = true;
         loginSucceeded = true;
+        preferIncrementalDetails = !transition.changesLocalAccount &&
+            (_assignments.isNotEmpty || _hiddenAssignments.isNotEmpty);
         await _reconcileBackgroundControls();
         await _maybeMigrateLegacyManualSchedules();
       });
@@ -698,6 +724,8 @@ extension _AssignmentStoreSession on AssignmentStore {
       unawaited(this.syncAssignmentsForTrigger(
         BackgroundSyncTrigger.manual,
         skipTaskEngineProbe: true,
+        scope: AssignmentSyncScope.current,
+        preferIncrementalDetails: preferIncrementalDetails,
       ));
       unawaited(_hydrateProfile(generation));
     }

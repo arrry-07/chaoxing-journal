@@ -3,6 +3,29 @@ import 'package:study_assistant_mobile/src/local/chaoxing_api_parser.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_classroom_parser.dart';
 
 void main() {
+  test('conflicting merged-class aliases cannot fall back to content id', () {
+    final result = ChaoxingApiParser.parseCourseRefsDetailed({
+      'channelList': [
+        {
+          'content': {
+            'course': {'id': '1', 'name': '甲'},
+            'id': '9',
+            'jclassId': '2',
+            'JCLASSID': '3'
+          }
+        },
+        {
+          'content': {
+            'course': {'id': '4', 'name': '乙'},
+            'id': '10'
+          }
+        },
+      ],
+    });
+    expect(result.refs.map((ref) => ref.clazzId), ['10']);
+    expect(result.rejectReasons, {'idAliasConflict': 1});
+  });
+
   for (final classKey in ['classId', 'classid', 'jclassId', 'JcLaSsId']) {
     test('course refs accept $classKey on a course with a child list', () {
       final result = ChaoxingApiParser.parseCourseRefsDetailed({
@@ -24,6 +47,37 @@ void main() {
     });
   }
 
+  test('course class takes precedence over joined class', () {
+    final refs = ChaoxingApiParser.parseCourseRefs({
+      'courses': [
+        {
+          'courseId': '7',
+          'clazzId': '11',
+          'jclassId': '99',
+          'courseName': '样例'
+        },
+      ],
+    });
+    expect(refs.single.clazzId, '11');
+  });
+
+  test('nested course permits a distinct content id as the class id', () {
+    final result = ChaoxingApiParser.parseCourseRefsDetailed({
+      'channelList': [
+        for (final id in ['11', '7', ''])
+          {
+            'content': {
+              'id': id,
+              'course': {'id': '7', 'name': '样例'}
+            }
+          },
+      ],
+    });
+    expect(result.refs.single.clazzId, '11');
+    expect(result.rejected, 2);
+    expect(result.rejectReasons, {'missingClazzId': 2});
+  });
+
   test('course refs reject disagreeing class aliases', () {
     final result = ChaoxingApiParser.parseCourseRefsDetailed({
       'courses': [
@@ -37,6 +91,7 @@ void main() {
     });
     expect(result.refs, isEmpty);
     expect(result.rejected, 1);
+    expect(result.rejectReasons, {'idAliasConflict': 1});
   });
 
   test('recurses into course folders and counts malformed leaves only', () {
@@ -817,6 +872,28 @@ void main() {
 
       final c4 = result.refs.singleWhere((c) => c.courseId == '604');
       expect(c4.courseStartAt, isNull);
+    });
+
+    test(
+        'primary clazzId keeps course even when joined jclassId alias conflicts',
+        () {
+      final result = ChaoxingApiParser.parseCourseRefsDetailed({
+        'channelList': [
+          {
+            'content': {
+              'courseId': '101',
+              'clazzId': '202',
+              'jclassId': '303',
+              'jclassid': '404',
+              'courseName': '主班号明确课',
+            },
+          },
+        ],
+      });
+
+      expect(result.rejected, 0);
+      expect(result.refs.single.courseId, '101');
+      expect(result.refs.single.clazzId, '202');
     });
   });
 }

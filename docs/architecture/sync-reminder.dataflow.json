@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "13d2a94f92a0633ac346c35867c93e3611cb2421"
+      "revision": "48ebea426871889d6f10d6e128f5a2e30365ee01"
     }
   },
   "stages": [
@@ -70,15 +70,15 @@
       "type": "backend",
       "emphasis": true,
       "label": "逐条校验与身份归并",
-      "sublabel": "同步编排 · Parser / Grouping",
+      "sublabel": "课程解析 · 增量复用 · 归并",
       "tag": "防空覆盖",
       "stage": 1,
       "row": 0,
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_coursework_client.dart",
-          "line": 214,
-          "label": "正式作业与 35/42/77 活动采集"
+          "line": 1205,
+          "label": "按课程读取作业和增量缓存"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_assignment_parser.dart",
@@ -170,9 +170,9 @@
           "label": "Flutter 通知排期与投递"
         },
         {
-          "path": "study_assistant-1.1.0/local_app/lib/src/services/notification_schedule_policy.dart",
-          "line": 7,
-          "label": "纯排期、渠道及隐私规则"
+          "path": "study_assistant-1.1.0/local_app/lib/src/services/deadline_urgency_policy.dart",
+          "line": 99,
+          "label": "早间临界预警与紧急度"
         }
       ]
     },
@@ -202,16 +202,15 @@
       "id": "sqlite_reminder_db",
       "type": "database",
       "label": "原生提醒状态库",
-      "sublabel": "ReminderDatabase (SQLite)",
+      "sublabel": "SQLite v11 · slot_kind",
       "tag": "mutationVersion",
       "stage": 3,
       "row": 2,
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 19,
-          "end_line": 129,
-          "label": "提醒快照与资格核验"
+          "line": 377,
+          "label": "v10 到 v11 档位迁移"
         }
       ]
     },
@@ -352,7 +351,7 @@
     {
       "dot": "amber",
       "title": "原生投递前二次校验",
-      "items": ["闹钟唤醒后在原生侧复核完成、隐藏、关注、归档与夜间静音窗", "夜间 [23:30, 07:30) 默认静音顺延，支持按账号开启 <=1h 紧急穿透", "个人日程与每日摘要走独立补偿式通知事务，不与作业闹钟混清"]
+      "items": ["闹钟唤醒后在原生侧复核完成、隐藏、关注、归档与夜间静音窗", "夜间 [23:30, 07:30) 默认静音顺延，支持按账号开启 <=1h 紧急穿透", "早间临界截止在前晚 22:30 去重预警，时区改变后使用持久化档位重排"]
     }
   ]
 }

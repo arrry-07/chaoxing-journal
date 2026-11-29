@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -8,16 +9,23 @@ import '../app/app_version.dart';
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
 import '../models/feedback_report.dart';
+import '../services/app_log_recorder.dart';
 import '../services/app_update_service.dart';
+import '../services/assignment_store.dart';
 import '../services/external_link_service.dart';
 import '../services/feedback_submission_service.dart';
+import '../services/privacy_redactor.dart';
 import 'agreement_screen.dart';
 import 'widgets/journal_buttons.dart';
+import 'widgets/journal_expansion_tile.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_modal_sheet.dart';
 
 class HelpFeedbackScreen extends StatelessWidget {
-  const HelpFeedbackScreen({super.key});
+  const HelpFeedbackScreen({super.key, this.store});
+
+  final AssignmentStore? store;
+
   static String get feedbackTemplate =>
       '学习通课业手记 ${AppVersion.display}\n问题：\n复现步骤：\n预期结果：\n实际结果：';
   static const questions = {
@@ -80,7 +88,7 @@ class HelpFeedbackScreen extends StatelessWidget {
             label: '意见反馈',
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => const FeedbackScreen(),
+                builder: (_) => FeedbackScreen(store: store),
               ),
             ),
           ),
@@ -160,12 +168,16 @@ class FeedbackScreen extends StatefulWidget {
     this.submissionService,
     this.clock,
     this.systemInfo,
+    this.store,
+    this.diagnosticsLoader,
   });
 
   final ExternalLinkService? links;
   final FeedbackSubmissionService? submissionService;
   final DateTime Function()? clock;
   final ({String platform, String osVersion})? systemInfo;
+  final AssignmentStore? store;
+  final Future<AppLogBundle> Function()? diagnosticsLoader;
 
   @override
   State<FeedbackScreen> createState() => _FeedbackScreenState();
@@ -194,6 +206,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   final _serverBlockedText = <(String, String, String, String)>{};
   String? _validationMessage;
 
+  bool _includeDiagnostics = true;
+  bool _loadingDiagnostics = false;
+  AppLogBundle _diagnostics = const AppLogBundle();
+
   bool _suppressTextListener = false;
   CancelToken? _inFlightToken;
   _FeedbackStatus? _status;
@@ -213,6 +229,38 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     problem.addListener(_onInputChanged);
     steps.addListener(_onInputChanged);
     contact.addListener(_onInputChanged);
+    if (widget.store != null || widget.diagnosticsLoader != null) {
+      _loadingDiagnostics = true;
+      unawaited(_loadDiagnostics());
+    }
+  }
+
+  Future<void> _loadDiagnostics() async {
+    var bundle = const AppLogBundle();
+    try {
+      final load = widget.diagnosticsLoader;
+      final store = widget.store;
+      bundle = load == null
+          ? await AppLogRecorder.foreground.exportRecentBundle(
+              syncDiagnosticsJson: store?.syncReport.attemptedAt == null
+                  ? null
+                  : store!.exportSanitizedSyncDiagnostics(),
+              now: widget.clock?.call(),
+            )
+          : await load();
+      if (bundle.text.length > AppLogRecorder.maxBundleChars ||
+          PrivacyRedactor.hasSensitiveText(bundle.text, forDiagnostics: true)) {
+        bundle = const AppLogBundle();
+      }
+    } catch (_) {
+      // Feedback remains available when local diagnostics cannot be loaded.
+    }
+    if (!mounted) return;
+    setState(() {
+      _loadingDiagnostics = false;
+      _diagnostics = bundle;
+    });
+    if (_includeDiagnostics) _syncDraftFromInputs();
   }
 
   @override
@@ -268,6 +316,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         problem: problemOverride ?? problem.text,
         steps: steps.text,
         contact: contact.text,
+        diagnostics: _includeDiagnostics ? _diagnostics.text : '',
         platform: _resolvedPlatform(),
         osVersion: _resolvedOsVersion(),
       );
@@ -346,6 +395,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   }
 
   FeedbackDraft? _requireSafeDraftForAction() {
+    if (_includeDiagnostics && _loadingDiagnostics) {
+      showJournalMessage(context, '正在读取本机诊断，请稍候或关闭诊断附件');
+      return null;
+    }
     try {
       final content = _buildContent();
       if (_serverBlockedText.contains(_feedbackText(content))) {
@@ -826,6 +879,44 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                     ],
                   ],
                 ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            JournalGroupedCard(
+              children: [
+                SwitchListTile(
+                  key: const ValueKey('feedback-include-diagnostics'),
+                  title: const Text('附带本机脱敏运行日志与同步诊断'),
+                  subtitle: const Text(
+                    '仅含近 24 小时脱敏告警、报错与同步结构摘要，不含账号、密码、Cookie 与课程作业内容。关闭后不附带。',
+                  ),
+                  value: _includeDiagnostics,
+                  onChanged: _isSubmitting
+                      ? null
+                      : (value) {
+                          _includeDiagnostics = value;
+                          _syncDraftFromInputs();
+                        },
+                ),
+                if (_includeDiagnostics)
+                  JournalExpansionTile(
+                    title: Text(
+                      '查看本次将附带的诊断信息（约 ${_diagnostics.logCount} 条日志 · '
+                      '${(_diagnostics.byteLength / 1024).toStringAsFixed(1)} KB）',
+                      style: journal.metadata.copyWith(color: journal.ink),
+                    ),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    children: [
+                      SelectableText(
+                        _loadingDiagnostics
+                            ? '正在读取本机诊断…'
+                            : _diagnostics.text.isEmpty
+                                ? '本次没有可附带的诊断信息'
+                                : _diagnostics.text,
+                        style: journal.metadata.copyWith(color: journal.ink),
+                      ),
+                    ],
+                  ),
               ],
             ),
             const SizedBox(height: 8),

@@ -513,7 +513,9 @@ class ChaoxingAssignmentParser {
     for (final row in _liRowRegex.allMatches(html)) {
       final opening = row[1]!;
       if (!(_attr(opening, 'onclick') ?? '').contains('goTask')) continue;
-      final title = _overHidden2TitleRegex.firstMatch(row[2]!)?[1];
+      final block = row[2]!;
+      final titleTag = _overHidden2TitleRegex.firstMatch(block);
+      final title = titleTag?[1];
       var url = _decodeEntities(_attr(opening, 'data') ?? '');
       if (url.contains('%') && !url.contains('/')) {
         try {
@@ -539,13 +541,20 @@ class ChaoxingAssignmentParser {
       if (!seen.add(id)) continue;
       final text = _decodeEntities(_stripTags(title)).trim();
       if (text.isEmpty) return null;
+      // A visible cutoff in the list is a change hint. Keep verification in
+      // the detail parser, and ignore the title and self-updating countdowns.
+      final listText = _decodeEntities(_stripTags(block
+          .replaceRange(titleTag!.start, titleTag.end, ' ')
+          .replaceAll(_scriptOrStyleRegex, ' ')));
+      final deadlineHint = _absoluteDeadlineRegex.firstMatch(listText)?[1];
       result.add(Assignment(
           id: 'cx:work:$courseId:$clazzId:$id',
           courseName: courseName,
           title: text,
           deadlineAt: null,
+          deadlineRawText: deadlineHint,
           requirementsText: text,
-          status: Assignment.statusFromChaoxing(_statusText(row[2]!), null),
+          status: Assignment.statusFromChaoxing(_statusText(block), null),
           submitUrl: uri.toString(),
           lastSyncedAt: now ?? DateTime.now()));
     }

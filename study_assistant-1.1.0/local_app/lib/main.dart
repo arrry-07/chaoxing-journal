@@ -43,6 +43,7 @@ import 'src/features/stats_screen.dart';
 import 'src/features/sync_status_screen.dart';
 import 'src/features/widgets/update_dialog.dart';
 import 'src/models/display_preferences.dart';
+import 'src/services/app_log_recorder.dart';
 import 'src/services/assignment_store.dart';
 import 'src/services/background_reminder_gateway.dart';
 import 'src/services/interaction_feedback_service.dart';
@@ -54,6 +55,7 @@ import 'src/services/widget_snapshot_service.dart';
 
 Future<void> main() async {
   JournalBinding.ensureInitialized();
+  _installAppLogHandlers(AppLogRecorder.foreground);
   LicenseRegistry.addLicense(() async* {
     for (final entry in const {
       'HY': 'assets/licenses/HY.txt',
@@ -91,6 +93,40 @@ Future<void> main() async {
   });
 }
 
+void _installAppLogHandlers(AppLogRecorder recorder) {
+  assignmentStoreLogWarning = (tag, code, message, stackTrace) {
+    unawaited(recorder.recordWarning(
+      tag: tag,
+      code: code,
+      message: message,
+      stackTrace: stackTrace,
+    ));
+  };
+
+  final previousFlutterHandler = FlutterError.onError;
+  FlutterError.onError = (details) {
+    unawaited(recorder.recordError(
+      tag: 'flutter',
+      code: details.exception.runtimeType.toString(),
+      message: 'Unhandled Flutter framework error',
+      stackTrace: details.stack,
+    ));
+    previousFlutterHandler?.call(details);
+  };
+
+  final dispatcher = PlatformDispatcher.instance;
+  final previousPlatformHandler = dispatcher.onError;
+  dispatcher.onError = (error, stack) {
+    unawaited(recorder.recordError(
+      tag: 'platform',
+      code: error.runtimeType.toString(),
+      message: 'Unhandled platform error',
+      stackTrace: stack,
+    ));
+    return previousPlatformHandler?.call(error, stack) ?? false;
+  };
+}
+
 /// Notification navigation must not observe an empty, unrestored snapshot.
 /// Keep this ordering shared by production startup and its gated regression.
 Future<void> launchRestoredApp(
@@ -102,9 +138,21 @@ Future<void> launchRestoredApp(
 @pragma('vm:entry-point')
 Future<void> backgroundMain() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final recorder = AppLogRecorder(background: true);
+  _installAppLogHandlers(recorder);
   const channel = MethodChannel('study_assistant/background_worker');
   AssignmentStore? activeStore;
   var cancelled = false;
+
+  Future<void> finish(Map<String, Object?> result) async {
+    // The native worker can destroy this engine immediately after completion.
+    // Bound the wait so local diagnostic IO cannot hold up the result.
+    await recorder.flush().timeout(
+          const Duration(milliseconds: 250),
+          onTimeout: () {},
+        );
+    if (!cancelled) await channel.invokeMethod<void>('finished', result);
+  }
 
   Future<void> run(Map<Object?, Object?> arguments) async {
     await initializeDateFormatting('zh_CN');
@@ -138,13 +186,14 @@ Future<void> backgroundMain() async {
       backgroundSignalVersion: (arguments['signalVersion'] as num?)?.toInt(),
       reminderHistoryEnabled: true,
       nativeReminderDeliveryEnabled: true,
+      logRecorder: recorder,
     );
     activeStore = store;
     try {
       await store.restoreSession();
       if (cancelled) return;
       if (expectedAccount != null && expectedAccount != store.accountHash) {
-        await channel.invokeMethod<void>('finished', {
+        await finish({
           'success': false,
           'skipped': true,
           'nextTargetAt': null,
@@ -160,7 +209,7 @@ Future<void> backgroundMain() async {
       };
       final result = await store.runBackgroundAutomaticCheck(trigger);
       if (cancelled) return;
-      await channel.invokeMethod<void>('finished', {
+      await finish({
         'success': result.success,
         'skipped': result.skipped,
         'nextTargetAt': result.nextTargetAt?.millisecondsSinceEpoch,
@@ -168,9 +217,15 @@ Future<void> backgroundMain() async {
         'skipReason': result.skipReason,
         'remoteReadInvoked': result.remoteReadInvoked,
       });
-    } catch (error) {
+    } catch (error, stack) {
+      unawaited(recorder.recordError(
+        tag: 'background',
+        code: 'worker_failed',
+        message: 'Background check worker failed',
+        stackTrace: stack,
+      ));
       if (!cancelled) {
-        await channel.invokeMethod<void>('finished', {
+        await finish({
           'success': false,
           'skipped': false,
           'nextTargetAt': null,
@@ -561,7 +616,9 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
               ),
             ),
             GoRoute(
-                path: '/help', builder: (_, __) => const HelpFeedbackScreen()),
+              path: '/help',
+              builder: (_, __) => HelpFeedbackScreen(store: assignmentStore),
+            ),
             GoRoute(
               path: '/records',
               builder: (_, state) => LocalRecordsScreen(

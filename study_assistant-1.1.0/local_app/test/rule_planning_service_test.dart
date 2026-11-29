@@ -303,4 +303,29 @@ void main() {
     expect(() => r.ensureCurrentEpoch(8), throwsStateError);
     r.ensureCurrentEpoch(7);
   });
+
+  test('completed plan items do not consume remaining planning budget', () {
+    final completed = work('done', status: 'submitted');
+    final pending = work('todo');
+    final r = RulePlanningService.preview(
+      assignments: [pending],
+      selectedIds: {pending.id},
+      estimates: {pending.id: 30},
+      existingPlans: [
+        DailyPlanItem(completed.id, '2026-11-07', 40, done: false),
+      ],
+      day: '2026-11-07',
+      budgetMinutes: 60,
+      now: now,
+      accountEpoch: 7,
+      planAssignmentsById: {
+        completed.id: completed,
+        pending.id: pending,
+      },
+      isEffectivelyCompleted: (a) => a.isCompleted,
+    );
+    expect(r.existingMinutes, 0);
+    expect(r.remainingMinutes, 30);
+    expect(r.suggested.map((item) => item.assignment.id), [pending.id]);
+  });
 }

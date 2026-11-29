@@ -7,7 +7,9 @@ import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
+import '../app/transient_feedback.dart';
 import '../models/assignment.dart';
+import '../models/personal_workspace.dart';
 import '../models/study_notebook.dart';
 import '../models/sync_report.dart';
 import '../services/assignment_query.dart';
@@ -16,6 +18,7 @@ import '../services/calendar_day_workload.dart';
 import '../services/clawd_companion_controller.dart';
 import '../services/interaction_feedback_service.dart';
 import 'assignment_list_screen.dart';
+import 'daily_plan_screen.dart';
 import 'manual_agenda_screen.dart';
 import 'widgets/assignment_card.dart';
 import 'widgets/clawd_speech_bubble.dart';
@@ -24,6 +27,7 @@ import 'widgets/coursework_status_pill.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
+import 'widgets/journal_swipe_tile.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.store, this.clock});
@@ -73,6 +77,8 @@ class _CalendarScreenState extends State<CalendarScreen>
   bool _tickerEnabled = true;
   bool _isCurrentRoute = true;
   bool _reducedMotion = false;
+  bool _manualBusy = false;
+  final _feedback = TransientFeedbackController();
 
   ClawdCompanionController _ensureClawdController() {
     if (_clawdController != null) return _clawdController!;
@@ -150,6 +156,7 @@ class _CalendarScreenState extends State<CalendarScreen>
     final accountChanged = _lastAccount != widget.store.account;
     final loggedOut = _wasAuthenticated && !widget.store.isAuthenticated;
     if (epochChanged || hashChanged || accountChanged || loggedOut) {
+      _feedback.dismiss();
       _lastAccountEpoch = widget.store.accountEpoch;
       _lastAccountHash = widget.store.accountHash;
       _lastAccount = widget.store.account;
@@ -267,6 +274,7 @@ class _CalendarScreenState extends State<CalendarScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.store != widget.store) {
       oldWidget.store.removeListener(_onStoreChanged);
+      _feedback.dismiss();
       _lastAccountEpoch = widget.store.accountEpoch;
       _lastAccountHash = widget.store.accountHash;
       _lastAccount = widget.store.account;
@@ -286,6 +294,7 @@ class _CalendarScreenState extends State<CalendarScreen>
     _scrollOffset.dispose();
     _cameoAnchor.dispose();
     _localClawdController?.dispose();
+    _feedback.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
     super.dispose();
@@ -425,6 +434,177 @@ class _CalendarScreenState extends State<CalendarScreen>
         _syncClawdEnvironment();
       }
     }
+  }
+
+  void _showFeedback(
+    String message, {
+    VoidCallback? action,
+    String? actionLabel,
+  }) {
+    if (!mounted) return;
+    final journal = Journal.of(context);
+    _feedback.show(
+      context,
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: journal.ink,
+        content: Text(
+          message,
+          style: journal.metadata.copyWith(color: journal.onInvertedSurface),
+        ),
+        action: action != null && actionLabel != null
+            ? SnackBarAction(
+                label: actionLabel,
+                onPressed: action,
+              )
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _toggleTodayPlan(Assignment assignment) async {
+    final epoch = widget.store.accountEpoch;
+    final day =
+        PersonalWorkspace.dayKey(widget.clock?.call() ?? DateTime.now());
+    final existing = widget.store.personal.plans
+        .where((p) => p.day == day && p.assignmentId == assignment.id)
+        .firstOrNull;
+    final adding = existing == null;
+    final ok = await widget.store.savePersonal(
+      (w) => w.withPlans(
+        adding
+            ? [
+                ...w.plans.where(
+                    (p) => p.day != day || p.assignmentId != assignment.id),
+                DailyPlanItem(assignment.id, day, 30, done: false),
+              ]
+            : w.plans
+                .where((p) => p.day != day || p.assignmentId != assignment.id)
+                .toList(),
+      ),
+      epoch,
+    );
+    if (!mounted || !ok) return;
+    if (adding) {
+      JournalMotion.complete(widget.store.display);
+      _showFeedback(
+        '已加入今日计划（30 分钟）',
+        actionLabel: '改时长',
+        action: () {
+          _feedback.dismiss();
+          if (!mounted) return;
+          final router = GoRouter.maybeOf(context);
+          if (router != null) {
+            router.push('/plan');
+          } else {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => DailyPlanScreen(store: widget.store),
+              ),
+            );
+          }
+        },
+      );
+    } else {
+      JournalMotion.tap(widget.store.display);
+      _showFeedback('已移出今日计划');
+    }
+  }
+
+  Future<void> _togglePin(Assignment assignment) async {
+    if (!widget.store.canTogglePin(assignment)) return;
+    final ok = await widget.store.togglePin(assignment);
+    if (!mounted || !ok) return;
+    final pinned = widget.store.isPinned(assignment);
+    JournalMotion.pin(widget.store.display, pinned: pinned);
+    _showFeedback(pinned ? '已置顶' : '已取消置顶');
+  }
+
+  Future<void> _toggleManualDoneWithUndo(ManualEntry entry) async {
+    if (_manualBusy) return;
+    final epoch = widget.store.accountEpoch;
+    setState(() => _manualBusy = true);
+    final nextDone = !entry.done;
+    final ok = await widget.store.saveNotebook(
+      (n) => n.withEntries([
+        for (final q in n.entries) q.id == entry.id ? q.completed(nextDone) : q,
+      ]),
+      epoch,
+    );
+    if (!mounted) return;
+    setState(() => _manualBusy = false);
+    if (!ok) {
+      _showFeedback(
+        widget.store.operationError ?? '个人安排保存失败，请核对账号后重试',
+      );
+      return;
+    }
+    final warnings = widget.store.manualSaveWarnings;
+    final warningSuffix = warnings.isEmpty ? '' : '；${warnings.join('；')}';
+    if (nextDone) {
+      JournalMotion.complete(widget.store.display);
+    } else {
+      JournalMotion.tap(widget.store.display);
+    }
+    _showFeedback(
+      nextDone ? '已完成「${entry.title}」$warningSuffix' : '已恢复为未完成$warningSuffix',
+      actionLabel: '撤销',
+      action: () {
+        if (widget.store.accountEpoch != epoch) return;
+        unawaited(
+          widget.store.saveNotebook(
+            (n) => n.withEntries([
+              for (final q in n.entries)
+                q.id == entry.id ? q.completed(!nextDone) : q,
+            ]),
+            epoch,
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _removeManualEntry(ManualEntry entry) async {
+    if (_manualBusy) return;
+    final epoch = widget.store.accountEpoch;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('删除这项个人日程？'),
+        content: Text(entry.title),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Journal.of(c).berry,
+              foregroundColor: Journal.of(c).onPrimaryFill,
+            ),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || yes != true) return;
+    setState(() => _manualBusy = true);
+    final ok = await widget.store.saveNotebook(
+      (n) => n.withEntries(n.entries.where((v) => v.id != entry.id).toList()),
+      epoch,
+    );
+    if (!mounted) return;
+    setState(() => _manualBusy = false);
+    if (!ok) {
+      _showFeedback(
+        widget.store.operationError ?? '个人安排保存失败，请核对账号后重试',
+      );
+      return;
+    }
+    final warnings = widget.store.manualSaveWarnings;
+    final warningSuffix = warnings.isEmpty ? '' : '；${warnings.join('；')}';
+    _showFeedback('已删除个人安排$warningSuffix');
   }
 
   @override
@@ -1055,23 +1235,87 @@ class _CalendarScreenState extends State<CalendarScreen>
                   dividerIndent: 16,
                   children: [
                     for (final a in agenda)
-                      AssignmentCard(
-                        assignment: a,
-                        examSources: courseSources,
-                        displayIndex: displayIndex,
-                        courseworkEntry: widget.store.courseworkEntryFor(a),
-                        now: now,
-                        compact: widget.store.display.compact,
-                        countdown: widget.store.display.countdown,
-                        showFullDeadline: selected == null,
-                        showDivider: false,
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 14),
-                        onTap: () => context
-                            .push('/assignments/${Uri.encodeComponent(a.id)}'),
-                      ),
+                      Builder(builder: (context) {
+                        final planDay = PersonalWorkspace.dayKey(now);
+                        final inTodayPlan = widget.store.personal.plans.any(
+                          (p) => p.day == planDay && p.assignmentId == a.id,
+                        );
+                        final canPin = widget.store.canTogglePin(a);
+                        final isPinned = widget.store.isPinned(a);
+                        return JournalSwipeTile(
+                          key: ValueKey('calendar-swipe-${a.id}'),
+                          displayPrefs: widget.store.display,
+                          rightAction: widget.store.isEffectivelyCompleted(a)
+                              ? null
+                              : JournalSwipeAction(
+                                  label: inTodayPlan ? '移出计划' : '今日计划',
+                                  icon: inTodayPlan
+                                      ? Icons.playlist_remove_rounded
+                                      : Icons.playlist_add_check_rounded,
+                                  color: journal.accent,
+                                  backgroundColor: journal.sage,
+                                  onTrigger: () =>
+                                      unawaited(_toggleTodayPlan(a)),
+                                ),
+                          leftAction: !canPin
+                              ? null
+                              : JournalSwipeAction(
+                                  label: isPinned ? '取消置顶' : '置顶',
+                                  icon: isPinned
+                                      ? Icons.push_pin_rounded
+                                      : Icons.push_pin_outlined,
+                                  color: journal.ink,
+                                  backgroundColor: journal.parchment,
+                                  onTrigger: () => unawaited(_togglePin(a)),
+                                ),
+                          child: AssignmentCard(
+                            assignment: a,
+                            examSources: courseSources,
+                            displayIndex: displayIndex,
+                            courseworkEntry: widget.store.courseworkEntryFor(a),
+                            now: now,
+                            compact: widget.store.display.compact,
+                            countdown: widget.store.display.countdown,
+                            showFullDeadline: selected == null,
+                            showDivider: false,
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 14),
+                            onTap: () => context.push(
+                                '/assignments/${Uri.encodeComponent(a.id)}'),
+                          ),
+                        );
+                      }),
                     for (final e in manualAgenda)
-                      _buildManualAgendaRow(context, e, journal),
+                      JournalSwipeTile(
+                        key: ValueKey('calendar-manual-swipe-${e.id}'),
+                        displayPrefs: widget.store.display,
+                        enabled: !_manualBusy,
+                        rightAction: e.done
+                            ? JournalSwipeAction(
+                                label: '恢复未完成',
+                                icon: Icons.undo_rounded,
+                                color: journal.accent,
+                                backgroundColor: journal.sage,
+                                onTrigger: () =>
+                                    unawaited(_toggleManualDoneWithUndo(e)),
+                              )
+                            : JournalSwipeAction(
+                                label: '标记完成',
+                                icon: Icons.check_rounded,
+                                color: journal.todoGreen,
+                                backgroundColor: journal.todoGreenBg,
+                                onTrigger: () =>
+                                    unawaited(_toggleManualDoneWithUndo(e)),
+                              ),
+                        leftAction: JournalSwipeAction(
+                          label: '删除',
+                          icon: Icons.delete_outline_rounded,
+                          color: journal.berry,
+                          backgroundColor: journal.berryBg,
+                          onTrigger: () => unawaited(_removeManualEntry(e)),
+                        ),
+                        child: _buildManualAgendaRow(context, e, journal),
+                      ),
                   ],
                 ),
               if (noDeadlineCount > 0 || pendingDeadlineCount > 0) ...[
@@ -1412,54 +1656,58 @@ class _CalendarScreenState extends State<CalendarScreen>
       manualTime(e.at),
       if (e.course.trim().isNotEmpty) e.course.trim(),
     ];
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      leading: Icon(
-        exam ? Icons.school_outlined : Icons.event_note_outlined,
-        size: 20,
-        color: accent,
-      ),
-      title: Text(
-        e.title,
-        style: journal.entryTitle.copyWith(color: journal.ink),
-      ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: 3),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              CourseworkStatusPill(
-                label: label,
-                tone: exam ? CourseworkPillTone.exam : CourseworkPillTone.todo,
-              ),
-              const CourseworkStatusPill(
-                label: '自己添加',
-                tone: CourseworkPillTone.neutral,
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+        leading: Icon(
+          exam ? Icons.school_outlined : Icons.event_note_outlined,
+          size: 20,
+          color: accent,
+        ),
+        title: Text(
+          e.title,
+          style: journal.entryTitle.copyWith(color: journal.ink),
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 3),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                CourseworkStatusPill(
+                  label: label,
+                  tone:
+                      exam ? CourseworkPillTone.exam : CourseworkPillTone.todo,
+                ),
+                const CourseworkStatusPill(
+                  label: '自己添加',
+                  tone: CourseworkPillTone.neutral,
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(subtitleParts.join(' · '), style: journal.metadata),
+            if (notePreview.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                notePreview,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: journal.metadata,
               ),
             ],
-          ),
-          const SizedBox(height: 3),
-          Text(subtitleParts.join(' · '), style: journal.metadata),
-          if (notePreview.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              notePreview,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: journal.metadata,
-            ),
           ],
-        ],
+        ),
+        trailing:
+            Icon(Icons.chevron_right_rounded, size: 19, color: journal.muted),
+        onTap: () =>
+            context.push('/assignments/manual/${Uri.encodeComponent(e.id)}'),
       ),
-      trailing:
-          Icon(Icons.chevron_right_rounded, size: 19, color: journal.muted),
-      onTap: () =>
-          context.push('/assignments/manual/${Uri.encodeComponent(e.id)}'),
     );
   }
 

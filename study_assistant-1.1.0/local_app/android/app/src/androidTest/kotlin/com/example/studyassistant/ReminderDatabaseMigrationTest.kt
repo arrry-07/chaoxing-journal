@@ -14,6 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 @RunWith(AndroidJUnit4::class)
 class ReminderDatabaseMigrationTest {
@@ -49,7 +52,7 @@ class ReminderDatabaseMigrationTest {
         val database = ReminderDatabase.openForTest(context, name)
         val account = database.readAccount("migration-v3")!!
 
-        assertEquals(10, database.readableDatabase.version)
+        assertEquals(11, database.readableDatabase.version)
         assertEquals(3L, account.pendingSignalVersion)
         assertEquals(2L, account.consumedSignalVersion)
         assertEquals(0L, account.attemptedSignalVersion)
@@ -78,7 +81,7 @@ class ReminderDatabaseMigrationTest {
         val database = ReminderDatabase.openForTest(context, name)
         val account = database.readAccount("migration-v4")!!
 
-        assertEquals(10, database.readableDatabase.version)
+        assertEquals(11, database.readableDatabase.version)
         assertEquals(8L, account.pendingSignalVersion)
         assertEquals(6L, account.consumedSignalVersion)
         assertEquals(7L, account.attemptedSignalVersion)
@@ -112,7 +115,7 @@ class ReminderDatabaseMigrationTest {
         val database = ReminderDatabase.openForTest(context, name)
         val account = database.readAccount("migration-v5")!!
 
-        assertEquals(10, database.readableDatabase.version)
+        assertEquals(11, database.readableDatabase.version)
         assertEquals("legacy-v5-token", account.claimToken)
         assertMigratedBusinessDataIntact(database, "migration-v5")
 
@@ -136,7 +139,7 @@ class ReminderDatabaseMigrationTest {
         val database = ReminderDatabase.openForTest(context, name)
         try {
             assertV7Indices(database.readableDatabase)
-            assertEquals(10, database.readableDatabase.version)
+            assertEquals(11, database.readableDatabase.version)
         } finally {
             database.close()
         }
@@ -178,7 +181,7 @@ class ReminderDatabaseMigrationTest {
             assertEquals("v6-evidence", evidence.single().logicalKey)
             assertEquals("recoveryPending", evidence.single().state)
             assertV7Indices(db)
-            assertEquals(10, db.version)
+            assertEquals(11, db.version)
         } finally {
             database.close()
         }
@@ -211,7 +214,7 @@ class ReminderDatabaseMigrationTest {
 
         val database = ReminderDatabase.openForTest(context, name)
         try {
-            assertEquals(10, database.readableDatabase.version)
+            assertEquals(11, database.readableDatabase.version)
             val state = database.readAccount(account)!!
             assertFalse(state.allowUrgentNightBreakthrough)
             assertEquals(AssignmentNotificationPublisher.CHANNEL_DEADLINES_V3, state.deadlineChannelId)
@@ -288,7 +291,7 @@ class ReminderDatabaseMigrationTest {
 
         val database = ReminderDatabase.openForTest(context, name)
         try {
-            assertEquals(10, database.readableDatabase.version)
+            assertEquals(11, database.readableDatabase.version)
             val legacyState = database.readAccount(legacyAccount)!!
             assertTrue(legacyState.allowUrgentNightBreakthrough)
             assertEquals(
@@ -362,7 +365,7 @@ class ReminderDatabaseMigrationTest {
 
         val database = ReminderDatabase.openForTest(context, name)
         try {
-            assertEquals(10, database.readableDatabase.version)
+            assertEquals(11, database.readableDatabase.version)
             assertEquals(
                 AssignmentNotificationPublisher.CHANNEL_DEADLINES_V3,
                 database.readAccount(v1Account)!!.deadlineChannelId,
@@ -371,6 +374,540 @@ class ReminderDatabaseMigrationTest {
                 AssignmentNotificationPublisher.CHANNEL_DEADLINES_V3,
                 database.readAccount(v2Account)!!.deadlineChannelId,
             )
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun v10ToV11AddsSlotKindAndPreservesExistingEvents() {
+        val name = "migration-v10-${System.nanoTime()}.db"
+        val account = "migration-v10"
+        names.add(name)
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val bangkok = ZoneId.of("Asia/Bangkok")
+        createDatabase(name, version = 10, includeAttemptColumns = true, includeClaimToken = true) { db ->
+            seedV6Schema(db)
+            db.execSQL("CREATE INDEX IF NOT EXISTS events_notification_id ON events(notification_id)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS events_account_assignment " +
+                    "ON events(account_hash, assignment_id, updated_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS notification_signals_received_at " +
+                    "ON notification_signals(account_hash, received_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS reminder_schedule_evidence_subject " +
+                    "ON reminder_schedule_evidence(" +
+                    "account_hash, history_generation, subject_kind, subject_id, confirmed_at)",
+            )
+            db.execSQL(
+                "ALTER TABLE accounts ADD COLUMN allow_urgent_night_breakthrough " +
+                    "INTEGER NOT NULL DEFAULT 0",
+            )
+            db.execSQL(
+                "ALTER TABLE accounts ADD COLUMN deadline_channel_id " +
+                    "TEXT NOT NULL DEFAULT 'assignment_deadlines_v3'",
+            )
+            db.execSQL(
+                "ALTER TABLE snapshots ADD COLUMN deadline_source " +
+                    "TEXT NOT NULL DEFAULT 'unknown'",
+            )
+            db.execSQL(
+                "ALTER TABLE events ADD COLUMN deadline_source " +
+                    "TEXT NOT NULL DEFAULT 'unknown'",
+            )
+            insertAccount(db, account, pendingVersion = 2, consumedVersion = 1)
+            seedLegacyRows(db, account)
+            val due0615 = ZonedDateTime.of(2026, 11, 21, 6, 15, 0, 0, shanghai).toInstant()
+            val preNight0615 = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
+            val preNightEventId = "$account|cx:work:1:2:prenight|deadline:${due0615.toEpochMilli()}|465"
+            db.insertOrThrow(
+                "events",
+                null,
+                ContentValues().apply {
+                    put("event_id", preNightEventId)
+                    put("account_hash", account)
+                    put("session_epoch", 4L)
+                    put("type", "deadline")
+                    put("assignment_id", "cx:work:1:2:prenight")
+                    put("course_name", "迁移测试课程")
+                    put("title", "06:15 睡前预警测试")
+                    put("notify_at", preNight0615.toEpochMilli())
+                    put("deadline_at", due0615.toEpochMilli())
+                    put("event_kind", "deadline")
+                    put("offsets", "[465]")
+                    putNull("batch_id")
+                    put("status", "pending")
+                    put("notification_id", ReminderDatabase.stableNotificationId(preNightEventId))
+                    put("created_at", due0615.toEpochMilli() - 86_400_000L)
+                    put("updated_at", due0615.toEpochMilli() - 86_400_000L)
+                },
+            )
+            // Regular 18:00 deadline with custom [90] offset must remain 'offset'.
+            val due1800 = ZonedDateTime.of(2026, 11, 21, 18, 0, 0, 0, shanghai).toInstant()
+            val regular90Id = "$account|cx:work:1:2:reg90|deadline:${due1800.toEpochMilli()}|90"
+            db.insertOrThrow(
+                "events",
+                null,
+                ContentValues().apply {
+                    put("event_id", regular90Id)
+                    put("account_hash", account)
+                    put("session_epoch", 4L)
+                    put("type", "deadline")
+                    put("assignment_id", "cx:work:1:2:reg90")
+                    put("course_name", "迁移测试课程")
+                    put("title", "18:00 普通 90m")
+                    put("notify_at", due1800.minusSeconds(90 * 60L).toEpochMilli())
+                    put("deadline_at", due1800.toEpochMilli())
+                    put("event_kind", "deadline")
+                    put("offsets", "[90]")
+                    putNull("batch_id")
+                    put("status", "pending")
+                    put("notification_id", ReminderDatabase.stableNotificationId(regular90Id))
+                    put("created_at", due0615.toEpochMilli() - 86_400_000L)
+                    put("updated_at", due0615.toEpochMilli() - 86_400_000L)
+                },
+            )
+            // Shanghai 00:30 deadline [120] upgraded while device is already in Bangkok.
+            val due0030 = ZonedDateTime.of(2026, 11, 21, 0, 30, 0, 0, shanghai).toInstant()
+            val preNight0030 = ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, shanghai).toInstant()
+            val preNight120Id = "$account|cx:work:1:2:pre120|deadline:${due0030.toEpochMilli()}|120"
+            db.insertOrThrow(
+                "events",
+                null,
+                ContentValues().apply {
+                    put("event_id", preNight120Id)
+                    put("account_hash", account)
+                    put("session_epoch", 4L)
+                    put("type", "deadline")
+                    put("assignment_id", "cx:work:1:2:pre120")
+                    put("course_name", "迁移测试课程")
+                    put("title", "00:30 合并 120m")
+                    put("notify_at", preNight0030.toEpochMilli())
+                    put("deadline_at", due0030.toEpochMilli())
+                    put("event_kind", "deadline")
+                    put("offsets", "[120]")
+                    putNull("batch_id")
+                    put("status", "pending")
+                    put("notification_id", ReminderDatabase.stableNotificationId(preNight120Id))
+                    put("created_at", due0615.toEpochMilli() - 86_400_000L)
+                    put("updated_at", due0615.toEpochMilli() - 86_400_000L)
+                },
+            )
+        }
+
+        val database = ReminderDatabase.openForTest(context, name, upgradeZone = bangkok)
+        try {
+            assertEquals(11, database.readableDatabase.version)
+            val events = database.eventsForAccount(account).associateBy { it.assignmentId }
+            val regularEvent = events["cx:work:1:2:migrated"]!!
+            assertEquals("offset", regularEvent.slotKind)
+            assertEquals("迁移测试作业", regularEvent.title)
+            assertEquals("offset", events["cx:work:1:2:reg90"]!!.slotKind)
+            assertEquals("offsetAndPreNight", events["cx:work:1:2:pre120"]!!.slotKind)
+
+            val preNightEvent = events["cx:work:1:2:prenight"]!!
+            assertEquals("preNight", preNightEvent.slotKind)
+
+            // Persist two consecutive timezone shifts and verify 22:30 pre-night survives.
+            val tokyo = ZoneId.of("Asia/Tokyo")
+            val now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, shanghai).toInstant()
+            val tokyoAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = listOf(
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = preNightEvent.eventId,
+                        notifyAt = Instant.ofEpochMilli(preNightEvent.notifyAt),
+                        deadlineAt = Instant.ofEpochMilli(preNightEvent.deadlineAt!!),
+                        offsets = preNightEvent.offsets,
+                        deadlineSource = "official",
+                        eventKind = preNightEvent.eventKind,
+                        slotKind = preNightEvent.slotKind,
+                    ),
+                ),
+                now = now,
+                allowUrgentNightBreakthrough = false,
+                zone = tokyo,
+            ).single()
+            database.updateEventNotifyAt(
+                preNightEvent.eventId,
+                tokyoAction.notifyAt!!.toEpochMilli(),
+                tokyoAction.slotKind,
+            )
+            val shiftedOnce = database.eventsForAccount(account).single {
+                it.eventId == preNightEvent.eventId
+            }
+            assertEquals("preNight", shiftedOnce.slotKind)
+            val bangkokAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = listOf(
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = shiftedOnce.eventId,
+                        notifyAt = Instant.ofEpochMilli(shiftedOnce.notifyAt),
+                        deadlineAt = Instant.ofEpochMilli(shiftedOnce.deadlineAt!!),
+                        offsets = shiftedOnce.offsets,
+                        deadlineSource = "official",
+                        eventKind = shiftedOnce.eventKind,
+                        slotKind = shiftedOnce.slotKind,
+                    ),
+                ),
+                now = now,
+                allowUrgentNightBreakthrough = false,
+                zone = bangkok,
+            ).single()
+            assertEquals(
+                ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, bangkok).toInstant(),
+                bangkokAction.notifyAt,
+            )
+            assertEquals("preNight", bangkokAction.slotKind)
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun seedV10Custom510Reminder(
+        name: String,
+        account: String,
+        due: Instant,
+        offsets: List<Int>,
+    ) {
+        names.add(name)
+        createDatabase(name, version = 10, includeAttemptColumns = true, includeClaimToken = true) { db ->
+            seedV6Schema(db)
+            db.execSQL("CREATE INDEX IF NOT EXISTS events_notification_id ON events(notification_id)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS events_account_assignment " +
+                    "ON events(account_hash, assignment_id, updated_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS notification_signals_received_at " +
+                    "ON notification_signals(account_hash, received_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS reminder_schedule_evidence_subject " +
+                    "ON reminder_schedule_evidence(" +
+                    "account_hash, history_generation, subject_kind, subject_id, confirmed_at)",
+            )
+            db.execSQL("ALTER TABLE accounts ADD COLUMN allow_urgent_night_breakthrough INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE accounts ADD COLUMN deadline_channel_id TEXT NOT NULL DEFAULT 'assignment_deadlines_v3'")
+            db.execSQL("ALTER TABLE snapshots ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
+            db.execSQL("ALTER TABLE events ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
+            insertAccount(db, account, pendingVersion = 2, consumedVersion = 1)
+            for (offset in offsets) {
+                val id = "$account|cx:work:1:2:early|deadline:${due.toEpochMilli()}|$offset"
+                db.insertOrThrow(
+                    "events",
+                    null,
+                    ContentValues().apply {
+                        put("event_id", id)
+                        put("account_hash", account)
+                        put("session_epoch", 4L)
+                        put("type", "deadline")
+                        put("assignment_id", "cx:work:1:2:early")
+                        put("course_name", "迁移测试课程")
+                        put("title", "07:00 截止")
+                        put("notify_at", due.minusSeconds(offset * 60L).toEpochMilli())
+                        put("deadline_at", due.toEpochMilli())
+                        put("event_kind", "deadline")
+                        put("offsets", "[$offset]")
+                        putNull("batch_id")
+                        put("status", "pending")
+                        put("notification_id", ReminderDatabase.stableNotificationId(id))
+                        put("created_at", due.toEpochMilli() - 86_400_000L)
+                        put("updated_at", due.toEpochMilli() - 86_400_000L)
+                    },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun v10ToV11RecallsCustom510OffsetFromFlutterPrefsWithoutSibling() {
+        val name = "migration-v10-prefs-${System.nanoTime()}.db"
+        val account = "migration-v10-prefs"
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val sydney = ZoneId.of("Australia/Sydney")
+        val due = ZonedDateTime.of(2026, 11, 21, 7, 0, 0, 0, shanghai).toInstant()
+        seedV10Custom510Reminder(name, account, due, listOf(510))
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        prefs.edit().putString(
+            "flutter.reminder_offsets_minutes",
+            "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![\"510\"]",
+        ).commit()
+        // First open v10 DB AFTER already switching to Sydney (10:00 Sydney, 01:30 notify).
+        val database = ReminderDatabase.openForTest(context, name, upgradeZone = sydney)
+        try {
+            val migrated = database.eventsForAccount(account).single()
+            assertEquals("offsetAndPreNight", migrated.slotKind)
+            val sydneyAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = listOf(
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = migrated.eventId,
+                        notifyAt = Instant.ofEpochMilli(migrated.notifyAt),
+                        deadlineAt = Instant.ofEpochMilli(migrated.deadlineAt!!),
+                        offsets = migrated.offsets,
+                        deadlineSource = "official",
+                        eventKind = migrated.eventKind,
+                        slotKind = migrated.slotKind,
+                    ),
+                ),
+                now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, shanghai).toInstant(),
+                allowUrgentNightBreakthrough = false,
+                zone = sydney,
+            ).single()
+            assertEquals(
+                ZonedDateTime.of(2026, 11, 21, 7, 30, 0, 0, sydney).toInstant(),
+                sydneyAction.notifyAt,
+            )
+            val tokyoAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = listOf(
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = migrated.eventId,
+                        notifyAt = sydneyAction.notifyAt!!,
+                        deadlineAt = Instant.ofEpochMilli(migrated.deadlineAt!!),
+                        offsets = migrated.offsets,
+                        deadlineSource = "official",
+                        eventKind = migrated.eventKind,
+                        slotKind = sydneyAction.slotKind,
+                    ),
+                ),
+                now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, tokyo).toInstant(),
+                allowUrgentNightBreakthrough = false,
+                zone = tokyo,
+            ).single()
+            assertEquals(
+                ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, tokyo).toInstant(),
+                tokyoAction.notifyAt,
+            )
+        } finally {
+            database.close()
+            prefs.edit().remove("flutter.reminder_offsets_minutes").commit()
+        }
+    }
+
+    @Test
+    fun v10ToV11IgnoresIneligibleQuietSiblingWhenCountingPreNightCandidates() {
+        val name = "migration-v10-quiet-sibling-${System.nanoTime()}.db"
+        val account = "migration-v10-quiet-sibling"
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val auckland = ZoneId.of("Pacific/Auckland")
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val due = ZonedDateTime.of(2026, 11, 21, 7, 0, 0, 0, shanghai).toInstant()
+        seedV10Custom510Reminder(name, account, due, listOf(510, 720))
+        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        prefs.edit().putString(
+            "flutter.reminder_offsets_minutes",
+            "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![\"510\",\"720\"]",
+        ).commit()
+        val database = ReminderDatabase.openForTest(context, name, upgradeZone = auckland)
+        try {
+            val migrated = database.eventsForAccount(account).associateBy { it.offsets.single() }
+            assertEquals("offsetAndPreNight", migrated.getValue(510).slotKind)
+            assertEquals("offset", migrated.getValue(720).slotKind)
+            val actions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = migrated.values.map { event ->
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = event.eventId,
+                        notifyAt = Instant.ofEpochMilli(event.notifyAt),
+                        deadlineAt = due,
+                        offsets = event.offsets,
+                        deadlineSource = "official",
+                        eventKind = event.eventKind,
+                        slotKind = event.slotKind,
+                    )
+                },
+                now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, tokyo).toInstant(),
+                allowUrgentNightBreakthrough = false,
+                zone = tokyo,
+            ).associateBy { it.eventId }
+            val warning = actions.getValue(migrated.getValue(510).eventId)
+            assertEquals(
+                ZonedDateTime.of(2026, 11, 20, 22, 30, 0, 0, tokyo).toInstant(),
+                warning.notifyAt,
+            )
+            assertEquals("offsetAndPreNight", warning.slotKind)
+        } finally {
+            database.close()
+            prefs.edit().remove("flutter.reminder_offsets_minutes").commit()
+        }
+    }
+
+    @Test
+    fun v10ToV11DoesNotPromotePure510PreNightAcrossSydneyDstWhenUnconfigured() {
+        val name = "migration-v10-dst-${System.nanoTime()}.db"
+        val account = "migration-v10-dst"
+        names.add(name)
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val sydney = ZoneId.of("Australia/Sydney")
+        val auckland = ZoneId.of("Pacific/Auckland")
+        // Two pure Shanghai 07:00 [510] rows on dates straddling Sydney DST (09:00 vs 10:00).
+        val duePreDst = ZonedDateTime.of(2026, 10, 3, 7, 0, 0, 0, shanghai).toInstant()
+        val preDstNotify = ZonedDateTime.of(2026, 10, 2, 22, 30, 0, 0, shanghai).toInstant()
+        val duePostDst = ZonedDateTime.of(2026, 10, 5, 7, 0, 0, 0, shanghai).toInstant()
+        val postDstNotify = ZonedDateTime.of(2026, 10, 4, 22, 30, 0, 0, shanghai).toInstant()
+        createDatabase(name, version = 10, includeAttemptColumns = true, includeClaimToken = true) { db ->
+            seedV6Schema(db)
+            db.execSQL("CREATE INDEX IF NOT EXISTS events_notification_id ON events(notification_id)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS events_account_assignment " +
+                    "ON events(account_hash, assignment_id, updated_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS notification_signals_received_at " +
+                    "ON notification_signals(account_hash, received_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS reminder_schedule_evidence_subject " +
+                    "ON reminder_schedule_evidence(" +
+                    "account_hash, history_generation, subject_kind, subject_id, confirmed_at)",
+            )
+            db.execSQL("ALTER TABLE accounts ADD COLUMN allow_urgent_night_breakthrough INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE accounts ADD COLUMN deadline_channel_id TEXT NOT NULL DEFAULT 'assignment_deadlines_v3'")
+            db.execSQL("ALTER TABLE snapshots ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
+            db.execSQL("ALTER TABLE events ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
+            insertAccount(db, account, pendingVersion = 2, consumedVersion = 1)
+            for ((suffix, due, notify) in listOf(
+                Triple("dst-a", duePreDst, preDstNotify),
+                Triple("dst-b", duePostDst, postDstNotify),
+            )) {
+                val id = "$account|cx:work:1:2:$suffix|deadline:${due.toEpochMilli()}|510"
+                db.insertOrThrow(
+                    "events",
+                    null,
+                    ContentValues().apply {
+                        put("event_id", id)
+                        put("account_hash", account)
+                        put("session_epoch", 4L)
+                        put("type", "deadline")
+                        put("assignment_id", "cx:work:1:2:$suffix")
+                        put("course_name", "迁移测试课程")
+                        put("title", "纯睡前 $suffix")
+                        put("notify_at", notify.toEpochMilli())
+                        put("deadline_at", due.toEpochMilli())
+                        put("event_kind", "deadline")
+                        put("offsets", "[510]")
+                        putNull("batch_id")
+                        put("status", "pending")
+                        put("notification_id", ReminderDatabase.stableNotificationId(id))
+                        put("created_at", notify.toEpochMilli())
+                        put("updated_at", notify.toEpochMilli())
+                    },
+                )
+            }
+        }
+        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        prefs.edit().remove("flutter.reminder_offsets_minutes").commit()
+        val database = ReminderDatabase.openForTest(context, name, upgradeZone = sydney)
+        try {
+            val events = database.eventsForAccount(account).associateBy { it.assignmentId }
+            assertEquals("preNight", events["cx:work:1:2:dst-a"]!!.slotKind)
+            assertEquals("preNight", events["cx:work:1:2:dst-b"]!!.slotKind)
+            val preDst = events["cx:work:1:2:dst-a"]!!
+            val aucklandAction = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = listOf(
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = preDst.eventId,
+                        notifyAt = Instant.ofEpochMilli(preDst.notifyAt),
+                        deadlineAt = Instant.ofEpochMilli(preDst.deadlineAt!!),
+                        offsets = preDst.offsets,
+                        deadlineSource = "official",
+                        eventKind = preDst.eventKind,
+                        slotKind = preDst.slotKind,
+                    ),
+                ),
+                now = ZonedDateTime.of(2026, 10, 2, 18, 0, 0, 0, auckland).toInstant(),
+                allowUrgentNightBreakthrough = false,
+                zone = auckland,
+            ).single()
+            assertNull(aucklandAction.notifyAt)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun v10ToV11DoesNotPromoteNewYorkRegular360And180UpgradedInSydney() {
+        val name = "migration-v10-ny-${System.nanoTime()}.db"
+        val account = "migration-v10-ny"
+        names.add(name)
+        val ny = ZoneId.of("America/New_York")
+        val sydney = ZoneId.of("Australia/Sydney")
+        val joburg = ZoneId.of("Africa/Johannesburg")
+        // Nov 20 NY 18:00 EST (UTC-5) = Nov 20 23:00Z = Nov 21 10:00 AEDT (Sydney)
+        // and Nov 21 01:00 SAST (Johannesburg).
+        val dueNy = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, ny).toInstant()
+        val notify360 = dueNy.minusSeconds(360 * 60L) // 12:00 NY = 04:00 Sydney = 19:00 Joburg
+        val notify180 = dueNy.minusSeconds(180 * 60L) // 15:00 NY = 07:00 Sydney = 22:00 Joburg
+        createDatabase(name, version = 10, includeAttemptColumns = true, includeClaimToken = true) { db ->
+            seedV6Schema(db)
+            db.execSQL("CREATE INDEX IF NOT EXISTS events_notification_id ON events(notification_id)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS events_account_assignment " +
+                    "ON events(account_hash, assignment_id, updated_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS notification_signals_received_at " +
+                    "ON notification_signals(account_hash, received_at)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS reminder_schedule_evidence_subject " +
+                    "ON reminder_schedule_evidence(" +
+                    "account_hash, history_generation, subject_kind, subject_id, confirmed_at)",
+            )
+            db.execSQL("ALTER TABLE accounts ADD COLUMN allow_urgent_night_breakthrough INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE accounts ADD COLUMN deadline_channel_id TEXT NOT NULL DEFAULT 'assignment_deadlines_v3'")
+            db.execSQL("ALTER TABLE snapshots ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
+            db.execSQL("ALTER TABLE events ADD COLUMN deadline_source TEXT NOT NULL DEFAULT 'unknown'")
+            insertAccount(db, account, pendingVersion = 2, consumedVersion = 1)
+            for ((offset, notify) in listOf(360 to notify360, 180 to notify180)) {
+                val id = "$account|cx:work:1:2:ny|deadline:${dueNy.toEpochMilli()}|$offset"
+                db.insertOrThrow(
+                    "events",
+                    null,
+                    ContentValues().apply {
+                        put("event_id", id)
+                        put("account_hash", account)
+                        put("session_epoch", 4L)
+                        put("type", "deadline")
+                        put("assignment_id", "cx:work:1:2:ny")
+                        put("course_name", "迁移测试课程")
+                        put("title", "纽约 18:00")
+                        put("notify_at", notify.toEpochMilli())
+                        put("deadline_at", dueNy.toEpochMilli())
+                        put("event_kind", "deadline")
+                        put("offsets", "[$offset]")
+                        putNull("batch_id")
+                        put("status", "pending")
+                        put("notification_id", ReminderDatabase.stableNotificationId(id))
+                        put("created_at", notify.toEpochMilli())
+                        put("updated_at", notify.toEpochMilli())
+                    },
+                )
+            }
+        }
+        val database = ReminderDatabase.openForTest(context, name, upgradeZone = sydney)
+        try {
+            val migrated = database.eventsForAccount(account).sortedBy { it.offsets.single() }
+            assertEquals(listOf("offset", "offset"), migrated.map { it.slotKind })
+            val joburgActions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = migrated.map { event ->
+                    DeadlineQuietHoursPolicy.ReschedulableEvent(
+                        eventId = event.eventId,
+                        notifyAt = Instant.ofEpochMilli(event.notifyAt),
+                        deadlineAt = Instant.ofEpochMilli(event.deadlineAt!!),
+                        offsets = event.offsets,
+                        deadlineSource = "official",
+                        eventKind = event.eventKind,
+                        slotKind = event.slotKind,
+                    )
+                },
+                now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, joburg).toInstant(),
+                allowUrgentNightBreakthrough = false,
+                zone = joburg,
+            ).associateBy { it.eventId }
+            assertEquals(notify180, joburgActions["$account|cx:work:1:2:ny|deadline:${dueNy.toEpochMilli()}|180"]?.notifyAt)
+            assertEquals(notify360, joburgActions["$account|cx:work:1:2:ny|deadline:${dueNy.toEpochMilli()}|360"]?.notifyAt)
         } finally {
             database.close()
         }

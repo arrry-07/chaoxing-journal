@@ -127,30 +127,52 @@ object AssignmentAlarmScheduler {
     ) {
         val account = database.activeAccount() ?: return
         if (!database.isSessionCurrent(account.accountHash, account.sessionEpoch)) return
-        database.pendingDeadlineEvents(account.accountHash).forEach { event ->
-            val deadline = event.deadlineAt?.let(Instant::ofEpochMilli) ?: return@forEach
-            val snapshot = database.snapshot(account.accountHash, event.assignmentId)
-            val verifiedSource = if (snapshot != null && snapshot.deadlineSource == event.deadlineSource) {
-                snapshot.deadlineSource
-            } else {
-                "unknown"
+        val grouped = database.pendingDeadlineEvents(account.accountHash)
+            .groupBy { Triple(it.assignmentId, it.deadlineAt, it.eventKind) }
+        grouped.values.forEach { group ->
+            val deadline = group.first().deadlineAt?.let(Instant::ofEpochMilli) ?: return@forEach
+            val eventById = group.associateBy { it.eventId }
+            val snapshot = database.snapshot(account.accountHash, group.first().assignmentId)
+            val reschedulable = group.map { event ->
+                val verifiedSource = if (snapshot != null && snapshot.deadlineSource == event.deadlineSource) {
+                    snapshot.deadlineSource
+                } else {
+                    "unknown"
+                }
+                DeadlineQuietHoursPolicy.ReschedulableEvent(
+                    eventId = event.eventId,
+                    notifyAt = Instant.ofEpochMilli(event.notifyAt),
+                    deadlineAt = deadline,
+                    offsets = event.offsets,
+                    deadlineSource = verifiedSource,
+                    eventKind = event.eventKind,
+                    slotKind = event.slotKind,
+                )
             }
-            val earliest = DeadlineQuietHoursPolicy.recomputeEarliestSlot(
-                deadlineAt = deadline,
+            val actions = DeadlineQuietHoursPolicy.recomputeGroupSlots(
+                events = reschedulable,
                 now = now,
-                offsets = event.offsets,
-                deadlineSource = verifiedSource,
-                eventKind = event.eventKind,
                 allowUrgentNightBreakthrough = account.allowUrgentNightBreakthrough,
                 zone = zone,
             )
-            if (earliest == null) {
-                database.cancelEvent(event.eventId)
-                cancelDeadline(context, event)
-            } else {
-                val updated = event.copy(notifyAt = earliest.toEpochMilli())
-                database.updateEventNotifyAt(updated.eventId, updated.notifyAt)
-                scheduleDeadline(context, updated)
+            actions.forEach { action ->
+                val event = eventById[action.eventId] ?: return@forEach
+                val nextNotifyAt = action.notifyAt
+                if (nextNotifyAt == null) {
+                    database.cancelEvent(event.eventId)
+                    cancelDeadline(context, event)
+                } else {
+                    val updated = event.copy(
+                        notifyAt = nextNotifyAt.toEpochMilli(),
+                        slotKind = action.slotKind,
+                    )
+                    database.updateEventNotifyAt(
+                        updated.eventId,
+                        updated.notifyAt,
+                        updated.slotKind,
+                    )
+                    scheduleDeadline(context, updated)
+                }
             }
         }
         reconcilePendingNewAssignments(context, database, account, now, zone)

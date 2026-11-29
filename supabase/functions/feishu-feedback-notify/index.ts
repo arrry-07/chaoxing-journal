@@ -22,6 +22,7 @@ export interface Report {
   os_version: string;
   channel: "in_app";
   created_at: string;
+  diagnostics_length?: number;
 }
 
 type Delivery = "sent" | "failed" | "unknown";
@@ -48,6 +49,7 @@ export async function feishuSign(timestamp: string, secret: string): Promise<str
 }
 
 export function buildCard(report: Report, dashboardUrl: string) {
+  const diagnosticsLength = report.diagnostics_length ?? 0;
   const content = [
     "学习通课业手记 " + report.app_version + " (" + report.build_code + ")",
     "回执号：" + report.report_id,
@@ -57,6 +59,9 @@ export function buildCard(report: Report, dashboardUrl: string) {
     "问题：" + report.problem,
     "复现步骤：" + (report.steps || "未填写"),
     "联系方式：" + (report.contact || "未填写"),
+    diagnosticsLength > 0
+      ? "脱敏诊断：已附带（约 " + diagnosticsLength + " 字符）"
+      : "脱敏诊断：未附带",
     "入库时间：" + new Date(report.created_at).toISOString(),
   ].join("\n");
   const elements = [

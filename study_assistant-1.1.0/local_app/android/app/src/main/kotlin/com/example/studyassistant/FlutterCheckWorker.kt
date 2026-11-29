@@ -36,7 +36,6 @@ class FlutterCheckWorker(
         val reason = inputData.getString(KEY_REASON) ?: return Result.success()
         val accountHash = inputData.getString(KEY_ACCOUNT_HASH) ?: return Result.success()
         val requestedAt = inputData.getLong(KEY_REQUESTED_AT, System.currentTimeMillis())
-        val intervalMinutes = inputData.getInt(KEY_INTERVAL_MINUTES, 240)
         val expectedSessionEpoch = inputData.getLong(KEY_SESSION_EPOCH, -1L)
         val database = ReminderDatabase.get(applicationContext)
         val account = database.readAccount(accountHash)
@@ -55,6 +54,9 @@ class FlutterCheckWorker(
             }
             return Result.success()
         }
+        val intervalMinutes = NativeReminderPolicy.normalizeDaytimeIntervalMinutes(
+            inputData.getInt(KEY_INTERVAL_MINUTES, account.intervalMinutes),
+        )
 
         var signalVersion = inputData.getLong(KEY_SIGNAL_VERSION, 0L)
         var claim: NotificationSignalClaim? = null
@@ -136,9 +138,15 @@ class FlutterCheckWorker(
         }
 
         if (reason == BackgroundWorkScheduler.REASON_DAYTIME &&
-            ZonedDateTime.now().hour < 8
+            !NativeReminderPolicy.isInDaytimeWindow(Instant.now())
         ) {
-            scheduleNextDaytime(accountHash, intervalMinutes, expectedSessionEpoch)
+            BackgroundWorkScheduler.scheduleDaytimeAfterRun(
+                applicationContext,
+                database,
+                accountHash,
+                BackgroundWorkScheduler.nextWindowStart(),
+                expectedSessionEpoch,
+            )
             return Result.success()
         }
 
@@ -235,17 +243,13 @@ class FlutterCheckWorker(
             val currentAccount = database.activeAccount()
             if (currentAccount != null && currentAccount.accountHash != accountHash) {
                 val now = ZonedDateTime.now()
-                val target = if (now.hour >= 8) {
-                    System.currentTimeMillis()
-                } else {
-                    BackgroundWorkScheduler.nextWindowStart(now)
-                }
+                val target = NativeReminderPolicy.moveToDaytime(now.toInstant(), now.zone)
+                    .toEpochMilli()
                 BackgroundWorkScheduler.scheduleDaytimeAfterRun(
                     applicationContext,
                     database,
                     currentAccount.accountHash,
                     target,
-                    currentAccount.intervalMinutes,
                     currentAccount.sessionEpoch,
                 )
                 cleanup()
@@ -260,7 +264,6 @@ class FlutterCheckWorker(
                 database,
                 accountHash,
                 target,
-                effectiveInterval,
                 expectedSessionEpoch,
             )
             if (workResult.get()?.get("success") == true &&
@@ -440,34 +443,10 @@ class FlutterCheckWorker(
         }
     }
 
-    private fun scheduleNextDaytime(
-        accountHash: String,
-        intervalMinutes: Int,
-        sessionEpoch: Long,
-    ) {
-        val database = ReminderDatabase.get(applicationContext)
-        val effectiveInterval =
-            database.readAccount(accountHash)?.intervalMinutes ?: intervalMinutes
-        BackgroundWorkScheduler.scheduleDaytimeAfterRun(
-            applicationContext,
-            database,
-            accountHash,
-            BackgroundWorkScheduler.nextWindowStart(),
-            effectiveInterval,
-            sessionEpoch,
-        )
-    }
-
     private fun nextTarget(intervalMinutes: Int): Long {
         val now = ZonedDateTime.now()
-        var target = now.plusMinutes(intervalMinutes.toLong())
-        val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-        if (!target.isBefore(nextMidnight)) {
-            target = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).plusHours(8)
-        } else if (target.hour < 8) {
-            target = target.toLocalDate().atStartOfDay(now.zone).plusHours(8)
-        }
-        return target.toInstant().toEpochMilli()
+        return NativeReminderPolicy.nextDaytimeTargetAfter(now.toInstant(), intervalMinutes, now.zone)
+            .toEpochMilli()
     }
 
     companion object {

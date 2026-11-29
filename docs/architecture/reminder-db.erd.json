@@ -2,14 +2,14 @@
   "schema_version": 1,
   "diagram_type": "erd",
   "meta": {
-    "title": "原生提醒状态库物理表结构 (SQLite v10)",
+    "title": "原生提醒状态库物理表结构 (SQLite v11)",
     "locale": "zh-CN",
     "output": "docs/architecture/reminder-db.erd.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "d8b7f47c4dcb3ef44c7d719d6c76d7bef4fa9a97"
+      "revision": "48ebea426871889d6f10d6e128f5a2e30365ee01"
     },
     "views": [
       {
@@ -460,6 +460,10 @@
           "type": "TEXT"
         },
         {
+          "name": "slot_kind",
+          "type": "TEXT"
+        },
+        {
           "name": "batch_id",
           "type": "TEXT"
         },
@@ -483,15 +487,15 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 257,
-          "end_line": 280,
+          "line": 263,
+          "end_line": 286,
           "label": "events 闹钟事件表与状态索引"
         },
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 382,
-          "end_line": 386,
-          "label": "v7 通知与作业查询索引"
+          "line": 377,
+          "end_line": 452,
+          "label": "v10 到 v11 档位回填"
         }
       ]
     },
@@ -734,11 +738,11 @@
   "cards": [
     {
       "dot": "cyan",
-      "title": "SQLite v10 与有声渠道迁移",
+      "title": "SQLite v11 与提醒档位迁移",
       "items": [
-        "库文件 assignment_reminders_v1.db 当前 DATABASE_VERSION = 10，含 7 张物理表与 107 个真实列",
+        "库文件 assignment_reminders_v1.db 当前 DATABASE_VERSION = 11，含 7 张物理表与 108 列",
         "v8 引入 allow_urgent_night_breakthrough、deadline_channel_id 与快照/事件 deadline_source",
-        "v9→v10 将旧版 deadline_channel_id 自动迁移至 assignment_deadlines_v3，保留既有渠道独立性"
+        "v9→v10 接管 v3 有声渠道，v10→v11 为待触发事件回填 slot_kind，供时区重排使用"
       ]
     },
     {

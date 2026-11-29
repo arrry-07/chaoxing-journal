@@ -8,6 +8,7 @@ import java.time.ZoneId
 object DeadlineQuietHoursPolicy {
     private const val QUIET_START_MINUTE = 23 * 60 + 30
     private const val QUIET_END_MINUTE = 7 * 60 + 30
+    private const val MORNING_CRITICAL_END_HOUR = 10
     private const val PRE_NIGHT_HOUR = 22
     private const val PRE_NIGHT_MINUTE = 30
     const val URGENT_BREAKTHROUGH_MAX_MINUTES = 60L
@@ -24,6 +25,103 @@ object DeadlineQuietHoursPolicy {
         val decision: DeliveryDecision,
         val deferredAt: Instant? = null,
     )
+
+    data class ReschedulableEvent(
+        val eventId: String,
+        val notifyAt: Instant,
+        val deadlineAt: Instant,
+        val offsets: List<Int>,
+        val deadlineSource: String?,
+        val eventKind: String,
+        val slotKind: String = "offset",
+    )
+
+    data class RescheduledEventAction(
+        val eventId: String,
+        val notifyAt: Instant?,
+        val slotKind: String = "offset",
+    )
+
+    private val STANDARD_REGULAR_OFFSETS = setOf(30, 60, 120, 180, 360, 720, 1440, 2880)
+    private const val PRE_NIGHT_MIN_OFFSET_MINUTES = 60
+    private const val PRE_NIGHT_MAX_OFFSET_MINUTES = 689
+
+    fun isQuietPreNightCandidate(
+        eventKind: String,
+        notifyAt: Instant,
+        deadlineAt: Instant,
+        offsets: List<Int>,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (eventKind != "deadline") return false
+        val singleOffset = offsets.singleOrNull() ?: return false
+        val remaining = Duration.between(notifyAt, deadlineAt)
+            .toMinutes()
+            .coerceIn(1L, 525_600L)
+            .toInt()
+        return singleOffset in (PRE_NIGHT_MIN_OFFSET_MINUTES + 1)..PRE_NIGHT_MAX_OFFSET_MINUTES &&
+            singleOffset !in STANDARD_REGULAR_OFFSETS &&
+            singleOffset == remaining &&
+            isQuiet(notifyAt, zone)
+    }
+
+    fun inferLegacySlotKind(
+        eventKind: String,
+        notifyAt: Instant,
+        deadlineAt: Instant,
+        offsets: List<Int>,
+        zone: ZoneId = ZoneId.systemDefault(),
+        hasExactPreNightSibling: Boolean = false,
+        configuredOffsets: Set<Int> = emptySet(),
+        hasMultipleQuietCandidatesInGroup: Boolean = false,
+    ): String {
+        if (eventKind != "deadline") return "offset"
+        val singleOffset = offsets.singleOrNull()
+        val remaining = Duration.between(notifyAt, deadlineAt)
+            .toMinutes()
+            .coerceIn(1L, 525_600L)
+            .toInt()
+        val isRegularConfigured = singleOffset != null &&
+            (singleOffset in STANDARD_REGULAR_OFFSETS || singleOffset in configuredOffsets)
+        val preNightInZone = preNightWarningAt(
+            deadlineAt = deadlineAt,
+            now = deadlineAt.minusSeconds(86_400L),
+            eventKind = eventKind,
+            zone = zone,
+        )
+        if (preNightInZone == null) {
+            // Only non-standard single offsets > 60m sitting solo inside quiet
+            // hours can uniquely identify a shifted v10 pre-night slot (such as
+            // 07:00 Shanghai [510] opened in Sydney), avoiding NY [360]/[180] rows.
+            val isQuietPreNightRemainder = !hasMultipleQuietCandidatesInGroup &&
+                isQuietPreNightCandidate(
+                    eventKind = eventKind,
+                    notifyAt = notifyAt,
+                    deadlineAt = deadlineAt,
+                    offsets = offsets,
+                    zone = zone,
+                )
+            if (!isQuietPreNightRemainder) return "offset"
+            return if (singleOffset != null && singleOffset in configuredOffsets) {
+                "offsetAndPreNight"
+            } else {
+                "preNight"
+            }
+        }
+        val isExactPreNight = notifyAt == preNightInZone
+        val localNotify = notifyAt.atZone(zone)
+        val localMinutes = localNotify.hour * 60 + localNotify.minute
+        // Allow ±3h around 22:30 only for legacy v10 rows shifted prior to v11
+        // upgrade when no sibling already occupies the local 22:30 slot.
+        val nearNight = localMinutes >= 20 * 60 + 30 || localMinutes <= 1 * 60 + 30
+        val isShiftedPreNight = !hasExactPreNightSibling &&
+            nearNight &&
+            singleOffset != null &&
+            singleOffset in PRE_NIGHT_MIN_OFFSET_MINUTES..PRE_NIGHT_MAX_OFFSET_MINUTES &&
+            singleOffset == remaining
+        if (!isExactPreNight && !isShiftedPreNight) return "offset"
+        return if (isRegularConfigured) "offsetAndPreNight" else "preNight"
+    }
 
     fun isTrustedSource(source: String?): Boolean =
         source == "official" || source == "manual"
@@ -68,21 +166,47 @@ object DeadlineQuietHoursPolicy {
             remaining <= Duration.ofMinutes(URGENT_BREAKTHROUGH_MAX_MINUTES)
     }
 
+    fun isMorningCritical(instant: Instant, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        val hour = instant.atZone(zone).hour
+        return hour in 0 until MORNING_CRITICAL_END_HOUR
+    }
+
+    fun isPreNightMorningCriticalActive(
+        deadlineAt: Instant,
+        now: Instant,
+        eventKind: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (eventKind != "deadline" || !isMorningCritical(deadlineAt, zone)) {
+            return false
+        }
+        val zonedDeadline = deadlineAt.atZone(zone)
+        val zonedNow = now.atZone(zone)
+        if (zonedNow.toLocalDate().plusDays(1) != zonedDeadline.toLocalDate()) {
+            return false
+        }
+        val nowMinuteOfDay = zonedNow.hour * 60 + zonedNow.minute
+        if (nowMinuteOfDay < PRE_NIGHT_HOUR * 60 + PRE_NIGHT_MINUTE) {
+            return false
+        }
+        return Duration.between(now, deadlineAt) > Duration.ofMinutes(URGENT_BREAKTHROUGH_MAX_MINUTES)
+    }
+
     fun preNightWarningAt(
         deadlineAt: Instant,
         now: Instant,
         eventKind: String,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Instant? {
-        if (eventKind != "deadline" || !isQuiet(deadlineAt, zone)) {
+        if (eventKind != "deadline") {
             return null
         }
         val local = deadlineAt.atZone(zone)
         val minuteOfDay = local.hour * 60 + local.minute
-        val targetDate = if (minuteOfDay >= QUIET_START_MINUTE) {
-            local.toLocalDate()
-        } else {
-            local.toLocalDate().minusDays(1)
+        val targetDate = when {
+            isMorningCritical(deadlineAt, zone) -> local.toLocalDate().minusDays(1)
+            minuteOfDay >= QUIET_START_MINUTE -> local.toLocalDate()
+            else -> return null
         }
         val preNight = targetDate
             .atTime(LocalTime.of(PRE_NIGHT_HOUR, PRE_NIGHT_MINUTE))
@@ -126,12 +250,11 @@ object DeadlineQuietHoursPolicy {
         }
     }
 
-    fun recomputeEarliestSlot(
+    fun recomputeOffsetSlot(
         deadlineAt: Instant,
         now: Instant,
         offsets: List<Int>,
         deadlineSource: String?,
-        eventKind: String,
         allowUrgentNightBreakthrough: Boolean,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Instant? {
@@ -153,7 +276,139 @@ object DeadlineQuietHoursPolicy {
                 candidates.add(shifted)
             }
         }
+        return candidates.minOrNull()
+    }
+
+    fun recomputeEarliestSlot(
+        deadlineAt: Instant,
+        now: Instant,
+        offsets: List<Int>,
+        deadlineSource: String?,
+        eventKind: String,
+        allowUrgentNightBreakthrough: Boolean,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Instant? {
+        if (!isTrustedSource(deadlineSource) || !deadlineAt.isAfter(now)) {
+            return null
+        }
+        val candidates = mutableListOf<Instant>()
+        recomputeOffsetSlot(
+            deadlineAt = deadlineAt,
+            now = now,
+            offsets = offsets,
+            deadlineSource = deadlineSource,
+            allowUrgentNightBreakthrough = allowUrgentNightBreakthrough,
+            zone = zone,
+        )?.let(candidates::add)
         preNightWarningAt(deadlineAt, now, eventKind, zone)?.let(candidates::add)
         return candidates.minOrNull()
+    }
+
+    fun recomputeGroupSlots(
+        events: List<ReschedulableEvent>,
+        now: Instant,
+        allowUrgentNightBreakthrough: Boolean,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<RescheduledEventAction> {
+        if (events.isEmpty()) return emptyList()
+        data class Computed(
+            val event: ReschedulableEvent,
+            val target: Instant?,
+            val isPreNight: Boolean,
+            val effectiveSlotKind: String,
+            val isExactMatch: Boolean,
+        )
+
+        val preliminary = events.map { event ->
+            if (!isTrustedSource(event.deadlineSource) || !event.deadlineAt.isAfter(now)) {
+                Computed(
+                    event = event,
+                    target = null,
+                    isPreNight = false,
+                    effectiveSlotKind = event.slotKind,
+                    isExactMatch = false,
+                )
+            } else {
+                val preNight = preNightWarningAt(event.deadlineAt, now, event.eventKind, zone)
+                val offsetTarget = recomputeOffsetSlot(
+                    deadlineAt = event.deadlineAt,
+                    now = now,
+                    offsets = event.offsets,
+                    deadlineSource = event.deadlineSource,
+                    allowUrgentNightBreakthrough = allowUrgentNightBreakthrough,
+                    zone = zone,
+                )
+                // Respect the persisted v11 slotKind strictly; never re-guess
+                // explicit 'offset' events during timezone rescheduling.
+                val effectiveSlotKind = event.slotKind
+                val isPreNight = effectiveSlotKind == "preNight" ||
+                    (effectiveSlotKind == "offsetAndPreNight" && preNight != null)
+                val target = when (effectiveSlotKind) {
+                    "preNight" -> preNight
+                    "offsetAndPreNight" -> preNight ?: offsetTarget
+                    else -> offsetTarget
+                }
+                Computed(
+                    event = event,
+                    target = target,
+                    isPreNight = isPreNight,
+                    effectiveSlotKind = effectiveSlotKind,
+                    isExactMatch = target != null && target == event.notifyAt,
+                )
+            }
+        }
+
+        val claimedPreNightDeadlines = preliminary
+            .filter {
+                it.target != null &&
+                    it.target == preNightWarningAt(it.event.deadlineAt, now, it.event.eventKind, zone)
+            }
+            .map { it.event.deadlineAt to it.event.eventKind }
+            .toMutableSet()
+
+        val withFallback = preliminary.map { item ->
+            if (item.target != null ||
+                item.effectiveSlotKind != "offset" ||
+                !isTrustedSource(item.event.deadlineSource) ||
+                !item.event.deadlineAt.isAfter(now)
+            ) {
+                item
+            } else {
+                val preNight = preNightWarningAt(item.event.deadlineAt, now, item.event.eventKind, zone)
+                val key = item.event.deadlineAt to item.event.eventKind
+                if (preNight != null && claimedPreNightDeadlines.add(key)) {
+                    item.copy(
+                        target = preNight,
+                        isPreNight = true,
+                        effectiveSlotKind = "offsetAndPreNight",
+                        isExactMatch = preNight == item.event.notifyAt,
+                    )
+                } else {
+                    item
+                }
+            }
+        }
+
+        val winnerByTarget = mutableMapOf<Instant, String>()
+        val prioritized = withFallback
+            .filter { it.target != null }
+            .sortedWith(
+                compareByDescending<Computed> { it.isExactMatch }
+                    .thenByDescending { it.isPreNight }
+                    .thenBy { it.event.eventId },
+            )
+        for (item in prioritized) {
+            winnerByTarget.putIfAbsent(item.target!!, item.event.eventId)
+        }
+
+        return withFallback.map { item ->
+            val target = item.target
+            val keep = target != null && winnerByTarget[target] == item.event.eventId
+            RescheduledEventAction(
+                eventId = item.event.eventId,
+                notifyAt = if (keep) target else null,
+                slotKind = item.effectiveSlotKind,
+            )
+        }
     }
 }

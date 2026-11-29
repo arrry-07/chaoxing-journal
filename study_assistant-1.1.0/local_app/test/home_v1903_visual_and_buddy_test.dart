@@ -324,9 +324,14 @@ void main() {
       );
       expect(statusMaterial.type, MaterialType.transparency);
 
-      // Only pinned and today cards carry emphasized: true.
+      // Only pinned cards carry section-level emphasized: true; today items use entry-level urgency bars.
       expect(_sectionCardForText(tester, '置顶课程实验').emphasized, isTrue);
-      expect(_sectionCardForText(tester, '今天到期作业').emphasized, isTrue);
+      expect(_sectionCardForText(tester, '今天到期作业').emphasized, isFalse);
+      expect(
+        find.byKey(
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:today-1')),
+        findsOneWidget,
+      );
       expect(_sectionCardForText(tester, '明天到期作业').emphasized, isFalse);
 
       await tester.scrollUntilVisible(

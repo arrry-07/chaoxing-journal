@@ -45,6 +45,10 @@ extension _TransportClient on ChaoxingLocalClient {
     _consecutiveTransientFailures.clear();
     _syncRetryCount = 0;
     _fullSyncElapsedMs = null;
+    _courseListShape = null;
+    _watermarkUpdates.clear();
+    _reusedWorkDetails = 0;
+    _reusedWorkLists = 0;
   }
 
   void _recordPhase(String phase, Stopwatch watch) {
@@ -119,7 +123,10 @@ extension _TransportClient on ChaoxingLocalClient {
   // Only forward the authenticated session within Chaoxing when the course
   // middle page redirects to the current deployment.
   Future<Response<dynamic>?> _courseGet(Uri uri,
-      {int? generation, String? requestKind, Uri? verificationProbe}) async {
+      {int? generation,
+      String? requestKind,
+      Uri? verificationProbe,
+      Map<String, String>? conditionalHeaders}) async {
     final expectedGeneration = generation ?? _sessionGeneration;
     for (var i = 0; i < 5; i++) {
       // Some deployments still advertise HTTP in Location. Upgrade locally;
@@ -133,8 +140,14 @@ extension _TransportClient on ChaoxingLocalClient {
       final response = await _readCourseEntryOrGet(uri,
           generation: expectedGeneration,
           requestKind: requestKind,
-          verificationProbe: verificationProbe);
+          verificationProbe: verificationProbe,
+          extraHeaders: i == 0 ? conditionalHeaders : null);
       if (expectedGeneration != _sessionGeneration) return null;
+      if (response?.statusCode == 304 && conditionalHeaders != null) {
+        // A validator is bound to the first request, never to a redirect hop.
+        if (i != 0) throw _unexpectedWorkList304();
+        return response;
+      }
       if (response == null || (response.statusCode ?? 0) < 300) {
         if (kDebugMode) {
           final route = uri.path
@@ -166,7 +179,8 @@ extension _TransportClient on ChaoxingLocalClient {
       {required int generation,
       String? requestKind,
       String? circuitKind,
-      Uri? verificationProbe}) async {
+      Uri? verificationProbe,
+      Map<String, String>? extraHeaders}) async {
     final cache = _syncCourseEntries;
     final token = _activeRequestToken;
     final eligible = cache != null &&
@@ -187,10 +201,14 @@ extension _TransportClient on ChaoxingLocalClient {
     }
     if (eligible && cache.containsKey(key)) return cache[key];
     final response = await _safeGet<dynamic>(uri.toString(),
-        headers: {'User-Agent': ChaoxingLocalClient.courseUserAgent},
+        headers: {
+          'User-Agent': ChaoxingLocalClient.courseUserAgent,
+          ...?extraHeaders,
+        },
         requestKind: requestKind,
         circuitKind: circuitKind,
-        verificationProbe: verificationProbe);
+        verificationProbe: verificationProbe,
+        allowRedirect: true);
     if (eligible &&
         identical(cache, _syncCourseEntries) &&
         identical(token, _activeRequestToken) &&
@@ -234,6 +252,8 @@ extension _TransportClient on ChaoxingLocalClient {
     String method = 'GET',
     Map<String, dynamic>? form,
     Uri? verificationProbe,
+    bool allowRedirect = false,
+    void Function(Response<T>)? onResponse,
     Future<ChaoxingResponseDecision> Function(Response<T>, Uri)? classify,
   }) async {
     final parsedUri = Uri.parse(uri);
@@ -242,6 +262,7 @@ extension _TransportClient on ChaoxingLocalClient {
     final breakerKind = circuitKind ?? kind;
     final generation = _sessionGeneration;
     final requestToken = _activeRequestToken;
+    final readOptions = _syncReadOptions[this];
     var attempt = 0;
     while (true) {
       if (_stopRequested) {
@@ -255,6 +276,7 @@ extension _TransportClient on ChaoxingLocalClient {
           requestToken?.isCancelled == true) {
         return null;
       }
+      readOptions?.throwIfRestricted();
       // The exam collector stops the group immediately once its circuit opens.
       final reportExamCircuit =
           breakerKind == '课程考试' || breakerKind == '课程考试补充';
@@ -275,6 +297,7 @@ extension _TransportClient on ChaoxingLocalClient {
           data: form,
           options: Options(
             method: method,
+            followRedirects: false,
             contentType:
                 form == null ? null : Headers.formUrlEncodedContentType,
             responseType: ResponseType.plain,
@@ -308,6 +331,7 @@ extension _TransportClient on ChaoxingLocalClient {
       if (transportError != null) {
         final failure = _networkFailure(transportError, kind);
         _recordHttp(kind, httpElapsedMs, failed: true);
+        readOptions?.stopOnRestriction(failure.issue);
         final opened = _registerTransientFailure(breakerKind, failure);
         final delay = ChaoxingRequestPolicy.computeRetryDelay(
             attempt: attempt,
@@ -326,12 +350,14 @@ extension _TransportClient on ChaoxingLocalClient {
             : failure.issue);
       }
       final received = response!;
+      onResponse?.call(received);
       _rememberCookies(received);
       final parseWatch = Stopwatch()..start();
       ChaoxingResponseDecision outcome;
       try {
         outcome = classify == null
-            ? _evaluateResponse(received, parsedUri, kind)
+            ? _evaluateResponse(received, parsedUri, kind,
+                allowRedirect: allowRedirect)
             : await classify(received, parsedUri);
       } catch (_) {
         outcome = ChaoxingResponseDecision.issue(SyncIssue(
@@ -364,12 +390,25 @@ extension _TransportClient on ChaoxingLocalClient {
         parseFailed:
             !httpFailed && (outcome.authExpired || outcome.issue != null),
       );
+      if (readOptions?.automatic == true && status == 429) {
+        // HTTP throttling also applies when a source parser interprets its
+        // response body as a login page or as malformed data.
+        final raw = received.headers['retry-after']?.singleOrNull;
+        readOptions!.stopOnRestriction(ChaoxingRequestPolicy.httpIssueForStatus(
+          status,
+          kind,
+          retryAfterRaw: raw,
+          retryAfter:
+              ChaoxingRequestPolicy.parseRetryAfter(raw, now: DateTime.now()),
+        ));
+      }
       if (outcome.authExpired) {
         _consecutiveTransientFailures.remove(breakerKind);
         throw ChaoxingAuthenticationException(status);
       }
       final issue = outcome.issue;
       if (issue != null) {
+        readOptions?.stopOnRestriction(issue);
         final failure = _AttemptFailure(
           issue,
           transient: ChaoxingRequestPolicy.isTransientIssue(issue),
@@ -398,7 +437,8 @@ extension _TransportClient on ChaoxingLocalClient {
   }
 
   ChaoxingResponseDecision _evaluateResponse(
-      Response<dynamic> response, Uri uri, String kind) {
+      Response<dynamic> response, Uri uri, String kind,
+      {required bool allowRedirect}) {
     final status = response.statusCode ?? 0;
     final decision = ChaoxingRequestPolicy.evaluateResponse(
       status: status,
@@ -408,6 +448,7 @@ extension _TransportClient on ChaoxingLocalClient {
       location: response.headers.value('location') ?? '',
       retryAfterRaw: response.headers['retry-after']?.singleOrNull,
       now: DateTime.now(),
+      allowRedirect: allowRedirect,
     );
     final challenge =
         decision.issue?.kind == SyncIssueKind.verificationRequired;

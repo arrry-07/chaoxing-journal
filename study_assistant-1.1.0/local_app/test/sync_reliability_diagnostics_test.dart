@@ -8,7 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_sync_diagnostics_exporter.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
+import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 
 const _deadlineBody = '作答时间：2026-12-30 09:00 至 2027-01-02 12:00';
 const _allowedCategories = {
@@ -113,6 +115,273 @@ DioException _timeout(RequestOptions request) => DioException(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('course list diagnostics preserve response shape and omit private data',
+      () async {
+    const privateKey = 'syntheticCourseABC';
+    const privateValue = '合成私密课程 984321345';
+    const privateUrl = 'https://example.invalid/private-account';
+    final replies = [
+      const _Reply(200, {
+        privateKey: privateValue,
+        'channelList': [
+          false,
+          {'classId': '984321345', 'name': privateValue},
+          {'courseId': '984321345', 'classId': '9876543'},
+        ],
+        'message': privateValue,
+      }, headers: {
+        'content-type': ['application/json; boundary=private-boundary'],
+        'set-cookie': ['private-cookie=private-value'],
+      }),
+      const _Reply(302, '<html>$privateValue</html>', headers: {
+        'content-type': ['text/html; charset=utf-8'],
+        'location': [privateUrl],
+      }),
+    ];
+    final client = ChaoxingLocalClient(
+      dio: _dioFor((_) => replies.removeAt(0), []),
+      enableExams: false,
+      enableClassroomTasks: false,
+    );
+
+    Future<Map<String, dynamic>> export(int status) async {
+      final future = client.fetchAssignments();
+      final matcher = isA<SyncReadException>()
+          .having((e) => e.issue.httpStatus, 'HTTP status', status);
+      await expectLater(future, throwsA(matcher));
+      final report = SyncReport.fromJson(SyncReport(
+        phase: SyncPhase.failed,
+        courseListShape: client.courseListShape,
+      ).toJson());
+      final json = ChaoxingSyncDiagnosticsExporter.exportJson(
+        appVersion: 'test',
+        report: report,
+        phaseElapsedMs: const {},
+        requestTimings: client.requestTimings,
+      );
+      for (final secret in [
+        privateKey,
+        privateValue,
+        '984321345',
+        privateUrl,
+        'private-cookie',
+        'private-boundary',
+      ]) {
+        expect(json, isNot(contains(secret)));
+      }
+      return (jsonDecode(json) as Map)['courseListShape']
+          as Map<String, dynamic>;
+    }
+
+    expect(await export(200), {
+      'httpStatus': 200,
+      'contentType': 'application/json',
+      'isRedirect': false,
+      'payloadType': 'map',
+      'topLevelKeys': ['channelList', 'message'],
+      'rawListLength': 3,
+      'parsedCount': 0,
+      'rejectedCount': 3,
+      'rejectReasons': {
+        'invalidRow': 1,
+        'missingCourseId': 1,
+        'missingCourseName': 1,
+      },
+    });
+    expect(await export(302), {
+      'httpStatus': 302,
+      'contentType': 'text/html',
+      'isRedirect': true,
+      'payloadType': 'html',
+      'topLevelKeys': [],
+      'rawListLength': null,
+      'parsedCount': 0,
+      'rejectedCount': 0,
+      'rejectReasons': {},
+    });
+  });
+
+  for (final useV3 in [false, true]) {
+    test(
+        'work detail reuse obeys TTL, raw list changes and force refresh (V3=$useV3)',
+        () async {
+      var now = DateTime.utc(2026, 11, 29, 2);
+      var detailReads = 0;
+      var statusChanged = false;
+      Object rawEnd = 0;
+      var signedCutoff = '2027-01-02 12:00';
+      var deadline = _deadlineBody;
+      final client = ChaoxingLocalClient(
+        dio: _dioFor((request) {
+          switch (request.uri.path) {
+            case '/mycourse/backclazzdata':
+              return _courseList([_course('1')]);
+            case '/visit/stucoursemiddle':
+              return useV3
+                  ? _v3Middle()
+                  : const _Reply(200, '<input id="workEnc" value="signed">');
+            case '/mooc2-ans/coursemanagev3/stu-base-info':
+              return _v3Navigation();
+            case '/mooc-ans/work/api/task':
+              return _workPage(1, [
+                {
+                  ..._workRow(9),
+                  'endTime': rawEnd,
+                  'stuStatus': statusChanged ? 5 : 0
+                },
+              ]);
+            case '/mooc2/work/list':
+              return _Reply(
+                  200,
+                  '<li onclick="goTask(this);" data="/work/task?workId=9">'
+                  '<p class="overHidden2 fl">作业</p>'
+                  '<p class="status fl">${statusChanged ? '已提交' : '未提交'}</p>'
+                  '<p>截止时间：$signedCutoff</p></li>');
+            case '/work/task':
+              detailReads++;
+              return _Reply(200, deadline);
+            default:
+              throw StateError('unexpected endpoint ${request.uri.path}');
+          }
+        }, []),
+        enableClassroomTasks: false,
+        enableExams: false,
+        clock: () => now,
+      );
+      var watermarks = const SyncWatermarkState.empty();
+      Future<Assignment> sync({bool incremental = true}) async {
+        final rows = await client.fetchAssignmentsWithOptions(
+            preferIncrementalDetails: incremental, watermarks: watermarks);
+        watermarks =
+            SyncWatermarkState.decode(client.syncWatermarkUpdates.encode());
+        client.previousAssignments = {for (final row in rows) row.id: row};
+        return rows.single;
+      }
+
+      final baseline = await sync(incremental: false);
+      final baselineAt = now;
+      expect(detailReads, 1);
+      expect(baseline.deadlineTrusted, isTrue);
+      deadline = '截止时间：2027-01-04 11:30';
+
+      now = baselineAt.add(const Duration(hours: 5, minutes: 59));
+      expect((await sync()).deadlineAt, baseline.deadlineAt);
+      expect(client.reusedWorkDetails, 1);
+      expect(detailReads, 1);
+      expect(watermarks.courses['1:2']?.lastSyncedAtUtc, baselineAt);
+
+      now = baselineAt.add(const Duration(hours: 6));
+      final rechecked = await sync();
+      expect(rechecked.deadlineAt!.toUtc(), DateTime.utc(2027, 1, 4, 3, 30));
+      expect(client.reusedWorkDetails, 0);
+      expect(detailReads, 2);
+
+      statusChanged = true;
+      expect((await sync()).status, isNot(baseline.status));
+      expect(detailReads, 3);
+      rawEnd = 'not set';
+      signedCutoff = '2027-01-04 11:30';
+      await sync();
+      expect(detailReads, 4);
+
+      final priorReads = detailReads;
+      await sync(incremental: false);
+      expect(detailReads, priorReads + 1);
+      expect(client.reusedWorkDetails, 0);
+    });
+
+    test('304 needs same resource and an intact cached work list (V3=$useV3)',
+        () async {
+      const modified = 'Sun, 29 Nov 2026 02:00:00 GMT';
+      var allow304 = false;
+      var unexpected304 = false;
+      var sawValidators = false;
+      var detailReads = 0;
+      var version = 'signed';
+      final client = ChaoxingLocalClient(
+        dio: _dioFor((request) {
+          switch (request.uri.path) {
+            case '/mycourse/backclazzdata':
+              return _courseList([_course('1')]);
+            case '/visit/stucoursemiddle':
+              return useV3
+                  ? _v3Middle()
+                  : _Reply(200, '<input id="workEnc" value="$version">');
+            case '/mooc2-ans/coursemanagev3/stu-base-info':
+              return _v3Navigation();
+            case '/mooc-ans/work/api/task':
+            case '/mooc2/work/list':
+              sawValidators = request.headers['If-None-Match'] == '"list-v1"';
+              if (sawValidators) {
+                expect(request.headers['If-Modified-Since'], modified);
+              }
+              if (unexpected304 || (allow304 && sawValidators)) {
+                return const _Reply(304, '');
+              }
+              final body = useV3
+                  ? _workPage(1, [_workRow(9)]).data
+                  : '<li onclick="goTask(this);" data="/work/task?workId=9">'
+                      '<p class="overHidden2 fl">作业</p><p class="status fl">未提交</p></li>';
+              return _Reply(200, body, headers: const {
+                'etag': ['"list-v1"'],
+                'last-modified': [modified],
+              });
+            case '/work/task':
+              detailReads++;
+              return const _Reply(200, _deadlineBody);
+            default:
+              throw StateError('unexpected endpoint ${request.uri.path}');
+          }
+        }, []),
+        enableClassroomTasks: false,
+        enableExams: false,
+        clock: () => DateTime.utc(2026, 11, 29, 3),
+      );
+      final baseline = (await client.fetchAssignmentsWithOptions()).single;
+      final watermarks =
+          SyncWatermarkState.decode(client.syncWatermarkUpdates.encode());
+      client.previousAssignments = {baseline.id: baseline};
+      allow304 = true;
+      final reused = await client.fetchAssignmentsWithOptions(
+          preferIncrementalDetails: true, watermarks: watermarks);
+      expect(sawValidators, isTrue);
+      expect(reused.single.id, baseline.id);
+      expect(reused.single.deadlineAt, baseline.deadlineAt);
+      expect(client.reusedWorkLists, 1);
+      expect(client.reusedWorkDetails, 1);
+      expect(detailReads, 1);
+
+      if (!useV3) {
+        version = 'different';
+        await client.fetchAssignmentsWithOptions(
+            preferIncrementalDetails: true, watermarks: watermarks);
+        expect(sawValidators, isFalse);
+        expect(client.reusedWorkLists, 0);
+      }
+
+      client.previousAssignments = {};
+      await client.fetchAssignmentsWithOptions(
+          preferIncrementalDetails: true, watermarks: watermarks);
+      expect(sawValidators, isFalse);
+      expect(client.reusedWorkLists, 0);
+      expect(detailReads, 2);
+
+      client.previousAssignments = {baseline.id: baseline};
+      await client.fetchAssignmentsWithOptions(watermarks: watermarks);
+      expect(sawValidators, isFalse);
+      expect(client.reusedWorkLists, 0);
+      expect(detailReads, 3);
+
+      unexpected304 = true;
+      await expectLater(
+        client.fetchAssignmentsWithOptions(watermarks: watermarks),
+        throwsA(isA<SyncReadException>()
+            .having((e) => e.issue.httpStatus, 'HTTP status', 304)),
+      );
+      expect(client.syncWatermarkUpdates.courses, isEmpty);
+    });
+  }
 
   for (final blockedStage in ['workList', 'detail', 'classroom']) {
     test(
@@ -413,6 +682,56 @@ void main() {
     expect(issue.httpStatus, 404);
     expect(client.diagnostics.requests['作业详情']!.count, 1);
     expect(client.diagnostics.requests['作业详情']!.failures, 1);
+  });
+
+  test('course directory accepts numeric zero with an empty channelList',
+      () async {
+    final requests = <RequestOptions>[];
+    final client = ChaoxingLocalClient(
+      enableExams: false,
+      enableClassroomTasks: false,
+      dio: _dioFor(
+          (_) => const _Reply(200, {'status': 0, 'channelList': []}), requests),
+    );
+
+    expect(await client.fetchAssignments(), isEmpty);
+    expect(client.hasCourseResponse, isTrue);
+    expect(client.issues, isEmpty);
+    expect(requests, hasLength(1));
+  });
+
+  test('numeric zero retains explicit course directory errors', () async {
+    for (final (payload, expected) in [
+      (
+        {'status': 0, 'channelList': [], 'message': '接口调用失败'},
+        SyncIssueKind.schemaChanged
+      ),
+      (
+        {'status': 0, 'channelList': [], 'errorMsg': '库存不可用'},
+        SyncIssueKind.schemaChanged
+      ),
+      (
+        {'status': 0, 'channelList': [], 'message': '请先登录'},
+        SyncIssueKind.authExpired
+      ),
+      ({'status': 0}, SyncIssueKind.schemaChanged),
+      ({'status': false, 'channelList': []}, SyncIssueKind.schemaChanged),
+    ]) {
+      final requests = <RequestOptions>[];
+      final client = ChaoxingLocalClient(
+        enableExams: false,
+        enableClassroomTasks: false,
+        dio: _dioFor((_) => _Reply(200, payload), requests),
+      );
+      await expectLater(
+        client.fetchAssignments(),
+        throwsA(expected == SyncIssueKind.authExpired
+            ? isA<ChaoxingAuthenticationException>()
+            : isA<SyncReadException>()
+                .having((e) => e.issue.kind, 'kind', expected)),
+      );
+      expect(requests, hasLength(1));
+    }
   });
 
   test('429 follows a bounded Retry-After exactly and then succeeds', () async {

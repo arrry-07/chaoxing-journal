@@ -173,6 +173,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     required this.cardEmphasisTintEnd,
     required this.cardEmphasisBar,
     required this.cardEmphasisBarGlow,
+    required this.urgencySoonBar,
+    required this.urgencyUpcomingBar,
   });
 
   static const light = JournalPalette(
@@ -220,6 +222,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     cardEmphasisTintEnd: Color(0x003D63DD),
     cardEmphasisBar: Color(0xCC3D63DD),
     cardEmphasisBarGlow: Color(0x2E3D63DD),
+    urgencySoonBar: Color(0x8A5B7FE6),
+    urgencyUpcomingBar: Color(0x528FA3C7),
   );
 
   // "深夜台灯纸感" warm charcoal paper palette: avoids pure #000/#FFF glare.
@@ -268,6 +272,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     cardEmphasisTintEnd: Color(0x0488A8F8),
     cardEmphasisBar: Color(0xCC88A8F8),
     cardEmphasisBarGlow: Color(0x3688A8F8),
+    urgencySoonBar: Color(0x8A7EA0F0),
+    urgencyUpcomingBar: Color(0x52647898),
   );
 
   final bool isDark;
@@ -314,6 +320,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   final Color cardEmphasisTintEnd;
   final Color cardEmphasisBar;
   final Color cardEmphasisBarGlow;
+  final Color urgencySoonBar;
+  final Color urgencyUpcomingBar;
 
   Color get accent => slate;
 
@@ -389,6 +397,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     Color? cardEmphasisTintEnd,
     Color? cardEmphasisBar,
     Color? cardEmphasisBarGlow,
+    Color? urgencySoonBar,
+    Color? urgencyUpcomingBar,
   }) =>
       JournalPalette(
         isDark: isDark ?? this.isDark,
@@ -436,6 +446,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         cardEmphasisTintEnd: cardEmphasisTintEnd ?? this.cardEmphasisTintEnd,
         cardEmphasisBar: cardEmphasisBar ?? this.cardEmphasisBar,
         cardEmphasisBarGlow: cardEmphasisBarGlow ?? this.cardEmphasisBarGlow,
+        urgencySoonBar: urgencySoonBar ?? this.urgencySoonBar,
+        urgencyUpcomingBar: urgencyUpcomingBar ?? this.urgencyUpcomingBar,
       );
 
   @override
@@ -497,6 +509,9 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       cardEmphasisBar: Color.lerp(cardEmphasisBar, other.cardEmphasisBar, t)!,
       cardEmphasisBarGlow:
           Color.lerp(cardEmphasisBarGlow, other.cardEmphasisBarGlow, t)!,
+      urgencySoonBar: Color.lerp(urgencySoonBar, other.urgencySoonBar, t)!,
+      urgencyUpcomingBar:
+          Color.lerp(urgencyUpcomingBar, other.urgencyUpcomingBar, t)!,
     );
   }
 
@@ -547,7 +562,9 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
           cardEmphasisTintStart == other.cardEmphasisTintStart &&
           cardEmphasisTintEnd == other.cardEmphasisTintEnd &&
           cardEmphasisBar == other.cardEmphasisBar &&
-          cardEmphasisBarGlow == other.cardEmphasisBarGlow;
+          cardEmphasisBarGlow == other.cardEmphasisBarGlow &&
+          urgencySoonBar == other.urgencySoonBar &&
+          urgencyUpcomingBar == other.urgencyUpcomingBar;
 
   @override
   int get hashCode => Object.hashAll([
@@ -595,6 +612,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         cardEmphasisTintEnd,
         cardEmphasisBar,
         cardEmphasisBarGlow,
+        urgencySoonBar,
+        urgencyUpcomingBar,
       ]);
 }
 

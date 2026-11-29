@@ -16,6 +16,12 @@
 
 - **样本 ③（2026-11-28，v1.93.1+137 Wave B，高风险档）**：本次接续到终版 APK 与 UTC 全量检查通过约 30 分钟，到 MuMu 终验约 49 分钟，含等待旧会话释放。维护者授权释放设备 1 次，实际投入时长未测。M4、M5 并行，GPT 首审触发 1 轮返工，终版 MuMu 实测 0 崩溃、0 溢出。
 
+## 2026-11-29 · v1.93.3 (1.93.3+139) 七项功能修复与双端预览验收
+
+- 已完成改动：统一每日计划勾选与计数，接入日历议程滑动，完善课程列表结构兼容与脱敏诊断。新增本学期登录增量同步、早间临界提醒与紧急色条、白天轮询档位及可预览的反馈附件，SQLite v11 统一旧档位候选的计数与分类。
+- 当前 commit 与状态：预览源码 `48ebea426871889d6f10d6e128f5a2e30365ee01` 通过 Smart 增量复审、UTC Flutter 2306 项（跳过 1）、Python 150 项、Android JVM 90 项、隔离 SQLite 实际迁移 13 项、PostgreSQL 10 项与 Deno 8 项。原签名双 ABI APK SHA-256 `a822cd74b0189521a9aabb3b8ca945217e63d3313ecf944fb4fe3614856be70b` 与 MuMu、华为 CDY-AN00 安装包一致，双端保数据覆盖，华为真实刷新完成并扫描 15 门、跳过 25 门；设备证据见 `D:/cx_build_1933_48ebea4/`，测试日志见 `D:/cx_1933_migration_red/`。
+- 下一步待办：正式版冻结后走 PR、CI、main、原签名包、Tag 和双渠道分发检查。原故障机型的响应样本、自然后台投递与新增托管诊断列仍待验证，两个实测设备均从较早的 v11 预览包覆盖，v10→v11 已在隔离旧库夹具验证。
+
 ## 2026-11-29 · v1.93.2 (1.93.2+138) FB-017 托管与飞书验收
 
 - 已完成改动：目标 Supabase 部署反馈迁移、`pg_net` 和飞书 Edge Function。服务端 API key 名称统一为 Supabase 接受的 `feedback_notifier`，Deno 6 项回归通过。
@@ -39,21 +45,3 @@
 - 已完成改动：承接归档 [v1.93.0 方案](../archive/plans/2026-11-28-v1.93.0-UI精修Clawd舞台统计口径性能热路径与Gitee自动镜像发布方案.md) 完成 M1–M6（暖纸无阴影细边与「我的」页降噪及 GitHub Star 引导、`31dp` 屋顶净空带 Clawd 文字舞台与四主页统一 `34dp`、无 `courseKey` 三层学期归属与 `noticeOnly` 统计隔离及 `45°` 斜纹进度条、LRU 拼音零分配排序/单槽首页记忆化/`> 32 KiB` 解析与持久化 `Isolate.run`、Gitee 两步同步脚本与工作流），`1.92.4+135` MuMu 早预览与 Codex→Gemini 4 两轮审查清零后冻结 `1.93.0+136`（`4f11a54`），`TZ=UTC verify_local_gate.py --mode full --release`（`+2185 ~1` / 143 Python / 0 分析问题）及 `PR #72` / `main` / Tag `v1.93.0` CI（Run `46052963766` / `46054365770` / `46056043992`）全部 `success`；自干净 ASCII 目录 `D:\cx_build_1930\local_app` 构建双架构原签名包 `D:\cx_build_1930\chaoxing-journal-1.93.0.apk`（`64,738,962` B，SHA-256 `59e542626b59de951681232e27eec7fa26b975862fcda98c7b4e12ae5006eefe`）于 MuMu「学习通」（`127.0.0.1:16448`，`firstInstallTime=2026-11-04 19:05:10`，`base.apk` 一致）采集 `D:\cx_build_1930\shots` 12 屏浅/深截图经 Gemini 4 视觉审图 `OVERALL: PASS`，公开 GitHub Release `460984901`（`latest`）完成五方哈希核验；自动镜像 `46097216629` 建 Gitee Release `1378249` 后因海外 Runner 限速 `19 KB/s` 超时，经维护者网页补传同包后运行 `gitee-release-sync` Run `46102148560`（`mode=latest, retention=3, promote_stable=true`）`success`，匿名回下载 Gitee APK 与 `update-manual.json` / `update-stable.json` 均验证切至 `1.93.0+136`（Gitee 主链 + GitHub 备用，`--retention 3` 留存 `v1.7.5` / `v1.7.52` / `v1.93.0`；`site-release-dispatch` Run `46097216594` 因缺 `SITE_DISPATCH_TOKEN` 明确失败）。
 - 当前 commit 与状态：发布代码与 annotated Tag `v1.93.0`（`5f4b3f32`）固定于 `e7e3408151cc161a35f69a2f9ae1c0888a5e020b`（不动 Tag）；本 `[skip ci]` 收口提交完成方案与第三旧验收归档、[1.93.0 验收记录](../reviews/2026-11-28-v1.93.0-UI精修Clawd屋顶舞台统计口径性能与Gitee自动镜像正式发布验收记录.md)落盘及全套状态/路线图/台账/架构/指南更新并同步至 `origin/main` 与 `origin/dev`。
 - 下一步待办：业务研发下一 `dev` 修订自 `1.93.1+137` 起步，优先立项 Supabase `FB-017`/`FB-015` 与收口 `chaoxing_local_client`/`Isolate.run`/`ClawdTitleStage` 测量缓存/小组件自然日差轻债。
-
-**2026-11-28 · v1.92.3+134 日常验证入口精简**
-
-- 已完成改动：明确纯文档、静态文案和局部业务的定向检查入口。项目发版正文以仓内 `.agents/skills/release-chaoxing-journal` 为准。
-- 当前 commit 与状态：基于 `f4f4a3a`，交付范围为流程文档，并已随 `v1.93.0` 并入 `main`。
-- 下一步待办：已按上条在 `v1.93.0` 收口时完成第一批真实工作流成效采集，后续小修继续沿用。
-
-**2026-11-27 · v1.92.3+134 工作流门禁修复**
-
-- 已完成改动：本地与 CI 按集成范围检查 Dart 格式，正式冻结标记让补丁候选也接受完整文档检查，官网正式派发缺 Token 时明确失败。收口直接使用仓内验证入口。
-- 当前 commit 与状态：基于 `9aae005`，并已随 `v1.93.0` 合入 `main` 且在 `site-release-dispatch` 缺 Token 场景实证触发预期报错。
-- 下一步待办：按需为仓库配置 `SITE_DISPATCH_TOKEN` Secret 后可打通官网自动同步。
-
-## 2026-11-27 · v1.92.3 (1.92.3+134) UI 回退至 v1.92.1、保留 4 项非 UI 修复、双机实测 PASS 及日常集成 PR #71 合入收口
-
-- 已完成改动：承接归档的 [v1.92.2 方案](../archive/plans/2026-11-27-v1.92.2-全站视觉底座首页筛选详情与快速录入精修方案.md) 与 [v1.92.3 方案](../archive/plans/2026-11-27-v1.92.3-我的日历统计课程管理精修与全站验收方案.md) 递增至 `1.92.3+134`（`4f4e5a3`），按维护者实机反馈回退 UI 至 `v1.92.1` 基线（`864fa86`），保留 4 项非 UI 修复并于双机实测 `OVERALL: PASS`（`f61cf7c0...`）后经 PR `#71` 合入 `main`（`0087205`，现已汇总并入 `v1.93.0`）。
-- 当前 commit 与状态：已随 `v1.93.0`（`e7e3408`）正式发布收口。
-- 下一步待办：小组件 `StudyWidgetProvider` 次日自然日差口径遗留项仍列于 `v1.94.0+` 轻债清单。

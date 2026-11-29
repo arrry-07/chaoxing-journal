@@ -8,6 +8,9 @@ import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import io.flutter.plugins.sharedpreferences.JSON_LIST_PREFIX
+import io.flutter.plugins.sharedpreferences.LIST_PREFIX
+import io.flutter.plugins.sharedpreferences.ListEncoder
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -145,6 +148,7 @@ data class StoredReminderEvent(
     val eventKind: String = "deadline",
     val updatedAt: Long = 0L,
     val deadlineSource: String = "official",
+    val slotKind: String = "offset",
 )
 
 data class ReminderHistoryRow(
@@ -191,7 +195,9 @@ enum class ReminderHistoryInsertResult {
 class ReminderDatabase private constructor(
     context: Context,
     databaseName: String = DATABASE_NAME,
+    private val upgradeZone: ZoneId? = null,
 ) : SQLiteOpenHelper(context.applicationContext, databaseName, null, DATABASE_VERSION) {
+    private val appContext = context.applicationContext
 
     override fun onCreate(db: SQLiteDatabase) = logSchemaFailure("onCreate") {
         db.execSQL(
@@ -267,6 +273,7 @@ class ReminderDatabase private constructor(
                 event_kind TEXT NOT NULL DEFAULT 'deadline',
                 deadline_source TEXT NOT NULL DEFAULT 'unknown',
                 offsets TEXT NOT NULL DEFAULT '[]',
+                slot_kind TEXT NOT NULL DEFAULT 'offset',
                 batch_id TEXT,
                 status TEXT NOT NULL,
                 notification_id INTEGER NOT NULL,
@@ -367,7 +374,111 @@ class ReminderDatabase private constructor(
                     "WHERE deadline_channel_id IN ('assignment_deadlines', 'assignment_deadlines_v2')",
             )
         }
+        if (oldVersion < 11 && newVersion >= 11) {
+            db.execSQL(
+                "ALTER TABLE events ADD COLUMN slot_kind " +
+                    "TEXT NOT NULL DEFAULT 'offset'",
+            )
+            data class LegacyDeadlineRow(
+                val eventId: String,
+                val accountHash: String,
+                val assignmentId: String,
+                val eventKind: String,
+                val notifyAt: Instant,
+                val deadlineAt: Instant,
+                val offsets: List<Int>,
+            )
+            val zone = upgradeZone ?: ZoneId.systemDefault()
+            val rows = buildList {
+                db.rawQuery(
+                    "SELECT event_id, account_hash, assignment_id, event_kind, notify_at, deadline_at, offsets " +
+                        "FROM events WHERE status = ? AND event_kind = ? AND deadline_at IS NOT NULL",
+                    arrayOf(STATUS_PENDING, "deadline"),
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        add(
+                            LegacyDeadlineRow(
+                                eventId = cursor.getString(0),
+                                accountHash = cursor.getString(1),
+                                assignmentId = cursor.getString(2),
+                                eventKind = cursor.getString(3),
+                                notifyAt = Instant.ofEpochMilli(cursor.getLong(4)),
+                                deadlineAt = Instant.ofEpochMilli(cursor.getLong(5)),
+                                offsets = intList(cursor.getString(6)),
+                            ),
+                        )
+                    }
+                }
+            }
+            val configuredOffsets = readConfiguredReminderOffsets()
+            val groups = rows.groupBy { row ->
+                Triple(row.accountHash, row.assignmentId, row.deadlineAt to row.eventKind)
+            }
+            for ((_, groupRows) in groups) {
+                val exactOwners = groupRows.filter { row ->
+                    val preNightAtUpgrade = DeadlineQuietHoursPolicy.preNightWarningAt(
+                        deadlineAt = row.deadlineAt,
+                        now = row.deadlineAt.minusSeconds(86_400L),
+                        eventKind = row.eventKind,
+                        zone = zone,
+                    )
+                    preNightAtUpgrade != null && preNightAtUpgrade == row.notifyAt
+                }
+                val quietCandidateCount = groupRows.count { row ->
+                    DeadlineQuietHoursPolicy.isQuietPreNightCandidate(
+                        eventKind = row.eventKind,
+                        notifyAt = row.notifyAt,
+                        deadlineAt = row.deadlineAt,
+                        offsets = row.offsets,
+                        zone = zone,
+                    )
+                }
+                for (row in groupRows) {
+                    val hasExactSibling = exactOwners.any { it.eventId != row.eventId }
+                    val slotKind = DeadlineQuietHoursPolicy.inferLegacySlotKind(
+                        eventKind = row.eventKind,
+                        notifyAt = row.notifyAt,
+                        deadlineAt = row.deadlineAt,
+                        offsets = row.offsets,
+                        zone = zone,
+                        hasExactPreNightSibling = hasExactSibling,
+                        configuredOffsets = configuredOffsets,
+                        hasMultipleQuietCandidatesInGroup = quietCandidateCount > 1,
+                    )
+                    if (slotKind != "offset") {
+                        db.execSQL(
+                            "UPDATE events SET slot_kind = ? WHERE event_id = ?",
+                            arrayOf(slotKind, row.eventId),
+                        )
+                    }
+                }
+            }
+        }
     }
+
+    private fun readConfiguredReminderOffsets(): Set<Int> = runCatching {
+        val prefs = appContext.getSharedPreferences(
+            "FlutterSharedPreferences",
+            Context.MODE_PRIVATE,
+        )
+        val rawValue = prefs.all["flutter.reminder_offsets_minutes"] ?: return@runCatching emptySet()
+        val rawItems = when (rawValue) {
+            is String -> when {
+                rawValue.startsWith(JSON_LIST_PREFIX) -> {
+                    val array = JSONArray(rawValue.substring(JSON_LIST_PREFIX.length))
+                    buildList {
+                        for (i in 0 until array.length()) add(array.optString(i))
+                    }
+                }
+                rawValue.startsWith(LIST_PREFIX) ->
+                    ListEncoder().decode(rawValue.substring(LIST_PREFIX.length))
+                else -> emptyList()
+            }
+            is Set<*> -> rawValue.filterIsInstance<String>()
+            else -> emptyList()
+        }
+        rawItems.mapNotNull { it.toIntOrNull() }.filter { it > 0 }.toSet()
+    }.getOrDefault(emptySet())
 
     private inline fun logSchemaFailure(stage: String, changeSchema: () -> Unit) {
         try {
@@ -647,7 +758,7 @@ class ReminderDatabase private constructor(
             "accounts",
             ContentValues().apply {
                 put("background_enabled", if (backgroundEnabled) 1 else 0)
-                put("interval_minutes", normalizeInterval(intervalMinutes))
+                put("interval_minutes", NativeReminderPolicy.normalizeDaytimeIntervalMinutes(intervalMinutes))
                 put("listener_enabled", if (listenerEnabled) 1 else 0)
                 put("new_assignment_enabled", if (newAssignmentEnabled) 1 else 0)
                 put("show_details", if (showDetails) 1 else 0)
@@ -934,6 +1045,7 @@ class ReminderDatabase private constructor(
                 put("event_kind", event.eventKind)
                 put("deadline_source", event.deadlineSource)
                 put("offsets", JSONArray(event.offsets).toString())
+                put("slot_kind", event.slotKind)
                 put("status", status)
                 put("updated_at", now)
             },
@@ -1076,11 +1188,14 @@ class ReminderDatabase private constructor(
     }
 
     @Synchronized
-    fun updateEventNotifyAt(eventId: String, notifyAt: Long) {
+    fun updateEventNotifyAt(eventId: String, notifyAt: Long, slotKind: String? = null) {
         writableDatabase.update(
             "events",
             ContentValues().apply {
                 put("notify_at", notifyAt)
+                if (slotKind != null) {
+                    put("slot_kind", slotKind)
+                }
                 put("updated_at", System.currentTimeMillis())
             },
             "event_id = ? AND status = ?",
@@ -2062,6 +2177,7 @@ class ReminderDatabase private constructor(
                 put("deadline_source", event.deadlineSource)
                 event.deadlineAt?.let { put("deadline_at", it) } ?: putNull("deadline_at")
                 put("offsets", JSONArray(event.offsets).toString())
+                put("slot_kind", event.slotKind)
                 event.batchId?.let { put("batch_id", it) } ?: putNull("batch_id")
                 put("status", STATUS_PENDING)
                 put("notification_id", event.notificationId)
@@ -2083,9 +2199,6 @@ class ReminderDatabase private constructor(
         )
     }
 
-    private fun normalizeInterval(minutes: Int): Int =
-        if (minutes == 120 || minutes == 240 || minutes == 360) minutes else 240
-
     private fun <T> transaction(block: () -> T): T {
         writableDatabase.beginTransaction()
         return try {
@@ -2102,7 +2215,9 @@ class ReminderDatabase private constructor(
         sessionEpoch = getLong(getColumnIndexOrThrow("session_epoch")),
         active = getInt(getColumnIndexOrThrow("active")) == 1,
         backgroundEnabled = getInt(getColumnIndexOrThrow("background_enabled")) == 1,
-        intervalMinutes = getInt(getColumnIndexOrThrow("interval_minutes")),
+        intervalMinutes = NativeReminderPolicy.normalizeDaytimeIntervalMinutes(
+            getInt(getColumnIndexOrThrow("interval_minutes")),
+        ),
         listenerEnabled = getInt(getColumnIndexOrThrow("listener_enabled")) == 1,
         newAssignmentEnabled = getInt(getColumnIndexOrThrow("new_assignment_enabled")) == 1,
         showDetails = getInt(getColumnIndexOrThrow("show_details")) == 1,
@@ -2191,6 +2306,7 @@ class ReminderDatabase private constructor(
         notifyAt = getLong(getColumnIndexOrThrow("notify_at")),
         deadlineAt = nullableLong("deadline_at"),
         offsets = intList(getString(getColumnIndexOrThrow("offsets"))),
+        slotKind = getString(getColumnIndexOrThrow("slot_kind")),
         batchId = nullableString("batch_id"),
         status = getString(getColumnIndexOrThrow("status")),
         notificationId = getInt(getColumnIndexOrThrow("notification_id")),
@@ -2253,7 +2369,7 @@ class ReminderDatabase private constructor(
         const val STATUS_INVALID = "invalid"
 
         private const val DATABASE_NAME = "assignment_reminders_v1.db"
-        private const val DATABASE_VERSION = 10
+        private const val DATABASE_VERSION = 11
         private const val DAY_MILLIS = 86_400_000L
         private const val TAG = "ReminderDatabase"
 
@@ -2267,8 +2383,12 @@ class ReminderDatabase private constructor(
             }
 
         @VisibleForTesting
-        fun openForTest(context: Context, databaseName: String): ReminderDatabase =
-            ReminderDatabase(context.applicationContext, databaseName)
+        fun openForTest(
+            context: Context,
+            databaseName: String,
+            upgradeZone: ZoneId? = null,
+        ): ReminderDatabase =
+            ReminderDatabase(context.applicationContext, databaseName, upgradeZone)
 
         fun parseInstant(value: Any?): Long? {
             val text = value as? String ?: return null
@@ -2318,6 +2438,7 @@ class ReminderDatabase private constructor(
                     for (index in 0 until array.length()) add(array.optInt(index))
                 }
             }.orEmpty()
+            val slotKind = json.optString("slotKind").takeIf { it.isNotBlank() } ?: "offset"
             return StoredReminderEvent(
                 eventId = eventId,
                 accountHash = accountHash,
@@ -2332,6 +2453,7 @@ class ReminderDatabase private constructor(
                 notifyAt = parseInstant(json.optString("notifyAt")) ?: 0L,
                 deadlineAt = parseInstant(json.opt("deadlineAt")),
                 offsets = offsets,
+                slotKind = slotKind,
                 batchId = json.optString("batchId").takeIf { it.isNotBlank() },
                 status = STATUS_PENDING,
                 notificationId = stableNotificationId(eventId),

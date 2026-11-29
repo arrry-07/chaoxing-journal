@@ -56,15 +56,18 @@ void main() {
     });
 
     test(
-        'supports 2, 4 and 6 hour intervals without a second daily run after '
-        'the last daytime slot', () {
+        'supports one and four hours and uses the new cadence for legacy '
+        'intervals', () {
       final actual = DateTime(2026, 11, 11, 8);
+      expect(DaytimeCheckPolicy.allowedIntervalsMinutes, [60, 240]);
+      expect(DaytimeCheckPolicy.nextAfterExecution(actual, 60),
+          DateTime(2026, 11, 11, 9));
       expect(DaytimeCheckPolicy.nextAfterExecution(actual, 120),
-          DateTime(2026, 11, 11, 10));
+          DateTime(2026, 11, 11, 9));
       expect(DaytimeCheckPolicy.nextAfterExecution(actual, 240),
           DateTime(2026, 11, 11, 12));
       expect(DaytimeCheckPolicy.nextAfterExecution(actual, 360),
-          DateTime(2026, 11, 11, 14));
+          DateTime(2026, 11, 11, 12));
     });
 
     test('clock rollback does not create an immediate repeated check', () {
@@ -87,8 +90,8 @@ void main() {
 
     test('unknown intervals normalize to four hours', () {
       expect(DaytimeCheckPolicy.normalizeIntervalMinutes(15), 240);
-      expect(DaytimeCheckPolicy.normalizeIntervalMinutes(120), 120);
-      expect(DaytimeCheckPolicy.normalizeIntervalMinutes(360), 360);
+      expect(DaytimeCheckPolicy.normalizeIntervalMinutes(0), 240);
+      expect(DaytimeCheckPolicy.normalizeIntervalMinutes(-1), 240);
     });
   });
 }

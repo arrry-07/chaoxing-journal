@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
@@ -17,6 +18,7 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/services/coursework_deadline.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -120,35 +122,29 @@ void main() {
     },
   );
 
-  test('2/4/6 hour interval is saved and used by due checks', () async {
+  test('one-hour interval is saved and used by due checks', () async {
     SharedPreferences.setMockInitialValues({});
-    final client = _QueuedChaoxingClient([
-      [_assignment(deadlineAt: DateTime(2026, 5, 7, 8))],
-      [_assignment(deadlineAt: DateTime(2026, 5, 7, 20))],
-    ]);
+    var now = DateTime(2026, 11, 11, 10);
+    final client = _PartialClient();
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(
-        account: 'student',
-        password: 'password',
-      ),
+      sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: _NoopWidgetSnapshotService(),
       chaoxingClient: client,
+      clock: () => now,
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.syncAssignments();
+    await store.saveBackgroundCheckIntervalMinutes(60);
+    await store.runDueAutoSync(now: now);
 
-    await store.saveBackgroundCheckIntervalMinutes(120);
-
-    expect(store.autoSyncIntervalMinutes, 120);
-    final lastSync = store.lastSyncAt!;
-    final daytimeNow =
-        DateTime(lastSync.year, lastSync.month, lastSync.day + 1, 10);
-    expect(
-      await store.runDueAutoSync(now: daytimeNow),
-      isTrue,
-    );
+    expect(store.autoSyncIntervalMinutes, 60);
+    now = now.add(const Duration(minutes: 59));
+    expect(await store.runDueAutoSync(now: now), isFalse);
+    expect(client.calls, 1);
+    now = now.add(const Duration(minutes: 1));
+    await store.runDueAutoSync(now: now);
+    expect(client.calls, 2);
 
     final restored = AssignmentStore(
       sessionStore: _MemorySessionStore(account: 'student'),
@@ -158,7 +154,447 @@ void main() {
     addTearDown(restored.dispose);
     await restored.restoreSession();
 
-    expect(restored.autoSyncIntervalMinutes, 120);
+    expect(restored.autoSyncIntervalMinutes, 60);
+  });
+
+  for (final (status, retryAfter, hours) in [
+    (429, '1', 4),
+    (429, '18000', 5),
+    (200, '1', 4),
+  ]) {
+    test(
+        'automatic restriction $status/$retryAfter stops later requests and survives manual success',
+        () async {
+      SharedPreferences.setMockInitialValues(
+          {'auto_sync_interval_minutes': 60});
+      var now = DateTime(2026, 11, 11, 10);
+      final requests = <String>[];
+      final waits = <Duration>[];
+      var restricted = true;
+      final dio = _formalSyncDio([
+        _formalCourse('1'),
+        _formalCourse('2'),
+      ], (request) async {
+        if (request.uri.path == '/mooc-ans/work/api/task') {
+          return (
+            200,
+            _formalWorkList(request),
+            const <String, List<String>>{}
+          );
+        }
+        if (request.uri.path == '/work/task' && restricted) {
+          restricted = false;
+          return (
+            status,
+            status == 429
+                ? 'too many requests'
+                : {'status': false, 'code': 9010},
+            {
+              'retry-after': [retryAfter]
+            },
+          );
+        }
+        return (200, '截止时间：2026-11-15 20:00', const <String, List<String>>{});
+      }, requests);
+      final store = _formalSyncStore(dio, () => now, waits: waits);
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final prefs = await SharedPreferences.getInstance();
+
+      final restriction = await store
+          .runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+      final expected = now.add(Duration(hours: hours));
+      expect(requests.last, '/work/task:1');
+      expect(requests.where((path) => path.startsWith('/work/task')),
+          hasLength(1));
+      expect(requests.any((path) => path.endsWith(':2')), isFalse);
+      expect(waits, isEmpty);
+      expect(restriction.nextTargetAt, expected);
+      expect(
+          store.syncReport.issues.map((issue) => issue.kind),
+          contains(
+            status == 429
+                ? SyncIssueKind.rateLimited
+                : SyncIssueKind.verificationRequired,
+          ));
+      const backoffKey = 'background_server_backoff_until_v1';
+      expect(prefs.getString(backoffKey), expected.toUtc().toIso8601String());
+
+      now = now.add(const Duration(hours: 1));
+      requests.clear();
+      await store.syncAssignments();
+      expect(store.syncReport.phase, SyncPhase.success);
+      expect(requests.where((path) => path.startsWith('/work/task')),
+          hasLength(2));
+      expect(prefs.getString(backoffKey), expected.toUtc().toIso8601String());
+      requests.clear();
+      now = expected.subtract(const Duration(minutes: 1));
+      final blocked = await store
+          .runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+      expect(blocked.skipped, isTrue);
+      expect(blocked.nextTargetAt, expected);
+      expect(requests, isEmpty);
+    });
+  }
+
+  test('manual refresh uses detail evidence despite a dated V3 list', () async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime(2026, 11, 11, 10);
+    final requests = <String>[];
+    final dio = _formalSyncDio([_formalCourse('1')], (request) async {
+      if (request.uri.path == '/mooc-ans/work/api/task') {
+        return (
+          200,
+          _formalWorkList(request, dated: true),
+          const <String, List<String>>{}
+        );
+      }
+      return (
+        200,
+        '截止时间：2026-11-15 20:00 '
+            '<!-- <p class="status">已完成</p> -->'
+            '<span class="work status current">待批阅</span>',
+        const <String, List<String>>{},
+      );
+    }, requests);
+    final store = _formalSyncStore(dio, () => now);
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    await store.syncAssignments();
+
+    expect(requests.where((path) => path.startsWith('/work/task')),
+        ['/work/task:1']);
+    final row = store.assignments.single;
+    expect(row.deadlineAt?.toUtc(), DateTime.utc(2026, 11, 15, 12));
+    expect(row.deadlineTrusted, isTrue);
+    expect(row.deadlineReadFailed, isFalse);
+    expect(row.status, 'reviewing');
+  });
+
+  test(
+      'manual refresh queues behind an automatic list read and revalidates the V3 deadline and status',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime(2026, 11, 11, 10);
+    final listStarted = Completer<void>();
+    final releaseList = Completer<void>();
+    final requests = <String>[];
+    var listReads = 0;
+    final dio = _formalSyncDio([_formalCourse('1')], (request) async {
+      if (request.uri.path == '/mooc-ans/work/api/task') {
+        if (++listReads == 1) {
+          listStarted.complete();
+          await releaseList.future;
+        }
+        return (
+          200,
+          _formalWorkList(request, dated: true),
+          const <String, List<String>>{}
+        );
+      }
+      return (
+        200,
+        '截止时间：2026-11-15 20:00 <p class="status">待批阅</p>',
+        const <String, List<String>>{},
+      );
+    }, requests);
+    final store = _formalSyncStore(dio, () => now);
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    await store.repository.mergeAndSave([_assignment(deadlineAt: now)]);
+    await store.refreshAssignments();
+
+    final automatic =
+        store.syncAssignmentsForTrigger(BackgroundSyncTrigger.daytime);
+    await listStarted.future;
+    final manual = store.syncAssignments();
+    final coalescedManual = store.syncAssignments();
+    expect(listReads, 1);
+    releaseList.complete();
+    await Future.wait([automatic, manual, coalescedManual]);
+
+    expect(listReads, 2);
+    expect(requests.where((path) => path.startsWith('/work/task')),
+        ['/work/task:1']);
+    final row =
+        store.assignments.firstWhere((row) => row.id == 'cx:work:1:10:a');
+    expect(row.deadlineAt?.toUtc(), DateTime.utc(2026, 11, 15, 12));
+    expect(row.status, 'reviewing');
+  });
+
+  test(
+      'manual refresh detail deadline survives subsequent background poll within and after 6h TTL',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    var now = DateTime(2026, 11, 11, 10);
+    final requests = <String>[];
+    var detailDeadline = '2026-11-15 20:00';
+    final dio = _formalSyncDio([_formalCourse('1')], (request) async {
+      if (request.uri.path == '/mooc-ans/work/api/task') {
+        return (
+          200,
+          _formalWorkList(request, dated: true),
+          const <String, List<String>>{}
+        );
+      }
+      return (
+        200,
+        '截止时间：$detailDeadline <p class="status">待提交</p>',
+        const <String, List<String>>{},
+      );
+    }, requests);
+    final store = _formalSyncStore(dio, () => now);
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    // 1. Manual refresh fetches detail page and saves T2 (2026-11-15 20:00+08:00).
+    await store.syncAssignments();
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 15, 12));
+
+    // 2. Background poll within 6h TTL reuses detail T2 without re-reading detail.
+    requests.clear();
+    now = now.add(const Duration(hours: 2));
+    await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(requests.where((p) => p == '/work/task:1'), isEmpty);
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 15, 12));
+
+    // 3. Background poll after 6h TTL re-reads detail instead of reverting to list endTime.
+    requests.clear();
+    detailDeadline = '2026-11-16 20:00';
+    now = now.add(const Duration(hours: 5));
+    await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 16, 12));
+  });
+
+  test(
+      'manual refresh revalidates completed dated item and expired-TTL 403 retains confirmed detail without renewing cache',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    var now = DateTime(2026, 11, 11, 10);
+    final requests = <String>[];
+    var workStatus = 4; // completed on list initially
+    var detailStatus = 200;
+    var detailBody = '截止时间：2026-11-15 20:00 <p class="status">待提交</p>';
+    final dio = _formalSyncDio([_formalCourse('1')], (request) async {
+      if (request.uri.path == '/mooc-ans/work/api/task') {
+        final raw = _formalWorkList(request, dated: true);
+        final rows = raw['data']! as List<Object?>;
+        final row = Map<String, Object?>.from(rows.single! as Map);
+        row['stuStatus'] = workStatus;
+        return (
+          200,
+          {
+            ...raw,
+            'data': [row]
+          },
+          const <String, List<String>>{},
+        );
+      }
+      return (detailStatus, detailBody, const <String, List<String>>{});
+    }, requests);
+    final notifications = _RecordingNotificationService();
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: notifications,
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: _ScopedAutoSyncClient(dio: dio, clock: () => now),
+      clock: () => now,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    // 1. Manual refresh still revalidates even when list row is completed+dated.
+    await store.syncAssignments();
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    expect(store.assignments.single.status, 'pending');
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 15, 12));
+    expect(store.assignments.single.deadlineReadFailed, isFalse);
+
+    // Prepare unsubmitted list state whose status remains identical afterward.
+    workStatus = 0;
+    await store.syncAssignments();
+
+    // 2. After 6h TTL expires (list unchanged), detail returns 403: keep
+    // confirmed Nov 15 deadline trusted for reminders and avoid renewing cache.
+    requests.clear();
+    detailStatus = 403;
+    detailBody = '没有此页面访问权限';
+    now = now.add(const Duration(hours: 7));
+    await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    final retained = store.assignments.single;
+    expect(retained.deadlineAt?.toUtc(), DateTime.utc(2026, 11, 15, 12));
+    expect(retained.deadlineTrusted, isTrue);
+    expect(retained.deadlineReadFailed, isFalse);
+    expect(notifications.lastAssignments, hasLength(1));
+    expect(
+      CourseworkDeadline.resolve(notifications.lastAssignments.single, null)
+          ?.at
+          .toUtc(),
+      DateTime.utc(2026, 11, 15, 12),
+    );
+
+    // 3. Next due poll at +4h (still < 6h watermark TTL, list unchanged) retries
+    // detail once recovered instead of skipping for 6 hours.
+    requests.clear();
+    detailStatus = 200;
+    detailBody = '截止时间：2026-11-16 20:00 <p class="status">待提交</p>';
+    now = now.add(const Duration(hours: 4));
+    await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
+    expect(store.assignments.single.deadlineAt?.toUtc(),
+        DateTime.utc(2026, 11, 16, 12));
+  });
+
+  for (final (status, body) in [
+    (429, <String, Object>{'status': false, 'msg': 'too many requests'}),
+    (429, <String, Object>{'status': false, 'msg': '请重新登录'}),
+    (200, <String, Object>{'status': false, 'code': '9010', 'mes': '请输入验证码'}),
+  ]) {
+    test(
+        'background login $status persists 4h backoff during session init and reauth',
+        () async {
+      for (final needsInit in [true, false]) {
+        SharedPreferences.setMockInitialValues({});
+        final now = DateTime(2026, 11, 11, 10);
+        var stage = 0;
+        final dio = Dio()
+          ..interceptors
+              .add(InterceptorsWrapper(onRequest: (options, handler) async {
+            if (options.uri.path == '/v11/loginregister') {
+              handler.resolve(Response(
+                requestOptions: options,
+                statusCode: status,
+                data: body,
+                headers: Headers.fromMap({
+                  if (status == 429) 'retry-after': ['30'],
+                }),
+              ));
+              return;
+            }
+            if (options.uri.path == '/mycourse/backclazzdata' &&
+                !needsInit &&
+                stage++ == 0) {
+              handler.resolve(Response(
+                requestOptions: options,
+                statusCode: 302,
+                data: '',
+                headers: Headers.fromMap({
+                  'location': ['https://passport2.chaoxing.com/login']
+                }),
+              ));
+              return;
+            }
+            throw StateError('unexpected ${options.uri.path}');
+          }));
+        final client = _ColdLoginClient(dio: dio, ready: !needsInit);
+        final store = AssignmentStore(
+          sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+          notificationService: _RecordingNotificationService(),
+          widgetSnapshotService: _NoopWidgetSnapshotService(),
+          chaoxingClient: client,
+          clock: () => now,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+
+        final result = await store
+            .runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+        final expected = now.add(const Duration(hours: 4));
+        expect(result.success, isFalse);
+        expect(result.nextTargetAt, expected);
+        expect(
+          store.syncReport.issues.map((issue) => issue.kind),
+          contains(status == 429
+              ? SyncIssueKind.rateLimited
+              : SyncIssueKind.verificationRequired),
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('background_server_backoff_until_v1'),
+            expected.toUtc().toIso8601String());
+      }
+    });
+  }
+
+  test('background 429 persists across restore and allows manual retry',
+      () async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 60});
+    var now = DateTime(2026, 11, 11, 10);
+    final client = _RestrictedClient(
+      const SyncIssue(SyncIssueKind.rateLimited, '429', retryAfterSeconds: 30),
+    );
+    AssignmentStore makeStore() => AssignmentStore(
+          sessionStore: _MemorySessionStore(account: 'student'),
+          notificationService: _RecordingNotificationService(),
+          widgetSnapshotService: _NoopWidgetSnapshotService(),
+          chaoxingClient: client,
+          clock: () => now,
+        );
+    final store = makeStore();
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    final first =
+        await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(first.nextTargetAt, DateTime(2026, 11, 11, 14));
+    expect(client.calls, 1);
+
+    now = DateTime(2026, 11, 11, 11);
+    final restored = makeStore();
+    addTearDown(restored.dispose);
+    await restored.restoreSession();
+    final blocked = await restored
+        .runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(blocked.skipped, isTrue);
+    expect(blocked.nextTargetAt, DateTime(2026, 11, 11, 14));
+    expect(client.calls, 1);
+
+    await restored.syncAssignments();
+    expect(client.calls, 2);
+    now = DateTime(2026, 11, 11, 13);
+    expect(await restored.runDueAutoSync(now: now), isFalse);
+    expect(client.calls, 2);
+
+    now = DateTime(2026, 11, 11, 14);
+    await restored.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(client.calls, 3);
+  });
+
+  test('thrown 9010 holds daytime polling until the next morning', () async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 60});
+    final client = _RestrictedClient(
+      const SyncIssue(SyncIssueKind.verificationRequired, '9010'),
+      throws: true,
+    );
+    final now = DateTime(2026, 11, 11, 21);
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    final result =
+        await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+    expect(result.success, isFalse);
+    expect(result.nextTargetAt, DateTime(2026, 11, 12, 8));
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      DateTime.parse(prefs.getString('background_server_backoff_until_v1')!)
+          .toLocal(),
+      DateTime(2026, 11, 12, 1),
+    );
+    expect(client.calls, 1);
   });
 
   test('failed reminder write keeps old offsets and schedules unchanged',
@@ -604,13 +1040,12 @@ void main() {
     });
 
     test(
-        'daytime check sweeps <=3 followed archived courses per 24h without inflating current/full timestamps or false new alerts, recalls extended course, and keeps notificationSignal light',
+        'daytime polling and unidentified notification signals read current courses only',
         () async {
       SharedPreferences.setMockInitialValues({});
       var clockNow = DateTime(2026, 11, 20, 11, 0);
       final requestedCourses = <String>[];
-      var failCourse2 = true;
-      var returnExtendedCourse1 = false;
+      final courseRequestIds = <String>[];
 
       final catalogPayload = [
         {
@@ -670,16 +1105,9 @@ void main() {
           }
           final cid = o.uri.queryParameters['courseId'] ??
               o.uri.queryParameters['courseid'];
+          if (cid != null) courseRequestIds.add(cid);
           if (path == '/visit/stucoursemiddle') {
             requestedCourses.add('$cid:10');
-            if (failCourse2 && cid == '2') {
-              h.resolve(Response(
-                requestOptions: o,
-                statusCode: 200,
-                data: '没有此页面访问权限',
-              ));
-              return;
-            }
             h.resolve(Response(
               requestOptions: o,
               statusCode: 200,
@@ -688,32 +1116,10 @@ void main() {
             return;
           }
           if (path == '/mooc2/work/list') {
-            if (returnExtendedCourse1 && cid == '1') {
-              h.resolve(Response(
-                requestOptions: o,
-                statusCode: 200,
-                data:
-                    '<li onclick="goTask(this);" data="https://mooc1.chaoxing.com/work/task?courseId=1&classId=10&workId=ext99"><p class="overHidden2 fl">补修作业</p><p class="status fl">未提交</p></li>',
-              ));
-              return;
-            }
             h.resolve(Response(
               requestOptions: o,
               statusCode: 200,
-              data: cid == '1'
-                  ? '<li onclick="goTask(this);" data="https://mooc1.chaoxing.com/work/task?courseId=1&classId=10&workId=old1"><p class="overHidden2 fl">旧作业</p><p class="status fl">已提交</p></li>'
-                  : '<div>暂无作业</div>',
-            ));
-            return;
-          }
-          if (path == '/work/task' || path.contains('/mooc2/work/')) {
-            final workId = o.uri.queryParameters['workId'];
-            h.resolve(Response(
-              requestOptions: o,
-              statusCode: 200,
-              data: workId == 'old1'
-                  ? '截止时间：2025-11-20 20:00'
-                  : '截止时间：2026-11-23 20:00',
+              data: '<div>暂无作业</div>',
             ));
             return;
           }
@@ -779,59 +1185,119 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      // Unidentified notification signal: light current check only (1 current course, no sweep, no full scan).
+      expect(store.termCatalog.entryFor('1:10')?.state,
+          CourseCatalogState.archived);
+
+      // Unidentified notification signals use the same current-course scope.
       await store.saveNotificationListenerEnabled(true);
       final signalRes = await store.runBackgroundAutomaticCheck(
           BackgroundSyncTrigger.notificationSignal);
       expect(signalRes.success, isTrue);
       expect(requestedCourses, ['0:10']);
 
-      // Advance clock 5 hours for due daytime check -> current + 1st bounded sweep batch (<=3: 1:10, 2:10, 3:10).
-      requestedCourses.clear();
-      clockNow = clockNow.add(const Duration(hours: 5));
-      final daytimeRes1 = await store
-          .runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
-      expect(daytimeRes1.success, isTrue);
-      expect(requestedCourses.first, '0:10');
-      expect(
-        requestedCourses.skip(1).toList(),
-        unorderedEquals(['1:10', '2:10', '3:10']),
-      );
-      expect(requestedCourses, isNot(contains('9:10')));
-      expect(store.historicalSweepState.pendingRetryKeys, ['2:10']);
-      expect(store.syncReport.syncScope, AssignmentSyncScope.current);
-      expect(store.syncReport.lastFullSuccessAt, isNull);
-      expect(store.syncReport.lastCurrentSuccessAt, isNotNull);
-
-      // Cooldown (<24h) prevents second sweep even on later daytime check.
-      requestedCourses.clear();
-      clockNow = clockNow.add(const Duration(hours: 5));
-      await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
-      expect(requestedCourses, ['0:10']);
-
-      // After 24h cooldown, batch 2 retries 2:10 first and advances to 4:10, 5:10; also recall course 1 via new extension on batch 3 or check 2:10 recovery.
-      failCourse2 = false;
-      requestedCourses.clear();
-      clockNow = clockNow.add(const Duration(hours: 20));
-      await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
-      expect(
-        requestedCourses.skip(1).toList(),
-        unorderedEquals(['2:10', '4:10', '5:10']),
-      );
-      expect(store.historicalSweepState.pendingRetryKeys, isEmpty);
-
-      // Wrap around after 24h with an extended deadline on 1:10 -> course 1 recalls into current scope.
-      returnExtendedCourse1 = true;
-      requestedCourses.clear();
-      clockNow = clockNow.add(const Duration(hours: 25));
-      await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
-      expect(
-        store.termCatalog.entryFor('1:10')!.state,
-        CourseCatalogState.recalled,
-      );
+      expect(courseRequestIds.toSet(), {'0'});
+      for (final elapsed in [5, 24, 25]) {
+        requestedCourses.clear();
+        courseRequestIds.clear();
+        clockNow = clockNow.add(Duration(hours: elapsed));
+        final result = await store
+            .runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+        expect(result.success, isTrue);
+        expect(result.skipped, isFalse);
+        expect(requestedCourses, ['0:10']);
+        expect(courseRequestIds.toSet(), {'0'});
+        expect(store.historicalSweepState.lastBatchAtUtc, isNull);
+        expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+        expect(store.syncReport.lastFullSuccessAt, isNull);
+        expect(store.syncReport.lastCurrentSuccessAt, isNotNull);
+        expect(store.syncReport.attemptedAt, clockNow);
+      }
     });
   });
 }
+
+Map<String, String> _formalCourse(String id) => {
+      'courseId': id,
+      'clazzId': '10',
+      'courseName': '课程$id',
+      'folderName': '2026年秋',
+    };
+
+Map<String, Object> _formalWorkList(RequestOptions request,
+    {bool dated = false}) {
+  final id = request.uri.queryParameters['courseId'];
+  return {
+    'status': true,
+    'total': 1,
+    'data': [
+      {
+        'title': '作业$id',
+        'stuStatus': 0,
+        'endTime':
+            dated ? DateTime.utc(2026, 11, 18, 12).millisecondsSinceEpoch : 0,
+        'taskUrl':
+            'https://mooc1.chaoxing.com/work/task?workId=a&courseId=$id&classId=10',
+      },
+    ],
+  };
+}
+
+Dio _formalSyncDio(
+  List<Map<String, String>> courses,
+  Future<(int, Object, Map<String, List<String>>)> Function(RequestOptions)
+      work,
+  List<String> requests,
+) =>
+    Dio()
+      ..interceptors
+          .add(InterceptorsWrapper(onRequest: (options, handler) async {
+        final path = options.uri.path;
+        final id = options.uri.queryParameters['courseId'] ??
+            options.uri.queryParameters['courseid'];
+        requests.add('$path:$id');
+        final (status, body, headers) = switch (path) {
+          '/mycourse/backclazzdata' => (
+              200,
+              {'courses': courses},
+              const <String, List<String>>{}
+            ),
+          '/visit/stucoursemiddle' => (
+              200,
+              '<script src="/mooc2-ans-vue/app.js"></script>',
+              const <String, List<String>>{}
+            ),
+          '/mooc2-ans/coursemanagev3/stu-base-info' => (
+              200,
+              {'status': true},
+              const <String, List<String>>{}
+            ),
+          '/mooc-ans/work/api/task' || '/work/task' => await work(options),
+          _ => (404, '', const <String, List<String>>{}),
+        };
+        handler.resolve(Response(
+          requestOptions: options,
+          statusCode: status,
+          data: body,
+          headers: Headers.fromMap(headers),
+        ));
+      }));
+
+AssignmentStore _formalSyncStore(Dio dio, DateTime Function() clock,
+        {List<Duration>? waits}) =>
+    AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: _ScopedAutoSyncClient(
+        dio: dio,
+        enableExams: false,
+        clock: clock,
+        wait: (delay) async {
+          waits?.add(delay);
+        },
+      ),
+      clock: clock,
+    );
 
 Assignment _assignment({required DateTime deadlineAt}) {
   return Assignment(
@@ -927,6 +1393,26 @@ class _PartialClient extends ChaoxingLocalClient {
     calls++;
     lastSyncWarning = '部分课程未读取';
     return [];
+  }
+}
+
+class _RestrictedClient extends ChaoxingLocalClient {
+  _RestrictedClient(this.issue, {this.throws = false});
+
+  final SyncIssue issue;
+  final bool throws;
+  int calls = 0;
+
+  @override
+  bool get needsSessionInitialization => false;
+
+  @override
+  Future<List<Assignment>> fetchAssignments() async {
+    calls++;
+    if (throws) throw SyncReadException(issue);
+    issues = [issue];
+    lastSyncWarning = issue.message;
+    return [_assignment(deadlineAt: DateTime(2026, 11, 14, 12))];
   }
 }
 
@@ -1039,9 +1525,21 @@ class _ScopedAutoSyncClient extends ChaoxingLocalClient {
   _ScopedAutoSyncClient({
     required super.dio,
     super.enableClassroomTasks = false,
+    super.enableExams,
+    super.clock,
     super.wait,
   });
 
   @override
   bool get needsSessionInitialization => false;
+}
+
+class _ColdLoginClient extends ChaoxingLocalClient {
+  _ColdLoginClient({required super.dio, this.ready = false})
+      : super(enableClassroomTasks: false, enableExams: false);
+
+  final bool ready;
+
+  @override
+  bool get needsSessionInitialization => !ready;
 }

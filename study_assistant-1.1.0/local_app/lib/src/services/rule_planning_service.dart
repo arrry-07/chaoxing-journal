@@ -1,5 +1,6 @@
 import '../models/assignment.dart';
 import '../models/personal_workspace.dart';
+import 'assignment_personal_state_coordinator.dart';
 import 'assignment_query.dart';
 
 /// Reasons describe a preview, never platform submission or an actual schedule.
@@ -69,6 +70,8 @@ class RulePlanningService {
     required int accountEpoch,
     Set<String> hiddenIds = const {},
     Set<String> unfollowedCourseKeys = const {},
+    Map<String, Assignment>? planAssignmentsById,
+    bool Function(Assignment assignment)? isEffectivelyCompleted,
   }) {
     if (!PersonalWorkspace.validDay(day) ||
         day.compareTo(PersonalWorkspace.dayKey(now)) < 0 ||
@@ -87,11 +90,20 @@ class RulePlanningService {
     final existing = <String>{};
     var existingMinutes = 0;
     var unknownExisting = false;
+    final effectiveDone = isEffectivelyCompleted ??
+        (Assignment assignment) => assignment.isCompleted;
     for (final p in existingPlans.where((p) => p.day == day)) {
       if (!existing.add(p.assignmentId) || p.minutes < 0 || p.minutes > 1440) {
         throw ArgumentError('已有同日计划重复或预计耗时无效');
       }
-      if (p.done) continue;
+      if (AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+        p,
+        assignment:
+            planAssignmentsById?[p.assignmentId] ?? byId[p.assignmentId],
+        isEffectivelyCompleted: effectiveDone,
+      )) {
+        continue;
+      }
       existingMinutes += p.minutes;
       if (p.minutes == 0) unknownExisting = true;
     }

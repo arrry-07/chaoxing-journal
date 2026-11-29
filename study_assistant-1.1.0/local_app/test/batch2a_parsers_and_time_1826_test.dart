@@ -70,7 +70,10 @@ void main() {
       reminderOffsetsMinutes: const [180],
       now: DateTime(2026, 11, 10, 20),
     );
-    expect(plan.deadlineEvents.single.notifyAt, DateTime(2026, 11, 11, 7, 30));
+    expect(
+      plan.deadlineEvents.map((e) => e.notifyAt).toList(),
+      [DateTime(2026, 11, 10, 22, 30), DateTime(2026, 11, 11, 7, 30)],
+    );
   });
 
   test('daytime check uses local date and hour for UTC clock inputs', () {

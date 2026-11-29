@@ -252,6 +252,27 @@ extension _AssignmentStorePersonal on AssignmentStore {
     return null;
   }
 
+  Map<String, Assignment> _buildDailyPlanAssignmentLookup() {
+    if (_homePreviewAssignments.isEmpty) {
+      if (_assignments.isEmpty && _hiddenAssignments.isEmpty) {
+        return const <String, Assignment>{};
+      }
+      return Map<String, Assignment>.unmodifiable({
+        for (final assignment in _hiddenAssignments) assignment.id: assignment,
+        for (final assignment in _assignments) assignment.id: assignment,
+      });
+    }
+    final merged = LocalAssignmentRepository.mergeAssignments(
+      [..._assignments, ..._hiddenAssignments],
+      _homePreviewAssignments,
+      hiddenCompletedIds: const {},
+      includeCompleted: true,
+    );
+    return Map<String, Assignment>.unmodifiable({
+      for (final assignment in merged) assignment.id: assignment,
+    });
+  }
+
   void _replaceAssignmentsForTest(List<Assignment> assignments) {
     _assignments
       ..clear()
@@ -1375,4 +1396,18 @@ extension _AssignmentStorePersonal on AssignmentStore {
       debugPrint('[ManualAttachment] cleanup: ${error.runtimeType}');
     }
   }
+}
+
+/// Public read-only daily-plan snapshot helpers on [AssignmentStore].
+extension AssignmentStoreDailyPlanLookup on AssignmentStore {
+  /// Returns an unmodifiable lookup of all assignments on the current account
+  /// (visible, hidden, and active sync preview), matching sync preview merge
+  /// rules without mutating `PersonalWorkspace`.
+  Map<String, Assignment> get dailyPlanAssignmentLookup =>
+      _buildDailyPlanAssignmentLookup();
+
+  /// Resolves a single assignment for daily plan progress evaluation and
+  /// rendering from [dailyPlanAssignmentLookup].
+  Assignment? assignmentForDailyPlan(String assignmentId) =>
+      dailyPlanAssignmentLookup[assignmentId];
 }

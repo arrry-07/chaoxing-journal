@@ -359,4 +359,77 @@ void main() {
       );
     });
   });
+
+  group('isDailyPlanEffectivelyDone', () {
+    test('returns true when plan done or backing assignment completed', () {
+      const donePlan = DailyPlanItem('a1', '2026-11-29', 30, done: true);
+      const pendingPlan = DailyPlanItem('a2', '2026-11-29', 30, done: false);
+      final submitted = _sampleWork('a2', status: 'submitted');
+      final pending = _sampleWork('a2', status: 'pending');
+
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          donePlan,
+          assignment: null,
+          isEffectivelyCompleted: (_) => false,
+        ),
+        isTrue,
+      );
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          pendingPlan,
+          assignment: null,
+          isEffectivelyCompleted: (_) => true,
+        ),
+        isFalse,
+      );
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          pendingPlan,
+          assignment: submitted,
+          isEffectivelyCompleted: (a) => a.isCompleted,
+        ),
+        isTrue,
+      );
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          pendingPlan,
+          assignment: pending,
+          isEffectivelyCompleted: (a) => a.id == 'a2',
+        ),
+        isTrue,
+      );
+      expect(
+        AssignmentPersonalStateCoordinator.isDailyPlanEffectivelyDone(
+          pendingPlan,
+          assignment: pending,
+          isEffectivelyCompleted: (_) => false,
+        ),
+        isFalse,
+      );
+    });
+
+    test('countCompletedDailyPlans aggregates plan flags and lookup states',
+        () {
+      const donePlan = DailyPlanItem('a1', '2026-11-29', 20, done: true);
+      const previewDonePlan =
+          DailyPlanItem('a2', '2026-11-29', 30, done: false);
+      const hiddenDonePlan = DailyPlanItem('a3', '2026-11-29', 25, done: false);
+      const missingPendingPlan =
+          DailyPlanItem('missing', '2026-11-29', 15, done: false);
+      final lookup = <String, Assignment>{
+        'a2': _sampleWork('a2', status: 'submitted'),
+        'a3': _sampleWork('a3', status: 'pending'),
+      };
+
+      expect(
+        AssignmentPersonalStateCoordinator.countCompletedDailyPlans(
+          const [donePlan, previewDonePlan, hiddenDonePlan, missingPendingPlan],
+          assignmentsById: lookup,
+          isEffectivelyCompleted: (a) => a.isCompleted || a.id == 'a3',
+        ),
+        3,
+      );
+    });
+  });
 }

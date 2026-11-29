@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +8,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 // ignore: depend_on_referenced_packages
 import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
@@ -15,6 +19,7 @@ import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/account_identity.dart';
+import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/assignment_reminder_planner.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/coursework_deadline.dart';
@@ -340,17 +345,34 @@ void main() {
       final store = _store(gateway: gateway, client: client);
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
+      await store
+          .syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
       expect(client.calls, 0);
       expect(gateway.syncReleases, gateway.syncAcquisitions);
       expect(gateway.syncReleases, hasLength(1));
-      await store.syncAssignments();
+      await store
+          .syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
       expect(gateway.syncReleases, hasLength(2));
       expect(gateway.syncAcquisitions, hasLength(2));
       expect(gateway.syncAcquisitions.toSet(), hasLength(2),
           reason: '每次同步必须使用唯一的原生 requestId');
     });
   }
+
+  test('manual refresh keeps its own read after waiting for another engine',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final gateway = _FakeGateway()..waitedResult = true;
+    final client = _ClientQueue([<Assignment>[]]);
+    final store = _store(gateway: gateway, client: client);
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    await store.syncAssignments();
+
+    expect(client.calls, 1);
+    expect(gateway.syncReleases, gateway.syncAcquisitions);
+  });
 
   test('reloadFailureStillReleasesLease', () async {
     SharedPreferences.setMockInitialValues({});
@@ -361,7 +383,7 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     repository.failReload = true;
-    await store.syncAssignments();
+    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
     expect(store.error, contains('synthetic reload failure'));
     expect(gateway.syncReleases, gateway.syncAcquisitions);
   });
@@ -1315,6 +1337,62 @@ void main() {
     await restoredA.logout();
     expect(restoredA.allowUrgentDeadlineNightBreakthrough, isFalse);
   });
+
+  test(
+      'native migration false and applyPlan warning log deadline_schedule_failed to bg recorder',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final dir = await Directory.systemTemp.createTemp('native_bg_log_test');
+    addTearDown(() => dir.delete(recursive: true));
+    final previousProvider = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _SupportPathProvider(dir.path);
+    addTearDown(() => PathProviderPlatform.instance = previousProvider);
+
+    final bgRecorder = AppLogRecorder(background: true);
+    final gateway = _FakeGateway();
+    final notifications = _NoopNotificationService()
+      ..keepLegacyIncomplete = true;
+    final store = _store(
+      gateway: gateway,
+      client: _ClientQueue([[]]),
+      notifications: notifications,
+      manageBackgroundSchedule: false,
+      logRecorder: bgRecorder,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    // 1. Legacy migration incomplete -> returns false and records warning.
+    await store.refreshAssignments();
+    // 2. Native plan returns warning -> records warning.
+    notifications.keepLegacyIncomplete = false;
+    gateway.applyPlanWarning = '精确闹钟受限';
+    await store.refreshAssignments();
+    await bgRecorder.flush();
+
+    final bgLog = File('${dir.path}/app_logs/bg.jsonl');
+    final fgLog = File('${dir.path}/app_logs/fg.jsonl');
+    expect(await bgLog.exists(), isTrue);
+    expect(await fgLog.exists(), isFalse);
+    final entries = const LineSplitter()
+        .convert(await bgLog.readAsString())
+        .map((line) => jsonDecode(line) as Map<String, dynamic>)
+        .toList();
+    expect(
+      entries.map((e) => e['message']).toSet(),
+      containsAll({
+        'Legacy assignment migration verification remained incomplete',
+        'Native reminder plan returned warning',
+      }),
+    );
+    expect(
+      entries.every((e) =>
+          e['code'] == 'deadline_schedule_failed' &&
+          e['level'] == 'warn' &&
+          e['engine'] == 'bg'),
+      isTrue,
+    );
+  });
 }
 
 DateTime todayAt(int hour, [int minute = 0]) {
@@ -1331,6 +1409,7 @@ AssignmentStore _store({
   bool manageBackgroundSchedule = true,
   DateTime Function()? clock,
   NotificationRemoteStartContext? remoteStart,
+  AppLogRecorder? logRecorder,
 }) =>
     AssignmentStore(
       sessionStore: session ?? _MemorySessionStore(),
@@ -1345,6 +1424,7 @@ AssignmentStore _store({
       nativeReminderDeliveryEnabled: true,
       notificationRemoteStart: remoteStart,
       manageBackgroundSchedule: manageBackgroundSchedule,
+      logRecorder: logRecorder,
       clock: clock,
     );
 
@@ -1488,6 +1568,7 @@ class _NoopNotificationService extends LocalNotificationService {
   bool failLegacyCleanup = false;
   bool failCancelPrivate = false;
   bool legacyMigrationComplete = false;
+  bool keepLegacyIncomplete = false;
   bool failManualReschedule = false;
   bool failInspectHealth = false;
   bool failReadEvidence = false;
@@ -1529,7 +1610,9 @@ class _NoopNotificationService extends LocalNotificationService {
     if (failLegacyCleanup) {
       throw StateError('synthetic legacy migration failure');
     }
-    legacyMigrationComplete = true;
+    if (!keepLegacyIncomplete) {
+      legacyMigrationComplete = true;
+    }
   }
 
   @override
@@ -1592,6 +1675,7 @@ class _FakeGateway extends BackgroundReminderGateway {
   NotificationRemoteAuthorization remoteAuthorization =
       NotificationRemoteAuthorization.granted;
   bool sessionCurrent = true;
+  String? applyPlanWarning;
   final reconcileSettings = <bool>[];
   final updatedNightBreakthroughs = <bool>[];
   void Function()? onAcquire;
@@ -1860,7 +1944,7 @@ class _FakeGateway extends BackgroundReminderGateway {
     return ReminderPlanApplyResult(
       scheduledDeadlineCount: plan.deadlineEvents.length,
       pendingNewCount: plan.newEvents.length,
-      warning: null,
+      warning: applyPlanWarning,
     );
   }
 
@@ -1896,4 +1980,13 @@ class _FakeGateway extends BackgroundReminderGateway {
 
   @override
   Future<void> cancelAssignmentReminders(String accountHash) async {}
+}
+
+class _SupportPathProvider extends PathProviderPlatform {
+  _SupportPathProvider(this.path);
+
+  final String path;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
 }

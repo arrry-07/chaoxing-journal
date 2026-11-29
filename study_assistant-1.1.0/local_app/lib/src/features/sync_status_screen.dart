@@ -8,6 +8,7 @@ import '../app/transient_feedback.dart';
 import '../local/chaoxing_local_client.dart';
 import '../models/sync_report.dart';
 import '../services/assignment_store.dart';
+import '../services/daytime_check_policy.dart';
 import '../services/interaction_feedback_service.dart';
 import '../services/sync_issue_presentation.dart';
 import 'widgets/journal_buttons.dart';
@@ -177,6 +178,10 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           '本次范围：${store.syncReport.syncScope.label} · '
                               '已扫描 ${store.syncReport.plannedCourses} 门'
                               '${store.syncReport.skippedCourses > 0 ? '，跳过往期/归档 ${store.syncReport.skippedCourses} 门' : ''}',
+                        if (store.syncReport.reusedWorkDetails > 0)
+                          '跳过未变详情 ${store.syncReport.reusedWorkDetails} 项',
+                        if (store.syncReport.reusedWorkLists > 0)
+                          '复用作业列表 ${store.syncReport.reusedWorkLists} 门',
                         if (store.syncReport.attemptedAt != null)
                           '最后尝试：${DateFormat('M月d日 HH:mm').format(store.syncReport.attemptedAt!.toLocal())}',
                         if (store.syncReport.lastDataSuccessAt != null)
@@ -212,7 +217,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                         contentPadding: EdgeInsets.zero,
                         title: Text('白天后台检查', style: journal.section),
                         subtitle: Text(
-                          '08:00 至次日 00:00 低频检查，实际执行由系统调度',
+                          '白天 08:00–24:00 定时轮询检查更新（非实时推送），实际执行受系统省电与国产 ROM 策略影响',
                           style: journal.metadata,
                         ),
                         value: store.backgroundCheckEnabled,
@@ -225,11 +230,17 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          for (final minutes in const [120, 240, 360])
+                          for (final minutes in DaytimeCheckPolicy
+                              .allowedIntervalsMinutes.reversed)
                             ChoiceChip(
                               key:
                                   ValueKey('sync-background-interval-$minutes'),
-                              label: Text('每 ${minutes ~/ 60} 小时'),
+                              label: Text(
+                                minutes ==
+                                        DaytimeCheckPolicy.mediumIntervalMinutes
+                                    ? '中频 · 每 1 小时'
+                                    : '低频 · 每 4 小时',
+                              ),
                               selected: store.backgroundCheckIntervalMinutes ==
                                   minutes,
                               onSelected: store.isLoading ||

@@ -6,6 +6,12 @@ import java.time.ZonedDateTime
 
 object NativeReminderPolicy {
     const val DAYTIME_START_HOUR = 8
+    const val DEFAULT_DAYTIME_INTERVAL_MINUTES = 240
+
+    fun normalizeDaytimeIntervalMinutes(minutes: Int): Int = when (minutes) {
+        60, 120 -> 60
+        else -> DEFAULT_DAYTIME_INTERVAL_MINUTES
+    }
 
     fun isInDaytimeWindow(instant: Instant, zone: ZoneId = ZoneId.systemDefault()): Boolean =
         instant.atZone(zone).hour >= DAYTIME_START_HOUR
@@ -33,6 +39,20 @@ object NativeReminderPolicy {
         if (local.hour >= DAYTIME_START_HOUR) return instant
         return local.toLocalDate().atTime(DAYTIME_START_HOUR, 0).atZone(zone)
             .toInstant()
+    }
+
+    fun nextDaytimeTargetAfter(
+        actualStart: Instant,
+        intervalMinutes: Int,
+        zone: ZoneId,
+    ): Instant {
+        val date = actualStart.atZone(zone).toLocalDate()
+        val candidate = actualStart.plusSeconds(normalizeDaytimeIntervalMinutes(intervalMinutes) * 60L)
+        val nextMidnight = date.plusDays(1).atStartOfDay(zone).toInstant()
+        if (candidate >= nextMidnight) {
+            return moveToDaytime(nextMidnight, zone)
+        }
+        return moveToDaytime(candidate, zone)
     }
 
     fun notificationTargetAt(

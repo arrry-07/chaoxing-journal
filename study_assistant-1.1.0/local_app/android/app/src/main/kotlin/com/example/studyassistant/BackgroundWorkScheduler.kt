@@ -12,8 +12,25 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.Random
 import java.util.concurrent.TimeUnit
+
+internal fun daytimeJitterMillis(accountHash: String, targetEpochMillis: Long): Long {
+    val minute = Math.floorDiv(targetEpochMillis, 60_000L)
+    return Random(accountHash.hashCode().toLong() xor minute).nextInt(300_001).toLong()
+}
+
+internal fun daytimeScheduledAt(accountHash: String, targetEpochMillis: Long, zone: ZoneId): Long {
+    val target = NativeReminderPolicy.moveToDaytime(Instant.ofEpochMilli(targetEpochMillis), zone)
+    val nominal = target.toEpochMilli()
+    val midnight = target.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone)
+    return minOf(
+        nominal + daytimeJitterMillis(accountHash, nominal),
+        midnight.toInstant().toEpochMilli() - 1L,
+    )
+}
 
 enum class NotificationEnqueueState {
     CONFIRMED,
@@ -81,11 +98,13 @@ object BackgroundWorkScheduler {
         if (account.accountHash != scopeHash || account.sessionEpoch != scopeEpoch) return
         val name = daytimeWorkName(scopeHash, scopeEpoch)
         val target = targetAt ?: nextWindowStart()
+        val now = System.currentTimeMillis()
         val existing = liveWork(workManager, name)
         if (existing?.state == WorkInfo.State.RUNNING) return
-        if (existing != null &&
-            account.nextCheckAt != null &&
-            kotlin.math.abs(account.nextCheckAt - target) < 30_000L
+        val scheduledTarget = account.nextCheckAt
+        if (existing != null && scheduledTarget != null &&
+            (kotlin.math.abs(scheduledTarget - target) < 30_000L ||
+                (scheduledTarget <= now && target <= now))
         ) {
             return
         }
@@ -105,7 +124,6 @@ object BackgroundWorkScheduler {
         database: ReminderDatabase,
         accountHash: String,
         targetAt: Long,
-        intervalMinutes: Int,
         expectedSessionEpoch: Long? = null,
     ) {
         val account = database.readAccount(accountHash)
@@ -145,7 +163,8 @@ object BackgroundWorkScheduler {
         retireLegacyWork(context)
         val account = database.activeAccount() ?: return
         if (account.backgroundEnabled) {
-            val target = nextTargetFor(account)
+            val target = account.nextCheckAt?.takeIf { it > System.currentTimeMillis() }
+                ?: nextTargetFor(account)
             WorkManager.getInstance(context).enqueueUniqueWork(
                 daytimeWorkName(account.accountHash, account.sessionEpoch),
                 ExistingWorkPolicy.REPLACE,
@@ -398,37 +417,23 @@ object BackgroundWorkScheduler {
     }
 
     fun nextWindowStart(now: ZonedDateTime = ZonedDateTime.now()): Long {
-        val today = now.toLocalDate().atStartOfDay(now.zone).plusHours(8)
-        return (if (now.isBefore(today)) today else today.plusDays(1))
-            .toInstant()
-            .toEpochMilli()
+        return NativeReminderPolicy.nextWindowStart(now.toInstant(), now.zone).toEpochMilli()
     }
 
     private fun nextTargetFor(account: ReminderAccountState): Long {
         val now = ZonedDateTime.now()
-        if (now.hour < 8) return nextWindowStart(now)
+        if (now.hour < NativeReminderPolicy.DAYTIME_START_HOUR) return nextWindowStart(now)
         val last = account.lastAttemptAt
             ?.let { java.time.Instant.ofEpochMilli(it).atZone(now.zone) }
         if (last == null || last.toLocalDate() != now.toLocalDate()) {
             return now.toInstant().toEpochMilli()
         }
-        if (last.isAfter(now)) {
-            return now.plusMinutes(account.intervalMinutes.toLong())
-                .toInstant()
-                .toEpochMilli()
-        }
-        val candidate = last.plusMinutes(account.intervalMinutes.toLong())
-        if (candidate.isAfter(now)) return candidate.toInstant().toEpochMilli()
-        if (!candidate.isBefore(
-                now.toLocalDate().plusDays(1).atStartOfDay(now.zone),
-            )
-        ) {
-            return now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-                .plusHours(8)
-                .toInstant()
-                .toEpochMilli()
-        }
-        return now.toInstant().toEpochMilli()
+        val candidate = NativeReminderPolicy.nextDaytimeTargetAfter(
+            minOf(last.toInstant(), now.toInstant()),
+            account.intervalMinutes,
+            now.zone,
+        )
+        return maxOf(now.toInstant(), candidate).toEpochMilli()
     }
 
     private fun daytimeRequest(
@@ -443,7 +448,8 @@ object BackgroundWorkScheduler {
             TimeUnit.MINUTES,
         )
         .setInitialDelay(
-            (targetAt - System.currentTimeMillis()).coerceAtLeast(0L),
+            (daytimeScheduledAt(account.accountHash, targetAt, ZoneId.systemDefault()) -
+                System.currentTimeMillis()).coerceAtLeast(0L),
             TimeUnit.MILLISECONDS,
         )
         .addTag(daytimeWorkName(account.accountHash, account.sessionEpoch))
@@ -452,7 +458,10 @@ object BackgroundWorkScheduler {
                 .putString(FlutterCheckWorker.KEY_REASON, REASON_DAYTIME)
                 .putString(FlutterCheckWorker.KEY_ACCOUNT_HASH, account.accountHash)
                 .putLong(FlutterCheckWorker.KEY_SESSION_EPOCH, account.sessionEpoch)
-                .putInt(FlutterCheckWorker.KEY_INTERVAL_MINUTES, intervalMinutes)
+                .putInt(
+                    FlutterCheckWorker.KEY_INTERVAL_MINUTES,
+                    NativeReminderPolicy.normalizeDaytimeIntervalMinutes(intervalMinutes),
+                )
                 .putLong(FlutterCheckWorker.KEY_REQUESTED_AT, System.currentTimeMillis())
                 .build(),
         )
