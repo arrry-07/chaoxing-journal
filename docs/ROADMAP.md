@@ -1,8 +1,10 @@
 # 产品后续路线图
 
-## 2026-11-28 当前状态校准
+## 2026-11-29 当前状态校准
 
-正式基线为 **1.93.0+136**（PR `#72` 合入 `e7e3408`，`v1.93.0` 指向 `e7e3408`，Release `460984901`，Gitee `manual` & `stable` 双清单均已同步至 `1.93.0+136` Gitee 国内主链 + GitHub 备用）；上一版 **1.92.0+132**（PR `#67`–`#69` 合入 `55e5d6e`，`v1.92.0` 指向 `55e5d6e`，Release `459719737`）。版本状态与最近两版验收入口见 [PROJECT_STATE.md](ai-workflow/PROJECT_STATE.md)，已交付行为见 [CHANGELOG.md](../CHANGELOG.md)。
+正式基线为 **1.94.0+140**，PR #75 合入 `00b3fa8`。上一版为 **1.93.0+136**。版本与分发状态见 [PROJECT_STATE.md](ai-workflow/PROJECT_STATE.md)，已交付行为见 [CHANGELOG.md](../CHANGELOG.md)。
+
+- **1.94.0 已交付**。修复每日计划完成态、议程滑动与课程列表兼容。升级本学期增量同步、早间截止提醒、后台检查与反馈诊断，汇入置顶拖拽和采集及通知模块拆分。[验收与发布记录](reviews/2026-11-29-v1.94.0-今日计划增量同步提醒与反馈正式发布验收记录.md)
 
 - **1.93.0 已交付**（汇入 `v1.92.1` 拆缝重构、`v1.92.3` 非 UI 修复及 M1–M6）：全站卡片暖纸无阴影细边提纯与「我的」页信息降噪（「外观与交互」上提、GitHub Star 引导与统一复制提示通道）；首页 `31dp` 正向屋顶净空带 Clawd 文字舞台（含 `peekDown`/`hopBounce`/`stretchYawn` 三套新动作）及四主页主流手机统一 `34dp` 物理像素对齐；无 `courseKey` 三层可信时间与跨学年同名归档隔离根治本学期「提交未知」统计失真，纯广播 `exam.noticeOnly` 移出统计分母并完整保留「本地记录」可见性与 1:1 下钻计数，回归 `45°` 斜纹进度条与内嵌「各课程待处理 · 共 N 门」；首页单槽投影记忆化、LRU 拼音零分配自然排序、吸顶排版缓存、`> 32 KiB` HTML/通知 JSON 解析与主快照编码/写前往返校验移入顶层/静态 `Isolate.run`（恢复点复核 `sessionEpoch`/`canCommit`）与读盘校验缓存失效保护；Gitee Release 自动两步同步改造。MuMu（API 35）保数据浅/深双主题 12 屏验收 **`OVERALL: PASS`**。
 
@@ -17,15 +19,15 @@
 
 <a id="dev-下一阶段"></a>
 
-### dev 下一阶段规划（2026-11-28 · v1.94.0+）
+### dev 下一阶段规划（2026-11-29）
 
 `v1.93.0`（[归档方案](archive/plans/2026-11-28-v1.93.0-UI精修Clawd舞台统计口径性能热路径与Gitee自动镜像发布方案.md)）、`v1.92.1`–`v1.92.3` 与 `v1.91.1` 方案均已归档。
 
 后续独立阶段候选方向（按价值排序，开工前复核真源）：
 
-1. **P0 · 独立大版本云端后端（Supabase 反馈直发 `FB-017` + 跨设备端到端加密云同步 `FB-015`）**：UI 与性能底盘已趋稳；分 Phase A（免费 Supabase + GitHub Actions 每日保活 + 按需 Cloudflare Worker 反代 + App 内一键脱敏直发反馈 `FB-017`）与 Phase B（严守不上传学习通账号密码/Cookie 红线、本机端到端加密、`updatedAt` 冲突合并与删除墓碑的 `FB-015` 加密云同步）推进（详见[长期功能分期](#long-term-phases)）。
+1. **P0 · 云端功能**。FB-017 已交付反馈预览、诊断附件和复制及邮件渠道，托管直发待补验新增诊断列。FB-015 下一阶段单独验证端到端加密、换号隔离、冲突合并与删除墓碑。[长期功能分期](#long-term-phases)
 2. **P1 · 收口 `v1.93.0` 留存热路径与一致性轻债（可作 `dev` 小步维护）**：为 `chaoxing_local_client.dart:1729`（`parseSignedWorkList`）等同步高频解析补齐 `Isolate.run` 并合并 `chaoxing_exam_client.dart:461-478` 同页通知 JSON 单次解码；`saveNotebook`/`savePersonalWorkspace` 统一走 `_writeVerified`；缓存 `ClawdTitleStage` 标题/逐字中心 `TextPainter` 测量结果消除动画帧重建；对齐安卓原生桌面小组件 `AssignmentWidgetProvider.kt` 次日自然日差；为 `scripts/gitee_release_sync.py` 重试上传前增加 `find_release` 附件幂等回查。
-3. **P1 · 采集与通知大文件领域拆缝 + 架构图谱刷新**：沿用 `v1.92.1` `AssignmentStore` 拆缝经验，拆解 `chaoxing_local_client.dart`（3,311 行）与 `local_notification_service.dart`（2,464 行）耦合职责，收口后同步基于 `docs/architecture/*.json` 刷新 `ARCHITECTURE.md` 图谱与基线 Commit。
+3. **P1 · 同步与提醒实测补证**。在原故障机型复现或确认课程列表响应兼容，通过真实脱敏样本检验解析。补测锁屏和省电下的自然后台检查与提醒投递。
 4. **P2 · 真实样本驱动补证与波次 B-2 / C-2（需维护者确认）**：取得真实脱敏样本后再推进 `FB-002`（课程群云历史）、30 天可信官方发布时间与自然 `9010` 续接，并顺带在实体真机复测 `v3` 有声渠道/Doze/120Hz；`v1.93.0` 界面经日常确认定型后，按维护者授权评估 Wave B-2（4 主页浅/深 Golden）与 Wave C-2（官网截图产线）。
 
 ## 1.8.26+ 治理基线与产品排期

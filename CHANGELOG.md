@@ -11,6 +11,8 @@
 - 意见反馈可预览并选择附带近 24 小时的脱敏日志及同步摘要，也支持复制和邮件渠道。
 - 汇入置顶拖拽、同步与通知模块拆分和 FB-017 反馈入口。提醒数据库升级至 SQLite v11，保留可识别的旧提醒档位。
 
+- PR [#75](https://github.com/arrry-07/chaoxing-journal/pull/75) 合入 `00b3fa8`，已发布 [v1.94.0](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.94.0)。[验收与发布记录](docs/reviews/2026-11-29-v1.94.0-今日计划增量同步提醒与反馈正式发布验收记录.md)
+
 ## 1.93.0（136） — UI 极简提纯、Clawd 屋顶文字舞台、统计口径修复、热路径提速与 Gitee 自动镜像（正式发布，2026-11-28）
 
 - **暖纸质感提纯与「我的」页信息降噪**：
@@ -44,7 +46,7 @@
   - 扩展 Android 原生 `48 kHz` 内存 PCM 合成器，零外部音频资源新增 8 项 Clawd 专属 8-bit 方波/三角波/滑音预设（跳跃、二/三连击琶音、摸头呼噜、拎起、落地、欢呼、轻柔同步微哒哒），直接联动既有「交互音效」总开关并严格遵守静音/通话免打扰。
   - 加固提醒页内置提示音试听为异步 `prepareAsync()` 脱离主线程阻塞，补齐系统免打扰（DND）拦截反馈与生命周期释放；清理 `local_notification_service.dart` 死键 `deadline_channel_install_default_v1`。
   - 将全仓最后一处手写折叠面板（课程学习中心「系统提醒」）统一接入 `JournalExpansionTile`，将 `AssignmentStore` 剩余 6 处手写多条件会话守卫统一收口至 `_isSessionStateCurrent`，并校准路线图、反馈台账与历史归档链接。
-- PR [#67](https://github.com/arrry-07/chaoxing-journal/pull/67) / [#68](https://github.com/arrry-07/chaoxing-journal/pull/68) / [#69](https://github.com/arrry-07/chaoxing-journal/pull/69) 最终合入 `55e5d6e`，已发布 [v1.92.0](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.92.0)。[验收与发布记录](docs/reviews/2026-11-26-v1.92.0-Clawd2.0文字舞台8bit音效与轻量收口正式发布验收记录.md)
+- PR [#67](https://github.com/arrry-07/chaoxing-journal/pull/67) / [#68](https://github.com/arrry-07/chaoxing-journal/pull/68) / [#69](https://github.com/arrry-07/chaoxing-journal/pull/69) 最终合入 `55e5d6e`，已发布 [v1.92.0](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.92.0)。[验收与发布记录](docs/archive/reviews/2026-11-26-v1.92.0-Clawd2.0文字舞台8bit音效与轻量收口正式发布验收记录.md)
 
 ## 1.91.0（131） — 主页光学质感、悬浮顶栏渐隐羽化、Clawd 像素伙伴、阻尼弹簧与有声 v3 提醒（正式发布，2026-11-26）
 

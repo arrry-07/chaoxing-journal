@@ -6,6 +6,10 @@
 
 ---
 
+## 2026-11-29 · 1.94.0 发布后滚动归档
+
+- **1.92.0+132（已归档，2026-11-26）**。PR `#67`–`#69` 最终合入 `55e5d6e`，`v1.92.0` 指向 `55e5d6e`：应用级单一真源 `ClawdCompanionController` 与三档显示、等高 `38dp` `ClawdTitleStage`、去蓝星暖纸反差萌气泡、四主栏轻客串、零体积 8 项原生 `48 kHz` 8-bit 芯片音效、试听异步化与 DND 检测、`JournalExpansionTile` 统一及会话守卫收口。[验收与发布记录](reviews/2026-11-26-v1.92.0-Clawd2.0文字舞台8bit音效与轻量收口正式发布验收记录.md) · [GitHub Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.92.0)
+
 ## 2026-11-29 · dev 状态滚动归档
 
 **2026-11-28 · v1.92.3+134 日常验证入口精简**
