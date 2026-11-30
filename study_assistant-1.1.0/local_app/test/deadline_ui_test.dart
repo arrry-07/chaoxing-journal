@@ -6,6 +6,7 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
@@ -234,7 +235,10 @@ void main() {
     expect(course, findsOneWidget);
     final cardLeft = tester.getTopLeft(find.byType(AssignmentCard)).dx;
     expect(tester.getTopLeft(title).dx, greaterThan(cardLeft));
-    expect(tester.getTopLeft(course).dx, tester.getTopLeft(title).dx);
+    expect(
+      tester.getTopLeft(course).dx,
+      tester.getTopLeft(title).dx + JournalCourseLabel.leadingWidth,
+    );
     expect(tester.getTopLeft(deadline).dx, tester.getTopLeft(title).dx);
     expect(tester.takeException(), isNull);
   });
