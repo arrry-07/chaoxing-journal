@@ -1699,12 +1699,12 @@ extension _CourseworkClient on ChaoxingLocalClient {
       Map<String, DateTime> starts = const {},
       Future<Map<String, DateTime>> Function()? readStartTimes}) async {
     final result = List<Assignment?>.filled(rows.length, null);
+    var startTimes = starts;
+    var startTimesRequested = false;
     Future<Map<String, DateTime>>? pendingStarts;
     progress?.beginDetails(rows);
     Future<Assignment?> readRow(Assignment item) async {
-      final startTimes = pendingStarts == null ? starts : await pendingStarts!;
       if (generation != _sessionGeneration) return null;
-      var resolvedStarts = startTimes;
       final anchoredStart = startTimes[item.id];
       if (item.availableFromAt == null && anchoredStart != null) {
         item = item.copyWith(availableFromAt: anchoredStart);
@@ -1801,19 +1801,30 @@ extension _CourseworkClient on ChaoxingLocalClient {
             // when needed; its validated course/class/work identity supplies an
             // anchor, never a replacement list or status. The detail parser
             // still requires the displayed start to match to the minute.
-            resolvedStarts = await (pendingStarts ??= readStartTimes());
+            if (!startTimesRequested) {
+              startTimesRequested = true;
+              final request = readStartTimes();
+              pendingStarts = request.then((value) => startTimes = value,
+                  onError: (Object _) => startTimes);
+              try {
+                startTimes = await request;
+              } finally {
+                pendingStarts = null;
+              }
+            } else if (pendingStarts case final request?) {
+              await request;
+            }
             if (generation != _sessionGeneration) {
               progress?.clearPending();
               return null;
             }
-            if (resolvedStarts[item.id] != null) {
+            if (startTimes[item.id] != null) {
               item = item.copyWith(
-                  availableFromAt:
-                      item.availableFromAt ?? resolvedStarts[item.id]);
+                  availableFromAt: item.availableFromAt ?? startTimes[item.id]);
               evidence = _measureParse(
                   '作业详情',
                   () => ChaoxingAssignmentParser.readDetailDeadline(detail.body,
-                      startedAt: resolvedStarts[item.id]));
+                      startedAt: startTimes[item.id]));
             }
           }
           if (kDebugMode) {
@@ -1903,7 +1914,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
           clearDeadlineRawText: rawText == null,
           availableFromAt: startEvidenceConflict
               ? null
-              : evidence.availableFromAt ?? resolvedStarts[item.id],
+              : evidence.availableFromAt ?? startTimes[item.id],
           clearAvailableFromAt: startEvidenceConflict,
           availableFromText: evidence.availableFromText);
       progress?.resolve(item.id, resolved);
