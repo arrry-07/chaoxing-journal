@@ -83,6 +83,7 @@ class ExamFixture {
   bool badPc = false, repeatPhone = false, unsafeRedirect = false;
   String phoneState = '完成';
   String accountHtml = accountEmpty;
+  int accountHttp = 200, noticeHttp = 200;
   Completer<void>? gate;
   final started = Completer<void>();
   final requests = <RequestOptions>[];
@@ -205,10 +206,12 @@ class ExamFixture {
           }
         case '/exam-ans/exam/test/examcode/examlist':
           body = accountHtml;
+          status = accountHttp;
         case '/work/task':
           body = '作答时间：2026-01-01 00:00 至 2026-01-01 00:30';
         case '/pc/notice/getNoticeList':
           expect(o.method, 'POST');
+          status = noticeHttp;
           body = (o.data as Map)['lastValue'] == ''
               ? {
                   'status': true,
@@ -647,6 +650,125 @@ void main() {
       expect(retained.status, 'submitted');
       expect(retained.completedAt?.toUtc(), completedAt);
       expect(retained.lastSyncedAt.toUtc(), completedAt);
+    });
+  }
+
+  for (final (accountFails, noticeFails) in [
+    (true, false),
+    (false, true),
+    (true, true),
+  ]) {
+    test(
+        'failed account/notice reads preserve only their unread history ($accountFails/$noticeFails)',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = LocalAssignmentRepository();
+      final f = ExamFixture();
+      final client = f.client();
+      final completedAt = DateTime.utc(2026, 11, 1);
+      final oldAccount = ChaoxingExamParser.make(
+        id: '222',
+        title: '已交账号考试',
+        status: 'submitted',
+        now: completedAt,
+      ).copyWith(completedAt: completedAt);
+      expect(oldAccount.id, startsWith('cx:exam:account:'));
+      final oldNotice = (await client.fetchAssignments())
+          .singleWhere((row) => row.exam?.noticeOnly == true)
+          .copyWith(status: 'submitted', completedAt: completedAt);
+      await repo.mergeAndSave([oldAccount, oldNotice]);
+      client.previousAssignments = {
+        oldAccount.id: oldAccount,
+        oldNotice.id: oldNotice,
+      };
+      f
+        ..accountHttp = accountFails ? 500 : 200
+        ..noticeHttp = noticeFails ? 500 : 200
+        ..noticeRows = [];
+
+      final incoming = await client.fetchAssignments();
+      await repo.mergeAndSave(incoming, completeSync: false);
+      final saved = await repo.loadJournal();
+      for (final (old, failed, source) in [
+        (oldAccount, accountFails, 'examAccount'),
+        (oldNotice, noticeFails, 'examNotice'),
+      ]) {
+        final current = saved.singleWhere((row) => row.id == old.id);
+        expect(incoming.any((row) => row.id == old.id), !failed);
+        expect(current.status, failed ? 'submitted' : 'unknown');
+        expect(current.completedAt?.toUtc(), failed ? completedAt : null);
+        expect(
+            client.sourceResults
+                .singleWhere((row) => row.source == source)
+                .phase,
+            failed ? SyncSourcePhase.failed : SyncSourcePhase.success);
+      }
+    });
+  }
+
+  for (final (scenario, collectCourseNotices, expectedPages) in [
+    ('known course notice plus new exam notice', true, 2),
+    ('new course notice plus known exam notice', true, 2),
+    ('known exam notice alone', true, 1),
+    ('known exam notice with course notices disabled', false, 1),
+    ('no observed notice with course notices disabled', false, 2),
+  ]) {
+    test('quick notice pagination handles $scenario', () async {
+      const exam = {
+        'uuid': 'exam-only',
+        'title': '考试安排通知',
+        'content': '请核对考试地点',
+        'sendTime': '2030-04-01',
+        'completeTime': '2030-04-02',
+      };
+      const courseNotice = {
+        'uuid': 'course-only',
+        'title': '普通通知',
+        'content': '欢迎'
+      };
+      final f = ExamFixture()..noticeRows = [exam, courseNotice];
+      final client = f.client();
+      final baseline =
+          await client.fetchAssignmentsWithOptions(collectCourseNotices: true);
+      final oldExam =
+          baseline.singleWhere((row) => row.exam?.noticeOnly == true);
+      final known = client.lastFetchedNotices
+          .where((n) =>
+              scenario != 'new course notice plus known exam notice' ||
+              n.title == exam['title'])
+          .map((n) => n.id)
+          .toSet();
+      client.previousAssignments = {
+        if (scenario != 'known course notice plus new exam notice')
+          oldExam.id: oldExam,
+      };
+      f.noticeRows = switch (scenario) {
+        'no observed notice with course notices disabled' => [courseNotice],
+        'known exam notice alone' ||
+        'known exam notice with course notices disabled' =>
+          [exam],
+        _ => [exam, courseNotice],
+      };
+      f.requests.clear();
+
+      final incoming = await client.fetchAssignmentsForSync(
+        automatic: false,
+        forceDetailRevalidation: false,
+        quickManual: true,
+        knownNoticeIds: known,
+        collectCourseNotices: collectCourseNotices,
+        enableTaskEngineProbe: false,
+        preferIncrementalDetails: true,
+        watermarks: const SyncWatermarkState.empty(),
+      );
+
+      expect(f.requests.where((r) => r.uri.path.endsWith('/getNoticeList')),
+          hasLength(expectedPages));
+      expect(incoming.any((row) => row.id == oldExam.id),
+          scenario != 'no observed notice with course notices disabled');
+      if (scenario == 'new course notice plus known exam notice') {
+        expect(client.lastFetchedNotices.map((n) => n.title), contains('普通通知'));
+      }
     });
   }
 

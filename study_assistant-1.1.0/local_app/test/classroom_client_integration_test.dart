@@ -16,6 +16,7 @@ class ClassroomFixture {
       taskFails = false,
       wrongUser = false;
   bool submittedTask = false, deleted = false, sendPersonalUid = true;
+  bool includeQuiz = true;
   bool? answered = false;
   bool invalidExtraCourse = false, hasFormal = false, duplicateActivity = false;
   int totalCourses = 1, taskHttpStatus = 200;
@@ -69,11 +70,12 @@ class ClassroomFixture {
                   'data': {
                     'activeList': [
                       {'id': '35', 'activeType': 35, 'nameOne': '个人任务'},
-                      {
-                        'id': duplicateActivity ? '35' : '42',
-                        'activeType': 42,
-                        'nameOne': '随堂练习'
-                      },
+                      if (includeQuiz)
+                        {
+                          'id': duplicateActivity ? '35' : '42',
+                          'activeType': 42,
+                          'nameOne': '随堂练习'
+                        },
                       {'id': '47', 'activeType': 47, 'nameOne': '计时器'}
                     ]
                   }
@@ -159,7 +161,7 @@ class ClassroomFixture {
 }
 
 Future<List<Assignment>> _quickRefresh(ChaoxingLocalClient client,
-    {bool targeted = false}) {
+    {bool targeted = false, bool force = false}) {
   if (targeted) {
     client.nextSyncCourseSelector = (catalog) => SyncScopeSelection(
           scope: AssignmentSyncScope.targeted,
@@ -170,7 +172,7 @@ Future<List<Assignment>> _quickRefresh(ChaoxingLocalClient client,
   }
   return client.fetchAssignmentsForSync(
     automatic: false,
-    forceDetailRevalidation: false,
+    forceDetailRevalidation: force,
     quickManual: true,
     requiredCourseKeys: targeted ? const {'7:11'} : const {},
     collectCourseNotices: false,
@@ -182,6 +184,74 @@ Future<List<Assignment>> _quickRefresh(ChaoxingLocalClient client,
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final (scenario, reuse) in [
+    ('submitted', true),
+    ('unavailable', true),
+    ('backup unavailable', false),
+    ('old trusted overdue', true),
+    ('exactly seven days overdue', false),
+    ('untrusted deadline', false),
+    ('failed deadline read', false),
+    ('unknown personal status', false),
+    ('changed title', false),
+    ('changed activity type', false),
+    ('new quiz', false),
+  ]) {
+    test('quick classroom refresh handles $scenario', () async {
+      final f = ClassroomFixture()..deleted = true;
+      var now = DateTime.utc(2026, 12, 1);
+      final client =
+          ChaoxingLocalClient(dio: f.dio, enableExams: false, clock: () => now);
+      final first = await _quickRefresh(client);
+      final quiz = first.singleWhere((row) => row.activityType == 42);
+      now = quiz.deadlineAt!.toUtc().add(
+          Duration(days: scenario == 'exactly seven days overdue' ? 7 : 8));
+      final cached = quiz.copyWith(
+        status: switch (scenario) {
+          'submitted' => 'submitted',
+          'unavailable' ||
+          'backup unavailable' ||
+          'unknown personal status' =>
+            'unknown',
+          _ => 'pending',
+        },
+        completedAt: scenario == 'submitted' ? quiz.lastSyncedAt : null,
+        availability: scenario.endsWith('unavailable')
+            ? AssignmentAvailability.unavailable
+            : quiz.availability,
+        lastSyncedAt: scenario == 'backup unavailable'
+            ? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)
+            : null,
+        deadlineTrusted: scenario != 'untrusted deadline' &&
+            scenario != 'backup unavailable',
+        deadlineReadFailed: scenario == 'failed deadline read',
+        title: scenario == 'changed title' ? '旧标题' : quiz.title,
+        activityType: scenario == 'changed activity type' ? 35 : 42,
+      );
+      client.previousAssignments = {
+        if (scenario != 'new quiz') cached.id: cached,
+      };
+      f.paths.clear();
+
+      final rows = await _quickRefresh(client);
+      final refreshed = rows.singleWhere((row) => row.activityType == 42);
+      expect(f.paths, contains('/v2/apis/active/student/activelist'));
+      for (final path in [
+        '/v2/apis/quiz/quizDetail2',
+        '/v2/apis/studentQuestion/getAnswerResult',
+      ]) {
+        expect(f.paths, reuse ? isNot(contains(path)) : contains(path));
+      }
+      expect(client.reusedWorkDetails, reuse ? 1 : 0);
+      if (reuse) {
+        expect(refreshed.toJson(), cached.copyWith(lastSyncedAt: now).toJson());
+      } else {
+        expect(refreshed.status, 'pending');
+        expect(refreshed.deadlineTrusted, isTrue);
+      }
+    });
+  }
 
   for (final targeted in [false, true]) {
     test(
@@ -211,7 +281,8 @@ void main() {
         ..paths.clear();
       final limited = ChaoxingLocalClient(dio: f.dio, enableExams: false)
         ..previousAssignments = {task.id: task};
-      final fetched = await _quickRefresh(limited, targeted: targeted);
+      final fetched =
+          await _quickRefresh(limited, targeted: targeted, force: !targeted);
       await repository.mergeAndSave(fetched, completeSync: false);
       final saved = (await repository.loadJournal())
           .singleWhere((a) => a.courseTaskKey == task.courseTaskKey);
@@ -232,8 +303,8 @@ void main() {
         ..sendPersonalUid = true
         ..submittedTask = false
         ..paths.clear();
-      await repository
-          .mergeAndSave(await _quickRefresh(limited, targeted: targeted));
+      await repository.mergeAndSave(
+          await _quickRefresh(limited, targeted: targeted, force: !targeted));
       final reopened = (await repository.loadJournal())
           .singleWhere((a) => a.courseTaskKey == task.courseTaskKey);
       expect(reopened.id, task.id);
@@ -284,7 +355,7 @@ void main() {
       ..paths.clear();
     final limited = ChaoxingLocalClient(dio: f.dio, enableExams: false)
       ..previousAssignments = {task.id: task};
-    await repository.mergeAndSave(await _quickRefresh(limited));
+    await repository.mergeAndSave(await _quickRefresh(limited, force: true));
     final saved = (await repository.loadJournal())
         .singleWhere((a) => a.courseTaskKey == task.courseTaskKey);
     expect(saved.availability, AssignmentAvailability.unavailable);
@@ -308,7 +379,7 @@ void main() {
     expect(unavailable?.availability, AssignmentAvailability.unavailable);
   });
 
-  test('quick refresh persists reopened and late-submitted classroom tasks',
+  test('forced refresh persists reopened and late-submitted classroom tasks',
       () async {
     SharedPreferences.setMockInitialValues({});
     final f = ClassroomFixture()..submittedTask = true;
@@ -333,7 +404,7 @@ void main() {
       ..submittedTask = false
       ..answered = true;
 
-    await repository.mergeAndSave(await _quickRefresh(client));
+    await repository.mergeAndSave(await _quickRefresh(client, force: true));
     final saved = await repository.loadJournal();
     final reopened = saved.singleWhere((r) => r.id == task.id);
     final lateSubmitted = saved.singleWhere((r) => r.id == quiz.id);
@@ -367,12 +438,13 @@ void main() {
     expect(await repository.lastSyncAt(), previousSync);
   });
 
-  for (final (description, targeted, stop) in [
-    ('detail request fails', false, false),
-    ('single-course detail request fails', true, false),
-    ('detail source stops before dispatch', false, true),
+  for (final (description, targeted, stop, deep) in [
+    ('forced detail request fails', false, false, false),
+    ('single-course detail request fails', true, false, false),
+    ('detail source stops before dispatch', false, true, false),
+    ('deep detail request fails', false, false, true),
   ]) {
-    test('quick refresh preserves saved task when $description', () async {
+    test('refresh preserves saved task when $description', () async {
       SharedPreferences.setMockInitialValues({});
       final f = ClassroomFixture()..submittedTask = true;
       final client = ChaoxingLocalClient(dio: f.dio, enableExams: false);
@@ -396,7 +468,9 @@ void main() {
       };
       client.shouldStop = () => stopRequested;
 
-      final incoming = await _quickRefresh(client, targeted: targeted);
+      final incoming = deep
+          ? await client.fetchAssignments()
+          : await _quickRefresh(client, targeted: targeted, force: !targeted);
       final source = client.sourceResults
           .singleWhere((s) => s.source == 'classroomActivity:35');
       expect(client.lastSyncWarning, isNotNull);
@@ -422,8 +496,8 @@ void main() {
       f
         ..taskFails = false
         ..submittedTask = false;
-      await repository
-          .mergeAndSave(await _quickRefresh(client, targeted: targeted));
+      await repository.mergeAndSave(
+          await _quickRefresh(client, targeted: targeted, force: !targeted));
       final saved = await repository.loadJournal();
       final reopened = saved.singleWhere((r) => r.id == task.id);
       expect(reopened.status, 'pending');
@@ -431,7 +505,7 @@ void main() {
     });
   }
 
-  test('quick refresh persists validated unknown and unavailable activities',
+  test('forced refresh persists validated unknown and unavailable activities',
       () async {
     SharedPreferences.setMockInitialValues({});
     final f = ClassroomFixture()
@@ -447,7 +521,7 @@ void main() {
       ..deleted = true
       ..answered = null;
 
-    await repository.mergeAndSave(await _quickRefresh(client));
+    await repository.mergeAndSave(await _quickRefresh(client, force: true));
     final saved = await repository.loadJournal();
     final task = saved.singleWhere((r) => r.activityId == '35');
     final quiz = saved.singleWhere((r) => r.activityId == '42');
