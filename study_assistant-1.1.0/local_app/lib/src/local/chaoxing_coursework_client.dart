@@ -1701,9 +1701,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
     final result = List<Assignment?>.filled(rows.length, null);
     var startTimes = starts;
     var startTimesRequested = false;
-    Future<Map<String, DateTime>>? pendingStarts;
     progress?.beginDetails(rows);
-    Future<Assignment?> readRow(Assignment item) async {
+    Future<Assignment?> readRow(Assignment item,
+        {Future<void>? previousResolution}) async {
       if (generation != _sessionGeneration) return null;
       final anchoredStart = startTimes[item.id];
       if (item.availableFromAt == null && anchoredStart != null) {
@@ -1773,6 +1773,10 @@ extension _CourseworkClient on ChaoxingLocalClient {
           final response = quickReads == null
               ? await readDetail()
               : await quickReads.runForSession(this, generation, readDetail);
+          if (previousResolution != null) {
+            await previousResolution;
+            _syncReadOptions[this]?.throwIfRestricted();
+          }
           if (generation != _sessionGeneration) {
             progress?.clearPending();
             return null;
@@ -1796,24 +1800,14 @@ extension _CourseworkClient on ChaoxingLocalClient {
                   (evidence.availableFromAt == null &&
                       evidence.availableFromText != null)) &&
               startTimes[item.id] == null &&
+              !startTimesRequested &&
               readStartTimes != null) {
             // Signed HTML lists omit absolute starts. Read the formal API only
             // when needed; its validated course/class/work identity supplies an
             // anchor, never a replacement list or status. The detail parser
             // still requires the displayed start to match to the minute.
-            if (!startTimesRequested) {
-              startTimesRequested = true;
-              final request = readStartTimes();
-              pendingStarts = request.then((value) => startTimes = value,
-                  onError: (Object _) => startTimes);
-              try {
-                startTimes = await request;
-              } finally {
-                pendingStarts = null;
-              }
-            } else if (pendingStarts case final request?) {
-              await request;
-            }
+            startTimesRequested = true;
+            startTimes = await readStartTimes();
             if (generation != _sessionGeneration) {
               progress?.clearPending();
               return null;
@@ -1922,10 +1916,23 @@ extension _CourseworkClient on ChaoxingLocalClient {
     }
 
     var nextRow = 0;
-    Future<void> readRows() async {
+    Future<void>? lastResolution;
+    Future<void> readRows({bool orderResolutions = false}) async {
       while (nextRow < rows.length && generation == _sessionGeneration) {
         final index = nextRow++;
-        result[index] = await readRow(rows[index]);
+        final previousResolution = lastResolution;
+        final resolution = orderResolutions ? Completer<void>() : null;
+        if (resolution != null) {
+          lastResolution = previousResolution == null
+              ? resolution.future
+              : previousResolution.then((_) => resolution.future);
+        }
+        try {
+          result[index] = await readRow(rows[index],
+              previousResolution: previousResolution);
+        } finally {
+          resolution?.complete();
+        }
       }
     }
 
@@ -1936,7 +1943,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         for (var worker = 0;
             worker < _QuickRefreshReads.maxConcurrent && worker < rows.length;
             worker++)
-          readRows(),
+          readRows(orderResolutions: readStartTimes != null),
       ]);
     }
     if (generation != _sessionGeneration) return const [];
