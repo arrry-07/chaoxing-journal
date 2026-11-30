@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "68b84bdc16ac23480ec8bb608e5de6ab43bbb5a8"
+      "revision": "f8117b4baf81e8dbf232e93b4510647cc4df9c68"
     },
     "views": [
       {
@@ -225,8 +225,8 @@
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_coursework_client.dart",
-          "line": 472,
-          "label": "正式作业 3 路读取与统一止损"
+          "line": 511,
+          "label": "多源共享 3 路读取与统一止损"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_exam_client.dart",
@@ -234,7 +234,7 @@
           "label": "考试与通知多源采集"
         }
       ],
-      "explanation": "快速刷新为同会话课表提供 30 分钟缓存，正式作业列表最多 3 路读取。命中指纹及 6 小时有效期的可信详情可复用。429 或 9010 停止后续请求，保留原课业快照。"
+      "explanation": "快速刷新为同会话课表提供 30 分钟缓存，正式作业、课堂活动及考试共享最多 3 路读取，课堂列表可使用正式作业尾段空位。命中指纹及 6 小时有效期的可信详情可复用。429 或 9010 停止后续请求，保留原课业快照。"
     },
     {
       "id": "local_storage",

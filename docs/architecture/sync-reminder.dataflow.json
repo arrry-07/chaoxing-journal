@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "68b84bdc16ac23480ec8bb608e5de6ab43bbb5a8"
+      "revision": "f8117b4baf81e8dbf232e93b4510647cc4df9c68"
     }
   },
   "stages": [
@@ -77,8 +77,8 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_coursework_client.dart",
-          "line": 472,
-          "label": "最多 3 路课程作业列表与详情复用"
+          "line": 511,
+          "label": "多源共享 3 路读取与作业详情复用"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/chaoxing_assignment_parser.dart",
@@ -91,7 +91,7 @@
           "label": "同一 isolate 完成判定与通知投影"
         }
       ],
-      "explanation": "快速刷新仍逐课读取作业和课堂活动列表，复用未变的可信作业详情。课堂已完成或已结束记录留在本地。通知遇到已知页或 5 页上限后停止回翻。"
+      "explanation": "账号快刷最多并行 3 路，正式作业尾段空位可预读课堂活动列表。复用未变的可信作业详情。课堂列表缺少个人状态，需读取详情核对重开或补交；详情未读时保留旧记录。通知遇到已知页或 5 页上限后停止回翻。"
     },
     {
       "id": "session_lease_gate",
