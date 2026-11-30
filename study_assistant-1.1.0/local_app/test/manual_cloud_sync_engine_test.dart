@@ -56,6 +56,7 @@ void main() {
     a.edit(entry);
     expect((await a.sync()).status, CloudSyncStatus.synced);
     expect(a.metadata.lastServerSeq, 0);
+    expect(a.metadata.lastSyncedAt, _now);
     expect((await b.sync()).status, CloudSyncStatus.synced);
     expect(b.notebook.entries.single.toJson(), entry.toJson());
     expect(b.metadata.lastServerSeq, 1);
@@ -222,39 +223,73 @@ void main() {
     expect(server.pushCalls, writes);
   });
 
-  test('lost conflict-copy ACK is absorbed by content without a second copy',
-      () async {
-    a.edit(_entry('shared'));
-    await a.sync();
-    await b.sync();
-    b.edit(b.notebook.entries.single.copyWith(title: '设备 B 修改'));
-    a.edit(a.notebook.entries.single.copyWith(title: '设备 A 修改'));
-    await a.sync();
+  for (final action in ['unchanged', 'edited', 'deleted']) {
+    test('lost conflict-copy ACK respects the $action remote copy', () async {
+      a.edit(_entry('shared'));
+      await a.sync();
+      await b.sync();
+      b.edit(b.notebook.entries.single.copyWith(
+        title: '设备 B 修改',
+        attachments: [_attachment],
+      ));
+      a.edit(a.notebook.entries.single.copyWith(title: '设备 A 修改'));
+      await a.sync();
+      final notebookBefore = b.notebook;
+      final metadataBefore = b.metadata;
+      final commitsBefore = b.commits;
 
-    server.afterPush = (_) {
-      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
-    };
-    final failed = await b.sync();
-    expect(failed.status, CloudSyncStatus.unavailable);
-    expect(failed.conflictCount, 1);
-    expect(b.notebook.entries.first.title, '设备 A 修改');
-    final copy = b.notebook.entries.last;
-    expect(copy.title, '[冲突副本] 设备 B 修改');
-    expect(b.metadata.dirtyEntryIds, {copy.id});
-    expect(b.metadata.lastServerSeq, 2);
+      server.afterPush = (_) {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+      final failed = await b.sync();
+      expect(failed.status, CloudSyncStatus.unavailable);
+      expect(failed.pendingCount, 1);
+      expect(failed.conflictCount, 0);
+      expect(b.notebook, same(notebookBefore));
+      expect(b.metadata, same(metadataBefore));
+      expect(b.commits, commitsBefore);
+      final copyId = server
+          .items(b.keys)
+          .singleWhere((row) => row.entryId != 'shared')
+          .entryId;
 
-    server.afterPush = null;
-    final writes = server.pushCalls;
-    final retried = await b.sync();
-    expect(retried.status, CloudSyncStatus.synced);
-    expect(retried.conflictCount, 0);
-    expect(b.metadata.lastServerSeq, 3);
-    expect(b.metadata.dirtyEntryIds, isEmpty);
-    expect(b.notebook.entries.map((e) => e.id), ['shared', copy.id]);
-    expect(server.pushCalls, writes);
-    await a.sync();
-    expect(a.notebook.entries.last.id, copy.id);
-  });
+      server.afterPush = null;
+      if (action != 'unchanged') {
+        await a.sync();
+        final copy = a.notebook.entries.singleWhere((e) => e.id == copyId);
+        if (action == 'edited') {
+          a.edit(copy.copyWith(title: '副本在远端改名'));
+        } else {
+          a.delete(copy.id);
+        }
+        // The server returns the latest row per ID. The copy now sorts
+        // before an original whose version has advanced since the lost ACK.
+        a.delete('shared');
+        expect((await a.sync()).status, CloudSyncStatus.synced);
+      }
+
+      final writes = server.pushCalls;
+      final retried = await b.sync();
+      expect(retried.status, CloudSyncStatus.synced);
+      expect(retried.conflictCount, 0);
+      expect(b.commits, commitsBefore + 1);
+      expect(b.metadata.lastServerSeq, action == 'unchanged' ? 3 : 5);
+      expect(b.metadata.dirtyEntryIds, isEmpty);
+      expect(b.notebook.entries.map((e) => e.id).toSet(), {
+        if (action == 'unchanged') 'shared',
+        if (action != 'deleted') copyId,
+      });
+      if (action == 'deleted') {
+        expect(b.metadata.tombstones.keys, unorderedEquals(['shared', copyId]));
+      } else {
+        final copy = b.notebook.entries.singleWhere((e) => e.id == copyId);
+        expect(copy.title, action == 'edited' ? '副本在远端改名' : '[冲突副本] 设备 B 修改');
+        expect(copy.attachments, [_attachment]);
+      }
+      expect(server.pushCalls, writes);
+      expect(server.items(b.keys).length, 2);
+    });
+  }
 
   test('partial 409 confirms writes and still consumes earlier concurrent seq',
       () async {
@@ -263,7 +298,7 @@ void main() {
     await b.sync();
     b.edit(b.notebook.entries.single.copyWith(title: '设备 B 修改'));
     b.edit(_entry('b-only'));
-    b.checkpoints.clear();
+    final commitsBefore = b.commits;
     server.beforePush = () async {
       server.beforePush = null;
       a.edit(a.notebook.entries.single.copyWith(title: '设备 A 修改'));
@@ -272,10 +307,9 @@ void main() {
     };
 
     expect((await b.sync()).conflictCount, 1);
-    final partial = b.checkpoints.first;
-    expect(partial.itemVersions['b-only']!.version, 1);
-    expect(partial.lastServerSeq, 1);
-    expect(partial.dirtyEntryIds, {'shared'});
+    expect(b.commits, commitsBefore + 1);
+    expect(b.metadata.itemVersions['b-only']!.version, 1);
+    expect(b.metadata.dirtyEntryIds, isEmpty);
     expect(b.metadata.lastServerSeq, 4);
     expect(b.notebook.entries.map((e) => e.title).toSet(), {
       '设备 A 修改',
@@ -288,56 +322,148 @@ void main() {
         b.notebook.entries.map((e) => e.id).toSet());
   });
 
-  test('push retries a version conflict at most twice and keeps pending work',
+  test('a failed re-pull after partial 409 leaves both local snapshots intact',
       () async {
     a.edit(_entry('contested'));
-    server.rejectWrites = true;
+    await a.sync();
+    await b.sync();
+    b.edit(_entry('contested', title: '本机离线修改'));
+    b.edit(_entry('b-only'));
+    final notebookBefore = b.notebook;
+    final metadataBefore = b.metadata;
+    final commitsBefore = b.commits;
+    server.beforePush = () async {
+      server.beforePush = null;
+      a.edit(_entry('contested', title: '远端并发修改'));
+      await a.sync();
+      server.afterPull = () {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+    };
+
+    final failed = await b.sync();
+    expect(failed.status, CloudSyncStatus.unavailable);
+    expect(failed.pendingCount, 2);
+    expect(failed.conflictCount, 0);
+    expect(b.notebook, same(notebookBefore));
+    expect(b.metadata, same(metadataBefore));
+    expect(b.commits, commitsBefore);
+    expect(server.items(b.keys).any((row) => row.entryId == 'b-only'), isTrue);
+
+    server.afterPull = null;
+    expect((await b.sync()).conflictCount, 1);
+    expect(b.commits, commitsBefore + 1);
+    expect(b.metadata.dirtyEntryIds, isEmpty);
+    expect(b.notebook.entries.map((e) => e.title).toSet(), {
+      '远端并发修改',
+      'b-only',
+      '[冲突副本] 本机离线修改',
+    });
+  });
+
+  test('push retries a version conflict at most twice and keeps pending work',
+      () async {
+    await a.sync();
+    final priorSync = _now.subtract(const Duration(days: 1));
+    a.metadata = a.metadata.copyWith(lastSyncedAt: priorSync);
+    final commitsBefore = a.commits;
+    b.edit(_entry('remote'));
+    await b.sync();
+    a.edit(_entry('contested'));
+    a.edit(_entry('acknowledged'));
+    server.rejectEntryId = 'contested';
     final result = await a.sync();
     expect(result.status, CloudSyncStatus.conflictsPending);
     expect(result.pendingCount, 1);
-    expect(server.pushCalls, 3);
-    expect(a.metadata.lastServerSeq, 0);
-    expect(a.notebook.entries.single.id, 'contested');
+    expect(server.pushCalls, 4);
+    expect(a.commits, commitsBefore + 1);
+    expect(a.metadata.lastSyncedAt, priorSync);
+    expect(a.metadata.lastServerSeq, 2);
+    expect(a.metadata.itemVersions['acknowledged']!.version, 1);
+    expect(a.metadata.dirtyEntryIds, {'contested'});
+    expect(a.notebook.entries.map((entry) => entry.id),
+        ['contested', 'acknowledged', 'remote']);
   });
 
-  test('failed second push batch preserves ACKs and absorbs the lost batch',
+  test(
+      'lost second batch ACK rolls back all local progress and retries cleanly',
       () async {
+    a.edit(_entry('remote'));
+    await a.sync();
     for (var i = 0; i < 52; i++) {
-      a.edit(_entry('batch-$i'));
+      b.edit(_entry('batch-$i'));
     }
+    final notebookBefore = b.notebook;
+    final metadataBefore = b.metadata;
+    final secondBatch = server.pushCalls + 2;
     server.afterPush = (call) {
-      if (call == 2) {
+      if (call == secondBatch) {
         throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
       }
     };
-    final result = await a.sync();
-    expect(result.pendingCount, 2);
-    expect(a.metadata.itemVersions.length, 50);
-    expect(a.metadata.lastServerSeq, 0);
+    final result = await b.sync();
+    expect(result.status, CloudSyncStatus.unavailable);
+    expect(result.pendingCount, 52);
+    expect(b.notebook, same(notebookBefore));
+    expect(b.metadata, same(metadataBefore));
+    expect(b.commits, 0);
+    expect(server.items(b.keys).length, 53);
 
-    expect((await a.sync()).status, CloudSyncStatus.synced);
-    expect(a.metadata.lastServerSeq, 52);
-    expect(a.metadata.dirtyEntryIds, isEmpty);
-    expect(server.pushCalls, 2);
-    await b.sync();
-    expect(b.notebook.entries.length, 52);
+    expect((await b.sync()).status, CloudSyncStatus.synced);
+    expect(b.metadata.lastServerSeq, 53);
+    expect(b.metadata.dirtyEntryIds, isEmpty);
+    expect(b.notebook.entries.length, 53);
+    expect(b.commits, 1);
+    expect(server.pushCalls, secondBatch);
+    await a.sync();
+    expect(a.notebook.entries.length, 53);
   });
 
   for (final status in [
     CloudSyncStatus.unavailable,
-    CloudSyncStatus.rateLimited
+    CloudSyncStatus.rateLimited,
+    CloudSyncStatus.invalidRemoteData,
   ]) {
-    test('$status leaves the dirty batch available for a later sync', () async {
-      a.edit(_entry('offline'));
-      final before = a.metadata;
-      server.beforePush = () async => throw CloudSyncTransportException(status);
-      expect((await a.sync()).status, status);
-      expect(a.metadata, same(before));
-      expect(a.commits, 0);
-      server.beforePush = null;
-      expect((await a.sync()).status, CloudSyncStatus.synced);
+    test(
+        '$status on the first push leaves pulled updates and deletes uncommitted',
+        () async {
+      a.edit(_entry('remote-edit'));
+      a.edit(_entry('remote-delete'));
+      await a.sync();
       await b.sync();
-      expect(b.notebook.entries.single.id, 'offline');
+      b.notebook = b.notebook.withEntries([
+        for (final entry in b.notebook.entries)
+          entry.copyWith(attachments: [_attachment]),
+      ]);
+      b.edit(_entry('offline'));
+      a.edit(_entry('remote-edit', title: '远端修改'));
+      a.delete('remote-delete');
+      await a.sync();
+      final notebookBefore = b.notebook;
+      final metadataBefore = b.metadata;
+      final commitsBefore = b.commits;
+      if (status == CloudSyncStatus.invalidRemoteData) {
+        server.omitPushAcks = true;
+      } else {
+        server.beforePush =
+            () async => throw CloudSyncTransportException(status);
+      }
+
+      final failed = await b.sync();
+      expect(failed.status, status);
+      expect(failed.pendingCount, 1);
+      expect(b.notebook, same(notebookBefore));
+      expect(b.metadata, same(metadataBefore));
+      expect(b.commits, commitsBefore);
+
+      server.beforePush = null;
+      server.omitPushAcks = false;
+      expect((await b.sync()).status, CloudSyncStatus.synced);
+      expect(b.commits, commitsBefore + 1);
+      expect(b.notebook.entries.map((e) => e.title), ['远端修改', 'offline']);
+      expect(b.notebook.entries.first.attachments, [_attachment]);
+      expect(b.metadata.tombstones.keys, ['remote-delete']);
+      expect(b.metadata.dirtyEntryIds, isEmpty);
     });
   }
 
@@ -444,11 +570,14 @@ void main() {
 
   test('session change in flight prevents a late pull or push checkpoint',
       () async {
+    final peer = _Device(server, a.keys)..edit(_entry('remote-change'));
+    await peer.sync();
     a.edit(_entry('late-push'));
     server.afterPush = (_) => a.ownsSession = false;
     expect((await a.sync()).status, CloudSyncStatus.sessionChanged);
     expect(a.metadata.lastServerSeq, 0);
     expect(a.metadata.dirtyEntryIds, {'late-push'});
+    expect(a.notebook.entries.single.id, 'late-push');
     expect(a.commits, 0);
 
     server.afterPull = () => b.ownsSession = false;
@@ -472,7 +601,9 @@ void main() {
     a.delete('to-remove');
     await a.sync();
 
+    final commitsBefore = b.commits;
     expect((await b.sync()).status, CloudSyncStatus.synced);
+    expect(b.commits, commitsBefore + 1);
     expect(b.notebook.entries.length, 500);
     expect(b.notebook.entries.any((e) => e.id == 'to-remove'), isFalse);
     expect(b.notebook.entries.last.id, 'add-before-remove');
@@ -529,8 +660,7 @@ class _Device {
       ManualCloudSyncEngine(transport: server, clock: () => _now);
   StudyNotebook notebook = StudyNotebook();
   CloudSyncMetadata metadata = CloudSyncMetadata(enabled: true);
-  final checkpoints = <CloudSyncMetadata>[];
-  int get commits => checkpoints.length;
+  var commits = 0;
   var ownsSession = true;
 
   void edit(ManualEntry entry) {
@@ -564,7 +694,7 @@ class _Device {
         ownsSession: () => ownsSession,
         requireExistingVault: requireExistingVault,
         commit: (notebook, metadata) async {
-          checkpoints.add(metadata);
+          commits++;
           this.notebook = notebook;
           this.metadata = metadata;
         },
@@ -576,7 +706,8 @@ class FakeCloudSyncServer implements CloudSyncTransport {
   var _nextSeq = 1;
   var pushCalls = 0;
   var pullCalls = 0;
-  var rejectWrites = false;
+  String? rejectEntryId;
+  var omitPushAcks = false;
   Future<void> Function()? beforePush;
   void Function(int call)? afterPush;
   void Function()? afterPull;
@@ -625,7 +756,7 @@ class FakeCloudSyncServer implements CloudSyncTransport {
     for (final op in operations) {
       final current = vault[op.entryId];
       final version = current?.version ?? 0;
-      if (rejectWrites ||
+      if (op.entryId == rejectEntryId ||
           version != op.expectedVersion ||
           (current?.deleted == true && !op.deleted)) {
         conflicts
@@ -647,7 +778,10 @@ class FakeCloudSyncServer implements CloudSyncTransport {
       ));
     }
     afterPush?.call(call);
-    return CloudSyncPushResult(applied: applied, conflicts: conflicts);
+    return CloudSyncPushResult(
+      applied: omitPushAcks ? [] : applied,
+      conflicts: conflicts,
+    );
   }
 }
 

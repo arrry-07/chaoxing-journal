@@ -14,8 +14,8 @@ typedef CloudSyncCommit = Future<void> Function(
   CloudSyncMetadata metadata,
 );
 
-/// In-memory synchronization. The caller owns single-flight execution, atomic
-/// checkpoints, account ownership at write time, and local side effects.
+/// In-memory synchronization. The caller owns single-flight execution, the
+/// final atomic commit, account ownership at write time, and local side effects.
 class ManualCloudSyncEngine {
   ManualCloudSyncEngine({
     required this.transport,
@@ -54,11 +54,9 @@ class ManualCloudSyncEngine {
     var state = metadata;
     var conflictCount = 0;
     var deleteConflictCount = 0;
-    CloudSyncResult result(CloudSyncStatus status) => CloudSyncResult(
+    CloudSyncResult unchanged(CloudSyncStatus status) => CloudSyncResult(
           status,
-          pendingCount: state.dirtyEntryIds.length,
-          conflictCount: conflictCount,
-          deleteConflictCount: deleteConflictCount,
+          pendingCount: metadata.dirtyEntryIds.length,
         );
 
     void checkSession() {
@@ -67,18 +65,12 @@ class ManualCloudSyncEngine {
       }
     }
 
-    Future<void> checkpoint(StudyNotebook next, CloudSyncMetadata meta) async {
-      checkSession();
-      await commit(next, meta);
-      local = next;
-      state = meta;
-      checkSession();
+    if (!metadata.enabled) return unchanged(CloudSyncStatus.disabled);
+    if (!transport.isConfigured) {
+      return unchanged(CloudSyncStatus.notConfigured);
     }
-
-    if (!metadata.enabled) return result(CloudSyncStatus.disabled);
-    if (!transport.isConfigured) return result(CloudSyncStatus.notConfigured);
     if (requireExistingVault && metadata.lastServerSeq != 0) {
-      return result(CloudSyncStatus.invalidLocalData);
+      return unchanged(CloudSyncStatus.invalidLocalData);
     }
 
     try {
@@ -86,23 +78,10 @@ class ManualCloudSyncEngine {
         final (records, cursor) =
             await _pull(keys, state.lastServerSeq, checkSession);
         if (requireExistingVault && round == 0 && records.isEmpty) {
-          return result(CloudSyncStatus.vaultNotFound);
+          return unchanged(CloudSyncStatus.vaultNotFound);
         }
 
-        final merge = _Merge(local, state);
-        for (final record in records) {
-          merge.apply(record);
-        }
-        // A restored local backup may reintroduce an ID whose remote tombstone
-        // was consumed on an earlier pull. The server never revives that ID.
-        for (final id in merge.dirty.toList()) {
-          if (merge.entries[id] case final ManualEntry entry
-              when merge.versions[id]?.deleted == true) {
-            merge.copyLocalEdit(entry, merge.versions[id]!.version);
-            merge.entries.remove(id);
-            merge.dirty.remove(id);
-          }
-        }
+        final merge = _Merge(local, state)..apply(records);
 
         final next = merge.entriesChanged
             ? local.withEntries(merge.entries.values.toList())
@@ -113,34 +92,11 @@ class ManualCloudSyncEngine {
             // after all pages so additions and removals can offset each other.
             StudyNotebook.decode(next.encode());
           } on FormatException {
-            return result(CloudSyncStatus.capacityExceeded);
+            return unchanged(CloudSyncStatus.capacityExceeded);
           }
         }
 
         final prepared = await _preparePush(merge, keys, checkSession);
-        final merged = state.copyWith(
-          lastServerSeq: cursor,
-          itemVersions: merge.versions,
-          tombstones: merge.tombstones,
-          dirtyEntryIds: merge.dirty,
-        );
-        if (prepared.isEmpty) {
-          await checkpoint(
-            next,
-            merged.copyWith(lastSyncedAt: _clock().toUtc()),
-          );
-        } else if (cursor != state.lastServerSeq || merge.entriesChanged) {
-          await checkpoint(next, merged);
-        }
-
-        conflictCount += merge.conflictCount;
-        deleteConflictCount += merge.deleteConflictCount;
-        if (prepared.isEmpty) return result(CloudSyncStatus.synced);
-
-        final (pending, versions) = (
-          {...merged.dirtyEntryIds},
-          {...merged.itemVersions},
-        );
         var sawConflict = false;
         for (var start = 0; start < prepared.length; start += _pushLimit) {
           final batch = prepared.skip(start).take(_pushLimit).toList();
@@ -160,36 +116,46 @@ class ManualCloudSyncEngine {
                 ack.seq <= cursor) {
               throw _invalidRemote;
             }
-            pending.remove(ack.entryId);
-            versions[ack.entryId] = version;
+            merge.dirty.remove(ack.entryId);
+            merge.versions[ack.entryId] = version;
           }
           for (final conflict in response.conflicts) {
             if (expected.remove(conflict.entryId) == null) throw _invalidRemote;
           }
           if (expected.isNotEmpty) throw _invalidRemote;
 
-          if (response.applied.isNotEmpty) {
-            await checkpoint(
-              next,
-              merged.copyWith(
-                itemVersions: versions,
-                dirtyEntryIds: pending,
-                lastSyncedAt: pending.isEmpty ? _clock().toUtc() : null,
-              ),
-            );
-          }
-          // A 409 may also contain successful writes. Record those ACKs before
-          // pulling again, and leave the global cursor at the consumed pull.
           if (response.conflicts.isNotEmpty) {
             sawConflict = true;
             break;
           }
         }
-        if (!sawConflict) return result(CloudSyncStatus.synced);
+        // Retain partial 409 ACKs for the next merge. The cursor only advances
+        // over pulled records because other writes may precede those ACKs.
+        local = next;
+        state = state.copyWith(
+          lastServerSeq: cursor,
+          itemVersions: merge.versions,
+          tombstones: merge.tombstones,
+          dirtyEntryIds: merge.dirty,
+        );
+        conflictCount += merge.conflictCount;
+        deleteConflictCount += merge.deleteConflictCount;
+        if (!sawConflict) break;
       }
-      return result(CloudSyncStatus.conflictsPending);
+
+      final synced = state.dirtyEntryIds.isEmpty;
+      if (synced) state = state.copyWith(lastSyncedAt: _clock().toUtc());
+      checkSession();
+      await commit(local, state);
+      checkSession();
+      return CloudSyncResult(
+        synced ? CloudSyncStatus.synced : CloudSyncStatus.conflictsPending,
+        pendingCount: state.dirtyEntryIds.length,
+        conflictCount: conflictCount,
+        deleteConflictCount: deleteConflictCount,
+      );
     } on CloudSyncTransportException catch (error) {
-      return result(
+      return unchanged(
         ownsSession() ? error.status : CloudSyncStatus.sessionChanged,
       );
     }
@@ -343,7 +309,33 @@ class _Merge {
   var deleteConflictCount = 0;
   var entriesChanged = false;
 
-  void apply(_RemoteChange record) {
+  void apply(List<_RemoteChange> records) {
+    final conflictingEdits = <(ManualEntry, int)>[];
+    for (final record in records) {
+      _applyRecord(record, conflictingEdits);
+    }
+    // A restored backup may contain an original whose tombstone was already
+    // consumed. Preserve its edit under the same rule as a newly pulled delete.
+    for (final id in dirty.toList()) {
+      if (entries[id] case final ManualEntry entry
+          when versions[id]?.deleted == true) {
+        conflictingEdits.add((entry, versions[id]!.version));
+        entries.remove(id);
+        dirty.remove(id);
+        entriesChanged = true;
+      }
+    }
+    // A copy from a previous attempt can sort on either side of its original.
+    // Resolve drafts against the final pulled state, including copy tombstones.
+    for (final (entry, baseVersion) in conflictingEdits) {
+      _copyLocalEdit(entry, baseVersion);
+    }
+  }
+
+  void _applyRecord(
+    _RemoteChange record,
+    List<(ManualEntry, int)> conflictingEdits,
+  ) {
     final (:id, :version, :entry, :deletedAt) = record;
     final known = versions[id];
     final remoteHash =
@@ -362,7 +354,7 @@ class _Merge {
     if (dirty.remove(id)) {
       if (local != null &&
           ManualCloudSyncEngine.payloadHash(local) != remoteHash) {
-        copyLocalEdit(local, version);
+        conflictingEdits.add((local, known?.version ?? 0));
       } else if (local == null && entry != null) {
         deleteConflictCount++;
       }
@@ -390,15 +382,31 @@ class _Merge {
     );
   }
 
-  void copyLocalEdit(ManualEntry entry, int remoteVersion) {
+  void _copyLocalEdit(ManualEntry entry, int baseVersion) {
+    // Retries start with the same local base and edit even if the winning
+    // remote row advances. Use one ID for that edit across those attempts.
     final hash = ManualCloudSyncEngine.payloadHash(entry);
-    var attempt = 0;
-    String id;
-    do {
-      id = 'm-conflict-${_hash([entry.id, remoteVersion, hash, attempt++])}';
-    } while (entries.containsKey(id) ||
-        versions.containsKey(id) ||
-        tombstones.containsKey(id));
+    final id = 'm-conflict-${_hash([entry.id, baseVersion, hash])}';
+    final existing = entries[id];
+    if (existing != null) {
+      // Only attachments are local to this device. Keep any edit to the copy
+      // and reattach files still held by the original, even if it was deleted.
+      final attachments = [...existing.attachments];
+      for (final attachment in entry.attachments) {
+        if (!attachments.any((item) =>
+            item.id == attachment.id ||
+            item.relativePath == attachment.relativePath)) {
+          attachments.add(attachment);
+        }
+      }
+      if (attachments.length != existing.attachments.length) {
+        entries[id] = existing.copyWith(attachments: attachments);
+        entriesChanged = true;
+      }
+      return;
+    }
+    if (tombstones.containsKey(id)) return;
+
     const prefix = '[冲突副本] ';
     final title = StringBuffer(prefix);
     for (final rune in entry.title.runes) {
