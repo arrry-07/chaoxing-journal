@@ -45,7 +45,7 @@ void main() {
     expect(find.textContaining('定向课程 · 已扫描 1 门，其余 39 门未纳入本次'), findsOneWidget);
   });
 
-  testWidgets('exam read stages display localized pause information',
+  testWidgets('read sources display localized exam and group task reasons',
       (tester) async {
     final report = SyncReport(
       phase: SyncPhase.partial,
@@ -59,6 +59,12 @@ void main() {
               'examPcListFailed',
               'examCircuitPaused'
             ]),
+        SyncSourceResult(
+          source: 'classroomActivity:35',
+          phase: SyncSourcePhase.partial,
+          unconfirmedCount: 1,
+          reasonCodes: ['personalIdentityUnavailable'],
+        ),
       ],
     );
     final store = await _storeWithCachedRecords(report);
@@ -77,6 +83,8 @@ void main() {
     ]) {
       expect(find.textContaining(text), findsOneWidget);
     }
+    expect(find.textContaining('原因：本轮个人提交状态未确认'), findsOneWidget);
+    expect(find.textContaining('personalIdentityUnavailable'), findsNothing);
   });
 
   test('sync summary does not hide detail and exam failures behind one source',

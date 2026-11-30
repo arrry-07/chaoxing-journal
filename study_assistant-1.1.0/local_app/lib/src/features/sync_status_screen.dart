@@ -560,6 +560,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
         'unfinishedPlanDetected' => '存在待核对课程补充任务计划',
         'listOrMetadataUnavailable' => '列表或元数据暂不可用',
         'identityConflict' => '存在重复关联待核对',
+        'personalIdentityUnavailable' => '本轮个人提交状态未确认',
         _ => code,
       };
 
