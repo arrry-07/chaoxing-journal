@@ -199,6 +199,7 @@ class ManualHomeCard extends StatelessWidget {
       );
     }
 
+    final course = entry.course.trim();
     final isExam = entry.kind == ManualEntry.kindExam;
     final typeLabel = isExam ? '考试' : '待办';
     final typePill = CourseworkStatusPill(
@@ -305,8 +306,11 @@ class ManualHomeCard extends StatelessWidget {
           runSpacing: compactLayout ? 2 : 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (entry.course.trim().isNotEmpty)
-              Text(entry.course.trim(), style: metaStyle),
+            if (course.isNotEmpty)
+              JournalCourseLabel(
+                color: journal.courseDotColor(course),
+                label: Text(course, style: metaStyle),
+              ),
             typePill,
             sourcePill,
             if (overdue)
