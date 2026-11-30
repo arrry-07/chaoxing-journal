@@ -237,6 +237,76 @@ void main() {
     expect(client.syncReadWasRestricted, isTrue);
   });
 
+  for (final restricted in [false, true]) {
+    test(
+        'quick refresh shares slots across details from one busy course ($restricted)',
+        () async {
+      final fixture = ExamFixture();
+      final detailsStarted = Completer<void>();
+      final releaseDetails = Completer<void>();
+      var active = 0;
+      var peak = 0;
+      var dispatched = 0;
+      fixture.dio.interceptors.insert(0,
+          InterceptorsWrapper(onRequest: (o, h) async {
+        switch (o.uri.path) {
+          case _classroomList:
+            h.resolve(Response(
+                requestOptions: o, statusCode: 200, data: _emptyClassroom));
+          case '/mooc2/work/list':
+            h.resolve(Response(
+                requestOptions: o,
+                statusCode: 200,
+                data: [
+                  for (var id = 1; id <= 5; id++)
+                    '<li onclick="goTask(this);" data="/work/task?workId=$id">'
+                        '<p class="overHidden2 fl">作业 $id</p>'
+                        '<p class="status fl">未提交</p></li>',
+                ].join()));
+          case '/work/task':
+            dispatched++;
+            active++;
+            if (active > peak) peak = active;
+            if (active == 3 && !detailsStarted.isCompleted) {
+              detailsStarted.complete();
+            }
+            await releaseDetails.future;
+            active--;
+            if (restricted) {
+              h.resolve(Response(requestOptions: o, statusCode: 429, data: ''));
+            } else {
+              h.next(o);
+            }
+          default:
+            h.next(o);
+        }
+      }));
+      final refresh = _quickRefresh(ChaoxingLocalClient(dio: fixture.dio));
+      var filledAvailableSlots = true;
+      try {
+        await detailsStarted.future.timeout(const Duration(seconds: 2));
+      } on TimeoutException {
+        filledAvailableSlots = false;
+      } finally {
+        releaseDetails.complete();
+      }
+      if (restricted) {
+        await expectLater(
+            refresh,
+            throwsA(isA<SyncReadException>().having((error) => error.issue.kind,
+                'kind', SyncIssueKind.rateLimited)));
+        expect(filledAvailableSlots, isTrue);
+        expect(dispatched, 3);
+        return;
+      }
+      final rows = await refresh;
+      expect(filledAvailableSlots, isTrue);
+      expect(peak, 3);
+      expect(rows.where((row) => row.isFormal && row.deadlineTrusted),
+          hasLength(5));
+    });
+  }
+
   test('quick refresh uses idle formal lanes for live classroom lists',
       () async {
     final f = ExamFixture()..courseCount = 3;

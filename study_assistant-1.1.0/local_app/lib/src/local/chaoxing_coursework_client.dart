@@ -561,7 +561,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
                 generation: generation,
                 progress: progress,
                 sync: workSync,
-                quickReads: forceDetailRevalidation ? null : quickReads);
+                quickReads: quickReads);
             if (generation != _sessionGeneration) return;
             readOptions?.throwIfRestricted();
             if (work != null && workSync != null && !_stopRequested) {
@@ -636,20 +636,17 @@ extension _CourseworkClient on ChaoxingLocalClient {
 
       Future<void> readFormal() async {
         if (quickManual) {
+          Future<void> readWorker() async {
+            await readFormalCourses();
+            if (formalTail?.isCompleted == false) formalTail!.complete();
+          }
+
           await Future.wait([
             for (var slot = 0;
                 slot < _QuickRefreshReads.maxConcurrent &&
                     slot < targetCourses.length;
                 slot++)
-              if (quickReads == null)
-                readFormalCourses()
-              else
-                quickReads.run(() async {
-                  await readFormalCourses();
-                  // Once a worker drains its courses, classroom lists can
-                  // use the slot while the last formal requests finish.
-                  if (!formalTail!.isCompleted) formalTail.complete();
-                }),
+              readWorker(),
           ]);
         } else {
           await readFormalCourses();
@@ -1498,6 +1495,17 @@ extension _CourseworkClient on ChaoxingLocalClient {
   }) async {
     final courseUri = _courseVerificationEntry(course);
     _courseVerificationProbe = courseUri;
+    Future<Response<dynamic>?> readPage(Uri uri,
+        {Map<String, String>? conditionalHeaders}) {
+      Future<Response<dynamic>?> read() => _courseGet(uri,
+          generation: generation,
+          verificationProbe: courseUri,
+          conditionalHeaders: conditionalHeaders);
+      return quickReads == null
+          ? read()
+          : quickReads.runForSession(this, generation, read);
+    }
+
     if (_v3FormalApiConfirmed) {
       return _fetchV3FormalHomework(
         course,
@@ -1505,12 +1513,12 @@ extension _CourseworkClient on ChaoxingLocalClient {
         progress: progress,
         verificationProbe: courseUri,
         sync: sync,
+        quickReads: quickReads,
         targetAssignmentId: targetAssignmentId,
         targetCourseTaskKey: targetCourseTaskKey,
       );
     }
-    final middle = await _courseGet(courseUri,
-        generation: generation, verificationProbe: courseUri);
+    final middle = await readPage(courseUri);
     if (generation != _sessionGeneration) return null;
     final middlePage = _measureParse('课程入口', () {
       final html = middle?.data?.toString() ?? '';
@@ -1531,10 +1539,13 @@ extension _CourseworkClient on ChaoxingLocalClient {
       debugPrint(
           '[SyncCourse] status=${middle?.statusCode} signed=${workEnc?.isNotEmpty == true} vue=${html.contains('/mooc2-ans-vue/')}');
     }
+    Future<Uri?> readNavigation() => _fetchNavigationWorkUri(course,
+        generation: generation, verificationProbe: courseUri);
     final navigationUri =
         (workEnc == null || workEnc.isEmpty) && html.contains('/mooc2-ans-vue/')
-            ? await _fetchNavigationWorkUri(course,
-                generation: generation, verificationProbe: courseUri)
+            ? await (quickReads == null
+                ? readNavigation()
+                : quickReads.runForSession(this, generation, readNavigation))
             : null;
     if (generation != _sessionGeneration) return null;
     if ((workEnc == null || workEnc.isEmpty) && navigationUri == null) {
@@ -1551,6 +1562,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
             progress: progress,
             verificationProbe: courseUri,
             sync: sync,
+            quickReads: quickReads,
             targetAssignmentId: targetAssignmentId,
             targetCourseTaskKey: targetCourseTaskKey,
           );
@@ -1584,10 +1596,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         : uri;
     final conditionalHeaders =
         sync?.conditionalHeaders(resource) ?? const <String, String>{};
-    final list = await _courseGet(uri,
-        generation: generation,
-        verificationProbe: courseUri,
-        conditionalHeaders: conditionalHeaders);
+    final list = await readPage(uri, conditionalHeaders: conditionalHeaders);
     if (generation != _sessionGeneration || _stopRequested) return null;
     if (list?.statusCode == 304) {
       final cached = sync?.reuseNotModified(conditionalHeaders);
@@ -1616,7 +1625,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
       _noteParseFailure('作业列表');
       return null;
     }
-    if (quickReads != null && middle?.statusCode == 200) {
+    if (quickReads != null &&
+        !quickReads.options.forceDetailRevalidation &&
+        middle?.statusCode == 200) {
       final entryUri = middle!.realUri;
       bool matchesEntryIdentity(Set<String> keys, String expected) {
         final values = entryUri.queryParametersAll.entries
@@ -1669,11 +1680,13 @@ extension _CourseworkClient on ChaoxingLocalClient {
         generation: generation,
         progress: progress,
         sync: sync,
+        quickReads: quickReads,
         verificationProbe: courseUri,
         readStartTimes: () async => (await _readV3FormalHomework(course,
                 generation: generation,
                 requestKind: '截止时间佐证',
-                verificationProbe: courseUri))
+                verificationProbe: courseUri,
+                quickReads: quickReads))
             .starts);
   }
 
@@ -1681,14 +1694,17 @@ extension _CourseworkClient on ChaoxingLocalClient {
       {required int generation,
       _SyncProgressTracker? progress,
       _CourseWorkSync? sync,
+      _QuickRefreshReads? quickReads,
       Uri? verificationProbe,
       Map<String, DateTime> starts = const {},
       Future<Map<String, DateTime>> Function()? readStartTimes}) async {
-    final result = <Assignment>[];
-    var startTimes = starts;
-    var startTimesRequested = false;
+    final result = List<Assignment?>.filled(rows.length, null);
+    Future<Map<String, DateTime>>? pendingStarts;
     progress?.beginDetails(rows);
-    for (var item in rows) {
+    Future<Assignment?> readRow(Assignment item) async {
+      final startTimes = pendingStarts == null ? starts : await pendingStarts!;
+      if (generation != _sessionGeneration) return null;
+      var resolvedStarts = startTimes;
       final anchoredStart = startTimes[item.id];
       if (item.availableFromAt == null && anchoredStart != null) {
         item = item.copyWith(availableFromAt: anchoredStart);
@@ -1710,9 +1726,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
             deadlineRawText: item.deadlineAt != null
                 ? item.deadlineRawText
                 : prior?.deadlineRawText);
-        result.add(completed);
         progress?.replace(completed);
-        continue;
+        return completed;
       }
       final canFetchDetail =
           item.submitUrl != null && item.submitUrl!.isNotEmpty;
@@ -1721,9 +1736,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
       if (!revalidate) {
         final cached = sync?.reuseDetail(item);
         if (cached != null) {
-          result.add(cached);
           progress?.resolve(cached.id, cached);
-          continue;
+          return cached;
         }
       }
       final validateQuickDetail = sync?.quickManual == true && canFetchDetail;
@@ -1738,9 +1752,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
           !revalidate &&
           !validateQuickDetail &&
           !priorConflictsWithListDeadline) {
-        result.add(item);
         progress?.replace(item);
-        continue;
+        return item;
       }
       DeadlineEvidence evidence = const DeadlineEvidence();
       String? detailStatus;
@@ -1754,11 +1767,15 @@ extension _CourseworkClient on ChaoxingLocalClient {
         progress?.attempt(item.id);
         final watch = Stopwatch()..start();
         try {
-          final response = await _courseGet(Uri.parse(item.submitUrl!),
-              generation: generation, verificationProbe: verificationProbe);
+          Future<Response<dynamic>?> readDetail() =>
+              _courseGet(Uri.parse(item.submitUrl!),
+                  generation: generation, verificationProbe: verificationProbe);
+          final response = quickReads == null
+              ? await readDetail()
+              : await quickReads.runForSession(this, generation, readDetail);
           if (generation != _sessionGeneration) {
             progress?.clearPending();
-            return const [];
+            return null;
           }
           final detail = _measureParse('作业详情', () {
             final body = response?.data?.toString() ?? '';
@@ -1784,21 +1801,19 @@ extension _CourseworkClient on ChaoxingLocalClient {
             // when needed; its validated course/class/work identity supplies an
             // anchor, never a replacement list or status. The detail parser
             // still requires the displayed start to match to the minute.
-            if (!startTimesRequested) {
-              startTimesRequested = true;
-              startTimes = await readStartTimes();
-              if (generation != _sessionGeneration) {
-                progress?.clearPending();
-                return const [];
-              }
+            resolvedStarts = await (pendingStarts ??= readStartTimes());
+            if (generation != _sessionGeneration) {
+              progress?.clearPending();
+              return null;
             }
-            if (startTimes[item.id] != null) {
+            if (resolvedStarts[item.id] != null) {
               item = item.copyWith(
-                  availableFromAt: item.availableFromAt ?? startTimes[item.id]);
+                  availableFromAt:
+                      item.availableFromAt ?? resolvedStarts[item.id]);
               evidence = _measureParse(
                   '作业详情',
                   () => ChaoxingAssignmentParser.readDetailDeadline(detail.body,
-                      startedAt: startTimes[item.id]));
+                      startedAt: resolvedStarts[item.id]));
             }
           }
           if (kDebugMode) {
@@ -1830,7 +1845,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
           _syncReadOptions[this]?.throwIfRestricted();
           if (generation != _sessionGeneration) {
             progress?.clearPending();
-            return const [];
+            return null;
           }
           failure = SyncIssue(e.issue.kind, e.issue.message,
               stage: 'detail',
@@ -1888,14 +1903,35 @@ extension _CourseworkClient on ChaoxingLocalClient {
           clearDeadlineRawText: rawText == null,
           availableFromAt: startEvidenceConflict
               ? null
-              : evidence.availableFromAt ?? startTimes[item.id],
+              : evidence.availableFromAt ?? resolvedStarts[item.id],
           clearAvailableFromAt: startEvidenceConflict,
           availableFromText: evidence.availableFromText);
-      result.add(resolved);
       progress?.resolve(item.id, resolved);
+      return resolved;
     }
-    sync?.record(rows, result);
-    return result;
+
+    var nextRow = 0;
+    Future<void> readRows() async {
+      while (nextRow < rows.length && generation == _sessionGeneration) {
+        final index = nextRow++;
+        result[index] = await readRow(rows[index]);
+      }
+    }
+
+    if (quickReads == null || quickReads.options.forceDetailRevalidation) {
+      await readRows();
+    } else {
+      await Future.wait([
+        for (var worker = 0;
+            worker < _QuickRefreshReads.maxConcurrent && worker < rows.length;
+            worker++)
+          readRows(),
+      ]);
+    }
+    if (generation != _sessionGeneration) return const [];
+    final hydrated = result.whereType<Assignment>().toList();
+    sync?.record(rows, hydrated);
+    return hydrated;
   }
 
   // fanyav3 obtains its signed navigation from this first-party endpoint.
@@ -2012,6 +2048,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
     _SyncProgressTracker? progress,
     Uri? verificationProbe,
     _CourseWorkSync? sync,
+    _QuickRefreshReads? quickReads,
     String? targetAssignmentId,
     String? targetCourseTaskKey,
   }) async {
@@ -2021,6 +2058,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
       progress: progress,
       verificationProbe: verificationProbe,
       sync: sync,
+      quickReads: quickReads,
       targetAssignmentId: targetAssignmentId,
       targetCourseTaskKey: targetCourseTaskKey,
     );
@@ -2031,6 +2069,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         starts: list.starts,
         progress: progress,
         sync: sync,
+        quickReads: quickReads,
         verificationProbe: verificationProbe);
   }
 
@@ -2049,6 +2088,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
     String requestKind = '作业列表',
     Uri? verificationProbe,
     _CourseWorkSync? sync,
+    _QuickRefreshReads? quickReads,
     String? targetAssignmentId,
     String? targetCourseTaskKey,
   }) async {
@@ -2068,13 +2108,17 @@ extension _CourseworkClient on ChaoxingLocalClient {
         final conditionalHeaders = page == 1
             ? sync?.conditionalHeaders(resource) ?? const <String, String>{}
             : const <String, String>{};
-        final response = await _safeGet<dynamic>(resource.toString(),
-            requestKind: requestKind,
-            verificationProbe: verificationProbe,
-            headers: {
-              'User-Agent': ChaoxingLocalClient.courseUserAgent,
-              ...conditionalHeaders,
-            });
+        Future<Response<dynamic>?> readPage() =>
+            _safeGet<dynamic>(resource.toString(),
+                requestKind: requestKind,
+                verificationProbe: verificationProbe,
+                headers: {
+                  'User-Agent': ChaoxingLocalClient.courseUserAgent,
+                  ...conditionalHeaders,
+                });
+        final response = quickReads == null
+            ? await readPage()
+            : await quickReads.runForSession(this, generation, readPage);
         if (generation != _sessionGeneration) {
           progress?.retractCourse(courseKey);
           return (
