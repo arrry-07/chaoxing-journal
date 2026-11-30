@@ -668,7 +668,6 @@ extension _CourseworkClient on ChaoxingLocalClient {
             generation: generation,
             unreadCourses: invalidCourseCount,
             progress: progress,
-            reuseTerminalActivitiesAt: quickManual ? syncAt : null,
             quickReads: quickReads,
             pendingFormal: pendingFormal);
         if (pendingFormal != null) await pendingFormal;
@@ -1021,7 +1020,6 @@ extension _CourseworkClient on ChaoxingLocalClient {
       {required int generation,
       int unreadCourses = 0,
       _SyncProgressTracker? progress,
-      DateTime? reuseTerminalActivitiesAt,
       _QuickRefreshReads? quickReads,
       Future<void>? pendingFormal}) async {
     const stale = (
@@ -1191,20 +1189,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
               complete = false;
               reasons[type]!.add('sourceReadStopped');
             } else if (canHydrate) {
-              final previous = previousAssignments[seed.id];
-              final at = reuseTerminalActivitiesAt;
-              if (at != null &&
-                  previous != null &&
-                  previous.courseTaskKey == seed.courseTaskKey &&
-                  (previous.isCompleted ||
-                      (previous.deadlineTrusted &&
-                          !previous.deadlineReadFailed &&
-                          (previous.deadlineAt?.isBefore(at) ?? false))) &&
-                  (seed.deadlineAt == null ||
-                      seed.deadlineAt == previous.deadlineAt)) {
-                progress?.discard(seed.id, courseKey: sourceCourseKey);
-                continue;
-              }
+              // The list has no personal status. A student may resubmit or
+              // receive a reopened task, so read the current details.
               try {
                 task = await _hydrateClassroomTask(seed,
                     uid: activityUid,
