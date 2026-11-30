@@ -661,7 +661,10 @@ extension _CourseworkClient on ChaoxingLocalClient {
       }
 
       late final _ClassroomRead classroom;
-      Future<void> readClassroom({Future<void>? pendingFormal}) async {
+      Future<void> readClassroom({
+        Future<void>? pendingFormal,
+        Future<void>? pendingExams,
+      }) async {
         if (generation != _sessionGeneration) return;
         final classroomWatch = Stopwatch()..start();
         classroom = await _fetchClassroomTasks(targetCourses,
@@ -670,7 +673,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
             progress: progress,
             preserveUnreadActivities: quickManual,
             quickReads: quickReads,
-            pendingFormal: pendingFormal);
+            pendingFormal: pendingFormal,
+            pendingExams: pendingExams);
         if (pendingFormal != null) await pendingFormal;
         if (generation != _sessionGeneration) return;
         readOptions?.throwIfRestricted();
@@ -706,14 +710,16 @@ extension _CourseworkClient on ChaoxingLocalClient {
 
       if (formalTail != null) {
         final formal = readFormal();
+        // Exams use the formal pass's signed entries and deployment evidence.
+        final examRead = formal.then((_) async {
+          if (generation == _sessionGeneration) await readExams();
+        });
         await Future.wait([
-          Future.any([formalTail.future, formal])
-              .then((_) => readClassroom(pendingFormal: formal)),
-          // The exam collectors use the formal pass's signed entries and
-          // deployment evidence. Keep their existing dependency and order.
-          formal.then((_) async {
-            if (generation == _sessionGeneration) await readExams();
-          }),
+          Future.any([formalTail.future, formal]).then((_) => readClassroom(
+                pendingFormal: formal,
+                pendingExams: enableExams ? examRead : null,
+              )),
+          examRead,
         ]);
       } else {
         await readFormal();
@@ -1023,7 +1029,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
       _SyncProgressTracker? progress,
       bool preserveUnreadActivities = false,
       _QuickRefreshReads? quickReads,
-      Future<void>? pendingFormal}) async {
+      Future<void>? pendingFormal,
+      Future<void>? pendingExams}) async {
     const stale = (
       rows: <Assignment>[],
       recognized: false,
@@ -1284,11 +1291,22 @@ extension _CourseworkClient on ChaoxingLocalClient {
         }
       }
 
-      // Reserve room for exam lists in the first wave. Both readers reuse
-      // freed slots for subsequent courses.
+      // Reserve one lane through the entire exam, account and notice chain.
       final workers = _QuickRefreshReads.maxConcurrent - (enableExams ? 1 : 0);
-      await Future.wait([
+      final initialWorkers = [
         for (var i = 0; i < workers && i < refs.length; i++) readCourses(),
+      ];
+      await Future.wait([
+        ...initialWorkers,
+        if (pendingExams != null && refs.length > workers)
+          // Either side can finish first. A failed worker closes admission
+          // immediately while the outer wait still drains the running jobs.
+          Future.any([
+            Future.wait(initialWorkers, eagerError: true).then((_) => false),
+            pendingExams.then((_) => true),
+          ]).then((examsFinished) async {
+            if (examsFinished) await readCourses();
+          }),
       ]);
     }
     if (!isCurrent()) return stale;
