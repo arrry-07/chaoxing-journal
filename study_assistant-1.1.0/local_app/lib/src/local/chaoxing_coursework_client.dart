@@ -15,6 +15,7 @@ extension ChaoxingScopedSync on ChaoxingLocalClient {
     Set<String>? knownNoticeIds,
   }) async {
     syncReadWasRestricted = false;
+    final generation = _sessionGeneration;
     final options = _SyncReadOptions(
       automatic: automatic,
       forceDetailRevalidation: forceDetailRevalidation,
@@ -32,12 +33,12 @@ extension ChaoxingScopedSync on ChaoxingLocalClient {
         preferIncrementalDetails: preferIncrementalDetails,
         watermarks: watermarks,
       );
-    } on SyncReadException {
-      syncReadWasRestricted = quickManual && options.restriction != null;
-      if (syncReadWasRestricted) invalidateCourseDirectoryCache();
-      rethrow;
     } finally {
       if (identical(_syncReadOptions[this], options)) {
+        if (generation == _sessionGeneration) {
+          syncReadWasRestricted = quickManual && options.restriction != null;
+          if (syncReadWasRestricted) invalidateCourseDirectoryCache();
+        }
         _syncReadOptions[this] = null;
       }
     }
@@ -81,6 +82,45 @@ class _SyncReadOptions {
     }
   }
 }
+
+/// Each job owns one sequential request chain. A released slot transfers
+/// directly to the next waiter, including when the job fails.
+class _QuickRefreshReads {
+  _QuickRefreshReads(this.options);
+
+  static const maxConcurrent = 3;
+  final _SyncReadOptions options;
+  final _waiters = Queue<Completer<void>>();
+  var _available = maxConcurrent;
+
+  Future<T> run<T>(Future<T> Function() read) async {
+    if (_available > 0) {
+      _available--;
+    } else {
+      final waiter = Completer<void>();
+      _waiters.addLast(waiter);
+      await waiter.future;
+    }
+    try {
+      options.throwIfRestricted();
+      return await read();
+    } finally {
+      if (_waiters.isEmpty) {
+        _available++;
+      } else {
+        _waiters.removeFirst().complete();
+      }
+    }
+  }
+}
+
+typedef _ClassroomRead = ({
+  List<Assignment> rows,
+  bool recognized,
+  int failedCourses,
+  Set<String> failedCourseKeys,
+  List<SyncSourceResult> sources,
+});
 
 extension _CourseworkClient on ChaoxingLocalClient {
   Future<({List<ChaoxingCourseRef> refs, int rejected})?> _readCourseDirectory(
@@ -221,8 +261,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
       final classroomWatch = Stopwatch()..start();
       final classroom =
           await _fetchClassroomTasks([course], generation: generation);
-      _recordPhase('classroomTasks', classroomWatch);
       if (generation != _sessionGeneration) return const [];
+      sourceResults = [...sourceResults, ...classroom.sources];
+      _recordPhase('classroomTasks', classroomWatch);
       final examWatch = Stopwatch()..start();
       final exams = await _fetchExams([course],
           generation: generation, includeAccount: false);
@@ -582,7 +623,10 @@ extension _CourseworkClient on ChaoxingLocalClient {
 
       if (quickManual) {
         await Future.wait([
-          for (var slot = 0; slot < 3 && slot < targetCourses.length; slot++)
+          for (var slot = 0;
+              slot < _QuickRefreshReads.maxConcurrent &&
+                  slot < targetCourses.length;
+              slot++)
             readFormalCourses(),
         ]);
       } else {
@@ -603,42 +647,69 @@ extension _CourseworkClient on ChaoxingLocalClient {
       if (enableClassroomTasks) {
         progress?.setStage(AssignmentSyncStage.classroomTasks);
       }
-      final classroom = await _fetchClassroomTasks(targetCourses,
+      // Formal reads populate signed course entries and establish the
+      // deployment before the exam collectors can use either observation.
+      final quickReads =
+          quickManual && selection.scope != AssignmentSyncScope.targeted
+              ? _QuickRefreshReads(readOptions!)
+              : null;
+      late final _ClassroomRead classroom;
+      Future<void> readClassroom() async {
+        classroom = await _fetchClassroomTasks(targetCourses,
+            generation: generation,
+            unreadCourses: invalidCourseCount,
+            progress: progress,
+            reuseTerminalActivitiesAt: quickManual ? syncAt : null,
+            quickReads: quickReads);
+        if (generation != _sessionGeneration) return;
+        readOptions?.throwIfRestricted();
+        _recordPhase('classroomTasks', classroomWatch);
+        if (quickReads == null) {
+          sourceResults = [...sourceResults, ...classroom.sources];
+        }
+        assignments.addAll(classroom.rows);
+        recognized = recognized || classroom.recognized;
+        trackedFailedCourseKeys.addAll(classroom.failedCourseKeys);
+        failedCourses = invalidCourseCount + trackedFailedCourseKeys.length;
+        if (classroom.failedCourses > 0) {
+          problems.add('部分课堂任务信息尚未读取');
+        }
+        if (enableExams) progress?.setStage(AssignmentSyncStage.exams);
+      }
+
+      late final List<Assignment> exams;
+      Future<void> readExams() async {
+        final examWatch = Stopwatch()..start();
+        exams = await _fetchExams(
+          targetCourses,
           generation: generation,
-          unreadCourses: invalidCourseCount,
-          progress: progress,
-          reuseTerminalActivitiesAt: quickManual ? syncAt : null);
-      _recordPhase('classroomTasks', classroomWatch);
+          includeAccount: selection.includeAccountExams,
+          collectCourseNotices: collectNotices,
+          skippedCourseKeys: selection.skippedCourseKeys,
+          noticeCatalog: courses,
+          knownNoticeIds: readOptions?.knownNoticeIds,
+          quickReads: quickReads,
+        );
+        if (generation == _sessionGeneration) _recordPhase('exams', examWatch);
+      }
+
+      if (quickReads != null) {
+        await Future.wait([readClassroom(), readExams()]);
+      } else {
+        await readClassroom();
+        if (generation != _sessionGeneration) return const [];
+        await readExams();
+      }
       if (generation != _sessionGeneration) return const [];
       readOptions?.throwIfRestricted();
-      assignments.addAll(classroom.rows);
-      recognized = recognized || classroom.recognized;
-      final failedCourseKeys = {
-        ...formalFailedCourseKeys,
-        if (enableClassroomTasks) ...classroom.failedCourseKeys,
-      };
-      trackedFailedCourseKeys.addAll(failedCourseKeys);
-      failedCourses = invalidCourseCount + failedCourseKeys.length;
-      if (classroom.failedCourses > 0) {
-        problems.add('部分课堂任务信息尚未读取');
+      if (quickReads != null) {
+        sourceResults = [
+          sourceResults.first,
+          ...classroom.sources,
+          ...sourceResults.skip(1),
+        ];
       }
-      if (enableExams) {
-        progress?.setStage(AssignmentSyncStage.exams);
-      }
-      final examWatch = Stopwatch()..start();
-      final exams = await _fetchExams(
-        targetCourses,
-        generation: generation,
-        includeAccount: selection.includeAccountExams,
-        collectCourseNotices: collectNotices,
-        skippedCourseKeys: selection.skippedCourseKeys,
-        noticeCatalog: courses,
-        knownNoticeIds: readOptions?.knownNoticeIds,
-      );
-      _recordPhase('exams', examWatch);
       trackedFailedCourseKeys.addAll(_lastExamFailedCourseKeys);
-      if (generation != _sessionGeneration) return const [];
-      readOptions?.throwIfRestricted();
       assignments.addAll(exams);
       recognized = recognized || _hasExamObservation;
       if (enableProbe && enableClassroomTasks && targetCourses.isNotEmpty) {
@@ -683,15 +754,15 @@ extension _CourseworkClient on ChaoxingLocalClient {
       }
       return _dedupeAssignments(assignments);
     } finally {
-      lastFailedCourseKeys = Set.unmodifiable({
-        ...trackedFailedCourseKeys,
-        ..._lastExamFailedCourseKeys,
-      });
       if (identical(_syncCourseEntries, entryCache)) _syncCourseEntries = null;
       if (identical(_syncExamEntryCourses, examEntryCourses)) {
         _syncExamEntryCourses = null;
       }
       if (generation == _sessionGeneration) {
+        lastFailedCourseKeys = Set.unmodifiable({
+          ...trackedFailedCourseKeys,
+          ..._lastExamFailedCourseKeys,
+        });
         _fullSyncElapsedMs = syncWatch.elapsedMilliseconds;
       }
     }
@@ -924,34 +995,22 @@ extension _CourseworkClient on ChaoxingLocalClient {
 
   /// Enumerate the server course activity list independently of formal work.
   /// A task detail failure remains unknown, cancelling stale pending reminders.
-  Future<
-          ({
-            List<Assignment> rows,
-            bool recognized,
-            int failedCourses,
-            Set<String> failedCourseKeys
-          })>
-      _fetchClassroomTasks(List<ChaoxingCourseRef> refs,
-          {required int generation,
-          int unreadCourses = 0,
-          _SyncProgressTracker? progress,
-          DateTime? reuseTerminalActivitiesAt}) async {
+  Future<_ClassroomRead> _fetchClassroomTasks(List<ChaoxingCourseRef> refs,
+      {required int generation,
+      int unreadCourses = 0,
+      _SyncProgressTracker? progress,
+      DateTime? reuseTerminalActivitiesAt,
+      _QuickRefreshReads? quickReads}) async {
     const stale = (
       rows: <Assignment>[],
       recognized: false,
       failedCourses: 0,
-      failedCourseKeys: <String>{}
+      failedCourseKeys: <String>{},
+      sources: <SyncSourceResult>[],
     );
     if (!enableClassroomTasks) return stale;
     if (_verificationRequiredThisSync) {
       final unread = refs.length + unreadCourses;
-      sourceResults = [
-        ...sourceResults,
-        for (final type in [35, 42, 77])
-          _verificationPausedSource('classroomActivity:$type', unread),
-        const SyncSourceResult(
-            source: 'groupHistory', phase: SyncSourcePhase.notEnabled),
-      ];
       return (
         rows: const <Assignment>[],
         recognized: false,
@@ -959,6 +1018,12 @@ extension _CourseworkClient on ChaoxingLocalClient {
         failedCourseKeys: {
           for (final ref in refs) '${ref.courseId}:${ref.clazzId}',
         },
+        sources: [
+          for (final type in [35, 42, 77])
+            _verificationPausedSource('classroomActivity:$type', unread),
+          const SyncSourceResult(
+              source: 'groupHistory', phase: SyncSourcePhase.notEnabled),
+        ],
       );
     }
     bool isCurrent() {
@@ -992,23 +1057,23 @@ extension _CourseworkClient on ChaoxingLocalClient {
     final failedCourseKeys = <String>{};
     var recognized = refs.isEmpty && unreadCourses == 0;
     final uid = _readCookie('UID') ?? _readCookie('uid') ?? _readCookie('_uid');
-    for (final course in refs) {
-      if (!isCurrent()) return stale;
+    Future<bool> readCourse(int index) async {
+      if (!isCurrent()) return false;
+      final course = refs[index];
       final courseProbe = _courseVerificationEntry(course);
       if (shouldStop?.call() == true || listBlockedBy != null) {
-        final remaining = refs.length - refs.indexOf(course);
+        final remaining = refs.length - index;
         for (final type in [35, 42, 77]) {
           failure[type] = failure[type]! + remaining;
           reasons[type]!.add(listBlockedBy == SyncIssueKind.verificationRequired
               ? 'verificationPaused'
               : 'readStopped');
         }
-        failedCourseKeys.addAll(refs
-            .skip(refs.indexOf(course))
-            .map((c) => '${c.courseId}:${c.clazzId}'));
+        failedCourseKeys
+            .addAll(refs.skip(index).map((c) => '${c.courseId}:${c.clazzId}'));
         issues.add(const SyncIssue(SyncIssueKind.partial, '部分课堂任务尚未读取，请稍后刷新',
             stage: 'classroom'));
-        break;
+        return false;
       }
       final ({
         List<({Assignment seed, bool canHydrate})> entries,
@@ -1025,7 +1090,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
             },
             requestKind: '课堂活动列表',
             verificationProbe: courseProbe);
-        if (!isCurrent()) return stale;
+        if (!isCurrent()) return false;
         activities = _measureParse(
             '课堂活动列表',
             () => ChaoxingClassroomParser.readActivityList(
@@ -1041,7 +1106,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
         if (e is SyncReadException && e.issue.kind == SyncIssueKind.cancelled) {
           rethrow;
         }
-        if (!isCurrent()) return stale;
+        if (!isCurrent()) return false;
+        quickReads?.options.throwIfRestricted();
         final issue = _classroomIssue(e);
         issues.add(issue);
         if (blocks(issue.kind)) listBlockedBy = issue.kind;
@@ -1053,7 +1119,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
           }
         }
         failedCourseKeys.add('${course.courseId}:${course.clazzId}');
-        continue;
+        return true;
       }
       if (activities.incompleteTypes.isNotEmpty) {
         issues.add(_classroomIssue(const FormatException('activityIdentity')));
@@ -1079,17 +1145,17 @@ extension _CourseworkClient on ChaoxingLocalClient {
             progress?.addRows([for (final entry in entries) entry.seed],
                 courseKey: sourceCourseKey);
           }
-          if (!isCurrent()) return stale;
+          if (!isCurrent()) return false;
           for (final (:seed, :canHydrate) in entries) {
             if (listBlockedBy == SyncIssueKind.verificationRequired) {
               // A paused source must not replace a cached row with an unread seed.
               progress?.discard(seed.id, courseKey: sourceCourseKey);
-              if (!isCurrent()) return stale;
+              if (!isCurrent()) return false;
               continue;
             }
             Assignment task = seed;
             progress?.attempt(seed.id);
-            if (!isCurrent()) return stale;
+            if (!isCurrent()) return false;
             if (blockedTypes.contains(type) || shouldStop?.call() == true) {
               complete = false;
               reasons[type]!.add('sourceReadStopped');
@@ -1119,7 +1185,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
                     e.issue.kind == SyncIssueKind.cancelled) {
                   rethrow;
                 }
-                if (!isCurrent()) return stale;
+                if (!isCurrent()) return false;
+                quickReads?.options.throwIfRestricted();
                 complete = false;
                 reasons[type]!.add('personalDetailFailed');
                 final issue = _classroomIssue(e);
@@ -1128,7 +1195,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
                   listBlockedBy = issue.kind;
                   reasons[type]!.add('verificationPaused');
                   progress?.discard(seed.id, courseKey: sourceCourseKey);
-                  if (!isCurrent()) return stale;
+                  if (!isCurrent()) return false;
                   continue;
                 } else if (issue.kind == SyncIssueKind.authExpired) {
                   // Same login, while already read formal results remain valid.
@@ -1138,22 +1205,23 @@ extension _CourseworkClient on ChaoxingLocalClient {
                 }
               }
             }
-            if (!isCurrent()) return stale;
+            if (!isCurrent()) return false;
             rows.add(task);
             progress?.resolve(seed.id, task);
-            if (!isCurrent()) return stale;
+            if (!isCurrent()) return false;
           }
         } catch (e) {
           if (e is SyncReadException &&
               e.issue.kind == SyncIssueKind.cancelled) {
             rethrow;
           }
-          if (!isCurrent()) return stale;
+          if (!isCurrent()) return false;
+          quickReads?.options.throwIfRestricted();
           complete = false;
           reasons[type]!.add('activityIdentityFailed');
           issues.add(_classroomIssue(e));
           progress?.retractCourse(sourceCourseKey);
-          if (!isCurrent()) return stale;
+          if (!isCurrent()) return false;
         }
         if (complete) {
           success[type] = success[type]! + 1;
@@ -1162,37 +1230,60 @@ extension _CourseworkClient on ChaoxingLocalClient {
           failedCourseKeys.add('${course.courseId}:${course.clazzId}');
         }
       }
+      return true;
+    }
+
+    if (quickReads == null) {
+      for (var index = 0; index < refs.length; index++) {
+        if (!await readCourse(index)) break;
+      }
+    } else {
+      var nextIndex = 0;
+      Future<void> readCourses() async {
+        while (nextIndex < refs.length && isCurrent()) {
+          final index = nextIndex++;
+          final keepReading = await quickReads.run(() => readCourse(index));
+          if (!keepReading) return;
+        }
+      }
+
+      // Reserve room for exam lists in the first wave. Both readers reuse
+      // freed slots for subsequent courses.
+      final workers = _QuickRefreshReads.maxConcurrent - (enableExams ? 1 : 0);
+      await Future.wait([
+        for (var i = 0; i < workers && i < refs.length; i++) readCourses(),
+      ]);
     }
     if (!isCurrent()) return stale;
-    sourceResults = [
-      ...sourceResults,
-      for (final type in [35, 42, 77])
-        SyncSourceResult(
-            source: 'classroomActivity:$type',
-            phase: failure[type] == 0
-                ? SyncSourcePhase.success
-                : success[type]! > 0 || rows.any((a) => a.activityType == type)
-                    ? SyncSourcePhase.partial
-                    : SyncSourcePhase.failed,
-            succeededCourses: success[type]!,
-            failedCourses: failure[type]!,
-            recordCount: rows.where((a) => a.activityType == type).length,
-            unconfirmedCount: rows
-                .where((a) =>
-                    a.activityType == type &&
-                    (a.status == 'unknown' ||
-                        !a.deadlineTrusted ||
-                        a.availability == AssignmentAvailability.unknown))
-                .length,
-            reasonCodes: reasons[type]!.toList()),
-      const SyncSourceResult(
-          source: 'groupHistory', phase: SyncSourcePhase.notEnabled)
-    ];
     return (
       rows: rows,
       recognized: recognized,
       failedCourses: failedCourseKeys.length + unreadCourses,
-      failedCourseKeys: failedCourseKeys
+      failedCourseKeys: failedCourseKeys,
+      sources: [
+        for (final type in [35, 42, 77])
+          SyncSourceResult(
+              source: 'classroomActivity:$type',
+              phase: failure[type] == 0
+                  ? SyncSourcePhase.success
+                  : success[type]! > 0 ||
+                          rows.any((a) => a.activityType == type)
+                      ? SyncSourcePhase.partial
+                      : SyncSourcePhase.failed,
+              succeededCourses: success[type]!,
+              failedCourses: failure[type]!,
+              recordCount: rows.where((a) => a.activityType == type).length,
+              unconfirmedCount: rows
+                  .where((a) =>
+                      a.activityType == type &&
+                      (a.status == 'unknown' ||
+                          !a.deadlineTrusted ||
+                          a.availability == AssignmentAvailability.unknown))
+                  .length,
+              reasonCodes: reasons[type]!.toList()),
+        const SyncSourceResult(
+            source: 'groupHistory', phase: SyncSourcePhase.notEnabled)
+      ],
     );
   }
 

@@ -359,6 +359,56 @@ void main() {
     });
   }
 
+  test('classroom restriction discards already-observed quick work changes',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime(2026, 11, 11, 10);
+    var restricted = false;
+    final requests = <String>[];
+    final dio = _formalSyncDio([_formalCourse('1')], (request) async {
+      if (request.uri.path == '/mooc-ans/work/api/task') {
+        final list = _formalWorkList(request, dated: true);
+        final rows = list['data']! as List<Map<String, Object>>;
+        if (restricted) rows.single['stuStatus'] = 5;
+        return (200, list, const <String, List<String>>{});
+      }
+      return (200, '截止时间：2026-11-15 20:00', const <String, List<String>>{});
+    }, requests);
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) {
+      if (o.uri.path == '/v2/apis/active/student/activelist') {
+        h.resolve(Response(
+          requestOptions: o,
+          statusCode: restricted ? 429 : 200,
+          data: {
+            'result': 1,
+            'data': {'activeList': []},
+          },
+        ));
+      } else {
+        h.next(o);
+      }
+    }));
+    final store = _formalSyncStore(dio, () => now, enableClassroomTasks: true);
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    await store.syncAssignments();
+    final before = store.assignments.single;
+    expect(before.status, 'pending');
+    requests.clear();
+    restricted = true;
+
+    await store.syncAssignments();
+
+    expect(requests, contains('/mooc-ans/work/api/task:1'));
+    expect(requests, contains('/work/task:1'));
+    expect(store.syncReport.phase, SyncPhase.failed);
+    expect(store.syncReport.issues.map((i) => i.kind),
+        contains(SyncIssueKind.rateLimited));
+    expect(store.assignments.single.toJson(), before.toJson());
+    final journal = await store.repository.loadJournal();
+    expect(journal.single.toJson(), before.toJson());
+  });
+
   test('manual refresh uses detail evidence despite a dated V3 list', () async {
     SharedPreferences.setMockInitialValues({});
     final now = DateTime(2026, 11, 11, 10);
@@ -1405,13 +1455,14 @@ Dio _formalSyncDio(
       }));
 
 AssignmentStore _formalSyncStore(Dio dio, DateTime Function() clock,
-        {List<Duration>? waits}) =>
+        {List<Duration>? waits, bool enableClassroomTasks = false}) =>
     AssignmentStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: _NoopWidgetSnapshotService(),
       chaoxingClient: _ScopedAutoSyncClient(
         dio: dio,
+        enableClassroomTasks: enableClassroomTasks,
         enableExams: false,
         clock: clock,
         wait: (delay) async {
