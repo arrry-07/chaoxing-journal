@@ -235,13 +235,14 @@ class AssignmentCard extends StatelessWidget {
                 today
             ? '今天截止'
             : null;
+    const classroomLabel = '任务';
     final state = a.isExam
         ? examStateLabel(a, now)
         : a.status == 'overdue' &&
                 bucket == AssignmentDeadlineBucket.unconfirmed
             ? '状态或截止待确认'
             : a.isSupportedClassroomTask
-                ? '任务 · ${a.statusLabel}'
+                ? '$classroomLabel · ${a.statusLabel}'
                 : a.statusLabel;
     final examSchedule = a.isExam
         ? ExamSchedulePresentation.build(a,
@@ -422,9 +423,24 @@ class AssignmentCard extends StatelessWidget {
         ),
     ];
 
-    final hasCourse = a.courseName.trim().isNotEmpty;
+    final course = a.courseName.trim();
+    final courseDot = journal.courseDotColor(a.courseKey ?? course);
+    final hasCourse = course.isNotEmpty;
     final hasTitle = a.title.trim().isNotEmpty;
     final showPlainInlineState = state.isNotEmpty && !hasSpecialStatePill;
+    final inlineState = a.isSupportedClassroomTask && showPlainInlineState
+        ? Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                text: classroomLabel,
+                style: TextStyle(
+                    color: journal.accent, backgroundColor: journal.sage),
+              ),
+              TextSpan(text: state.substring(classroomLabel.length)),
+            ]),
+            style: metaStyle,
+          )
+        : Text(state, style: metaStyle);
 
     final onCardTap = previewOnly ? null : onTap;
     final openTooltip = previewOnly
@@ -445,7 +461,6 @@ class AssignmentCard extends StatelessWidget {
                 : '打开作业';
 
     Widget buildLaunchControl() {
-      final journal = Journal.of(context);
       final enabled = !previewOnly && !opening && onOpenAssignment != null;
       final iconWidget = opening && !reduceMotion
           ? SizedBox.square(
@@ -458,7 +473,7 @@ class AssignmentCard extends StatelessWidget {
           : Icon(
               opening ? Icons.hourglass_top_rounded : Icons.open_in_new_rounded,
               size: 18,
-              color: enabled ? journal.muted : journal.ruleStrong,
+              color: enabled ? journal.accent : journal.subtle,
             );
 
       if (largeText) {
@@ -519,7 +534,16 @@ class AssignmentCard extends StatelessWidget {
             onPressed: enabled ? onOpenAssignment : null,
             constraints: const BoxConstraints.tightFor(width: 48, height: 48),
             padding: EdgeInsets.zero,
-            icon: iconWidget,
+            icon: SizedBox.square(
+              dimension: 32,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: enabled ? journal.sage : journal.parchment,
+                  shape: BoxShape.circle,
+                ),
+                child: Center(child: iconWidget),
+              ),
+            ),
           ),
         ),
       );
@@ -621,18 +645,22 @@ class AssignmentCard extends StatelessWidget {
         else if (hasCourse)
           Padding(
             padding: titlePadding,
-            child: Text(
-              a.courseName.trim(),
-              maxLines: largeText ? null : (compactLayout ? 1 : 2),
-              overflow: largeText ? null : TextOverflow.ellipsis,
-              style: titleStyle,
+            child: JournalCourseLabel(
+              color: courseDot,
+              label: Text(
+                course,
+                maxLines: largeText ? null : (compactLayout ? 1 : 2),
+                overflow: largeText ? null : TextOverflow.ellipsis,
+                style: titleStyle,
+              ),
             ),
           ),
         if (!largeText && hasTitle && hasCourse && showPlainInlineState) ...[
           SizedBox(height: bodyGap),
           _CourseStateLine(
-            course: a.courseName.trim(),
-            state: state,
+            course: course,
+            courseDot: courseDot,
+            state: inlineState,
             style: metaStyle,
           ),
           if (highlightPills.isNotEmpty) ...[
@@ -653,13 +681,16 @@ class AssignmentCard extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (hasTitle && hasCourse)
-                  Text(a.courseName.trim(), style: metaStyle),
+                  JournalCourseLabel(
+                    color: courseDot,
+                    label: Text(course, style: metaStyle),
+                  ),
                 if (hasTitle && hasCourse && showPlainInlineState)
                   Text(
                     '·',
                     style: metaStyle,
                   ),
-                if (showPlainInlineState) Text(state, style: metaStyle),
+                if (showPlainInlineState) inlineState,
                 if (highlightPills.isNotEmpty && !hasSpecialStatePill)
                   ...highlightPills,
               ],
@@ -854,6 +885,7 @@ class AssignmentCard extends StatelessWidget {
 class _CourseStateLine extends StatelessWidget {
   const _CourseStateLine({
     required this.course,
+    required this.courseDot,
     required this.state,
     required this.style,
   });
@@ -861,7 +893,8 @@ class _CourseStateLine extends StatelessWidget {
   static final RegExp _trailingPunctuation = RegExp(r'[（(\[【《「『·\-—\s]+$');
 
   final String course;
-  final String state;
+  final Color courseDot;
+  final Text state;
   final TextStyle style;
 
   @override
@@ -884,10 +917,27 @@ class _CourseStateLine extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final dotWidth = measure('·');
-        final stateWidth = measure(state);
-        final suffixWidth = dotWidth + stateWidth + 10.0;
-        final available = (constraints.maxWidth - suffixWidth)
-            .clamp(0.0, constraints.maxWidth);
+        final stateWidth = measure(state.data ?? state.textSpan!.toPlainText());
+        final available = constraints.maxWidth -
+            dotWidth -
+            stateWidth -
+            10.0 -
+            JournalCourseLabel.leadingWidth;
+        if (available < measure('…') + 1.0) {
+          return Wrap(
+            spacing: 5,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              JournalCourseLabel(
+                color: courseDot,
+                label: Text(course, style: style),
+              ),
+              Text('·', style: style),
+              state,
+            ],
+          );
+        }
 
         var displayCourse = course;
         if (measure(course) > available - 0.5) {
@@ -906,28 +956,29 @@ class _CourseStateLine extends StatelessWidget {
               high = mid - 1;
             }
           }
-          if (best > 0) {
-            final raw = String.fromCharCodes(runes.take(best)).trimRight();
-            final trimmed = raw.replaceFirst(_trailingPunctuation, '');
-            displayCourse = trimmed.isEmpty ? '$raw…' : '$trimmed…';
-          }
+          final raw = String.fromCharCodes(runes.take(best)).trimRight();
+          final trimmed = raw.replaceFirst(_trailingPunctuation, '');
+          displayCourse = '$trimmed…';
         }
 
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(
-              child: Text(
-                displayCourse,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: style,
+              child: JournalCourseLabel(
+                color: courseDot,
+                label: Text(
+                  displayCourse,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
               ),
             ),
             const SizedBox(width: 5),
             Text('·', style: style),
             const SizedBox(width: 5),
-            Text(state, style: style),
+            state,
           ],
         );
       },

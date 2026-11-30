@@ -6,7 +6,10 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
+import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -91,6 +94,86 @@ void main() {
     }
   });
 
+  testWidgets(
+      'course markers and classroom state fit narrow cards in both themes',
+      (t) async {
+    t.view.physicalSize = const Size(320, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final now = DateTime.utc(2026, 11, 5, 2);
+    final task = Assignment(
+      id: 'cx:activity:1:2:3',
+      activityType: 42,
+      courseName: '大学物理（下）实验与综合讨论',
+      title: '随堂练习',
+      deadlineAt: now.add(const Duration(hours: 5)),
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: now,
+    );
+    final work = sample('known', due: task.deadlineAt);
+    const manual = ManualEntry(
+      id: 'experiment',
+      title: '实验预习',
+      kind: ManualEntry.kindTodo,
+      course: ' 大学物理（下）实验与综合讨论 ',
+    );
+
+    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      final palette = theme.extension<JournalPalette>()!;
+      for (final scale in [1.0, 2.0]) {
+        await t.pumpWidget(MaterialApp(
+          theme: theme,
+          themeAnimationDuration: Duration.zero,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(children: [
+                AssignmentCard(
+                    assignment: task,
+                    now: now,
+                    compact: true,
+                    onTap: () {},
+                    onOpenAssignment: () {}),
+                AssignmentCard(assignment: work, now: now, onTap: () {}),
+                ManualHomeCard(
+                    entry: manual, now: now, onTap: () {}, onToggleDone: () {}),
+              ]),
+            ),
+          ),
+        ));
+        expect(t.takeException(), isNull);
+        final labels =
+            t.widgetList<JournalCourseLabel>(find.byType(JournalCourseLabel));
+        expect(labels.map((label) => label.color), [
+          palette.courseDotColor('1:2'),
+          palette.courseDotColor('1:2'),
+          palette.courseDotColor(manual.course.trim()),
+        ]);
+        final state = t.widget<Text>(find.text('任务 · 待提交'));
+        final taskWord =
+            (state.textSpan! as TextSpan).children!.first as TextSpan;
+        expect(taskWord.style!.backgroundColor, palette.sage);
+        expect(taskWord.style!.color, palette.accent);
+        expect(find.text('待提交'), findsOneWidget);
+        final launch = find.byKey(ValueKey('open-assignment-${task.id}'));
+        expect(t.getSize(launch).height, greaterThanOrEqualTo(48));
+        expect(t.getSize(launch).width, greaterThanOrEqualTo(48));
+        if (scale == 1.0) {
+          final icon = t.widget<Icon>(find.descendant(
+            of: launch,
+            matching: find.byIcon(Icons.open_in_new_rounded),
+          ));
+          expect(icon.color, palette.accent);
+        }
+      }
+    }
+  });
+
   group('Phase 1A semantic vermilion & secondary readability', () {
     double linearChannel(double c) => c <= 0.03928
         ? c / 12.92
@@ -106,6 +189,45 @@ void main() {
       final l2 = luminance(bg);
       return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
     }
+
+    test('course color slots are stable and independently tuned by theme', () {
+      const light = JournalPalette.light;
+      const dark = JournalPalette.dark;
+      expect(light.courseDotColor('1:2'), const Color(0xFF667C9C));
+      expect(dark.courseDotColor('1:2'), const Color(0xFF93A8CA));
+      expect(light.courseDotColor('2:3'), const Color(0xFFA07161));
+      for (final p in [light, dark]) {
+        final colors = {for (var i = 0; i < 8; i++) p.courseDotColor('$i')};
+        expect(colors, hasLength(8));
+        final pinnedSurface =
+            Color.alphaBlend(p.cardEmphasisTintStart, p.sheet);
+        for (final color in colors) {
+          expect(contrastRatio(color, pinnedSurface), greaterThanOrEqualTo(3));
+        }
+      }
+    });
+
+    test('home roles meet contrast targets on light and dark surfaces', () {
+      for (final p in [JournalPalette.light, JournalPalette.dark]) {
+        for (final pair in [
+          (p.onPrimaryFill, p.primaryFill),
+          (p.accent, p.sage),
+          (p.todoGreen, p.todoGreenBg),
+          (p.overdueSky, p.overdueSkyBg),
+        ]) {
+          expect(contrastRatio(pair.$1, pair.$2), greaterThanOrEqualTo(4.5));
+        }
+        for (final pair in [
+          (p.subtle, p.parchment),
+          (p.urgencySoonBar, p.sheet),
+          (p.urgencyUpcomingBar, p.sheet),
+          (p.urgencyUpcomingBar, p.paper),
+        ]) {
+          expect(contrastRatio(Color.alphaBlend(pair.$1, pair.$2), pair.$2),
+              greaterThanOrEqualTo(3));
+        }
+      }
+    });
 
     test('JournalPalette syncs vermilion and muted tokens across light & dark',
         () {

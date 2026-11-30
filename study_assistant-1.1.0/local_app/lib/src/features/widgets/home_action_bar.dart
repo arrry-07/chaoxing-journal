@@ -135,7 +135,7 @@ class HomeActionBar extends StatelessWidget {
     final journal = Journal.of(context);
     final filterColor = filtersActive ? journal.accent : journal.muted;
     final filterStyle = journal.metadata.copyWith(
-      color: filtersActive ? journal.ink : journal.muted,
+      color: filterColor,
       fontWeight: FontWeight.w500,
     );
     final sortStyle = journal.metadata.copyWith(
@@ -143,7 +143,7 @@ class HomeActionBar extends StatelessWidget {
       fontWeight: FontWeight.w500,
     );
     final addStyle = journal.metadata.copyWith(
-      color: journal.ink,
+      color: journal.onPrimaryFill,
       fontWeight: FontWeight.w600,
     );
     final scaler = MediaQuery.textScalerOf(context);
@@ -195,13 +195,12 @@ class HomeActionBar extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 11, vertical: 6.5),
                         decoration: BoxDecoration(
-                          color:
-                              filtersActive ? journal.sage : journal.parchment,
+                          color: filtersActive ? journal.sage : journal.sheet,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
                             color: filtersActive
                                 ? journal.sageBorder
-                                : Colors.transparent,
+                                : journal.cardBorder,
                             width: 0.8,
                           ),
                         ),
@@ -261,10 +260,10 @@ class HomeActionBar extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 11, vertical: 6.5),
                             decoration: BoxDecoration(
-                              color: journal.parchment,
+                              color: journal.sheet,
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(
-                                color: Colors.transparent,
+                                color: journal.cardBorder,
                                 width: 0.8,
                               ),
                             ),
@@ -324,12 +323,8 @@ class HomeActionBar extends StatelessWidget {
                           vertical: 6.5,
                         ),
                         decoration: BoxDecoration(
-                          color: journal.sage,
+                          color: journal.primaryFill,
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: journal.sageBorder,
-                            width: 0.8,
-                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -337,7 +332,7 @@ class HomeActionBar extends StatelessWidget {
                             Icon(
                               Icons.add_rounded,
                               size: 16,
-                              color: journal.ink,
+                              color: journal.onPrimaryFill,
                             ),
                             const SizedBox(width: 5),
                             Text(addLabel, style: addStyle),
