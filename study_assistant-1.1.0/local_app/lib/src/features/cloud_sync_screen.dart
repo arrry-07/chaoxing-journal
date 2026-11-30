@@ -83,6 +83,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     if (!mounted) return;
     setState(() {
       _code.clear();
+      _busy = false;
       _revealedCode = null;
       _notice = null;
       _storageFailed = false;
@@ -191,7 +192,8 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     );
     if (!confirmed || !mounted || _session != session) return;
     await _run(() => widget.store.disableCloudSync(forgetKey: true),
-        notice: (_) => '已重置本机同步设置。');
+        notice: (result) =>
+            result.status == CloudSyncStatus.disabled ? '已重置本机同步设置。' : null);
   }
 
   @override
