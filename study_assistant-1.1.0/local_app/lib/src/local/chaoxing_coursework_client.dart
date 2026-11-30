@@ -83,8 +83,8 @@ class _SyncReadOptions {
   }
 }
 
-/// Each job owns one sequential request chain. A released slot transfers
-/// directly to the next waiter, including when the job fails.
+/// Each slot admits a request or a sequential request chain. A released slot
+/// transfers directly to the next waiter, including when a job fails.
 class _QuickRefreshReads {
   _QuickRefreshReads(this.options);
 
@@ -92,6 +92,10 @@ class _QuickRefreshReads {
   final _SyncReadOptions options;
   final _waiters = Queue<Completer<void>>();
   var _available = maxConcurrent;
+
+  Future<T?> runForSession<T>(ChaoxingLocalClient client, int generation,
+          Future<T?> Function() read) =>
+      run(() async => generation == client._sessionGeneration ? read() : null);
 
   Future<T> run<T>(Future<T> Function() read) async {
     if (_available > 0) {
@@ -671,7 +675,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
             generation: generation,
             unreadCourses: invalidCourseCount,
             progress: progress,
-            preserveUnreadActivities: quickManual,
+            quickReuseAt:
+                quickReads != null && !forceDetailRevalidation ? syncAt : null,
             quickReads: quickReads,
             pendingFormal: pendingFormal,
             pendingExams: pendingExams);
@@ -1022,12 +1027,12 @@ extension _CourseworkClient on ChaoxingLocalClient {
   }
 
   /// Enumerate the server course activity list independently of formal work.
-  /// Quick refresh preserves cached activities whose details could not be read.
+  /// Preserve cached activities whose details could not be read.
   Future<_ClassroomRead> _fetchClassroomTasks(List<ChaoxingCourseRef> refs,
       {required int generation,
       int unreadCourses = 0,
       _SyncProgressTracker? progress,
-      bool preserveUnreadActivities = false,
+      DateTime? quickReuseAt,
       _QuickRefreshReads? quickReads,
       Future<void>? pendingFormal,
       Future<void>? pendingExams}) async {
@@ -1079,9 +1084,10 @@ extension _CourseworkClient on ChaoxingLocalClient {
       }
     }
     final blockedTypes = <int>{};
-    final cachedActivityKeys = {
+    final cachedActivitiesByKey = <String, Assignment>{
       for (final activity in previousAssignments.values)
-        if (activity.isSupportedClassroomTask) activity.courseTaskKey!,
+        if (activity.isSupportedClassroomTask)
+          activity.courseTaskKey!: activity,
     };
     SyncIssueKind? listBlockedBy;
     final failedCourseKeys = <String>{};
@@ -1113,7 +1119,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         Set<int> incompleteTypes
       }) activities;
       try {
-        final request = _safeGet<dynamic>(
+        Future<Response<dynamic>?> readList() => _safeGet<dynamic>(
             'https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist',
             queryParameters: {
               'fid': 0,
@@ -1123,6 +1129,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
             },
             requestKind: '课堂活动列表',
             verificationProbe: courseProbe);
+        final request = quickReads == null
+            ? readList()
+            : quickReads.runForSession(this, generation, readList);
         // Only the list request can get ahead of the formal pass. Its results
         // and any activity details still enter the existing progress stage.
         final response = pendingFormal == null
@@ -1174,7 +1183,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
               .where((entry) =>
                   entry.seed.activityType == type &&
                   (entry.canHydrate ||
-                      !cachedActivityKeys.contains(entry.seed.courseTaskKey)))
+                      !cachedActivitiesByKey
+                          .containsKey(entry.seed.courseTaskKey)))
               .toList();
           if (listBlockedBy == SyncIssueKind.verificationRequired) {
             complete = false;
@@ -1191,6 +1201,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
               if (!isCurrent()) return false;
               continue;
             }
+            // courseTaskKey identifies the course, class and activity.
+            final cached = cachedActivitiesByKey[seed.courseTaskKey];
+            final cutoff = cached?.deadlineAt;
             Assignment? task;
             var personalIdentityUnavailable = false;
             progress?.attempt(seed.id);
@@ -1198,15 +1211,31 @@ extension _CourseworkClient on ChaoxingLocalClient {
             if (blockedTypes.contains(type) || shouldStop?.call() == true) {
               complete = false;
               reasons[type]!.add('sourceReadStopped');
+            } else if (canHydrate &&
+                quickReuseAt != null &&
+                cached != null &&
+                cached.activityType == seed.activityType &&
+                cached.title == seed.title &&
+                // A restored backup can carry availability without a read.
+                cached.lastSyncedAt.millisecondsSinceEpoch > 0 &&
+                (cached.isCompleted ||
+                    cached.availability == AssignmentAvailability.unavailable ||
+                    (cached.status != 'unknown' &&
+                        cached.deadlineTrusted &&
+                        !cached.deadlineReadFailed &&
+                        cutoff != null &&
+                        quickReuseAt.difference(cutoff) >
+                            const Duration(days: 7)))) {
+              task = cached.copyWith(lastSyncedAt: quickReuseAt);
+              _reusedWorkDetails++;
             } else if (canHydrate) {
-              // The list has no personal status. A student may resubmit or
-              // receive a reopened task, so read the current details.
               try {
                 task = await _hydrateClassroomTask(seed,
                     uid: activityUid,
                     generation: generation,
                     expectedCpi: course.cpi,
-                    verificationProbe: courseProbe);
+                    verificationProbe: courseProbe,
+                    quickReads: quickReads);
                 personalIdentityUnavailable = task == null;
               } catch (e) {
                 if (e is SyncReadException &&
@@ -1242,9 +1271,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
                     stage: 'classroom'));
               }
             }
-            if (task == null &&
-                (preserveUnreadActivities || personalIdentityUnavailable) &&
-                cachedActivityKeys.contains(seed.courseTaskKey)) {
+            if (task == null && cached != null) {
               progress?.discard(seed.id, courseKey: sourceCourseKey);
               if (!isCurrent()) return false;
               continue;
@@ -1286,7 +1313,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
       Future<void> readCourses() async {
         while (nextIndex < refs.length && isCurrent()) {
           final index = nextIndex++;
-          final keepReading = await quickReads.run(() => readCourse(index));
+          final keepReading = await readCourse(index);
           if (!keepReading) return;
         }
       }
@@ -1365,35 +1392,42 @@ extension _CourseworkClient on ChaoxingLocalClient {
       {required String? uid,
       required int generation,
       String? expectedCpi,
-      Uri? verificationProbe}) async {
+      Uri? verificationProbe,
+      _QuickRefreshReads? quickReads}) async {
+    Future<Response<dynamic>?> readInLane(
+            Future<Response<dynamic>?> Function() request) =>
+        quickReads == null
+            ? request()
+            : quickReads.runForSession(this, generation, request);
+
     if (seed.activityType == 77) {
       if (seed.submitUrl == null) {
         throw const FormatException('aiPracticeEntryMissing');
       }
-      final page = await _courseGet(Uri.parse(seed.submitUrl!),
+      final page = await readInLane(() => _courseGet(Uri.parse(seed.submitUrl!),
           generation: generation,
           requestKind: 'AI实践',
-          verificationProbe: verificationProbe);
+          verificationProbe: verificationProbe));
       if (generation != _sessionGeneration) return seed;
       final context = ChaoxingAiPracticeParser.pageContext(
           seed, page?.data?.toString() ?? '',
           uid: uid, expectedCpi: expectedCpi);
-      final response = await _safeGet<dynamic>(
+      final response = await readInLane(() => _safeGet<dynamic>(
           'https://mooc2-ans.chaoxing.com/mooc2-ans/ai-evaluate/v2/answer/load-data',
           queryParameters: context,
           requestKind: 'AI实践',
-          verificationProbe: verificationProbe);
+          verificationProbe: verificationProbe));
       if (generation != _sessionGeneration) return seed;
       return ChaoxingAiPracticeParser.personal(seed,
           ChaoxingRequestPolicy.decodeJsonPayload(response?.data), context);
     }
     final kind = seed.activityType == 35 ? '个人分组任务' : '随堂练习';
     Future<dynamic> read(String path, Map<String, dynamic> parameters) async {
-      final response = await _safeGet<dynamic>(
+      final response = await readInLane(() => _safeGet<dynamic>(
           'https://mobilelearn.chaoxing.com$path',
           queryParameters: parameters,
           requestKind: kind,
-          verificationProbe: verificationProbe);
+          verificationProbe: verificationProbe));
       if (generation != _sessionGeneration) return null;
       return ChaoxingRequestPolicy.decodeJsonPayload(response?.data);
     }
@@ -1409,32 +1443,35 @@ extension _CourseworkClient on ChaoxingLocalClient {
         return ChaoxingClassroomParser.unavailable(seed);
       }
       if (uid == null || uid.trim().isEmpty) return null;
-      final detail = await read('/v2/apis/task/getTaskActiveInfo', q);
-      if (generation != _sessionGeneration) return seed;
-      final personal =
-          await read('/v2/apis/taskStu/getMyGroupInfo', {...q, 'puid': uid});
+      final results = await Future.wait([
+        read('/v2/apis/task/getTaskActiveInfo', q),
+        read('/v2/apis/taskStu/getMyGroupInfo', {...q, 'puid': uid}),
+      ]);
       if (generation != _sessionGeneration) return seed;
       return _measureParse(
           kind,
           () => ChaoxingClassroomParser.parseTask(seed,
               metadata: metadata,
-              detailPayload: detail,
-              personalPayload: personal,
+              detailPayload: results[0],
+              personalPayload: results[1],
               currentUid: uid));
     }
-    final detail = await read('/v2/apis/quiz/quizDetail2', {
-      ...q,
-      'moreClassAttendEnc': '',
-      'DB_STRATEGY': 'PRIMARY_KEY',
-      'STRATEGY_PARA': 'activeId'
-    });
-    if (generation != _sessionGeneration) return seed;
-    final answer = await read('/v2/apis/studentQuestion/getAnswerResult', q);
+    final results = await Future.wait([
+      read('/v2/apis/quiz/quizDetail2', {
+        ...q,
+        'moreClassAttendEnc': '',
+        'DB_STRATEGY': 'PRIMARY_KEY',
+        'STRATEGY_PARA': 'activeId'
+      }),
+      read('/v2/apis/studentQuestion/getAnswerResult', q),
+    ]);
     if (generation != _sessionGeneration) return seed;
     return _measureParse(
         kind,
         () => ChaoxingClassroomParser.parseQuiz(seed,
-            detailPayload: detail, answerPayload: answer, currentUid: uid));
+            detailPayload: results[0],
+            answerPayload: results[1],
+            currentUid: uid));
   }
 
   Uri _courseVerificationEntry(ChaoxingCourseRef course) =>

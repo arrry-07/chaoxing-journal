@@ -399,11 +399,13 @@ extension _ExamCollection on ChaoxingLocalClient {
     quickReads?.options.throwIfRestricted();
     final examResultIndex = sourceResults.length;
     final courseObservations = List<Assignment>.of(rows);
+    var accountFailed = false;
+    var noticeFailed = false;
     var accountVerificationPaused = false;
     var noticeVerificationPaused = false;
     if (includeAccount) {
       final accountRows = <Assignment>[];
-      var accountFailed = _verificationRequiredThisSync;
+      accountFailed = _verificationRequiredThisSync;
       var accountSkippedNoId = 0;
       final accountExtraReasons = <String>{};
       try {
@@ -411,12 +413,16 @@ extension _ExamCollection on ChaoxingLocalClient {
         final ids = <String>{};
         for (var page = 0; !accountFailed && page < 100; page++) {
           checkWindow();
-          final response = await _examListGet(
+          Future<Response<dynamic>?> readAccountPage() => _examListGet(
               Uri.https(
                   'mooc1-api.chaoxing.com',
                   '/exam-ans/exam/test/examcode/examlist',
                   {'start': '${page * 12}'}),
               generation: generation);
+          final response = quickReads == null
+              ? await readAccountPage()
+              : await quickReads.runForSession(
+                  this, generation, readAccountPage);
           if (!current()) return const [];
           final parsed = await ChaoxingExamParser.accountAsync(
               response?.data?.toString() ?? '');
@@ -477,7 +483,7 @@ extension _ExamCollection on ChaoxingLocalClient {
       final notices = <Assignment>[];
       final courseNotices = <CourseNotice>[];
       final courseNoticeIds = <String>{};
-      var noticeFailed = _verificationRequiredThisSync;
+      noticeFailed = _verificationRequiredThisSync;
       var courseNoticeFailed = noticeFailed;
       var courseNoticeWindowDone = false;
       var pageFeedsCourseNotices = false;
@@ -490,44 +496,49 @@ extension _ExamCollection on ChaoxingLocalClient {
               collectCourseNotices && !courseNoticeWindowDone && page < 5;
           checkWindow();
           ParsedNoticePage? noticePage;
-          final response = await _safeGet<dynamic>(
-            'https://notice.chaoxing.com/pc/notice/getNoticeList',
-            method: 'POST',
-            requestKind: '考试通知',
-            form: {
-              'type': '0',
-              'notice_type': '0',
-              'lastValue': cursor,
-              'sort': '0',
-              'folderUUID': '',
-              'kw': '',
-              'startTime': '',
-              'endTime': '',
-              'gKw': '',
-              'gName': '',
-              'year': '',
-              'tag': '',
-              'fidsCode': '',
-              'filterSenderPuids': '',
-              'filterTags': '',
-            },
-            classify: (response, uri) async {
-              final result =
-                  await ChaoxingExamParser.evaluateNoticeResponseAsync(
-                data: response.data,
-                uri: uri,
-                status: response.statusCode ?? 0,
-                location: response.headers.value('location') ?? '',
-                retryAfterRaw: response.headers['retry-after']?.singleOrNull,
-                courses:
-                    pageFeedsCourseNotices ? (noticeCatalog ?? refs) : null,
+          Future<Response<dynamic>?> readNoticePage() => _safeGet<dynamic>(
+                'https://notice.chaoxing.com/pc/notice/getNoticeList',
+                method: 'POST',
+                requestKind: '考试通知',
+                form: {
+                  'type': '0',
+                  'notice_type': '0',
+                  'lastValue': cursor,
+                  'sort': '0',
+                  'folderUUID': '',
+                  'kw': '',
+                  'startTime': '',
+                  'endTime': '',
+                  'gKw': '',
+                  'gName': '',
+                  'year': '',
+                  'tag': '',
+                  'fidsCode': '',
+                  'filterSenderPuids': '',
+                  'filterTags': '',
+                },
+                classify: (response, uri) async {
+                  final result =
+                      await ChaoxingExamParser.evaluateNoticeResponseAsync(
+                    data: response.data,
+                    uri: uri,
+                    status: response.statusCode ?? 0,
+                    location: response.headers.value('location') ?? '',
+                    retryAfterRaw:
+                        response.headers['retry-after']?.singleOrNull,
+                    courses:
+                        pageFeedsCourseNotices ? (noticeCatalog ?? refs) : null,
+                  );
+                  noticePage = result.page;
+                  return result.decision;
+                },
+                verificationProbe:
+                    Uri.parse('https://notice.chaoxing.com/pc/notice/myNotice'),
               );
-              noticePage = result.page;
-              return result.decision;
-            },
-            verificationProbe:
-                Uri.parse('https://notice.chaoxing.com/pc/notice/myNotice'),
-          );
+          final response = quickReads == null
+              ? await readNoticePage()
+              : await quickReads.runForSession(
+                  this, generation, readNoticePage);
           if (!current() || response == null) return const [];
           final parsed = noticePage;
           if (parsed == null) throw StateError('examNoticeSchema');
@@ -546,9 +557,11 @@ extension _ExamCollection on ChaoxingLocalClient {
           }
           final courseRows = parsed.courseRows;
           final knownPage = knownNoticeIds != null &&
-              courseRows != null &&
-              courseRows.isNotEmpty &&
-              courseRows.every((row) => knownNoticeIds.contains(row.id)) &&
+              ((courseRows?.isNotEmpty ?? false) || parsed.rows.isNotEmpty) &&
+              (!pageFeedsCourseNotices ||
+                  (courseRows != null &&
+                      courseRows
+                          .every((row) => knownNoticeIds.contains(row.id)))) &&
               parsed.rows
                   .every((row) => previousAssignments.containsKey(row.id));
           if (parsed.cursor == null ||
@@ -626,8 +639,9 @@ extension _ExamCollection on ChaoxingLocalClient {
         continue;
       }
       if (old.exam!.noticeOnly
-          ? (noticeVerificationPaused || knownNoticeIds != null)
-          : accountVerificationPaused) {
+          ? (noticeFailed || noticeVerificationPaused || knownNoticeIds != null)
+          : (accountVerificationPaused ||
+              (accountFailed && old.id.startsWith('cx:exam:account:')))) {
         continue;
       }
       if (!old.exam!.noticeOnly && skippedPcCourses.contains(old.courseKey)) {
