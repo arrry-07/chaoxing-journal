@@ -23,10 +23,11 @@ const _emptyClassroom = {
   'data': {'activeList': []},
 };
 
-Future<List<Assignment>> _quickRefresh(ChaoxingLocalClient client) =>
+Future<List<Assignment>> _quickRefresh(ChaoxingLocalClient client,
+        {bool forceDetailRevalidation = false}) =>
     client.fetchAssignmentsForSync(
       automatic: false,
-      forceDetailRevalidation: false,
+      forceDetailRevalidation: forceDetailRevalidation,
       quickManual: true,
       knownNoticeIds: const {},
       collectCourseNotices: true,
@@ -53,6 +54,64 @@ void omitFirstExamCredential(ExamFixture f) {
 }
 
 void main() {
+  for (final hasExamCredential in [false, true]) {
+    test(
+        'quick refresh reuses the confirmed Vue entrance '
+        '(signed PC exams: $hasExamCredential)', () async {
+      final fixture = ExamFixture();
+      var signed = hasExamCredential;
+      var entryReads = 0;
+      fixture.dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) {
+        switch (o.uri.path) {
+          case '/visit/stucoursemiddle':
+            entryReads++;
+            h.resolve(Response(
+              requestOptions: o,
+              statusCode: 302,
+              headers: Headers.fromMap({
+                'location': [
+                  'https://mooc2-ans.chaoxing.com/mooc2-ans-vue/fanyav3/stu'
+                      '?courseid=7&clazzid=11',
+                ],
+              }),
+            ));
+          case '/mooc2-ans-vue/fanyav3/stu':
+            h.resolve(Response(
+              requestOptions: o,
+              statusCode: 200,
+              data: '<input id="workEnc" value="synthetic">'
+                  '${signed ? '<input id="examEnc" value="synthetic">' : ''}',
+            ));
+          case _classroomList:
+            h.resolve(Response(
+                requestOptions: o, statusCode: 200, data: _emptyClassroom));
+          default:
+            h.next(o);
+        }
+      }));
+      final client = ChaoxingLocalClient(dio: fixture.dio);
+
+      final rows = await _quickRefresh(client);
+
+      expect(entryReads, hasExamCredential ? 2 : 1);
+      expect(fixture.requests.where((r) => r.uri.path == '/exam/test'),
+          hasLength(hasExamCredential ? 1 : 0));
+      expect(
+          rows.where((row) => row.isExam && !row.exam!.noticeOnly), isNotEmpty);
+      final report =
+          client.sourceResults.singleWhere((s) => s.source == 'exam');
+      expect(report.reasonCodes.contains('examPcSupplementUnavailable'),
+          !hasExamCredential);
+      if (!hasExamCredential) {
+        signed = true;
+        await _quickRefresh(client, forceDetailRevalidation: true);
+        expect(entryReads, 3);
+        expect(fixture.requests.where((r) => r.uri.path == '/exam/test'),
+            hasLength(1));
+      }
+    });
+  }
+
   for (final paths in [
     ['/v2/apis/task/getTaskActiveInfo', '/v2/apis/taskStu/getMyGroupInfo'],
     ['/v2/apis/quiz/quizDetail2', '/v2/apis/studentQuestion/getAnswerResult'],

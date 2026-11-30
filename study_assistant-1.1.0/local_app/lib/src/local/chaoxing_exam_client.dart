@@ -218,8 +218,11 @@ extension _ExamCollection on ChaoxingLocalClient {
             _sessionVueExamCourses.length >= 3;
         if (!hasExamEntry &&
             (_sessionVueExamCourses.contains(courseKey) ||
+                quickReads?.vueEntriesWithoutExamCredentials
+                        .contains(courseKey) ==
+                    true ||
                 vueDeploymentConfirmed)) {
-          _sessionVueExamCourses.add(courseKey);
+          if (vueDeploymentConfirmed) _sessionVueExamCourses.add(courseKey);
           if (observed.isEmpty) {
             skippedPcCourses.add(courseKey);
           } else {

@@ -90,6 +90,7 @@ class _QuickRefreshReads {
 
   static const maxConcurrent = 3;
   final _SyncReadOptions options;
+  final vueEntriesWithoutExamCredentials = <String>{};
   final _waiters = Queue<Completer<void>>();
   var _available = maxConcurrent;
 
@@ -557,7 +558,10 @@ extension _CourseworkClient on ChaoxingLocalClient {
                         : null,
                   );
             work = await _fetchCourseWork(course,
-                generation: generation, progress: progress, sync: workSync);
+                generation: generation,
+                progress: progress,
+                sync: workSync,
+                quickReads: forceDetailRevalidation ? null : quickReads);
             if (generation != _sessionGeneration) return;
             readOptions?.throwIfRestricted();
             if (work != null && workSync != null && !_stopRequested) {
@@ -1488,6 +1492,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
     required int generation,
     _SyncProgressTracker? progress,
     _CourseWorkSync? sync,
+    _QuickRefreshReads? quickReads,
     String? targetAssignmentId,
     String? targetCourseTaskKey,
   }) async {
@@ -1610,6 +1615,32 @@ extension _CourseworkClient on ChaoxingLocalClient {
     if (parsed == null) {
       _noteParseFailure('作业列表');
       return null;
+    }
+    if (quickReads != null && middle?.statusCode == 200) {
+      final entryUri = middle!.realUri;
+      bool matchesEntryIdentity(Set<String> keys, String expected) {
+        final values = entryUri.queryParametersAll.entries
+            .where((entry) => keys.contains(entry.key.toLowerCase()))
+            .expand((entry) => entry.value)
+            .toSet();
+        return values.length == 1 && values.contains(expected);
+      }
+
+      if (entryUri.scheme == 'https' &&
+          entryUri.host == 'mooc2-ans.chaoxing.com' &&
+          entryUri.port == 443 &&
+          entryUri.userInfo.isEmpty &&
+          !entryUri.hasFragment &&
+          _ExamCollection._isVueExamCoursePath(entryUri.path) &&
+          matchesEntryIdentity(
+              ChaoxingParamHelper.courseIdKeys, course.courseId) &&
+          matchesEntryIdentity(
+              ChaoxingParamHelper.examClazzIdKeys, course.clazzId) &&
+          ChaoxingAssignmentParser.hiddenValue(html, 'examEnc')?.isNotEmpty !=
+              true) {
+        quickReads.vueEntriesWithoutExamCredentials
+            .add(SyncScopeSelection.courseKeyOf(course));
+      }
     }
     if (targetAssignmentId != null || targetCourseTaskKey != null) {
       final targeted = parsed
