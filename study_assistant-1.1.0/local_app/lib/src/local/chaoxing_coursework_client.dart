@@ -668,6 +668,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
             generation: generation,
             unreadCourses: invalidCourseCount,
             progress: progress,
+            preserveUnreadActivities: quickManual,
             quickReads: quickReads,
             pendingFormal: pendingFormal);
         if (pendingFormal != null) await pendingFormal;
@@ -1015,11 +1016,12 @@ extension _CourseworkClient on ChaoxingLocalClient {
   }
 
   /// Enumerate the server course activity list independently of formal work.
-  /// A task detail failure remains unknown, cancelling stale pending reminders.
+  /// Quick refresh preserves cached activities whose details could not be read.
   Future<_ClassroomRead> _fetchClassroomTasks(List<ChaoxingCourseRef> refs,
       {required int generation,
       int unreadCourses = 0,
       _SyncProgressTracker? progress,
+      bool preserveUnreadActivities = false,
       _QuickRefreshReads? quickReads,
       Future<void>? pendingFormal}) async {
     const stale = (
@@ -1182,7 +1184,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
               if (!isCurrent()) return false;
               continue;
             }
-            Assignment task = seed;
+            Assignment? task;
             progress?.attempt(seed.id);
             if (!isCurrent()) return false;
             if (blockedTypes.contains(type) || shouldStop?.call() == true) {
@@ -1223,8 +1225,16 @@ extension _CourseworkClient on ChaoxingLocalClient {
               }
             }
             if (!isCurrent()) return false;
-            rows.add(task);
-            progress?.resolve(seed.id, task);
+            if (task == null &&
+                preserveUnreadActivities &&
+                cachedActivityKeys.contains(seed.courseTaskKey)) {
+              progress?.discard(seed.id, courseKey: sourceCourseKey);
+              if (!isCurrent()) return false;
+              continue;
+            }
+            final observed = task ?? seed;
+            rows.add(observed);
+            progress?.resolve(seed.id, observed);
             if (!isCurrent()) return false;
           }
         } catch (e) {
