@@ -14,6 +14,7 @@
 ## 日常开发与正式发布
 
 - 日常在 `dev` 工作，通过定向快检后提交并轻量推送 `origin/dev`（无需重复确认；阶段收口或停机交接时同步更新 [dev 本地状态](docs/ai-workflow/DEV_STATE.md)，里程碑/打包收口时更新 [PROJECT_STATE.md](docs/ai-workflow/PROJECT_STATE.md)，不必为每个中间小提交重复刷写），细则见[日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)。
+- 同一阶段的规则更新与验收补记按[日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)集中推送。
 - 推送 `origin/dev` 前必查 `git status` 与提交 Diff，排除凭据、Cookie、账号响应、敏感日志、`docs/feedback/`、`scripts/demo-video/`、个人材料及 APK 等大体积二进制。接到「做到发布前」的执行任务时，先按[两阶段门禁](docs/ai-workflow/VALIDATION.md#集成验收与正式发布)确定 PR、CI 和审查终点。
 - 推送完成后，在最终回复末尾固定附两行供代码走查：最新 `origin/dev` 提交号（完整 SHA 与简短信息），以及对比链接 `https://github.com/arrry-07/chaoxing-journal/compare/main...dev` 与核心修改文件的 `dev` 直达链接。
 - 本地快检按[行为影响选入口](docs/ai-workflow/VALIDATION.md#local-checks)：纯文档或静态文案核对差异与适用场景，局部业务改动跑对应行为用例，Android/Kotlin 改动运行 `python scripts/run_android_tests.py --local-fast`。共享契约与集成按全量门禁执行。
@@ -26,7 +27,7 @@
 - **视觉改动**在首个可运行的代表性页面先做 [MuMu 保数据预览](docs/guides/开发与贡献.md#mumu-自测包)，及时确认方向。
 - **日常集成与正式发布**的版本号、紧急 Hotfix、原签名与分发要求见[验证规则](docs/ai-workflow/VALIDATION.md#版本号与迭代分级规则)。
 - 每个正式包均发布到 GitHub。公开后触发 Gitee 索引与适用的 APK 镜像，失败时按需补传，见[分发指南](docs/guides/更新渠道与国内分发.md)。
-- 并行任务先划定文件与资源归属；正式发布的审读、Git 与验收责任见[协作与发布审读](docs/ai-workflow/VALIDATION.md#协作与发布审读)。
+- 并行任务先划定文件与资源归属。派独立审查前，按[协作与发布审读](docs/ai-workflow/VALIDATION.md#协作与发布审读)核对执行方能读取候选仓库和必要证据。
 
 ## 事实源与归档
 
