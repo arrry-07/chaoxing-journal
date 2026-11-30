@@ -1243,8 +1243,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     ),
                   SwitchListTile(
                     key: const ValueKey('night-breakthrough-switch'),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('允许 ≤1 小时死线穿透夜间静音', style: journal.entryTitle),
                     subtitle: Text(
                       '默认 23:30 至次日 07:30 静音并提前于 22:30 提醒；开启后仅距截止 ≤1 小时可穿透（仍受系统音量与勿扰限制）',
@@ -1282,8 +1281,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       ),
                     ),
                   SwitchListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('通知显示详细内容', style: journal.entryTitle),
                     subtitle: Text(
                       '开启后可能在锁屏显示课程与作业名称（系统锁屏设置仍会限制）',
@@ -1294,8 +1292,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                   ),
                   SwitchListTile(
                     key: const ValueKey('background-check-switch'),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('白天后台检查', style: journal.entryTitle),
                     subtitle: Text(
                       '白天 08:00–24:00 定时轮询检查更新（非实时推送），实际执行受系统省电与国产 ROM 策略影响',
@@ -1355,8 +1352,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     ),
                   SwitchListTile(
                     key: const ValueKey('notification-listener-switch'),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('学习通通知触发核对', style: journal.entryTitle),
                     subtitle: Text(
                       _listenerGranted == true
@@ -1369,8 +1365,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                   ),
                   SwitchListTile(
                     key: const ValueKey('new-assignment-switch'),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('新增正式作业提醒', style: journal.entryTitle),
                     subtitle: Text(
                       '首次完整同步建立基线；单次检查发现多条时合并提醒',
@@ -1380,8 +1375,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     onChanged: _saving ? null : _saveNewAssignmentReminder,
                   ),
                   SwitchListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('每天一次课业摘要', style: journal.entryTitle),
                     subtitle: Text(
                       '按当前快照预排未来 7 天（不会在后台自动拉取新作业）',

@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 import 'journal_info_popover.dart';
 
+// Material 3 switches leave 4dp between the painted track and the switch edge.
+// Pair that inset with 12dp padding to meet the card's 16dp visual edge.
+const journalSwitchTilePadding = EdgeInsetsDirectional.fromSTEB(16, 2, 12, 2);
+
 class JournalGroupedCard extends StatelessWidget {
   const JournalGroupedCard({
     super.key,

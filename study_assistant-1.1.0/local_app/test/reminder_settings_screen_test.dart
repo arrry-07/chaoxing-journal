@@ -10,6 +10,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
@@ -23,6 +24,8 @@ import 'package:study_assistant_mobile/src/services/permission_settings_service.
 import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import 'fixtures/painted_switch_track.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -41,7 +44,8 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
 
-  testWidgets('custom reminder delete aligns with the adjacent switch',
+  testWidgets(
+      'reminder switch tracks align with the adjacent delete and status controls',
       (tester) async {
     SharedPreferences.setMockInitialValues({
       'auto_sync_interval_minutes': 0,
@@ -67,28 +71,52 @@ void main() {
               .copyWith(textScaler: const TextScaler.linear(1.3)),
           child: child!,
         ),
-        home: ReminderSettingsScreen(assignmentStore: store),
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ));
       final toggle = find.byKey(const ValueKey('night-breakthrough-switch'));
       await scrollTo(tester, toggle);
+      await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
+      await tester.pumpAndSettle();
       final delete = find.byTooltip('删除');
       expect(tester.getSize(delete), const Size(48, 48));
       final icon = find.descendant(
         of: delete,
         matching: find.byIcon(Icons.delete_outline),
       );
-      expect(
-        tester.getRect(icon).right - 5,
-        closeTo(
-          tester
-              .getRect(find.descendant(
-                of: toggle,
-                matching: find.byType(Switch),
-              ))
-              .right,
-          2,
-        ),
+      final switchControl =
+          find.descendant(of: toggle, matching: find.byType(Switch));
+      final deleteRight = tester.getRect(icon).right - 5;
+      final row = tester.getRect(toggle);
+      expect(row.height, greaterThanOrEqualTo(48));
+      final initialValue = tester.widget<Switch>(switchControl).value;
+      expect(paintedSwitchTrackRight(tester, switchControl),
+          closeTo(deleteRight, 2));
+      await tester.tapAt(Offset(row.right - 2, row.center.dy));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(switchControl).value, !initialValue);
+      expect(paintedSwitchTrackRight(tester, switchControl),
+          closeTo(deleteRight, 2));
+
+      final status = find.widgetWithText(JournalGroupTile, '每日摘要提醒状态');
+      await scrollTo(tester, status);
+      final chevron = find.descendant(
+        of: status,
+        matching: find.byIcon(Icons.chevron_right_rounded),
       );
+      final statusRight = tester.getRect(chevron).right - 7;
+      for (final title in [
+        '通知显示详细内容',
+        '白天后台检查',
+        '学习通通知触发核对',
+        '新增正式作业提醒',
+        '每天一次课业摘要',
+      ]) {
+        final tile = find.widgetWithText(SwitchListTile, title);
+        final control =
+            find.descendant(of: tile, matching: find.byType(Switch));
+        expect(
+            paintedSwitchTrackRight(tester, control), closeTo(statusRight, 2));
+      }
       expect(tester.takeException(), isNull);
     }
   });

@@ -43,8 +43,7 @@ class DisplaySettingsScreen extends StatelessWidget {
                   dividerIndent: 16,
                   children: [
                     SwitchListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 2),
+                      contentPadding: journalSwitchTilePadding,
                       title: Text('紧凑密度', style: journal.entryTitle),
                       subtitle: Text(
                         '单行标题并收紧卡片与分组间距，一屏展示更多课业',
@@ -58,8 +57,7 @@ class DisplaySettingsScreen extends StatelessWidget {
                       ),
                     ),
                     SwitchListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 2),
+                      contentPadding: journalSwitchTilePadding,
                       title: Text('显示倒计时', style: journal.entryTitle),
                       subtitle: Text(
                         '关闭时按日期显示；待确认截止仍保留提示',
