@@ -881,6 +881,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.notifications_active_outlined),
               title: const Text('通知权限'),
               subtitle: Text(_stateText(_health?.notifications)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: _requestNotificationPermission,
             ),
@@ -889,6 +891,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.lock_clock_outlined),
               title: const Text('截止提醒通知渠道'),
               subtitle: Text(_channelStateText(_health?.assignmentChannel)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
                 widget.assignmentStore.activeDeadlineChannelId,
@@ -901,6 +905,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               title: const Text('新增作业通知渠道'),
               subtitle:
                   Text(_channelStateText(_health?.assignmentUpdatesChannel)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
                 LocalNotificationService.assignmentUpdatesV3Channel,
@@ -912,6 +918,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.summarize_outlined),
               title: const Text('每日摘要通知渠道'),
               subtitle: Text(_channelStateText(_health?.summaryChannel)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
                 LocalNotificationService.summaryV3Channel,
@@ -923,6 +931,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.event_note_outlined),
               title: const Text('个人日程通知渠道'),
               subtitle: Text(_channelStateText(_health?.manualChannel)),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
                 LocalNotificationService.manualV3Channel,
@@ -934,6 +944,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.alarm_on_outlined),
               title: const Text('精确闹钟'),
               subtitle: Text(_exactAlarmText),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openPermissionSettings(
                 widget.permissionSettingsService.openExactAlarmSettingsResult,
@@ -945,6 +957,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.notifications_paused_outlined),
               title: const Text('学习通通知使用权'),
               subtitle: Text(_notificationListenerText),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () async {
                 await _openPermissionSettings(
@@ -960,6 +974,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               leading: const Icon(Icons.battery_saver_outlined),
               title: const Text('本应用电池与后台设置'),
               subtitle: Text(_batterySettingsText),
+              contentPadding:
+                  const EdgeInsetsDirectional.only(start: 16, end: 8),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: _openBatterySettings,
             ),
@@ -1217,7 +1233,9 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                         size: 20,
                       ),
                       title: Text(_labelFor(offset), style: journal.entryTitle),
-                      trailing: IconButton(
+                      contentPadding:
+                          const EdgeInsetsDirectional.only(start: 16, end: 11),
+                      trailing: JournalTrailingIconButton(
                         onPressed: _saving ? null : () => _removeOffset(offset),
                         icon: const Icon(Icons.delete_outline),
                         tooltip: '删除',
@@ -1225,8 +1243,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     ),
                   SwitchListTile(
                     key: const ValueKey('night-breakthrough-switch'),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('允许 ≤1 小时死线穿透夜间静音', style: journal.entryTitle),
                     subtitle: Text(
                       '默认 23:30 至次日 07:30 静音并提前于 22:30 提醒；开启后仅距截止 ≤1 小时可穿透（仍受系统音量与勿扰限制）',
@@ -1264,8 +1281,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       ),
                     ),
                   SwitchListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('通知显示详细内容', style: journal.entryTitle),
                     subtitle: Text(
                       '开启后可能在锁屏显示课程与作业名称（系统锁屏设置仍会限制）',
@@ -1276,8 +1292,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                   ),
                   SwitchListTile(
                     key: const ValueKey('background-check-switch'),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('白天后台检查', style: journal.entryTitle),
                     subtitle: Text(
                       '白天 08:00–24:00 定时轮询检查更新（非实时推送），实际执行受系统省电与国产 ROM 策略影响',
@@ -1337,8 +1352,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     ),
                   SwitchListTile(
                     key: const ValueKey('notification-listener-switch'),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('学习通通知触发核对', style: journal.entryTitle),
                     subtitle: Text(
                       _listenerGranted == true
@@ -1351,8 +1365,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                   ),
                   SwitchListTile(
                     key: const ValueKey('new-assignment-switch'),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('新增正式作业提醒', style: journal.entryTitle),
                     subtitle: Text(
                       '首次完整同步建立基线；单次检查发现多条时合并提醒',
@@ -1362,8 +1375,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     onChanged: _saving ? null : _saveNewAssignmentReminder,
                   ),
                   SwitchListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    contentPadding: journalSwitchTilePadding,
                     title: Text('每天一次课业摘要', style: journal.entryTitle),
                     subtitle: Text(
                       '按当前快照预排未来 7 天（不会在后台自动拉取新作业）',

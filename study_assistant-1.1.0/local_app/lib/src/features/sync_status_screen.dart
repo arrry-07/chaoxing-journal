@@ -7,6 +7,7 @@ import '../app/journal.dart';
 import '../app/transient_feedback.dart';
 import '../local/chaoxing_local_client.dart';
 import '../models/sync_report.dart';
+import '../models/sync_scope.dart';
 import '../services/assignment_store.dart';
 import '../services/daytime_check_policy.dart';
 import '../services/interaction_feedback_service.dart';
@@ -85,10 +86,14 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
     );
   }
 
-  Future<void> _runAllTermsSync() async {
+  Future<void> _runDeepSync({required bool allTerms}) async {
     final before = store.syncReport;
     final epoch = store.accountEpoch;
-    await store.syncAllTerms();
+    if (allTerms) {
+      await store.syncAllTerms();
+    } else {
+      await store.syncDeepCheck();
+    }
     if (!mounted) return;
     InteractionFeedback.triggerSyncDoneIfReady(
       prefs: store.display,
@@ -121,8 +126,10 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
       animation: store,
       builder: (context, _) {
         final journal = Journal.of(context);
+        final report = store.syncReport;
+        final diagnostics = store.chaoxingClient.diagnostics;
         final lastSyncAt = store.lastSyncAt;
-        final currentSyncAt = store.syncReport.lastCurrentSuccessAt;
+        final currentSyncAt = report.lastCurrentSuccessAt;
         final effectiveSyncAt = currentSyncAt ?? lastSyncAt;
         final stale = effectiveSyncAt == null ||
             DateTime.now().difference(effectiveSyncAt).inHours >= 24;
@@ -133,6 +140,13 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
             issue.kind == SyncIssueKind.schemaChanged &&
             issue.stage == 'coursePage' &&
             issue.message.endsWith('课程页未生成作业读取凭证，可在应用内检查访问'));
+        final otherCourses = switch (report.syncScope) {
+          _ when report.skippedCourses == 0 => '',
+          AssignmentSyncScope.targeted => '，其余 ${report.skippedCourses} 门未纳入本次',
+          _ when report.skippedEndedCourses > 0 =>
+            '，跳过往期、结课等 ${report.skippedCourses} 门',
+          _ => '，跳过往期/归档 ${report.skippedCourses} 门',
+        };
 
         return Scaffold(
           backgroundColor: journal.paper,
@@ -173,11 +187,10 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                         if (currentSyncAt != null &&
                             currentSyncAt != lastSyncAt)
                           '最近本学期同步：${DateFormat('M月d日 HH:mm', 'zh_CN').format(currentSyncAt.toLocal())}',
-                        if (store.syncReport.plannedCourses > 0 ||
-                            store.syncReport.skippedCourses > 0)
-                          '本次范围：${store.syncReport.syncScope.label} · '
-                              '已扫描 ${store.syncReport.plannedCourses} 门'
-                              '${store.syncReport.skippedCourses > 0 ? '，跳过往期/归档 ${store.syncReport.skippedCourses} 门' : ''}',
+                        if (report.plannedCourses > 0 ||
+                            report.skippedCourses > 0)
+                          '本次范围：${report.syncScope.label} · '
+                              '已扫描 ${report.plannedCourses} 门$otherCourses',
                         if (store.syncReport.reusedWorkDetails > 0)
                           '跳过未变详情 ${store.syncReport.reusedWorkDetails} 项',
                         if (store.syncReport.reusedWorkLists > 0)
@@ -274,9 +287,14 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 ],
               ),
               const SizedBox(height: 14),
+              if (store.syncReport.skippedEndedCourses > 0)
+                Text(
+                  '已跳过 ${store.syncReport.skippedEndedCourses} 门已结课课程',
+                  style: journal.metadata,
+                ),
               JournalPrimaryButton(
                 icon: Icons.sync_rounded,
-                label: store.isLoading ? '正在刷新...' : '刷新作业数据',
+                label: store.isLoading ? '正在刷新...' : '快速刷新（本学期活跃课）',
                 loading: store.isLoading,
                 onPressed: store.isLoading ? null : _runSync,
               ),
@@ -285,7 +303,8 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 key: const ValueKey('sync-all-terms-button'),
                 icon: Icons.manage_search_rounded,
                 label: '全量扫描全部学期',
-                onPressed: store.isLoading ? null : _runAllTermsSync,
+                onPressed:
+                    store.isLoading ? null : () => _runDeepSync(allTerms: true),
               ),
               if (needsVerification || canInspectCoursePage) ...[
                 const SizedBox(height: 10),
@@ -318,6 +337,14 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
               ],
               const SizedBox(height: 10),
               JournalSecondaryButton(
+                icon: Icons.fact_check_outlined,
+                label: '深度核对（本学期）',
+                onPressed: store.isLoading
+                    ? null
+                    : () => _runDeepSync(allTerms: false),
+              ),
+              const SizedBox(height: 10),
+              JournalSecondaryButton(
                 icon: Icons.copy_all_outlined,
                 label: '复制脱敏同步诊断摘要',
                 onPressed: () async {
@@ -329,7 +356,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 },
               ),
               if (store.chaoxingClient.requestTimings.isNotEmpty ||
-                  store.chaoxingClient.diagnostics.phaseElapsedMs.isNotEmpty ||
+                  diagnostics.phaseElapsedMs.isNotEmpty ||
                   store.syncReport.sourceResults.isNotEmpty ||
                   store.syncReport.issues.isNotEmpty) ...[
                 const SizedBox(height: 14),
@@ -458,15 +485,19 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             ),
                         ],
                       ),
-                    if (store
-                        .chaoxingClient.diagnostics.phaseElapsedMs.isNotEmpty)
+                    if (diagnostics.phaseElapsedMs.isNotEmpty)
                       JournalExpansionTile(
                         title: Text('本机同步阶段采样', style: journal.entryTitle),
                         subtitle:
                             Text('仅客户端采集阶段，不含保存与提醒重排', style: journal.metadata),
                         children: [
-                          for (final entry in store.chaoxingClient.diagnostics
-                              .phaseElapsedMs.entries)
+                          if (diagnostics.fullSyncElapsedMs case final total?)
+                            ListTile(
+                              title: const Text('采集总耗时'),
+                              trailing: Text('$total 毫秒'),
+                            ),
+                          for (final entry
+                              in diagnostics.phaseElapsedMs.entries)
                             ListTile(
                               title: Text(const {
                                     'courseList': '课程索引',
@@ -529,6 +560,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
         'unfinishedPlanDetected' => '存在待核对课程补充任务计划',
         'listOrMetadataUnavailable' => '列表或元数据暂不可用',
         'identityConflict' => '存在重复关联待核对',
+        'personalIdentityUnavailable' => '本轮个人提交状态未确认',
         _ => code,
       };
 

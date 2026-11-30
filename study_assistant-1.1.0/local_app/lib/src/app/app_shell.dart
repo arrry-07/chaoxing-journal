@@ -87,6 +87,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   String? _lastKnownUri;
   late int _lastAccountEpoch;
   String? _lastAccountHash;
+  DateTime? _lastClawdDiscoveryAt;
   bool? _lastRouteIsCurrent;
   bool _appResumed = true;
   bool _tickerEnabled = true;
@@ -101,10 +102,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _clawdController = ClawdCompanionController(
       clock: widget.clock,
       onBubbleTapExtension: widget.onClawdBubbleTap,
+      onAction: _handleClawdAction,
     );
     _backPolicy = AppBackNavigationPolicy(clock: widget.clock);
     _lastAccountEpoch = widget.assignmentStore.accountEpoch;
     _lastAccountHash = widget.assignmentStore.accountHash;
+    _lastClawdDiscoveryAt =
+        widget.assignmentStore.lastQuickRefreshDiscovery?.observedAt;
     widget.assignmentStore.addListener(_handleStoreIdentityChange);
     widget.overlayResetListenable?.addListener(_handleOverlayReset);
     WidgetsBinding.instance.addObserver(this);
@@ -144,6 +148,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       oldWidget.assignmentStore.removeListener(_handleStoreIdentityChange);
       _lastAccountEpoch = widget.assignmentStore.accountEpoch;
       _lastAccountHash = widget.assignmentStore.accountHash;
+      _lastClawdDiscoveryAt =
+          widget.assignmentStore.lastQuickRefreshDiscovery?.observedAt;
       widget.assignmentStore.addListener(_handleStoreIdentityChange);
       _clawdController.resetForAccountChange();
       _syncClawdEnvironment();
@@ -192,12 +198,44 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (mounted) _exitFeedback.dismiss();
   }
 
+  void _handleClawdAction(ClawdBubbleAction action) {
+    final store = widget.assignmentStore;
+    final router = _boundRouter;
+    if (!mounted ||
+        router == null ||
+        store.accountEpoch != _lastAccountEpoch ||
+        store.accountHash != _lastAccountHash ||
+        !_clawdController.onPrimaryTab) {
+      return;
+    }
+    switch (action.kind) {
+      case ClawdBubbleActionKind.openAssignment:
+        final id = action.assignmentId;
+        if (id != null &&
+            store.isAuthenticated &&
+            store.findAssignment(id) != null) {
+          unawaited(router.push('/assignments/${Uri.encodeComponent(id)}'));
+        }
+      case ClawdBubbleActionKind.openDailyPlan:
+        if (store.isAuthenticated) unawaited(router.push('/plan'));
+      case ClawdBubbleActionKind.quickRefresh:
+        if (store.isAuthenticated &&
+            !store.isLoading &&
+            store.syncReport.phase != SyncPhase.running) {
+          unawaited(store.syncAssignments());
+        }
+      case ClawdBubbleActionKind.quiet:
+        break;
+    }
+  }
+
   void _handleStoreIdentityChange() {
     final epoch = widget.assignmentStore.accountEpoch;
     final hash = widget.assignmentStore.accountHash;
     if (epoch != _lastAccountEpoch || hash != _lastAccountHash) {
       _lastAccountEpoch = epoch;
       _lastAccountHash = hash;
+      _lastClawdDiscoveryAt = null;
       _clawdController.resetForAccountChange();
       _resetExitWindow();
     }
@@ -210,7 +248,32 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         widget.assignmentStore.display,
         kind: InteractionSoundKind.complete,
       );
-      _clawdController.triggerCheer(withSound: false);
+      _clawdController.reportBusinessEvent(
+        ClawdBusinessEvent.submissionConfirmed,
+        assignmentId: confirmation.assignmentId,
+      );
+    }
+
+    final store = widget.assignmentStore;
+    final discovery = store.lastQuickRefreshDiscovery;
+    if (!store.isLoading &&
+        discovery != null &&
+        discovery.accountEpoch == epoch &&
+        discovery.observedAt != _lastClawdDiscoveryAt) {
+      _lastClawdDiscoveryAt = discovery.observedAt;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !identical(widget.assignmentStore, store) ||
+            store.accountEpoch != epoch) {
+          return;
+        }
+        _clawdController.reportBusinessEvent(
+          discovery.assignmentId == null
+              ? ClawdBusinessEvent.newNotice
+              : ClawdBusinessEvent.newWork,
+          assignmentId: discovery.assignmentId,
+        );
+      });
     }
   }
 

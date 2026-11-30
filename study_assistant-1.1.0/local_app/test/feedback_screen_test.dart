@@ -18,11 +18,11 @@ final _copyAddress = find.byKey(const ValueKey('feedback-copy-email'));
 final _copyReceipt = find.byKey(const ValueKey('feedback-copy-receipt'));
 
 class _Submission extends FeedbackSubmissionService {
-  _Submission()
+  _Submission({bool configured = true})
       : super(
-          config: const FeedbackEndpointConfig(
+          config: FeedbackEndpointConfig(
             baseUrl: 'https://fixture.supabase.co',
-            publishableKey: 'sb_publishable_fixture',
+            publishableKey: configured ? 'sb_publishable_fixture' : '',
           ),
         );
 
@@ -113,6 +113,7 @@ void main() {
     ThemeMode theme = ThemeMode.light,
     double scale = 1,
     Future<AppLogBundle> Function()? diagnosticsLoader,
+    FeedbackSubmissionService? service,
   }) =>
       tester.pumpWidget(MaterialApp(
         theme: ThemeData.light(),
@@ -126,11 +127,61 @@ void main() {
         home: FeedbackScreen(
           diagnosticsLoader: diagnosticsLoader,
           links: links,
-          submissionService: submission,
+          submissionService: service ?? submission,
           clock: () => DateTime.utc(2026, 11, 28),
           systemInfo: (platform: 'android', osVersion: 'Android 15'),
         ),
       ));
+
+  testWidgets('unconfigured package offers fallback without sending',
+      (tester) async {
+    final unconfigured = _Submission(configured: false);
+    addTearDown(unconfigured.dispose);
+    await mount(tester, service: unconfigured);
+    await _enter(tester, 0, '合成反馈');
+    final preview = _previewText(tester);
+
+    await _tap(tester, _submit);
+    expect(find.text('当前安装包未启用直发'), findsWidgets);
+    expect(unconfigured.calls, isEmpty);
+    expect(_previewText(tester), preview);
+    await _tap(tester, _copyContent);
+    expect(clipboard.single, preview);
+  });
+
+  testWidgets('maintenance and offline retry preserve opted-out draft identity',
+      (tester) async {
+    final diagnostics =
+        find.byKey(const ValueKey('feedback-include-diagnostics'));
+    await mount(tester);
+    await _enter(tester, 0, '合成反馈');
+    await _enter(tester, 1, '重试验证步骤');
+    await _tap(tester, diagnostics);
+    final preview = _previewText(tester);
+
+    await _tap(tester, _submit, settle: false);
+    final draft = submission.calls.single;
+    for (final (result, title) in [
+      (FeedbackSubmissionResult.connectionFailed, '网络连接失败'),
+      (FeedbackSubmissionResult.maintenance, '反馈通道临时维护中'),
+    ]) {
+      submission.responses.last.complete(result);
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsWidgets);
+      expect(_form(tester), ['合成反馈', '重试验证步骤', '']);
+      expect(tester.widget<SwitchListTile>(diagnostics).value, isFalse);
+      expect(_previewText(tester), preview);
+      expect(find.text('重试直发反馈'), findsOneWidget);
+      await _tap(tester, _submit, settle: false);
+      expect(submission.calls.last.submissionKey, draft.submissionKey);
+      expect(submission.calls.last.reportId, draft.reportId);
+    }
+    submission.responses.last.complete(FeedbackSubmissionResult.received);
+    await tester.pumpAndSettle();
+    expect(find.text('反馈已入库'), findsWidgets);
+    await _tap(tester, _copyReceipt);
+    expect(clipboard.single, draft.reportId);
+  });
 
   testWidgets('diagnostics preview and all send channels respect opt-out',
       (tester) async {

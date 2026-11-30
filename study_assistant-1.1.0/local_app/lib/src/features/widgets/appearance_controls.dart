@@ -5,6 +5,7 @@ import '../../app/transient_feedback.dart';
 import '../../models/display_preferences.dart';
 import '../../services/assignment_store.dart';
 import '../../services/interaction_feedback_service.dart';
+import 'journal_grouped_card.dart';
 
 Future<void> saveDisplaySetting(BuildContext context, AssignmentStore store,
     DisplayPreferences next) async {
@@ -121,6 +122,8 @@ class AppearanceControls extends StatelessWidget {
             ),
             Divider(height: 1, indent: 16, endIndent: 16, color: journal.rule),
             SwitchListTile(
+              contentPadding:
+                  journalSwitchTilePadding.copyWith(top: 0, bottom: 0),
               secondary: Icon(
                 Icons.volume_up_outlined,
                 color: journal.ink,
@@ -143,6 +146,8 @@ class AppearanceControls extends StatelessWidget {
             ),
             Divider(height: 1, indent: 56, endIndent: 16, color: journal.rule),
             SwitchListTile(
+              contentPadding:
+                  journalSwitchTilePadding.copyWith(top: 0, bottom: 0),
               secondary: Icon(
                 Icons.vibration_rounded,
                 color: journal.ink,
@@ -167,6 +172,8 @@ class AppearanceControls extends StatelessWidget {
               Divider(
                   height: 1, indent: 56, endIndent: 16, color: journal.rule),
               ListTile(
+                contentPadding:
+                    const EdgeInsetsDirectional.only(start: 16, end: 8),
                 leading: Icon(
                   Icons.widgets_outlined,
                   color: journal.ink,

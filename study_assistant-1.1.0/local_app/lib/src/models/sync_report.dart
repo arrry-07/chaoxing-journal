@@ -260,6 +260,7 @@ class SyncReport {
       this.syncScope = AssignmentSyncScope.all,
       this.plannedCourses = 0,
       this.skippedCourses = 0,
+      this.skippedEndedCourses = 0,
       this.reusedWorkDetails = 0,
       this.reusedWorkLists = 0,
       this.courseListShape,
@@ -274,6 +275,7 @@ class SyncReport {
       lastFullSuccessAt;
   final AssignmentSyncScope syncScope;
   final int plannedCourses, skippedCourses, succeededCourses, failedCourses;
+  final int skippedEndedCourses;
   final int reusedWorkDetails, reusedWorkLists;
   final CourseListShape? courseListShape;
   final List<SyncIssue> issues;
@@ -303,6 +305,7 @@ class SyncReport {
     AssignmentSyncScope? syncScope,
     int? plannedCourses,
     int? skippedCourses,
+    int? skippedEndedCourses,
     int? reusedWorkDetails,
     int? reusedWorkLists,
     CourseListShape? courseListShape,
@@ -321,6 +324,7 @@ class SyncReport {
         syncScope: syncScope ?? this.syncScope,
         plannedCourses: plannedCourses ?? this.plannedCourses,
         skippedCourses: skippedCourses ?? this.skippedCourses,
+        skippedEndedCourses: skippedEndedCourses ?? this.skippedEndedCourses,
         reusedWorkDetails: reusedWorkDetails ?? this.reusedWorkDetails,
         reusedWorkLists: reusedWorkLists ?? this.reusedWorkLists,
         courseListShape: clearCourseListShape
@@ -343,6 +347,7 @@ class SyncReport {
         'syncScope': syncScope.name,
         'plannedCourses': plannedCourses,
         'skippedCourses': skippedCourses,
+        'skippedEndedCourses': skippedEndedCourses,
         'reusedWorkDetails': reusedWorkDetails,
         'reusedWorkLists': reusedWorkLists,
         if (courseListShape != null)
@@ -396,6 +401,7 @@ class SyncReport {
         syncScope: syncScope,
         plannedCourses: json['plannedCourses'] as int? ?? 0,
         skippedCourses: json['skippedCourses'] as int? ?? 0,
+        skippedEndedCourses: json['skippedEndedCourses'] as int? ?? 0,
         reusedWorkDetails: json['reusedWorkDetails'] as int? ?? 0,
         reusedWorkLists: json['reusedWorkLists'] as int? ?? 0,
         courseListShape: json['courseListShape'] is Map

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
+import 'package:study_assistant_mobile/src/features/widgets/readable_update_notes.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_scope.dart';
 import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
 import 'package:study_assistant_mobile/src/services/app_update_service.dart';
@@ -21,6 +22,65 @@ const candidate = AppUpdateInfo(
     releaseNotes: '首页筛选会记住上次选择，切换页面后无需重新设置。\n更新提示和下载操作布局更清晰。\n保留既有课程、作业与提醒功能。');
 
 void main() {
+  const historicalNotes = '''
+## 本版更新
+- **首页顺序**现在会记住。
+  * 用 [显示设置](https://example.org/settings) 调整。
+### 重要迁移说明
+升级前请备份。核对 SHA-256 后直接覆盖安装，保留本机记录。
+- PR #75
+- SHA-256：`0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`
+- 校验链接：[SHA256SUMS.txt](https://example.org/sums)
+''';
+
+  test('release notes preserve prose and filter standalone metadata', () {
+    expect(parseReadableUpdateNotes(historicalNotes), [
+      (kind: UpdateNoteKind.heading, text: '本版更新', nested: false),
+      (kind: UpdateNoteKind.bullet, text: '首页顺序现在会记住。', nested: false),
+      (kind: UpdateNoteKind.bullet, text: '用 显示设置 调整。', nested: true),
+      (kind: UpdateNoteKind.heading, text: '重要迁移说明', nested: false),
+      (
+        kind: UpdateNoteKind.paragraph,
+        text: '升级前请备份。核对 SHA-256 后直接覆盖安装，保留本机记录。',
+        nested: false,
+      ),
+    ]);
+    expect(
+      parseReadableUpdateNotes('记住首页顺序。\r\n\r\n直接覆盖安装。')
+          .map((note) => note.text),
+      ['记住首页顺序。', '直接覆盖安装。'],
+    );
+  });
+
+  testWidgets('historical notes render as readable headings and bullets',
+      (t) async {
+    final task = AppUpdateController()
+      ..phase = UpdatePhase.available
+      ..result = const UpdateCheckResult(UpdateCheckStatus.available,
+          update: AppUpdateInfo(
+            versionName: '1.94.0',
+            releaseUrl: 'https://example.org/release',
+            apkName: 'sample.apk',
+            apkDownloadUrl: 'https://example.org/sample.apk',
+            releaseNotes: historicalNotes,
+          ));
+    addTearDown(task.dispose);
+    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      await t.pumpWidget(MaterialApp(
+        theme: theme,
+        home: Scaffold(body: UpdateDialog(controller: task)),
+      ));
+      expect(find.text('本版更新'), findsOneWidget);
+      expect(find.text('首页顺序现在会记住。'), findsOneWidget);
+      expect(find.text('重要迁移说明'), findsOneWidget);
+      expect(find.textContaining('保留本机记录'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'##|\*\*|`|PR #75|SHA256SUMS')),
+          findsNothing);
+      expect(t.takeException(), isNull);
+    }
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
       'state actions remain reachable and aligned at narrow widths and large text',
       (t) async {

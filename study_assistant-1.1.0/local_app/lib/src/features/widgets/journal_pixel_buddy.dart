@@ -83,6 +83,7 @@ class JournalPixelBuddy extends StatefulWidget {
   const JournalPixelBuddy({
     super.key,
     this.mood = JournalPixelBuddyMood.idle,
+    this.prop = ClawdBuddyProp.none,
     this.mini = false,
     this.size,
     this.onTap,
@@ -99,6 +100,7 @@ class JournalPixelBuddy extends StatefulWidget {
   });
 
   final JournalPixelBuddyMood mood;
+  final ClawdBuddyProp prop;
   final bool mini;
   final double? size;
   final VoidCallback? onTap;
@@ -527,6 +529,7 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
           return CustomPaint(
             painter: _JournalPixelBuddyPainter(
               mood: widget.mood,
+              prop: widget.prop,
               isDark: journal.isDark,
               accent: journal.accent,
               devicePixelRatio: dpr,
@@ -582,6 +585,7 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
 class _JournalPixelBuddyPainter extends CustomPainter {
   const _JournalPixelBuddyPainter({
     required this.mood,
+    required this.prop,
     required this.isDark,
     required this.accent,
     required this.devicePixelRatio,
@@ -608,6 +612,7 @@ class _JournalPixelBuddyPainter extends CustomPainter {
   static const Color _darkHeart = Color(0xFFF27B6D);
 
   final JournalPixelBuddyMood mood;
+  final ClawdBuddyProp prop;
   final bool isDark;
   final Color accent;
   final double devicePixelRatio;
@@ -863,9 +868,11 @@ class _JournalPixelBuddyPainter extends CustomPainter {
           blushCheeks = true;
           eyeDx = -1;
         case _BuddyActionKind.landing:
-          final s = math.sin(math.pi * t);
-          scaleX = 1.0 + 0.12 * s;
-          scaleY = 1.0 - 0.12 * s;
+          final compression = math.sin(math.pi * (t * 2).clamp(0, 1));
+          final rebound = math.sin(math.pi * (t * 2 - 1).clamp(0, 1));
+          scaleX = 1.0 + 0.12 * compression;
+          scaleY = 1.0 - 0.12 * compression;
+          hopPx = -0.7 * cell * rebound;
         case _BuddyActionKind.none:
           break;
       }
@@ -999,6 +1006,37 @@ class _JournalPixelBuddyPainter extends CustomPainter {
       final blush = heartColor.withValues(alpha: 0.65);
       drawCell(3 + dx, 6 + dy, blush);
       drawCell(10 + dx, 6 + dy, blush);
+    }
+
+    switch (prop) {
+      case ClawdBuddyProp.none:
+        break;
+      case ClawdBuddyProp.lamp:
+        drawCell(12 + dx, 6 + dy, accent);
+        drawCell(13 + dx, 6 + dy, highlightColor);
+        drawCell(12 + dx, 7 + dy, shadowColor);
+        drawCell(13 + dx, 7 + dy, shadowColor);
+      case ClawdBuddyProp.sunglasses:
+        for (final col in [3, 4, 5, 8, 9, 10]) {
+          drawCell(col + dx, 4 + dy, eyeColor);
+          drawCell(col + dx, 5 + dy, eyeColor);
+        }
+        drawCell(6 + dx, 4 + dy, eyeColor);
+        drawCell(7 + dx, 4 + dy, eyeColor);
+        drawCell(3 + dx, 4 + dy, highlightColor);
+        drawCell(8 + dx, 4 + dy, highlightColor);
+      case ClawdBuddyProp.flag:
+        for (var row = 2; row <= 6; row++) {
+          drawCell(12 + dx, row + dy, shadowColor);
+        }
+        drawCell(13 + dx, 2 + dy, heartColor);
+        drawCell(13 + dx, 3 + dy, heartColor);
+      case ClawdBuddyProp.spyglass:
+        drawCell(10 + dx, 5 + dy, shadowColor);
+        drawCell(11 + dx, 5 + dy, highlightColor);
+        drawCell(12 + dx, 4 + dy, accent);
+        drawCell(12 + dx, 5 + dy, accent);
+        drawCell(11 + dx, 6 + dy, shadowColor);
     }
 
     if (hasCanvasTransform) {
@@ -1143,6 +1181,7 @@ class _JournalPixelBuddyPainter extends CustomPainter {
   @override
   bool shouldRepaint(_JournalPixelBuddyPainter oldDelegate) =>
       oldDelegate.mood != mood ||
+      oldDelegate.prop != prop ||
       oldDelegate.isDark != isDark ||
       oldDelegate.accent != accent ||
       oldDelegate.devicePixelRatio != devicePixelRatio ||

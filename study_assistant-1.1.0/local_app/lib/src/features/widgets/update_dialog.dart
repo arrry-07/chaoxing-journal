@@ -6,6 +6,7 @@ import '../../services/app_update_controller.dart';
 import '../../services/app_update_service.dart';
 import '../../services/external_link_service.dart';
 import 'journal_expansion_tile.dart';
+import 'readable_update_notes.dart';
 
 Future<void> showUpdateDialog(
     BuildContext context, AppUpdateController task) async {
@@ -168,6 +169,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
       animation: task,
       builder: (context, _) {
         final update = task.update;
+        final notes = update == null || task.downloading
+            ? const <UpdateNote>[]
+            : parseReadableUpdateNotes(update.releaseNotes);
         final phase = task.phase;
         final checkCancelled =
             task.result?.status == UpdateCheckStatus.cancelled;
@@ -260,9 +264,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           Text('收起后可继续使用应用；下载完成后再确认安装。',
                               style: journal.metadata),
                         ],
-                        if (update != null &&
-                            !task.downloading &&
-                            update.releaseNotes.isNotEmpty) ...[
+                        if (notes.isNotEmpty) ...[
                           const SizedBox(height: 20),
                           Text('更新内容', style: journal.entryTitle),
                           const SizedBox(height: 8),
@@ -272,9 +274,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                               child: Scrollbar(
                                   child: SingleChildScrollView(
                                       primary: false,
-                                      child: Text(update.releaseNotes,
-                                          style: journal.metadata
-                                              .copyWith(color: journal.ink))))),
+                                      child: _UpdateNotesView(notes: notes)))),
                         ],
                         if (update != null &&
                             !task.busy &&
@@ -327,4 +327,46 @@ class _UpdateDialogState extends State<UpdateDialog> {
                                 ]));
                 })));
       });
+}
+
+class _UpdateNotesView extends StatelessWidget {
+  const _UpdateNotesView({required this.notes});
+
+  final List<UpdateNote> notes;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final body = journal.metadata.copyWith(color: journal.ink);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, note) in notes.indexed)
+          Padding(
+            padding: EdgeInsetsDirectional.only(
+              top: index == 0
+                  ? 0
+                  : note.kind == UpdateNoteKind.heading
+                      ? 12
+                      : 4,
+              start: note.nested ? 12 : 0,
+            ),
+            child: switch (note.kind) {
+              UpdateNoteKind.heading => Semantics(
+                  header: true,
+                  child: Text(note.text, style: journal.entryTitle),
+                ),
+              UpdateNoteKind.bullet => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ExcludeSemantics(child: Text('•  ', style: body)),
+                    Expanded(child: Text(note.text, style: body)),
+                  ],
+                ),
+              UpdateNoteKind.paragraph => Text(note.text, style: body),
+            },
+          ),
+      ],
+    );
+  }
 }

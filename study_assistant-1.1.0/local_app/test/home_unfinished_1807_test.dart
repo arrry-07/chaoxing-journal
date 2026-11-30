@@ -75,7 +75,7 @@ Assignment _exam(
     );
 
 class _ScreenStore extends AssignmentStore {
-  _ScreenStore()
+  _ScreenStore({super.clock})
       : super(
           sessionStore: SecureSessionStore(),
           notificationService: LocalNotificationService(),
@@ -100,6 +100,7 @@ Future<void> _pumpScreen(
   AssignmentStore store, {
   Size size = const Size(900, 2600),
   double scale = 1,
+  DateTime Function()? clock,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -109,7 +110,7 @@ Future<void> _pumpScreen(
     theme: StudyAssistantTheme.light,
     home: MediaQuery(
       data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-      child: Scaffold(body: AssignmentListScreen(store: store)),
+      child: Scaffold(body: AssignmentListScreen(store: store, clock: clock)),
     ),
   ));
   await tester.pumpAndSettle();
@@ -325,9 +326,11 @@ void main() {
   });
 
   group('exam range display', () {
+    final now = DateTime.utc(2026, 11, 16);
+
     testWidgets('cross-day trusted exam heading shows the range',
         (tester) async {
-      final store = _ScreenStore()
+      final store = _ScreenStore(clock: () => now)
         ..replaceAssignmentsForTest([
           _exam('range',
               title: '跨天考试',
@@ -335,7 +338,7 @@ void main() {
               end: DateTime.utc(2026, 11, 29, 23, 6)),
         ]);
       addTearDown(store.dispose);
-      await _pumpScreen(tester, store);
+      await _pumpScreen(tester, store, clock: () => now);
       expect(find.text('2026年11月16日 周一–11月30日'), findsOneWidget);
       expect(find.text('07:06'), findsOneWidget);
       final semantics = tester.widget<Semantics>(find.byWidgetPredicate(
@@ -376,13 +379,13 @@ void main() {
 
     testWidgets('undated exam with trusted end shows range line in card',
         (tester) async {
-      final store = _ScreenStore()
+      final store = _ScreenStore(clock: () => now)
         ..replaceAssignmentsForTest([
           _exam('endonly',
               title: '只有结束时间考试', end: DateTime.utc(2026, 11, 30, 1, 0)),
         ]);
       addTearDown(store.dispose);
-      await _pumpScreen(tester, store);
+      await _pumpScreen(tester, store, clock: () => now);
       expect(find.text('无日期与待确认'), findsOneWidget);
       expect(find.textContaining('结束 2026年11月30日'), findsOneWidget);
       expect(find.text('待定'), findsOneWidget);
@@ -390,7 +393,7 @@ void main() {
 
     testWidgets('contiguous same-range exams share one heading',
         (tester) async {
-      final store = _ScreenStore()
+      final store = _ScreenStore(clock: () => now)
         ..replaceAssignmentsForTest([
           _exam('a',
               title: '范围考试一',
@@ -410,7 +413,7 @@ void main() {
               end: DateTime.utc(2026, 12, 5, 1, 0)),
         ]);
       addTearDown(store.dispose);
-      await _pumpScreen(tester, store);
+      await _pumpScreen(tester, store, clock: () => now);
       expect(find.text('2026年11月16日 周一–11月30日'), findsOneWidget);
       expect(find.text('2026年12月1日 周二–12月5日'), findsOneWidget);
     });

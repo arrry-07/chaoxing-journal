@@ -711,7 +711,7 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 15)));
 
   test(
-      'manual sync collects course notices and task probe while background check skips them',
+      'quick refresh collects notices, deep check probes tasks, and background skips both',
       () async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final fixture = _HubNetworkFixture();
@@ -737,15 +737,19 @@ void main() {
       isFalse,
     );
 
-    // Manual sync collects courseNotice and taskEnginePlan.
+    // Quick refresh collects notices without probing the task engine.
     await store.syncAssignments();
-    expect(fixture.probeCalls, 1);
+    expect(fixture.probeCalls, 0);
     expect(store.courseNotices.items, hasLength(1));
     expect(store.unreadCourseNoticeCount, 1);
     expect(
       store.syncReport.sourceResults.any((s) => s.source == 'courseNotice'),
       isTrue,
     );
+
+    await store.syncDeepCheck();
+    expect(fixture.probeCalls, 1);
+    expect(store.courseNotices.items, hasLength(1));
 
     // Creating reminder from notice is idempotent and schedules local alarm.
     final notice = store.courseNotices.items.single;

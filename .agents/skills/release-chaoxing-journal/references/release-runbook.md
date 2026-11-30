@@ -14,8 +14,9 @@ repository files and scripts before copying a command or version.
   branch, staging area, and documentation unless the current task explicitly
   includes them.
 - If the implementation is not yet isolated, create a release branch from the
-  intended base. A direct-main workflow fix is acceptable only when the change
-  is isolated and external publication cannot alter app bytes.
+  intended base. Because `main` enforces PR + required CI with zero bypass,
+  never push directly to `main` and never add `[skip ci]` to a PR targeting
+  `main`.
 - Create the release ledger from `SKILL.md`. Update it at phase boundaries, not
   after every shell command.
 
@@ -61,6 +62,9 @@ not reuse old `build/` output.
   locked dependencies, SDK 36/build-tools 36, JDK 17, and the original signing
   material outside the repository.
 - Build a two-ABI Release: `arm64-v8a` and `x86_64`.
+- Inject the project's Supabase publishable key for formal APKs and feedback
+  integration previews. Follow the build command in
+  [开发与贡献](../../../../docs/guides/开发与贡献.md#安装身份与发布).
 - Inspect the actual APK, not build logs:
   package `com.example.studyassistant.journal`; canonical version/build code;
   minSdk 26; targetSdk 36; expected Flutter engine ABI; no debugger flag;
@@ -90,17 +94,11 @@ not reuse old `build/` output.
 
 - Push the exact release branch if required. Use the project's normal PR policy;
   wait for the latest PR-head checks and do not merge a superseded head.
-- Immediately after the release PR is created or updated (whether CI is queued,
-  running, or already finished), spawn one read-only `research` subagent
-  (`invoke_subagent` with `TypeName: "research"`, no file writes and no
-  Flutter/Gradle commands) in the background while continuing CI, merge, APK,
-  and MuMu gates. Brief it to inspect `git log` / PR diff scope,
-  `docs/ai-workflow/PROJECT_STATE.md`, `docs/ROADMAP.md`,
-  `docs/待处理体验反馈.md`, and relevant modules, and return 3–6 evidence-backed
-  items split into: (1) concrete existing issues, tech debt, workflow
-  friction, or verification gaps (citing file paths, symbols, or feedback IDs),
-  and (2) practical next-iteration recommendations ordered by value, scope,
-  and prerequisites.
+- Reuse the existing review record covering the final source HEAD when later
+  commits only freeze version metadata or release docs (per
+  `docs/ai-workflow/VALIDATION.md`). Only spawn an extra read-only `research`
+  subagent when packaging inputs/docs materially diverge or the maintainer
+  explicitly asks for a release audit.
 - After merge, verify main CI and that app inputs match the intended commit.
 - Create an annotated Tag only after the final main identity is fixed. Do not
   move or overwrite a Tag.
@@ -116,9 +114,11 @@ not reuse old `build/` output.
   signature before publication.
 - Publish without overwriting older Releases. Verify `releases/latest` and the
   applicable update path and anonymous full asset download after publication.
-  Verify the resulting Gitee small-index run; a failure must be disclosed and
-  prevents claiming dual-channel completion, not the already-verified GitHub
-  publication. Do not upload APK mirror bytes unless a batch is in scope.
+  Follow the published-release workflow through the Gitee index and automatic
+  APK mirror steps. Check the public manual index and the mirror's anonymous
+  full-download size and SHA-256 against the final APK. Cite matching run
+  evidence when available. Record failures or pending steps separately from
+  GitHub publication. Check remote state and authorization before manual repair.
 
 ## 7. Close the record
 
@@ -127,12 +127,12 @@ not reuse old `build/` output.
   result and actual manual/stable versions separately from the APK mirror
   version; batch details apply only when selected. List unverified limits.
 - Update `PROJECT_STATE.md` without overwriting parallel task notes.
-- Commit release documentation separately only if the Tag must remain on the
-  application commit. Record that the docs commit does not move the Tag.
-- Fact-check the PR-stage `research` subagent's report against final published
-  `main` and this release's actual outcome (discarding anything already
-  resolved or unsupported by evidence), then present the
-  "项目现存问题与下一轮迭代建议" section together with the final release report.
+- Commit release closing documentation on `dev` without moving the Tag, and
+  deliver it to `main` via a normal PR (without `[skip ci]`) or fold it into the
+  next routine `dev -> main` PR.
+- Record the release review status in the final delivery report: note that the
+  final-HEAD PR review record is reused by default, or include fact-checked
+  findings if an extra release audit was explicitly run.
 
 ## Known time sinks
 

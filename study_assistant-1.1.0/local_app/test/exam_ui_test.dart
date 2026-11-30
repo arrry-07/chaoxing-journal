@@ -468,6 +468,7 @@ void main() {
       ]);
     addTearDown(store.dispose);
     await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    await tester.scrollUntilVisible(find.text('读取来源'), 200);
     await _tap(tester, '读取来源');
     expect(find.text('课程考试'), findsOneWidget);
     expect(find.text('账号考试'), findsOneWidget);

@@ -45,14 +45,17 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   creating the Draft GitHub Release, uploading assets, and authenticated draft
   redownload verification with the running Tag CI, while keeping Tag CI
   `success` as a hard prerequisite before publishing (`--draft=false --latest`).
-- Once the release PR is created or updated (whether PR CI has not started, is
-  running, or has already completed) and a formal Release is in scope,
-  immediately dispatch one read-only `research` subagent in the background (when
-  available) to audit live Git commits/diff, `PROJECT_STATE.md`, `ROADMAP.md`,
-  `docs/待处理体验反馈.md`, and touched code while main release gates proceed.
+- For release review, reuse the existing review record covering the final source
+  HEAD when subsequent commits only freeze version metadata or release docs
+  (per `docs/ai-workflow/VALIDATION.md`). Only dispatch a read-only release
+  audit subagent when packaging inputs/docs materially diverge or the maintainer
+  explicitly requests one.
 - For docs/workflow-only work, run affected checks and one final main CI; skip a
   local full Flutter run.
-- Group release documentation into one final edit that does not move the Tag.
+- Group release closing documentation into one edit that does not move the Tag;
+  because `main` enforces PR + required CI with zero bypass, deliver closing
+  docs via `dev` into a normal PR (never push directly to `main` and never add
+  `[skip ci]` to a PR targeting `main`).
 - Treat GitHub Release as mandatory for every formal package. Every published
   Release triggers the repository's two-step progressive Gitee sync: Step A
   updates the small index within seconds, and Step B runs `mode=latest --upload-missing`
@@ -81,21 +84,23 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   both MuMu emulator and physical devices, drive app launch, taps, swipes, text
   entry, and screenshots through T3 `device_list` -> `device_open` and its
   bound `agent-device` CLI (never hand-rolled `adb shell input`/`screencap`
-  scripts; reserve `adb` for `install -r`, `pm path`, `dumpsys`, and `logcat`),
-  and delegate `.png` visual audits to a read-only subagent returning text-only
-  findings.
+  scripts; reserve `adb` for `install -r`, `pm path`, `dumpsys`, and `logcat`).
+  Inspect representative original screenshots in the current session and record
+  the observed behavior. Delegate read-only visual inspection when the reviewer
+  lacks access to the originals, batch review is useful, or independent visual
+  review was requested. Bind findings to the original screenshots.
 - A candidate is not final until bound to final main. Rebuild when any build
   input changed; promote an intact candidate only with recorded equality of
   all build inputs, including revision-derived metadata and private build
   configuration, not just the source tree. Bind GitHub, device, and APK
-  evidence to that hash. Check the small Gitee index after every formal GitHub
-  publication; an index failure must be disclosed and blocks claiming
-  dual-channel completion, not the GitHub release. APK mirror evidence is
-  required only for an explicitly selected batch.
+  evidence to that hash. After every formal GitHub publication, record the
+  public Gitee index result and the mirror result separately. Confirm the
+  mirrored APK by anonymous full download matching the final size and SHA-256.
+  Report pending or failed checks as such. GitHub retains its verified status.
 - Missing, mismatched, or failed required evidence stops the corresponding
   publication step. Record optional gaps and current accepted limits without
   marking them passed; never update a manifest to hide a missing asset.
-- Formal releases always bump `Y` (`<= 99`, rolling over to `X+1.0.0`) and automatically update `update-manual.json`; `update-stable.json` advances only when `--promote-stable` is explicitly enabled for major updates or urgent hotfixes, while `dev` MuMu test builds bump `Z` without `-dev.N`.
+- Formal releases always bump `Y` (`<= 99`, rolling over to `X+1.0.0`) and automatically update `update-manual.json`; `update-stable.json` advances only when `--promote-stable` is explicitly enabled for major updates or urgent hotfixes, while new dev revisions bump `Z` without `-dev.N`. For a same-revision local MuMu preview, follow the [version and build-code rules](../../../docs/ai-workflow/VALIDATION.md#版本号与迭代分级规则).
 
 ## Completion
 
@@ -103,6 +108,6 @@ Report the changed scope, version/build code, commit, CI runs, candidate/final
 APK hashes, MuMu evidence, and the required GitHub URL. For every formal release
 report the Gitee index result and actual manual/stable versions separately
 from the APK mirror version. Include batch upload/retention details only when
-selected. List every unverified item. Append a fact-checked "项目现存问题与下一轮迭代建议"
-section synthesized from the PR-stage read-only subagent review (or evaluated
-directly from live repo state after publication when subagents are unavailable).
+selected. List every unverified item. Note the release review status (reusing
+the final-HEAD PR review record by default, or appending fact-checked findings
+only when an extra release audit was explicitly run).

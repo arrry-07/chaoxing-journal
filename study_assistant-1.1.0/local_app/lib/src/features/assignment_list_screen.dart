@@ -282,7 +282,12 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
   }
 
   void _onManualCompletingCommit(String entryId) {
-    if (!mounted || JournalMotion.isReducedMotion(context)) {
+    if (!mounted) return;
+    final controller = _ensureClawdController();
+    if (_canCheerOnCurrentRoute(controller)) {
+      controller.reportBusinessEvent(ClawdBusinessEvent.completed);
+    }
+    if (JournalMotion.isReducedMotion(context)) {
       _clearCompletingManual(entryId: entryId, notify: true);
       return;
     }
@@ -290,10 +295,6 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     setState(() {
       _completingManualIds.add(entryId);
     });
-    final controller = _ensureClawdController();
-    if (_canCheerOnCurrentRoute(controller)) {
-      controller.triggerCheer();
-    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_completingManualIds.contains(entryId)) return;
       _completingManualTimers.remove(entryId)?.cancel();
@@ -550,9 +551,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
   Future<void> _togglePin(Assignment assignment) async {
     if (!store.canTogglePin(assignment)) return;
+    final pinned = !store.isPinned(assignment);
     final ok = await store.togglePin(assignment);
-    if (!mounted || !ok) return;
-    final pinned = store.isPinned(assignment);
+    if (!mounted || !ok || store.isPinned(assignment) != pinned) return;
     JournalMotion.pin(store.display, pinned: pinned);
     _triggerCardPulse(AssignmentStore.pinKeyOf(assignment));
     if (pinned) {
@@ -1182,6 +1183,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
               maxWidth: maxWidth,
               pointerDirection: ClawdBubblePointerDirection.up,
               onTap: controller.onBubbleTapped,
+              onOpenShortcuts: controller.openShortcuts,
+              onShortcut: controller.tapShortcut,
             );
           },
         ),
@@ -1501,6 +1504,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                             mood: data.buddyMood,
                             mini: true,
                             size: 20.0,
+                            prop: controller.propFor(data.buddyMood),
                             onTap: () => controller.registerTap(
                               snapshot: data.homeSnapshot,
                               fromSliver: true,

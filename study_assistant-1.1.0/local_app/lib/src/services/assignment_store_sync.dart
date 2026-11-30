@@ -5,6 +5,7 @@ part of 'assignment_store.dart';
 
 class _SyncRequest {
   _SyncRequest({
+    required this.manual,
     required this.forceDetailRevalidation,
     required this.scope,
     required this.targetedCourseKeys,
@@ -16,9 +17,10 @@ class _SyncRequest {
   final Set<String> targetedCourseKeys;
   final bool skipTaskEngineProbe;
   bool cancelled = false;
+  final bool manual;
 
   bool canServe(_SyncRequest request) =>
-      forceDetailRevalidation &&
+      forceDetailRevalidation == request.forceDetailRevalidation &&
       scope == request.scope &&
       skipTaskEngineProbe == request.skipTaskEngineProbe &&
       setEquals(targetedCourseKeys, request.targetedCourseKeys);
@@ -586,6 +588,7 @@ extension _AssignmentStoreSync on AssignmentStore {
   }) {
     if (!_authenticated || _disposed) return Future.value();
     final request = _SyncRequest(
+      manual: trigger == BackgroundSyncTrigger.manual,
       forceDetailRevalidation:
           trigger == BackgroundSyncTrigger.manual && !preferIncrementalDetails,
       scope: trigger == BackgroundSyncTrigger.daytime
@@ -597,11 +600,12 @@ extension _AssignmentStoreSync on AssignmentStore {
     final existing = _syncInFlight;
     if (existing != null) {
       final activeRequest = _syncRequests[existing]!;
-      if (!request.forceDetailRevalidation || activeRequest.canServe(request)) {
+      if (trigger != BackgroundSyncTrigger.manual ||
+          (activeRequest.canServe(request) && activeRequest.manual)) {
         return existing;
       }
-      // A manual refresh needs its own detail read after an incremental or
-      // differently scoped sync. Re-enter so equivalent queued requests share it.
+      // Manual scopes have distinct coverage and may follow an automatic run.
+      // Re-enter so equivalent queued requests share the next operation.
       final generation = _generation;
       Future<String?> refreshAfterExisting() async {
         try {
@@ -618,6 +622,7 @@ extension _AssignmentStoreSync on AssignmentStore {
         return _syncForTrigger(
           trigger,
           skipTaskEngineProbe: request.skipTaskEngineProbe,
+          preferIncrementalDetails: preferIncrementalDetails,
           scope: request.scope,
           targetedCourseKeys: request.targetedCourseKeys,
         );
@@ -693,7 +698,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       )) {
         return null;
       }
-      if (!request.forceDetailRevalidation &&
+      if (trigger != BackgroundSyncTrigger.manual &&
           lease != null &&
           lease.waited &&
           leaseRequestedAt != null &&
@@ -1118,23 +1123,38 @@ extension _AssignmentStoreSync on AssignmentStore {
 
   SyncCourseSelector _buildSyncCourseSelector(
     AssignmentSyncScope requestedScope,
-    Set<String> targetedCourseKeys,
-  ) =>
-      AssignmentSyncCoordinator.buildSyncCourseSelector(
-        scope: requestedScope,
-        targetedCourseKeys: targetedCourseKeys,
-        buildTermCatalog: (courses) => CourseTermCatalog.build(
-          courses: courses,
-          assignments: [..._assignments, ..._hiddenAssignments],
-          notices: _courseNotices.items,
-          preferences: _courseTermPreferences,
-          now: _clock(),
-          coursework: _courseworkState,
-          unfollowedCourseKeys: _unfollowed,
-          hiddenAssignmentIds: {for (final a in _hiddenAssignments) a.id},
-          changes: changes,
-        ),
-      );
+    Set<String> targetedCourseKeys, {
+    required bool quickManual,
+  }) {
+    final now = _clock();
+    return AssignmentSyncCoordinator.buildSyncCourseSelector(
+      scope: requestedScope,
+      targetedCourseKeys: targetedCourseKeys,
+      quickRefreshAt: quickManual ? now : null,
+      unfinishedCourseKeys: {
+        if (quickManual)
+          for (final a in _assignments.followedBy(_hiddenAssignments))
+            if ((a.isFormal || a.isSupportedClassroomTask || a.isExam) &&
+                !a.isCompleted &&
+                a.availability != AssignmentAvailability.unavailable &&
+                !(a.isExam &&
+                    a.exam!.endTrusted &&
+                    (a.exam!.endAt?.isBefore(now) ?? false)))
+              if (a.courseKey case final key?) key,
+      },
+      buildTermCatalog: (courses) => CourseTermCatalog.build(
+        courses: courses,
+        assignments: [..._assignments, ..._hiddenAssignments],
+        notices: _courseNotices.items,
+        preferences: _courseTermPreferences,
+        now: now,
+        coursework: _courseworkState,
+        unfollowedCourseKeys: _unfollowed,
+        hiddenAssignmentIds: {for (final a in _hiddenAssignments) a.id},
+        changes: changes,
+      ),
+    );
+  }
 
   Future<void> _syncAssignmentsBody(
     BackgroundSyncTrigger trigger, {
@@ -1144,9 +1164,12 @@ extension _AssignmentStoreSync on AssignmentStore {
   }) async {
     final requestedScope = request.scope;
     final targetedKeys = request.targetedCourseKeys;
+    final manualSync = trigger == BackgroundSyncTrigger.manual;
+    final quickManual = manualSync && preferIncrementalDetails;
     if (trigger == BackgroundSyncTrigger.manual) {
       _lastRequestedSyncScope = requestedScope;
       _lastTargetedCourseKeys = targetedKeys;
+      _lastManualSyncWasQuick = quickManual;
     }
     final priorCurrentSuccessAt = syncReport.lastCurrentSuccessAt;
     final priorFullSuccessAt = _lastSyncAt ?? syncReport.lastFullSuccessAt;
@@ -1231,9 +1254,10 @@ extension _AssignmentStoreSync on AssignmentStore {
       _needsProfileRecovery = false;
     }
     final previous = [..._assignments, ..._hiddenAssignments];
-    final incremental = requestedScope == AssignmentSyncScope.current &&
-        previous.isNotEmpty &&
-        (automatic || preferIncrementalDetails);
+    final incremental = quickManual ||
+        (automatic &&
+            requestedScope == AssignmentSyncScope.current &&
+            previous.isNotEmpty);
     final watermarks = incremental && syncAccount != null
         ? await repository.loadSyncWatermarks(syncAccount)
         : const SyncWatermarkState.empty();
@@ -1249,7 +1273,6 @@ extension _AssignmentStoreSync on AssignmentStore {
     final stopCheck =
         automatic ? () => !DaytimeCheckPolicy.isInWindow(_clock()) : null;
     chaoxingClient.shouldStop = stopCheck;
-    final manualSync = trigger == BackgroundSyncTrigger.manual;
     final showPreview = manualSync;
     void attachProgress() {
       chaoxingClient.onProgress = showPreview
@@ -1275,12 +1298,20 @@ extension _AssignmentStoreSync on AssignmentStore {
       chaoxingClient.nextSyncCourseSelector = _buildSyncCourseSelector(
         requestedScope,
         targetedKeys,
+        quickManual: quickManual,
       );
       try {
         return await chaoxingClient.fetchAssignmentsForSync(
           automatic: automatic,
           forceDetailRevalidation: request.forceDetailRevalidation,
-          collectCourseNotices: manualSync && !incremental,
+          collectCourseNotices:
+              manualSync && requestedScope != AssignmentSyncScope.targeted,
+          quickManual: quickManual,
+          requiredCourseKeys: targetedKeys,
+          knownNoticeIds:
+              quickManual && requestedScope != AssignmentSyncScope.targeted
+                  ? {for (final notice in _courseNotices.items) notice.id}
+                  : null,
           enableTaskEngineProbe:
               manualSync && !request.skipTaskEngineProbe && !incremental,
           preferIncrementalDetails: incremental,
@@ -1320,7 +1351,10 @@ extension _AssignmentStoreSync on AssignmentStore {
       chaoxingClient.onProgress = null;
       chaoxingClient.shouldStop = null;
       chaoxingClient.nextSyncCourseSelector = null;
-      if (_isSessionCurrent(syncSession) && chaoxingClient.hasCourseResponse) {
+      if (_isSessionCurrent(syncSession) &&
+          chaoxingClient.hasCourseResponse &&
+          !chaoxingClient.reusedCourseDirectory &&
+          !chaoxingClient.syncReadWasRestricted) {
         final nextCourses = chaoxingClient.courses
             .map((c) => CourseRef(
                   courseId: c.courseId,
@@ -1348,7 +1382,11 @@ extension _AssignmentStoreSync on AssignmentStore {
             _invalidateHomeDisplayIndex();
           }
         } on StaleSessionWriteException {
+          chaoxingClient.invalidateCourseDirectoryCache();
           staleCourseWrite = true;
+        } on LocalStorageWriteException {
+          chaoxingClient.invalidateCourseDirectoryCache();
+          rethrow;
         }
       }
     }
@@ -1373,6 +1411,8 @@ extension _AssignmentStoreSync on AssignmentStore {
             ? targetedKeys.length
             : 0);
     final skippedCount = usedSelector ? chaoxingClient.skippedCourses : 0;
+    final skippedEndedCount =
+        usedSelector ? chaoxingClient.skippedEndedCourses : 0;
     final clientSucceededCourses = chaoxingClient.succeededCourses;
     final clientFailedCourses = chaoxingClient.failedCourses;
     final watermarkUpdates = chaoxingClient.syncWatermarkUpdates;
@@ -1402,6 +1442,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     final cleanSuccess = warning == null;
 
     final before = [..._assignments, ..._hiddenAssignments];
+    final beforeNotices = _courseNotices;
     await _markReminderMutationPending();
     markSavingStage();
     try {
@@ -1537,6 +1578,7 @@ extension _AssignmentStoreSync on AssignmentStore {
         syncScope: effectiveScope,
         plannedCourses: plannedCount,
         skippedCourses: skippedCount,
+        skippedEndedCourses: skippedEndedCount,
         courseListShape: courseListShape,
         reusedWorkDetails: reusedWorkDetails,
         reusedWorkLists: reusedWorkLists,
@@ -1577,6 +1619,7 @@ extension _AssignmentStoreSync on AssignmentStore {
           syncScope: effectiveScope,
           plannedCourses: plannedCount,
           skippedCourses: skippedCount,
+          skippedEndedCourses: skippedEndedCount,
           courseListShape: courseListShape,
           reusedWorkDetails: reusedWorkDetails,
           reusedWorkLists: reusedWorkLists,
@@ -1609,6 +1652,26 @@ extension _AssignmentStoreSync on AssignmentStore {
         completeSync: cleanSuccess && isCurrentCoverage,
         session: syncSession,
       );
+      if (quickManual && _isSessionCurrent(syncSession)) {
+        final originalIds = {for (final row in before) row.id};
+        final newWork = incoming
+            .where((row) =>
+                (row.isFormal || row.isSupportedClassroomTask) &&
+                !row.isCompleted &&
+                !originalIds.contains(row.id) &&
+                this.findAssignment(row.id) != null)
+            .firstOrNull;
+        final noticeIds = {for (final notice in beforeNotices.items) notice.id};
+        if (newWork != null ||
+            _courseNotices.items
+                .any((notice) => !noticeIds.contains(notice.id))) {
+          _lastQuickRefreshDiscovery = (
+            accountEpoch: generation,
+            observedAt: dataSuccessAt,
+            assignmentId: newWork?.id,
+          );
+        }
+      }
       _error ??= warning;
     } on StaleSessionWriteException {
       return;

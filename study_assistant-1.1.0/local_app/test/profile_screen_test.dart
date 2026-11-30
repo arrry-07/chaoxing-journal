@@ -40,7 +40,9 @@ void main() {
     await t.scrollUntilVisible(find.text('GitHub 项目'), 400);
     final copyFinder = find.byKey(const ValueKey('profile-github-copy'));
     expect(copyFinder, findsOneWidget);
-    final button = t.widget<IconButton>(copyFinder);
+    final button = t.widget<IconButton>(
+      find.descendant(of: copyFinder, matching: find.byType(IconButton)),
+    );
     expect(button.tooltip, '复制仓库链接');
     expect(t.getSize(copyFinder), const Size(48, 48));
     final icon = t.widget<Icon>(
@@ -54,6 +56,52 @@ void main() {
       findsNothing,
     );
     expect(find.text('复制链接'), findsNothing);
+  });
+
+  testWidgets('profile copy aligns with settings at 360dp and 1.3x', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 900);
+    addTearDown(t.view.reset);
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(),
+      notificationService: _NoopNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpWidget(MaterialApp(
+        theme: theme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: Scaffold(body: ProfileScreen(store: store)),
+      ));
+      await t.scrollUntilVisible(find.text('检查更新'), 200);
+      final settings = find.ancestor(
+        of: find.text('检查更新'),
+        matching: find.byType(ListTile),
+      );
+      final chevron = find.descendant(
+        of: settings,
+        matching: find.byIcon(Icons.chevron_right),
+      );
+      final settingsRight = t.getRect(chevron).right - 8;
+      await t.scrollUntilVisible(find.text('GitHub 项目'), 200);
+      final target = find.byKey(const ValueKey('profile-github-copy'));
+      await t.ensureVisible(target);
+      await t.pumpAndSettle();
+      expect(t.getSize(target), const Size(48, 48));
+      expect(
+        t.getRect(find.byIcon(Icons.copy_rounded)).right - 2.9,
+        closeTo(settingsRight, 2),
+      );
+      expect(t.takeException(), isNull);
+    }
   });
 
   testWidgets('profile uses tinted groups and berry destructive actions',

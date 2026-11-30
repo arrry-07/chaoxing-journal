@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -161,6 +163,11 @@ class ChaoxingLocalClient {
 
   int _sessionGeneration = 0;
   bool hasCourseResponse = false;
+  bool reusedCourseDirectory = false;
+  bool syncReadWasRestricted = false;
+
+  void invalidateCourseDirectoryCache() => _courseDirectoryCache = null;
+  ({List<ChaoxingCourseRef> refs, DateTime readAt})? _courseDirectoryCache;
 
   bool get needsSessionInitialization =>
       _cookies.every((cookie) => cookie.expired);
@@ -180,6 +187,7 @@ class ChaoxingLocalClient {
   AssignmentSyncScope lastSyncScope = AssignmentSyncScope.all;
   int plannedCourses = 0;
   int skippedCourses = 0;
+  int skippedEndedCourses = 0;
   Set<String> lastPlannedCourseKeys = const {};
   Set<String> lastFailedCourseKeys = const {};
   final Set<String> _lastExamFailedCourseKeys = <String>{};

@@ -112,12 +112,16 @@ extension _SessionClient on ChaoxingLocalClient {
     _loginPayload = null;
     courses = [];
     hasCourseResponse = false;
+    reusedCourseDirectory = false;
+    syncReadWasRestricted = false;
+    _courseDirectoryCache = null;
     nextSyncCourseSelector = null;
     _nextWatermarks = null;
     _preferIncrementalDetailsInNextSync = false;
     lastSyncScope = AssignmentSyncScope.all;
     plannedCourses = 0;
     skippedCourses = 0;
+    skippedEndedCourses = 0;
     lastPlannedCourseKeys = const {};
     lastFailedCourseKeys = const {};
     _lastExamFailedCourseKeys.clear();

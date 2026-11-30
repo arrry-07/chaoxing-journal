@@ -237,6 +237,178 @@ void main() {
     });
   }
 
+  test('quick refresh rechecks list status and reuses only unchanged detail',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    var now = DateTime(2026, 11, 11, 10);
+    final requests = <String>[];
+    var submitted = false;
+    final dio = _formalSyncDio([_formalCourse('1'), _formalCourse('2')],
+        (request) async {
+      final course = request.uri.queryParameters['courseId'];
+      if (request.uri.path == '/mooc-ans/work/api/task') {
+        final list = _formalWorkList(request, dated: true);
+        final rows = list['data']! as List<Map<String, Object>>;
+        if (submitted && course == '1') rows.single['stuStatus'] = 4;
+        return (200, list, const <String, List<String>>{});
+      }
+      return (200, '截止时间：2026-11-15 20:00', const <String, List<String>>{});
+    }, requests);
+    final store = _formalSyncStore(dio, () => now);
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    await store.syncAssignments();
+    requests.clear();
+    submitted = true;
+
+    await store.syncAssignments();
+
+    expect(requests.where((p) => p.startsWith('/mycourse/')), isEmpty);
+    expect(
+        requests.where((p) => p.startsWith('/mooc-ans/work/api/task')),
+        unorderedEquals(
+            ['/mooc-ans/work/api/task:1', '/mooc-ans/work/api/task:2']));
+    expect(requests.where((p) => p.startsWith('/work/task')), ['/work/task:1']);
+    expect(store.syncReport.reusedWorkDetails, 1);
+    expect(
+        store.assignments.firstWhere((r) => r.courseKey == '1:10').isCompleted,
+        isTrue);
+
+    final other = store.assignments.firstWhere((r) => r.courseKey == '2:10');
+    requests.clear();
+    now = now.add(const Duration(minutes: 31));
+    await store.refreshSingleCourse('1:10');
+    expect(requests.where((p) => p.startsWith('/mycourse/')), hasLength(1));
+    expect(requests.where((p) => p.startsWith('/mooc-ans/work/api/task')),
+        ['/mooc-ans/work/api/task:1']);
+    expect(store.findAssignment(other.id)?.toJson(), other.toJson());
+    expect(store.syncReport.syncScope, AssignmentSyncScope.targeted);
+  });
+
+  for (final (status, body, expectedIssue) in [
+    (429, {'status': false}, SyncIssueKind.rateLimited),
+    (200, {'status': false, 'code': 9010}, SyncIssueKind.verificationRequired),
+    (200, <String, Object>{}, SyncIssueKind.cancelled),
+  ]) {
+    test('quick refresh stops at three in-flight courses on $expectedIssue',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final now = DateTime(2026, 11, 11, 10);
+      final requests = <String>[];
+      final threeStarted = Completer<void>();
+      final rejectFirst = Completer<void>();
+      final releasePeers = Completer<void>();
+      var started = 0;
+      var restrict = false;
+      final dio = _formalSyncDio(
+        List.generate(5, (i) => _formalCourse('${i + 1}')),
+        (request) async {
+          if (request.uri.path == '/work/task') {
+            return (
+              200,
+              '截止时间：2026-11-15 20:00',
+              const <String, List<String>>{}
+            );
+          }
+          if (restrict) {
+            if (++started == 3) threeStarted.complete();
+            if (request.uri.queryParameters['courseId'] == '1') {
+              await rejectFirst.future;
+              return (status, body, const <String, List<String>>{});
+            }
+            await releasePeers.future;
+          }
+          return (
+            200,
+            _formalWorkList(request, dated: true),
+            const <String, List<String>>{}
+          );
+        },
+        requests,
+      );
+      final store = _formalSyncStore(dio, () => now);
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await store.syncAssignments();
+      final before = {
+        for (final row in store.assignments) row.id: row.toJson(),
+      };
+      expect(before, hasLength(5));
+      requests.clear();
+      restrict = true;
+      final refresh = store.syncAssignments();
+      await threeStarted.future.timeout(const Duration(seconds: 2));
+      if (expectedIssue == SyncIssueKind.cancelled) {
+        store.cancelSynchronization();
+      }
+      rejectFirst.complete();
+      await pumpEventQueue();
+      releasePeers.complete();
+      await refresh;
+      expect(started, 3);
+      expect(
+          store.syncReport.phase,
+          expectedIssue == SyncIssueKind.cancelled
+              ? SyncPhase.cancelled
+              : SyncPhase.failed);
+      expect(
+          store.syncReport.issues.map((i) => i.kind), contains(expectedIssue));
+      expect({
+        for (final row in store.assignments) row.id: row.toJson(),
+      }, before);
+    });
+  }
+
+  test('classroom restriction discards already-observed quick work changes',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime(2026, 11, 11, 10);
+    var restricted = false;
+    final requests = <String>[];
+    final dio = _formalSyncDio([_formalCourse('1')], (request) async {
+      if (request.uri.path == '/mooc-ans/work/api/task') {
+        final list = _formalWorkList(request, dated: true);
+        final rows = list['data']! as List<Map<String, Object>>;
+        if (restricted) rows.single['stuStatus'] = 5;
+        return (200, list, const <String, List<String>>{});
+      }
+      return (200, '截止时间：2026-11-15 20:00', const <String, List<String>>{});
+    }, requests);
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) {
+      if (o.uri.path == '/v2/apis/active/student/activelist') {
+        h.resolve(Response(
+          requestOptions: o,
+          statusCode: restricted ? 429 : 200,
+          data: {
+            'result': 1,
+            'data': {'activeList': []},
+          },
+        ));
+      } else {
+        h.next(o);
+      }
+    }));
+    final store = _formalSyncStore(dio, () => now, enableClassroomTasks: true);
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    await store.syncAssignments();
+    final before = store.assignments.single;
+    expect(before.status, 'pending');
+    requests.clear();
+    restricted = true;
+
+    await store.syncAssignments();
+
+    expect(requests, contains('/mooc-ans/work/api/task:1'));
+    expect(requests, contains('/work/task:1'));
+    expect(store.syncReport.phase, SyncPhase.failed);
+    expect(store.syncReport.issues.map((i) => i.kind),
+        contains(SyncIssueKind.rateLimited));
+    expect(store.assignments.single.toJson(), before.toJson());
+    final journal = await store.repository.loadJournal();
+    expect(journal.single.toJson(), before.toJson());
+  });
+
   test('manual refresh uses detail evidence despite a dated V3 list', () async {
     SharedPreferences.setMockInitialValues({});
     final now = DateTime(2026, 11, 11, 10);
@@ -261,7 +433,7 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    await store.syncAssignments();
+    await store.syncDeepCheck();
 
     expect(requests.where((path) => path.startsWith('/work/task')),
         ['/work/task:1']);
@@ -308,8 +480,8 @@ void main() {
     final automatic =
         store.syncAssignmentsForTrigger(BackgroundSyncTrigger.daytime);
     await listStarted.future;
-    final manual = store.syncAssignments();
-    final coalescedManual = store.syncAssignments();
+    final manual = store.syncDeepCheck();
+    final coalescedManual = store.syncDeepCheck();
     expect(listReads, 1);
     releaseList.complete();
     await Future.wait([automatic, manual, coalescedManual]);
@@ -349,7 +521,7 @@ void main() {
     await store.restoreSession();
 
     // 1. Manual refresh fetches detail page and saves T2 (2026-11-15 20:00+08:00).
-    await store.syncAssignments();
+    await store.syncDeepCheck();
     expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
     expect(store.assignments.single.deadlineAt?.toUtc(),
         DateTime.utc(2026, 11, 15, 12));
@@ -410,7 +582,7 @@ void main() {
     await store.restoreSession();
 
     // 1. Manual refresh still revalidates even when list row is completed+dated.
-    await store.syncAssignments();
+    await store.syncDeepCheck();
     expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
     expect(store.assignments.single.status, 'pending');
     expect(store.assignments.single.deadlineAt?.toUtc(),
@@ -419,7 +591,7 @@ void main() {
 
     // Prepare unsubmitted list state whose status remains identical afterward.
     workStatus = 0;
-    await store.syncAssignments();
+    await store.syncDeepCheck();
 
     // 2. After 6h TTL expires (list unchanged), detail returns 403: keep
     // confirmed Nov 15 deadline trusted for reminders and avoid renewing cache.
@@ -1283,13 +1455,14 @@ Dio _formalSyncDio(
       }));
 
 AssignmentStore _formalSyncStore(Dio dio, DateTime Function() clock,
-        {List<Duration>? waits}) =>
+        {List<Duration>? waits, bool enableClassroomTasks = false}) =>
     AssignmentStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: _NoopWidgetSnapshotService(),
       chaoxingClient: _ScopedAutoSyncClient(
         dio: dio,
+        enableClassroomTasks: enableClassroomTasks,
         enableExams: false,
         clock: clock,
         wait: (delay) async {

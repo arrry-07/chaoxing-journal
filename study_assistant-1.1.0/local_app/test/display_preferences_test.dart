@@ -21,6 +21,9 @@ import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/models/widget_snapshot.dart';
+import 'package:study_assistant_mobile/src/features/widgets/appearance_controls.dart';
+
+import 'fixtures/painted_switch_track.dart';
 
 class _CourseSession extends SecureSessionStore {
   @override
@@ -53,6 +56,112 @@ AssignmentStore store() => AssignmentStore(
     notificationService: LocalNotificationService(),
     widgetSnapshotService: _Widgets());
 void main() {
+  testWidgets('display controls and picker align in either theme at 360dp',
+      (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 900);
+    addTearDown(t.view.reset);
+    final s = store();
+    addTearDown(s.dispose);
+    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      await t.pumpWidget(MaterialApp(
+        theme: theme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: DisplaySettingsScreen(store: s),
+      ));
+      final buddy = find.byKey(const ValueKey('display-pixel-buddy-mode'));
+      final range = find.text('桌面小组件范围');
+      final rangeRight =
+          t.getRect(find.byIcon(Icons.chevron_right_rounded).last).right - 7;
+      final help = find.byTooltip('查看说明');
+      expect(t.getSize(help), const Size(48, 48));
+      expect(t.getRect(find.byIcon(Icons.help_outline_rounded)).right - 1.6,
+          closeTo(rangeRight, 2));
+      final buddyRight = t
+              .getRect(find.descendant(
+                of: buddy,
+                matching: find.byIcon(Icons.chevron_right_rounded),
+              ))
+              .right -
+          7;
+      for (final title in ['紧凑密度', '显示倒计时']) {
+        final tile = find.widgetWithText(SwitchListTile, title);
+        final toggle = find.descendant(of: tile, matching: find.byType(Switch));
+        final subtitle = t.widget<SwitchListTile>(tile).subtitle! as Text;
+        expect(t.getRect(find.text(subtitle.data!)).right,
+            lessThan(t.getRect(toggle).left));
+        final row = t.getRect(tile);
+        expect(row.height, greaterThanOrEqualTo(48));
+        final initialValue = t.widget<Switch>(toggle).value;
+        expect(paintedSwitchTrackRight(t, toggle), closeTo(buddyRight, 2));
+        await t.tapAt(Offset(row.right - 2, row.center.dy));
+        await t.pumpAndSettle();
+        expect(t.widget<Switch>(toggle).value, !initialValue);
+        expect(paintedSwitchTrackRight(t, toggle), closeTo(buddyRight, 2));
+        await t.tap(find.text(title));
+        await t.pumpAndSettle();
+        expect(t.widget<Switch>(toggle).value, initialValue);
+      }
+      for (final entry in [buddy, range]) {
+        await t.tap(entry);
+        await t.pumpAndSettle();
+        final close = find.byTooltip('关闭');
+        expect(t.getSize(close), const Size(48, 48));
+        expect(
+          t.getRect(find.byIcon(Icons.close_rounded)).right - 4.5,
+          closeTo(t.getRect(find.byIcon(Icons.check_rounded)).right - 2.8, 2),
+        );
+        final rect = t.getRect(close);
+        await t.tapAt(Offset(rect.left + 4, rect.center.dy));
+        await t.pumpAndSettle();
+        expect(close, findsNothing);
+        expect(t.takeException(), isNull);
+      }
+    }
+  });
+
+  testWidgets('appearance switches align with the display shortcut at 360dp',
+      (t) async {
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 900);
+    addTearDown(t.view.reset);
+    final s = store();
+    addTearDown(s.dispose);
+    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      await t.pumpWidget(MaterialApp(
+        theme: theme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [AppearanceControls(store: s, onMore: () {})],
+          ),
+        ),
+      ));
+      // The 24dp material chevron has about 8.6dp of blank space on its right.
+      final chevronRight =
+          t.getRect(find.byIcon(Icons.chevron_right)).right - 8.6;
+      final toggles = find.byType(Switch);
+      expect(toggles, findsNWidgets(2));
+      for (var i = 0; i < 2; i++) {
+        expect(paintedSwitchTrackRight(t, toggles.at(i)),
+            closeTo(chevronRight, 2));
+      }
+      expect(t.takeException(), isNull);
+    }
+  });
+
   test('legacy display preferences follow system and preserve other choices',
       () {
     final legacy = DisplayPreferences.decode(

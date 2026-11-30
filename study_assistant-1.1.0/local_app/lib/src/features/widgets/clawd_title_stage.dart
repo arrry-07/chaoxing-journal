@@ -1027,6 +1027,9 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
                               mood:
                                   widget.moodOverride ?? widget.controller.mood,
                               size: widget.buddySize,
+                              prop: widget.controller.propFor(
+                                  widget.moodOverride ??
+                                      widget.controller.mood),
                               syncTickListenable: widget.controller.syncTick,
                               displayPrefs: widget.controller.displayPrefs,
                               celebratePulse: widget.controller.celebratePulse,
@@ -1051,7 +1054,7 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
                   top: math.max(
                           _currentPos.dy + widget.buddySize, _stageBaseHeight) +
                       4.0,
-                  height: 120.0,
+                  height: bubble.showShortcuts ? 160.0 : 120.0,
                   child: ClawdAnchoredSpeechBubble(
                     bubbleKey: const ValueKey('clawd-speech-bubble'),
                     message: bubble,
@@ -1062,6 +1065,8 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
                     maxWidth: math.min(200.0, maxW),
                     pointerDirection: ClawdBubblePointerDirection.up,
                     onTap: widget.controller.onBubbleTapped,
+                    onOpenShortcuts: widget.controller.openShortcuts,
+                    onShortcut: widget.controller.tapShortcut,
                   ),
                 ),
             ],
@@ -1107,6 +1112,7 @@ class ClawdTabCameo extends StatelessWidget {
               ? JournalPixelBuddyMood.syncing
               : controller.mood,
           size: effectiveSize,
+          prop: controller.propFor(controller.mood),
           syncTickListenable: controller.syncTick,
           celebratePulse: controller.celebratePulse,
           allowTapCombo: interactive,

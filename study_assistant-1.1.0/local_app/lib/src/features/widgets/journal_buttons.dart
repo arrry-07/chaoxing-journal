@@ -3,6 +3,37 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 
+/// Keeps the tap target at 48dp while placing the glyph at the row's end.
+class JournalTrailingIconButton extends StatelessWidget {
+  const JournalTrailingIconButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final Widget icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: 48,
+        child: IconButton(
+          tooltip: tooltip,
+          icon: icon,
+          onPressed: onPressed,
+          padding: EdgeInsets.zero,
+          alignment: AlignmentDirectional.centerEnd,
+          visualDensity: VisualDensity.standard,
+          style: IconButton.styleFrom(
+            padding: EdgeInsets.zero,
+            alignment: AlignmentDirectional.centerEnd,
+          ),
+        ),
+      );
+}
+
 class JournalPrimaryButton extends StatelessWidget {
   const JournalPrimaryButton({
     super.key,

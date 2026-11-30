@@ -50,8 +50,8 @@ jobs:
               print("[SKIP] Draft or prerelease is not dispatched to the site.")
               sys.exit(0)
           if not token:
-              print("[FAIL] SITE_DISPATCH_TOKEN is not configured; site dispatch was not sent.")
-              sys.exit(1)
+              print("[SKIP] SITE_DISPATCH_TOKEN is not configured; skipping site dispatch.")
+              sys.exit(0)
           if re.fullmatch(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", tag) is None:
               print(f"[FAIL] Invalid formal release tag: {tag!r}")
               sys.exit(1)

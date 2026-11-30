@@ -248,6 +248,14 @@ class AssignmentStore extends ChangeNotifier {
   int _nextConfirmationId = 0;
   ReturnCheckConfirmation? _pendingReturnConfirmation;
 
+  ({
+    int accountEpoch,
+    DateTime observedAt,
+    String? assignmentId
+  })? _lastQuickRefreshDiscovery;
+  ({int accountEpoch, DateTime observedAt, String? assignmentId})?
+      get lastQuickRefreshDiscovery => _lastQuickRefreshDiscovery;
+
   ReturnCheckConfirmation? get pendingReturnConfirmation =>
       _pendingReturnConfirmation;
 
@@ -270,6 +278,7 @@ class AssignmentStore extends ChangeNotifier {
   HistoricalSweepState get historicalSweepState => _historicalSweepState;
   AssignmentSyncScope _lastRequestedSyncScope = AssignmentSyncScope.current;
   Set<String> _lastTargetedCourseKeys = const {};
+  bool _lastManualSyncWasQuick = false;
   List<SyncSourceResult> _lastSyncSourceResults = const [];
   int _generation = 0;
   bool _disposed = false, _loginRunning = false;
@@ -384,6 +393,7 @@ class AssignmentStore extends ChangeNotifier {
       const CourseTermPreferences.empty();
   CourseTermCatalog? _termCatalogCache;
   bool _pinsNeedSave = false;
+  static const _pinSaveError = '置顶更改未保存，请稍后重试';
   bool _journalRestoreFailed = false;
 
   static String _pinKey(Assignment assignment) =>
@@ -395,9 +405,21 @@ class AssignmentStore extends ChangeNotifier {
 
   static String manualPinKeyOf(ManualEntry entry) => entry.pinKey;
 
-  PinnedAssignments get pinnedAssignments => _pinned;
-  List<String> get pinnedKeys => _pinned.keys;
-  bool get hasManualPinOrder => _pinned.manuallyOrdered;
+  final _pendingPinChanges = <({
+    int epoch,
+    PinnedAssignments? Function(PinnedAssignments) apply,
+  })>[];
+
+  PinnedAssignments get pinnedAssignments {
+    var pins = _pinned;
+    for (final change in _pendingPinChanges) {
+      if (change.epoch == _generation) pins = change.apply(pins) ?? pins;
+    }
+    return pins;
+  }
+
+  List<String> get pinnedKeys => pinnedAssignments.keys;
+  bool get hasManualPinOrder => pinnedAssignments.manuallyOrdered;
   LocalCourseworkState get courseworkState => _courseworkState;
   LocalCourseworkEntry? courseworkEntryFor(Assignment assignment) =>
       _courseworkEntryFor(assignment);
@@ -649,8 +671,21 @@ class AssignmentStore extends ChangeNotifier {
   /// be committed as a successful empty sync.
   void cancelSynchronization() => _cancelSynchronization();
 
-  Future<void> syncAssignments() =>
+  Future<void> syncAssignments() => syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.manual,
+        preferIncrementalDetails: true,
+      );
+
+  Future<void> syncDeepCheck() =>
       syncAssignmentsForTrigger(BackgroundSyncTrigger.manual);
+
+  Future<void> refreshSingleCourse(String courseKey) =>
+      syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.manual,
+        preferIncrementalDetails: true,
+        scope: AssignmentSyncScope.targeted,
+        targetedCourseKeys: {courseKey},
+      );
 
   Future<void> syncAllTerms() => syncAssignmentsForTrigger(
         BackgroundSyncTrigger.manual,
@@ -666,6 +701,7 @@ class AssignmentStore extends ChangeNotifier {
 
   Future<void> retryLastSyncAfterVerification() => syncAssignmentsForTrigger(
         BackgroundSyncTrigger.manual,
+        preferIncrementalDetails: _lastManualSyncWasQuick,
         scope: _lastRequestedSyncScope,
         targetedCourseKeys: _lastTargetedCourseKeys,
       );
@@ -797,13 +833,13 @@ class AssignmentStore extends ChangeNotifier {
   Future<void> _run(
     Future<void> Function() action, {
     bool automaticSync = false,
-  }) {
-    // Seed lazily in the caller's zone, including WidgetTester's fake clock.
-    // Swallow tail errors on the chain pointer so one unexpected failure never
-    // permanently poisons subsequent queued operations.
+  }) =>
+      _enqueueOperation(() => _execute(action, automaticSync: automaticSync));
+
+  Future<T> _enqueueOperation<T>(Future<T> Function() action) {
+    // Pin edits share this queue with imports and journal-driven pruning.
     final previous = _operations ?? Future<void>.value();
-    final result =
-        previous.then((_) => _execute(action, automaticSync: automaticSync));
+    final result = previous.then((_) => action());
     _operations =
         result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return result;

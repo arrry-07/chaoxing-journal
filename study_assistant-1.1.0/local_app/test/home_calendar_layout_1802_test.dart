@@ -65,13 +65,13 @@ Assignment _work(String id, {DateTime? deadline}) => Assignment(
     lastSyncedAt: DateTime.now());
 
 Future<void> _home(WidgetTester tester, _Store store,
-    {double scale = 1}) async {
+    {double scale = 1, DateTime Function()? clock}) async {
   await tester.pumpWidget(MaterialApp(
       builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(scale)),
           child: child!),
-      home: Scaffold(body: AssignmentListScreen(store: store))));
+      home: Scaffold(body: AssignmentListScreen(store: store, clock: clock))));
   await tester.pumpAndSettle();
 }
 
@@ -85,6 +85,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime.utc(2026, 11, 16);
     final notice = Assignment(
         id: 'cx:examNotice:inbox:n',
         source: AssignmentSource.exam,
@@ -93,14 +94,12 @@ void main() {
         deadlineAt: null,
         requirementsText: '考试时间：11-16 07:06:00 至 11-30 07:06:31',
         status: 'unknown',
-        lastSyncedAt: DateTime.now(),
+        lastSyncedAt: now,
         exam: ExamInfo(examId: 'n', noticeOnly: true));
-    final store = _Store([
-      _work('work', deadline: DateTime.now().add(const Duration(days: 1))),
-      notice
-    ]);
+    final store =
+        _Store([_work('work', deadline: DateTime.utc(2026, 12, 2)), notice]);
     addTearDown(store.dispose);
-    await _home(tester, store);
+    await _home(tester, store, clock: () => now);
     expect(find.text('11月16日–11月30日'), findsOneWidget);
     expect(find.text('07:06'), findsOneWidget);
     expect(find.textContaining('考试时间：'), findsNothing);

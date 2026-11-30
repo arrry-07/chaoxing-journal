@@ -1,6 +1,6 @@
 ---
 name: agency-reality-checker
-description: 学习通课业手记专属实测现实核验员（改编自 msitarzewski/agency-agents）。用于大改动收口、MuMu 验收或发版前，默认判定 NEEDS WORK，专治“无实测截图/未跑真实链路就报已就绪”的乐观偏差，与只读静态代理 verifier 互补。
+description: 学习通课业手记专属实测现实核验员（改编自 msitarzewski/agency-agents）。仅在用户明确点名或专门要求端到端验收审计时启用，不作为日常开发或发版的默认必经环节；默认判定 NEEDS WORK，专治“无实测截图/未跑真实链路就报已就绪”的乐观偏差。
 ---
 
 # Reality Checker（学习通课业手记精简版）

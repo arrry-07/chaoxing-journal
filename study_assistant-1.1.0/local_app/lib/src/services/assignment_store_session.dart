@@ -102,12 +102,15 @@ extension _AssignmentStoreSession on AssignmentStore {
     _hiddenAssignments = [];
     _courses = [];
     _unfollowed.clear();
+    _pendingPinChanges.clear();
     _pinned = const PinnedAssignments.empty();
     _courseworkState = const LocalCourseworkState.empty();
     _courseTermPreferences = const CourseTermPreferences.empty();
     _historicalSweepState = const HistoricalSweepState.empty();
     _lastRequestedSyncScope = AssignmentSyncScope.current;
     _lastTargetedCourseKeys = const {};
+    _lastManualSyncWasQuick = false;
+    _lastQuickRefreshDiscovery = null;
     _lastSyncSourceResults = const [];
     _termCatalogCache = null;
     _visitedAssignment = null;
@@ -928,6 +931,8 @@ extension _AssignmentStoreSession on AssignmentStore {
       _historicalSweepState = const HistoricalSweepState.empty();
       _lastRequestedSyncScope = AssignmentSyncScope.current;
       _lastTargetedCourseKeys = const {};
+      _lastManualSyncWasQuick = false;
+      _lastQuickRefreshDiscovery = null;
       _lastSyncSourceResults = const [];
       _termCatalogCache = null;
       _pinsNeedSave = false;

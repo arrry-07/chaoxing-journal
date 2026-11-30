@@ -32,7 +32,20 @@ void main() {
   const examRedirect =
       SyncIssue(SyncIssueKind.schemaChanged, '考试页面跳转未通过安全检查', stage: 'exam');
 
-  testWidgets('exam read stages display localized pause information',
+  testWidgets('single-course report describes other courses as outside scope',
+      (tester) async {
+    final store = await _storeWithCachedRecords(const SyncReport(
+      phase: SyncPhase.success,
+      syncScope: AssignmentSyncScope.targeted,
+      plannedCourses: 1,
+      skippedCourses: 39,
+    ));
+    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+
+    expect(find.textContaining('定向课程 · 已扫描 1 门，其余 39 门未纳入本次'), findsOneWidget);
+  });
+
+  testWidgets('read sources display localized exam and group task reasons',
       (tester) async {
     final report = SyncReport(
       phase: SyncPhase.partial,
@@ -46,6 +59,12 @@ void main() {
               'examPcListFailed',
               'examCircuitPaused'
             ]),
+        SyncSourceResult(
+          source: 'classroomActivity:35',
+          phase: SyncSourcePhase.partial,
+          unconfirmedCount: 1,
+          reasonCodes: ['personalIdentityUnavailable'],
+        ),
       ],
     );
     final store = await _storeWithCachedRecords(report);
@@ -64,6 +83,8 @@ void main() {
     ]) {
       expect(find.textContaining(text), findsOneWidget);
     }
+    expect(find.textContaining('原因：本轮个人提交状态未确认'), findsOneWidget);
+    expect(find.textContaining('personalIdentityUnavailable'), findsNothing);
   });
 
   test('sync summary does not hide detail and exam failures behind one source',
@@ -621,7 +642,7 @@ void main() {
       for (var i = 0; i < 4; i++) {
         kinds.clear();
         mode = i;
-        await tester.tap(find.text('刷新作业数据'));
+        await tester.tap(find.text('快速刷新（本学期活跃课）'));
         await tester.pumpAndSettle();
         expect(
           kinds.where((k) => k == 'syncDone').toList(),
@@ -713,6 +734,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.backgroundCheckIntervalMinutes, 60);
 
+    await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(store.backgroundCheckEnabled, isFalse);

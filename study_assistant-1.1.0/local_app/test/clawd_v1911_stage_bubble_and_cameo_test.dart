@@ -191,6 +191,15 @@ GoRouter _buildShellRouter(
             path: '/agenda',
             builder: (_, __) => ManualAgendaScreen(store: store),
           ),
+          GoRoute(
+            path: '/plan',
+            builder: (_, __) => const Scaffold(body: Text('计划页已打开')),
+          ),
+          GoRoute(
+            path: '/assignments/:id',
+            builder: (_, state) =>
+                Scaffold(body: Text(state.pathParameters['id']!)),
+          ),
         ],
       ),
     ],
@@ -199,6 +208,120 @@ GoRouter _buildShellRouter(
 
 void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
+
+  test(
+      'Clawd actions expire on switch and silence business bubbles for an hour',
+      () {
+    var now = DateTime(2026, 11, 26, 8);
+    final actions = <ClawdBubbleAction>[];
+    final controller =
+        ClawdCompanionController(clock: () => now, onAction: actions.add);
+    addTearDown(controller.dispose);
+    controller.updateEnvironment(reducedMotion: true);
+    controller.registerTap();
+    controller.openShortcuts();
+    controller.tapShortcut(ClawdBubbleActionKind.quickRefresh);
+    expect(actions.single.kind, ClawdBubbleActionKind.quickRefresh);
+    expect(controller.activeBubble, isNull);
+
+    controller.registerTap();
+    controller.openShortcuts();
+    controller.tapShortcut(ClawdBubbleActionKind.quiet);
+    expect(controller.isQuiet, isTrue);
+    controller.dismissBubble();
+    controller.reportBusinessEvent(ClawdBusinessEvent.newWork,
+        assignmentId: 'old');
+    expect(controller.activeBubble, isNull);
+    now = now.add(const Duration(hours: 1));
+    controller.reportBusinessEvent(ClawdBusinessEvent.newWork,
+        assignmentId: 'old');
+    expect(controller.activeBubble?.action?.assignmentId, 'old');
+    controller.resetForAccountChange();
+    controller.onBubbleTapped();
+    expect(actions, hasLength(1));
+    expect(controller.activeBubble, isNull);
+  });
+
+  test('Clawd rotates six eligible lines before repeating a recent line', () {
+    final controller = ClawdCompanionController();
+    addTearDown(controller.dispose);
+    controller.updateEnvironment(reducedMotion: true);
+    String lineAfterTap() {
+      controller.registerTap();
+      return controller.activeBubble!.text;
+    }
+
+    final lines = List.generate(6, (_) => lineAfterTap());
+    expect(lines.toSet(), hasLength(6));
+    expect(lineAfterTap(), lines.first);
+  });
+
+  testWidgets(
+      'Clawd action opens course work and its shortcuts open the plan at 360dp',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime(2026, 11, 26, 12);
+    final work = _work('urgent1',
+        course: '课程',
+        title: '临期作业',
+        due: now.add(const Duration(minutes: 40)),
+        syncedAt: now);
+    final store = await _createSeededStore(now: now, assignments: [work]);
+    addTearDown(store.dispose);
+    final router = _buildShellRouter(store, clock: () => now);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(
+      theme: StudyAssistantTheme.dark,
+      routerConfig: router,
+      builder: (context, child) => MediaQuery(
+        data:
+            MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.3)),
+        child: child!,
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 3350));
+    await tester.pump(const Duration(milliseconds: 180));
+    final bubble = find.byKey(const ValueKey('clawd-speech-bubble'));
+    expect(bubble, findsOneWidget);
+    expect(
+        tester.widget<ClawdSpeechBubble>(bubble).message.action?.assignmentId,
+        work.id);
+    await tester.tap(bubble);
+    await tester.pumpAndSettle();
+    expect(find.text(work.id), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+
+    final controller = ClawdCompanionScope.of(
+      tester.element(find.byType(AssignmentListScreen)),
+    );
+    controller.reportBusinessEvent(
+      ClawdBusinessEvent.newWork,
+      assignmentId: 'deleted',
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 170));
+    await tester.tap(bubble);
+    await tester.pumpAndSettle();
+    expect(AppShell.currentLocationOf(router), '/assignments');
+    expect(bubble, findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 170));
+    await tester.tap(find.byTooltip('像素伙伴快捷操作'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 170));
+    final plan = find.widgetWithText(TextButton, '今日计划');
+    expect(plan, findsOneWidget);
+    expect(tester.getSize(plan).height, greaterThanOrEqualTo(48));
+    await tester.tap(plan);
+    await tester.pumpAndSettle();
+    expect(find.text('计划页已打开'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   group('M1 · controller lifecycle, account reset, and bubble extension hook',
       () {

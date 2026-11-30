@@ -282,7 +282,9 @@ extension _TransportClient on ChaoxingLocalClient {
           breakerKind == '课程考试' || breakerKind == '课程考试补充';
       final circuit = _openCircuits[breakerKind];
       if (circuit != null) {
-        throw SyncReadException(_pausedRequestIssue(breakerKind, circuit));
+        final issue = _pausedRequestIssue(breakerKind, circuit);
+        readOptions?.stopOnRestriction(issue);
+        throw SyncReadException(issue);
       }
       attempt++;
       final watch = Stopwatch()..start();
@@ -328,11 +330,16 @@ extension _TransportClient on ChaoxingLocalClient {
       }
       final httpElapsedMs = watch.elapsedMilliseconds;
       if (generation != _sessionGeneration) return null;
+      readOptions?.throwIfRestricted();
       if (transportError != null) {
         final failure = _networkFailure(transportError, kind);
         _recordHttp(kind, httpElapsedMs, failed: true);
         readOptions?.stopOnRestriction(failure.issue);
         final opened = _registerTransientFailure(breakerKind, failure);
+        if (opened && readOptions?.quickManual == true) {
+          readOptions!.stopOnRestriction(
+              _pausedRequestIssue(breakerKind, failure.issue));
+        }
         final delay = ChaoxingRequestPolicy.computeRetryDelay(
             attempt: attempt,
             retriesUsed: _syncRetryCount,
@@ -376,6 +383,7 @@ extension _TransportClient on ChaoxingLocalClient {
           requestToken?.isCancelled == true) {
         return null;
       }
+      readOptions?.throwIfRestricted();
       if (outcome.issue?.kind == SyncIssueKind.verificationRequired) {
         _verificationTarget ??= verificationProbe ?? parsedUri;
       }
@@ -390,7 +398,7 @@ extension _TransportClient on ChaoxingLocalClient {
         parseFailed:
             !httpFailed && (outcome.authExpired || outcome.issue != null),
       );
-      if (readOptions?.automatic == true && status == 429) {
+      if (readOptions?.stopOnThrottling == true && status == 429) {
         // HTTP throttling also applies when a source parser interprets its
         // response body as a login page or as malformed data.
         final raw = received.headers['retry-after']?.singleOrNull;
@@ -404,7 +412,9 @@ extension _TransportClient on ChaoxingLocalClient {
       }
       if (outcome.authExpired) {
         _consecutiveTransientFailures.remove(breakerKind);
-        throw ChaoxingAuthenticationException(status);
+        final error = ChaoxingAuthenticationException(status);
+        readOptions?.stopOnAuth(error);
+        throw error;
       }
       final issue = outcome.issue;
       if (issue != null) {
@@ -415,6 +425,10 @@ extension _TransportClient on ChaoxingLocalClient {
           retryAfter: outcome.retryAfter,
         );
         final opened = _registerTransientFailure(breakerKind, failure);
+        if (opened && readOptions?.quickManual == true) {
+          readOptions!.stopOnRestriction(
+              _pausedRequestIssue(breakerKind, failure.issue));
+        }
         final delay = ChaoxingRequestPolicy.computeRetryDelay(
             attempt: attempt,
             retriesUsed: _syncRetryCount,

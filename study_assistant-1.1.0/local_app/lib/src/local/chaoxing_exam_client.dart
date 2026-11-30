@@ -42,7 +42,9 @@ extension _ExamCollection on ChaoxingLocalClient {
       bool includeAccount = true,
       bool collectCourseNotices = false,
       Set<String> skippedCourseKeys = const {},
-      List<ChaoxingCourseRef>? noticeCatalog}) async {
+      List<ChaoxingCourseRef>? noticeCatalog,
+      Set<String>? knownNoticeIds,
+      _QuickRefreshReads? quickReads}) async {
     if (!enableExams) return const [];
     if (_verificationRequiredThisSync) {
       sourceResults = [
@@ -77,6 +79,7 @@ extension _ExamCollection on ChaoxingLocalClient {
     }
 
     void failure(String source, Object error, {String? courseKey}) {
+      quickReads?.options.throwIfRestricted();
       if (error is SyncReadException &&
           error.issue.kind == SyncIssueKind.cancelled) {
         throw error;
@@ -123,20 +126,26 @@ extension _ExamCollection on ChaoxingLocalClient {
     final skippedPcCourses = <String>{};
     final preservePriorExamCourses = <String>{};
     var blocked = false;
-    for (final course in refs) {
-      if (!current()) return const [];
+    Future<void> readCourse(ChaoxingCourseRef course,
+        {Future<void>? preceding}) async {
+      if (!current()) return;
       final courseKey = '${course.courseId}:${course.clazzId}';
       final courseProbe = _courseVerificationEntry(course);
-      if (blocked || windowEnded) {
+      void skipCourse() {
         failed++;
         _lastExamFailedCourseKeys.add(courseKey);
         preservePriorExamCourses.add(courseKey);
-        continue;
+      }
+
+      if (blocked || windowEnded) {
+        skipCourse();
+        return;
       }
       final observed = <Assignment>[];
       var phoneListFinished = false;
       var failureReason = 'examPhoneListFailed';
-      try {
+      Future<void> readPhoneList() async {
+        if (!current()) return;
         final seen = <String>{};
         for (var page = 1; page <= 100; page++) {
           checkWindow();
@@ -159,10 +168,10 @@ extension _ExamCollection on ChaoxingLocalClient {
                   },
                   requestKind: '课程考试',
                   verificationProbe: courseProbe);
-          if (!current()) return const [];
+          if (!current()) return;
           final parsed = await ChaoxingExamParser.phoneAsync(
               response?.data?.toString() ?? '', course);
-          if (!current()) return const [];
+          if (!current()) return;
           if (parsed == null) throw StateError('examPhoneSchema');
           if (parsed.rows.any((r) => !seen.add(r.id))) {
             throw StateError('examRepeatedPage');
@@ -175,6 +184,23 @@ extension _ExamCollection on ChaoxingLocalClient {
           if (parsed.rows.isEmpty) throw StateError('examEmptyMore');
         }
         if (!phoneListFinished) throw StateError('examPageLimit');
+      }
+
+      try {
+        if (quickReads != null) {
+          await quickReads.run(readPhoneList);
+          // Phone pages are independent. Apply the PC evidence in catalog
+          // order so Vue capability discovery still governs later courses.
+          await preceding;
+          if (!current()) return;
+          if (blocked || windowEnded) {
+            skipCourse();
+            return;
+          }
+        } else {
+          await readPhoneList();
+        }
+        if (!current()) return;
         // Preserve independent PC results when this refresh already has a
         // validated exam credential, and avoid probing phone-empty courses or
         // confirmed Vue deployments across every course.
@@ -185,7 +211,7 @@ extension _ExamCollection on ChaoxingLocalClient {
         if (observed.isEmpty && !hasExamEntry) {
           skippedPcCourses.add(courseKey);
           succeeded++;
-          continue;
+          return;
         }
         final vueDeploymentConfirmed = _v3FormalApiConfirmed &&
             !_sessionHasPcExamCredential &&
@@ -201,10 +227,11 @@ extension _ExamCollection on ChaoxingLocalClient {
           }
           succeeded++;
           rows.addAll(observed);
-          continue;
+          return;
         }
         // PC time evidence is supplemental. Failure retains phone identities.
-        {
+        Future<bool> readSupplement() async {
+          if (!current()) return false;
           failureReason = 'examCourseEntryFailed';
           checkWindow();
           final middle = cachedEntry ??
@@ -212,7 +239,7 @@ extension _ExamCollection on ChaoxingLocalClient {
                   generation: generation,
                   verificationProbe: courseProbe,
                   supplementEntry: true);
-          if (!current()) return const [];
+          if (!current()) return false;
           final html = middle?.data?.toString() ?? '';
           final enc = ChaoxingAssignmentParser.hiddenValue(html, 'examEnc');
           if (enc == null || enc.isEmpty) {
@@ -231,7 +258,7 @@ extension _ExamCollection on ChaoxingLocalClient {
               }
               succeeded++;
               rows.addAll(observed);
-              continue;
+              return false;
             }
             throw StateError('examCredentialMissing');
           }
@@ -259,10 +286,10 @@ extension _ExamCollection on ChaoxingLocalClient {
                 }),
                 generation: generation,
                 verificationProbe: courseProbe);
-            if (!current()) return const [];
+            if (!current()) return false;
             final parsed = await ChaoxingExamParser.coursePcAsync(
                 response?.data?.toString() ?? '', course);
-            if (!current()) return const [];
+            if (!current()) return false;
             if (parsed == null ||
                 (expectedTotal != null && parsed.total != expectedTotal)) {
               throw StateError('examPcSchema');
@@ -296,10 +323,21 @@ extension _ExamCollection on ChaoxingLocalClient {
           if (unmatchedPhoneIds.length > pcSkipped) {
             throw StateError('examListDisagreement');
           }
+          return true;
         }
+
+        final supplemented = quickReads == null
+            ? await readSupplement()
+            : await quickReads.run(readSupplement);
+        if (!supplemented) return;
         succeeded++;
       } catch (error) {
-        if (!current()) return const [];
+        if (preceding != null) await preceding;
+        if (!current()) return;
+        if (quickReads != null && blocked) {
+          skipCourse();
+          return;
+        }
         examExtraReasons.add(failureReason);
         if (phoneListFinished) {
           examExtraReasons.add('examPcSupplementUnavailable');
@@ -342,7 +380,23 @@ extension _ExamCollection on ChaoxingLocalClient {
       }
       rows.addAll(observed);
     }
+
+    if (quickReads == null) {
+      for (final course in refs) {
+        await readCourse(course);
+        if (!current()) return const [];
+      }
+    } else {
+      Future<void>? preceding;
+      await Future.wait([
+        for (final course in refs)
+          preceding = readCourse(course, preceding: preceding),
+      ]);
+    }
     if (!current()) return const [];
+    // The course jobs have drained. This single sequential account/notice
+    // chain can now use the third slot alongside the two classroom workers.
+    quickReads?.options.throwIfRestricted();
     final examResultIndex = sourceResults.length;
     final courseObservations = List<Assignment>.of(rows);
     var accountVerificationPaused = false;
@@ -430,7 +484,8 @@ extension _ExamCollection on ChaoxingLocalClient {
       try {
         final cursors = <String>{}, ids = <String>{};
         var cursor = '', done = false;
-        for (var page = 0; !noticeFailed && page < 100; page++) {
+        final pageLimit = knownNoticeIds == null ? 100 : 5;
+        for (var page = 0; !noticeFailed && page < pageLimit; page++) {
           pageFeedsCourseNotices =
               collectCourseNotices && !courseNoticeWindowDone && page < 5;
           checkWindow();
@@ -489,7 +544,16 @@ extension _ExamCollection on ChaoxingLocalClient {
               }
             }
           }
-          if (parsed.cursor == null) {
+          final courseRows = parsed.courseRows;
+          final knownPage = knownNoticeIds != null &&
+              courseRows != null &&
+              courseRows.isNotEmpty &&
+              courseRows.every((row) => knownNoticeIds.contains(row.id)) &&
+              parsed.rows
+                  .every((row) => previousAssignments.containsKey(row.id));
+          if (parsed.cursor == null ||
+              knownPage ||
+              (knownNoticeIds != null && page == pageLimit - 1)) {
             if (pageFeedsCourseNotices) courseNoticeWindowDone = true;
             done = true;
             break;
@@ -557,8 +621,12 @@ extension _ExamCollection on ChaoxingLocalClient {
           (!includeAccount && !keys.contains(old.courseKey))) {
         continue;
       }
+      if (!includeAccount &&
+          (old.id.startsWith('cx:exam:account:') || old.exam!.noticeOnly)) {
+        continue;
+      }
       if (old.exam!.noticeOnly
-          ? noticeVerificationPaused
+          ? (noticeVerificationPaused || knownNoticeIds != null)
           : accountVerificationPaused) {
         continue;
       }

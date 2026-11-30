@@ -934,7 +934,7 @@ void main() {
             dueToday: 2,
             dueIn3Days: 3,
             completedToday: 0,
-            tapCount: 1,
+            tapCount: 0,
             comboCount: 2,
           ),
         ),
@@ -947,6 +947,7 @@ void main() {
       await tester.tap(titleBuddyFinder);
       await tester.pump();
       expect(find.byKey(const ValueKey('clawd-speech-bubble')), findsOneWidget);
+      expect(find.text('别戳啦，像素脑瓜要扁掉啦！'), findsOneWidget);
       expect(tester.getTopLeft(dueSummaryFinder).dy, closeTo(summaryY, 0.5));
 
       // Wait past 1.2s combo window & 2.5s bubble window -> combo resets to 1.
@@ -960,7 +961,7 @@ void main() {
             dueToday: 2,
             dueIn3Days: 3,
             completedToday: 0,
-            tapCount: 3,
+            tapCount: 1,
             comboCount: 1,
           ),
         ),
@@ -1055,7 +1056,7 @@ void main() {
         dueToday: 1,
         dueIn3Days: 2,
         completedToday: 0,
-        tapCount: 1,
+        tapCount: 0,
         comboCount: 2,
       );
       await tester.tap(titleBuddyFinder);
@@ -1111,7 +1112,7 @@ void main() {
               dueToday: 1,
               dueIn3Days: 2,
               completedToday: 0,
-              tapCount: 2,
+              tapCount: 1,
               comboCount: 1,
             ),
           ),

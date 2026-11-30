@@ -464,15 +464,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                               onTap: () => _openGithub(context),
                               trailingWidget: JournalPressableScale(
                                 pressScale: 0.92,
-                                child: IconButton(
+                                child: JournalTrailingIconButton(
                                   key: const ValueKey('profile-github-copy'),
                                   tooltip: '复制仓库链接',
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 48,
-                                    height: 48,
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  visualDensity: VisualDensity.standard,
                                   onPressed: () {
                                     InteractionFeedback.trigger(store.display);
                                     unawaited(_copyGithubUrl(context));
@@ -899,7 +893,7 @@ class _SettingsTile extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 13, 12),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -923,7 +917,7 @@ class _SettingsTile extends StatelessWidget {
                       ],
                       const SizedBox(height: 8),
                       Align(
-                        alignment: Alignment.centerLeft,
+                        alignment: AlignmentDirectional.centerEnd,
                         child: trailingWidget!,
                       ),
                     ],
@@ -940,6 +934,11 @@ class _SettingsTile extends StatelessWidget {
       enabled: onTap != null,
       pressScale: 0.985,
       child: ListTile(
+        // The copy and chevron glyphs have different right-side bearings.
+        contentPadding: EdgeInsetsDirectional.only(
+          start: 16,
+          end: trailingWidget != null ? 13 : (onTap != null ? 8 : 16),
+        ),
         leading: Icon(icon, color: IconTheme.of(context).color, size: 22),
         title: Text(title, style: journal.entryTitle),
         subtitle: subtitle == null ? null : Text(subtitle!),

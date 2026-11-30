@@ -10,29 +10,34 @@ class JournalInfoButton extends StatelessWidget {
     required this.title,
     required this.items,
     this.tooltip = '查看说明',
+    this.alignTrailing = false,
   });
 
   final String title;
   final List<String> items;
   final String tooltip;
+  final bool alignTrailing;
 
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final icon =
+        Icon(Icons.help_outline_rounded, size: 19, color: journal.muted);
+    void showInfo() =>
+        showJournalInfoSheet(context, title: title, items: items);
+    if (alignTrailing) {
+      return JournalTrailingIconButton(
+        tooltip: tooltip,
+        icon: icon,
+        onPressed: showInfo,
+      );
+    }
     return IconButton(
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-      icon: Icon(
-        Icons.help_outline_rounded,
-        size: 19,
-        color: journal.muted,
-      ),
-      onPressed: () => showJournalInfoSheet(
-        context,
-        title: title,
-        items: items,
-      ),
+      icon: icon,
+      onPressed: showInfo,
     );
   }
 }

@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// Failure injection at the real legacy mirror write.
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
@@ -58,9 +61,9 @@ class _PinSaveRepository extends LocalAssignmentRepository {
   final void Function() onSaved;
 
   @override
-  Future<void> savePinnedAssignments(
-      PinnedAssignments pins, String account) async {
-    await super.savePinnedAssignments(pins, account);
+  Future<void> savePinnedAssignments(PinnedAssignments pins, String account,
+      {Future<bool> Function()? canCommit}) async {
+    await super.savePinnedAssignments(pins, account, canCommit: canCommit);
     onSaved();
   }
 }
@@ -90,8 +93,8 @@ class _ControllablePinRepository extends LocalAssignmentRepository {
   }
 
   @override
-  Future<void> savePinnedAssignments(
-      PinnedAssignments pins, String account) async {
+  Future<void> savePinnedAssignments(PinnedAssignments pins, String account,
+      {Future<bool> Function()? canCommit}) async {
     saveCalls++;
     final started = saveStarted;
     if (started != null && !started.isCompleted) started.complete();
@@ -108,8 +111,18 @@ class _ControllablePinRepository extends LocalAssignmentRepository {
     if (throwStaleOnSave) {
       throw StaleSessionWriteException('simulated stale pin write');
     }
-    await super.savePinnedAssignments(pins, account);
+    await super.savePinnedAssignments(pins, account, canCommit: canCommit);
     onSaved?.call();
+  }
+}
+
+class _FailedPinMirror extends InMemorySharedPreferencesStore {
+  _FailedPinMirror(super.data) : super.withData();
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (key == 'flutter.pinned_assignment_ids_v1') return false;
+    return super.setValue(valueType, key, value);
   }
 }
 
@@ -135,6 +148,81 @@ Future<_FixedStore> _pinStore(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('legacy mirror failure retains the verified pin in memory and on disk',
+      () async {
+    final store = await _store();
+    final entry = _manual('mirror');
+    expect(
+      await store.saveNotebook(
+        (_) => StudyNotebook(entries: [entry]),
+        store.accountEpoch,
+      ),
+      isTrue,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    SharedPreferencesStorePlatform.instance = _FailedPinMirror({
+      for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
+    });
+    expect(await store.toggleManualPin(entry), isTrue);
+    expect(store.isManualPinned(entry), isTrue);
+    expect(store.error, contains('置顶已保存，旧版兼容记录暂未更新'));
+    await store.restoreSession();
+    expect(store.isManualPinned(entry), isTrue);
+  });
+
+  test('pin edits are immediate without loading and rebase after failure',
+      () async {
+    final repo = _ControllablePinRepository();
+    final store = await _pinStore(repo);
+    final a = _manual('a');
+    final b = _manual('b');
+    final c = _manual('c');
+    final d = _manual('d');
+    await store.saveNotebook(
+      (_) => StudyNotebook(entries: [a, b, c, d]),
+      store.accountEpoch,
+    );
+    for (final entry in [a, b, c]) {
+      expect(await store.toggleManualPin(entry), isTrue);
+    }
+    final [aKey, bKey, cKey] = store.pinnedKeys;
+    final loading = <bool>[];
+    store.addListener(() => loading.add(store.isLoading));
+    final gate = repo.saveGate = Completer<void>();
+    final started = repo.saveStarted = Completer<void>();
+    repo.gateError = StateError('simulated write failure');
+    final first = store.reorderPinned([cKey, bKey, aKey]);
+    final immediate = store.pinnedKeys;
+    await started.future;
+    final second = store.reorderPinned([bKey, aKey, cKey]);
+    gate.complete();
+    expect(await first, isFalse);
+    expect(await second, isTrue);
+    expect(immediate, [cKey, bKey, aKey]);
+    expect(store.pinnedKeys, [bKey, aKey, cKey]);
+    expect((await repo.loadPinnedAssignments('A')).keys, store.pinnedKeys);
+
+    final failedGate = repo.saveGate = Completer<void>();
+    final failedStarted = repo.saveStarted = Completer<void>();
+    repo.gateError = StateError('simulated unpin failure');
+    final unpin = store.toggleManualPin(a);
+    expect(store.isManualPinned(a), isFalse);
+    await failedStarted.future;
+    final pin = store.toggleManualPin(d);
+    expect(store.isManualPinned(d), isTrue);
+    failedGate.complete();
+    expect(await unpin, isFalse);
+    expect(await pin, isTrue);
+    expect(store.isManualPinned(a), isTrue);
+    expect(store.isManualPinned(d), isTrue);
+    expect((await repo.loadPinnedAssignments('A')).keys, store.pinnedKeys);
+    expect(store.operationError, contains('置顶'));
+    expect(loading, isNotEmpty);
+    expect(loading, everyElement(isFalse));
+  });
 
   test('manual pin mixes with coursework reorder and prunes on completion',
       () async {
