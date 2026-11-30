@@ -9,7 +9,10 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from urllib.response import addinfourl
 
-from scripts.read_feedback_reports import NoRedirect, main
+if __package__:
+    from .read_feedback_reports import NoRedirect, main
+else:
+    from read_feedback_reports import NoRedirect, main
 
 
 RECEIPT = "RPT-261130-7K3M5T8Q"

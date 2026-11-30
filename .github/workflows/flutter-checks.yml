@@ -130,6 +130,7 @@ jobs:
           python3 scripts/test_freeze_release.py
           python3 scripts/test_site_dispatch_workflow.py
           python3 scripts/test_supabase_keepalive_workflow.py
+          python3 scripts/test_read_feedback_reports.py
           python3 -c 'from pathlib import Path; a = len(Path("AGENTS.md").read_text(encoding="utf-8").splitlines()); s = len(Path("docs/ai-workflow/PROJECT_STATE.md").read_text(encoding="utf-8").splitlines()); assert a + s <= 80, f"L0 doc line budget exceeded: {a} + {s} = {a + s} > 80"; print(f"[PASS] L0 doc line budget: {a} + {s} = {a + s} <= 80")'
       - name: Run synthetic JVM checks
         run: |
