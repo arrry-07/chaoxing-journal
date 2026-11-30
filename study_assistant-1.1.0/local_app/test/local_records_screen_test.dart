@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
+import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
@@ -343,48 +344,132 @@ void main() {
     expect(find.text('安排每日计划'), findsOneWidget);
   });
 
-  testWidgets(
-      'local records screen renders without overflow at 320w and 2x text',
-      (tester) async {
-    tester.view.physicalSize = const Size(320, 740);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
-      sessionStore: f.Session(),
-      notificationService: _Notifications(),
-      widgetSnapshotService: _Widgets(),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    final now = DateTime.utc(2026, 11, 17, 2);
-    store.replaceAssignmentsForTest([
-      Assignment(
-        id: 'cx:work:1:2:w1',
-        courseName: '概率论与数理统计（计算机类长课程名称）',
-        title: '长标题用于测试窄屏二倍字号自动换行与零溢出展示',
-        deadlineAt: now.add(const Duration(days: 2)),
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      ),
-    ]);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: const TextScaler.linear(2.0)),
-          child: child!,
+  for (final (theme, narrow) in [
+    (StudyAssistantTheme.light, false),
+    (StudyAssistantTheme.dark, false),
+    (StudyAssistantTheme.dark, true),
+  ]) {
+    testWidgets(
+        'local records mark and undo in ${theme.brightness.name} '
+        '${narrow ? 'at 320dp and 2x text' : 'in a wide row'}', (tester) async {
+      if (narrow) {
+        tester.view.physicalSize = const Size(320, 740);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+      }
+      const title = '长标题用于测试窄屏二倍字号自动换行与零溢出展示';
+      final work = _record(title, 1);
+      final store = await _recordsStore([work]);
+      final router = GoRouter(
+        initialLocation: '/records?from=stats&courseKey=1%3A2',
+        routes: [
+          GoRoute(
+            path: '/records',
+            builder: (_, state) => LocalRecordsScreen(
+              store: store,
+              clock: () => _recordsNow,
+              initialFilter: LocalRecordFilterSpec.fromQueryParameters(
+                state.uri.queryParameters,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/assignments/:id',
+            builder: (_, state) =>
+                Scaffold(body: Text('详情 ${state.pathParameters['id']}')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          theme: theme,
+          routerConfig: router,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(narrow ? 2 : 1)),
+            child: child!,
+          ),
         ),
-        home: LocalRecordsScreen(store: store, clock: () => now),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('当前统计筛选：大学物理'), findsOneWidget);
+      final rowTitle = find.text(title);
+      final action = find.descendant(
+        of: find.byKey(ValueKey('local-record-complete-toggle-${work.id}')),
+        matching: find.bySubtype<OutlinedButton>(),
+      );
+
+      for (final marked in [false, true]) {
+        await tester.ensureVisible(action);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(rowTitle, findsOneWidget);
+        expect(store.isLocallyCompleted(work), marked);
+        expect(find.text('本机标记'), marked ? findsOneWidget : findsNothing);
+        final label = find.descendant(
+          of: action,
+          matching: find.text(marked ? '撤销标记' : '标为完成'),
+        );
+        expect(label.hitTestable(), findsOneWidget);
+        expect(
+          find.descendant(
+            of: action,
+            matching: find.byIcon(marked
+                ? Icons.undo_rounded
+                : Icons.check_circle_outline_rounded),
+          ),
+          findsOneWidget,
+        );
+
+        final journal = Journal.of(tester.element(action));
+        final style = tester.widget<OutlinedButton>(action).style!;
+        final fill = style.backgroundColor!.resolve({})!;
+        final foreground = style.foregroundColor!.resolve({})!;
+        expect(fill, marked ? journal.parchment : journal.sheet);
+        expect(foreground, marked ? journal.muted : journal.primaryFill);
+        expect(style.side!.resolve({})!.width, greaterThan(0));
+        final luminances = [
+          fill.computeLuminance(),
+          foreground.computeLuminance()
+        ]..sort();
+        expect((luminances.last + 0.05) / (luminances.first + 0.05),
+            greaterThanOrEqualTo(4.5));
+
+        final target = tester.getRect(action);
+        final titleRect = tester.getRect(rowTitle);
+        expect(target.height, greaterThanOrEqualTo(48));
+        expect(target.width, greaterThanOrEqualTo(48));
+        if (narrow) {
+          expect(target.left, titleRect.left);
+          expect(target.top, greaterThan(titleRect.bottom));
+          final paragraph = tester.renderObject<RenderParagraph>(label);
+          final lines = paragraph.getBoxesForSelection(
+            const TextSelection(baseOffset: 0, extentOffset: 4),
+          );
+          expect(lines.map((box) => box.top).toSet(), hasLength(1));
+        } else {
+          expect(target.left, greaterThan(titleRect.right));
+        }
+        await tester.tapAt(Offset(target.center.dx, target.top + 2));
+        await tester.pumpAndSettle();
+        expect(find.text('详情 ${work.id}'), findsNothing);
+        expect(store.findAnyAssignment(work.id)!.status, 'pending');
+      }
+
+      expect(store.isLocallyCompleted(work), isFalse);
+      expect(find.text('标为完成'), findsOneWidget);
+      expect(find.text('本机标记'), findsNothing);
+      await tester.ensureVisible(rowTitle);
+      await tester.pumpAndSettle();
+      await tester.tap(rowTitle);
+      await tester.pumpAndSettle();
+      expect(find.text('详情 ${work.id}'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
       'local records screen clears scoped filters on account logout or change',
