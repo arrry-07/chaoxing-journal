@@ -15,7 +15,7 @@ class ClassroomFixture {
       listFails = false,
       taskFails = false,
       wrongUser = false;
-  bool submittedTask = false, deleted = false;
+  bool submittedTask = false, deleted = false, sendPersonalUid = true;
   bool? answered = false;
   bool invalidExtraCourse = false, hasFormal = false, duplicateActivity = false;
   int totalCourses = 1, taskHttpStatus = 200;
@@ -142,7 +142,8 @@ class ClassroomFixture {
           statusCode: code,
           data: data,
           headers: Headers.fromMap({
-            'set-cookie': ['UID=123; Domain=.chaoxing.com; Path=/; Secure']
+            if (sendPersonalUid)
+              'set-cookie': ['UID=123; Domain=.chaoxing.com; Path=/; Secure']
           })));
     }));
   Map<String, dynamic> active(String id) => {
@@ -181,6 +182,131 @@ Future<List<Assignment>> _quickRefresh(ChaoxingLocalClient client,
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final targeted in [false, true]) {
+    test(
+        '${targeted ? 'targeted' : 'account'} quick refresh preserves saved group-task completion without UID and recovers',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final f = ClassroomFixture()..submittedTask = true;
+      final signed = ChaoxingLocalClient(dio: f.dio, enableExams: false);
+      final repository = LocalAssignmentRepository();
+      final signedRows = await _quickRefresh(signed, targeted: targeted);
+      await repository.mergeAndSave([
+        for (final row in signedRows)
+          if (targeted && row.activityId == '35')
+            row.copyWith(
+                id: 'saved-group-task',
+                persistedCourseTaskKey: row.courseTaskKey)
+          else
+            row
+      ]);
+      final task = (await repository.loadJournal())
+          .singleWhere((a) => a.activityId == '35');
+      expect(task.status, 'submitted');
+      expect(task.completedAt, isNotNull);
+
+      f
+        ..sendPersonalUid = false
+        ..paths.clear();
+      final limited = ChaoxingLocalClient(dio: f.dio, enableExams: false)
+        ..previousAssignments = {task.id: task};
+      final fetched = await _quickRefresh(limited, targeted: targeted);
+      await repository.mergeAndSave(fetched, completeSync: false);
+      final saved = (await repository.loadJournal())
+          .singleWhere((a) => a.courseTaskKey == task.courseTaskKey);
+      expect(saved.status, 'submitted');
+      expect(saved.completedAt, task.completedAt);
+      expect(fetched.map((a) => a.courseTaskKey),
+          isNot(contains(task.courseTaskKey)));
+      expect(f.paths, contains('/v2/apis/taskStu/getActiveInfoForMe'));
+      expect(f.paths, isNot(contains('/v2/apis/taskStu/getMyGroupInfo')));
+      final source = limited.sourceResults
+          .singleWhere((s) => s.source == 'classroomActivity:35');
+      expect(source.phase, SyncSourcePhase.failed);
+      expect(source.failedCourses, 1);
+      expect(source.reasonCodes, ['personalIdentityUnavailable']);
+      expect(limited.issues.map((i) => i.kind), [SyncIssueKind.partial]);
+
+      f
+        ..sendPersonalUid = true
+        ..submittedTask = false
+        ..paths.clear();
+      await repository
+          .mergeAndSave(await _quickRefresh(limited, targeted: targeted));
+      final reopened = (await repository.loadJournal())
+          .singleWhere((a) => a.courseTaskKey == task.courseTaskKey);
+      expect(reopened.id, task.id);
+      expect(reopened.status, 'pending');
+      expect(reopened.completedAt, isNull);
+      expect(f.paths, contains('/v2/apis/taskStu/getMyGroupInfo'));
+      expect(
+          limited.sourceResults
+              .singleWhere((s) => s.source == 'classroomActivity:35')
+              .phase,
+          SyncSourcePhase.success);
+      expect(limited.issues, isEmpty);
+    });
+  }
+
+  test('group task remains visible without UID or a saved row', () async {
+    final f = ClassroomFixture()..sendPersonalUid = false;
+    final client = ChaoxingLocalClient(dio: f.dio, enableExams: false);
+
+    final incoming = await _quickRefresh(client);
+    final task = incoming.singleWhere((a) => a.activityId == '35');
+    expect(task.title, '个人任务');
+    expect(task.isInAssignmentScope, isTrue);
+    expect(task.status, 'unknown');
+    expect(task.completedAt, isNull);
+    final source = client.sourceResults
+        .singleWhere((s) => s.source == 'classroomActivity:35');
+    expect(source.phase, SyncSourcePhase.partial);
+    expect(source.unconfirmedCount, 1);
+    expect(source.reasonCodes, ['personalIdentityUnavailable']);
+  });
+
+  test('explicit group-task unavailability replaces a saved row without UID',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final f = ClassroomFixture()..submittedTask = true;
+    final signed = ChaoxingLocalClient(dio: f.dio, enableExams: false);
+    final repository = LocalAssignmentRepository();
+    await repository.mergeAndSave(await _quickRefresh(signed));
+    final task = (await repository.loadJournal())
+        .singleWhere((a) => a.activityId == '35');
+    expect(task.status, 'submitted');
+    expect(task.completedAt, isNotNull);
+
+    f
+      ..sendPersonalUid = false
+      ..deleted = true
+      ..paths.clear();
+    final limited = ChaoxingLocalClient(dio: f.dio, enableExams: false)
+      ..previousAssignments = {task.id: task};
+    await repository.mergeAndSave(await _quickRefresh(limited));
+    final saved = (await repository.loadJournal())
+        .singleWhere((a) => a.courseTaskKey == task.courseTaskKey);
+    expect(saved.availability, AssignmentAvailability.unavailable);
+    expect(saved.completedAt, isNull);
+    expect(limited.issues, isEmpty);
+    expect(f.paths, isNot(contains('/v2/apis/taskStu/getMyGroupInfo')));
+  });
+
+  test('single group-task recheck waits for personal identity', () async {
+    final f = ClassroomFixture()..submittedTask = true;
+    final signed = ChaoxingLocalClient(dio: f.dio, enableExams: false);
+    final task =
+        (await _quickRefresh(signed)).singleWhere((a) => a.activityId == '35');
+
+    f.sendPersonalUid = false;
+    final limited = ChaoxingLocalClient(dio: f.dio, enableExams: false);
+    expect(await limited.fetchReturnedWork(task), isNull);
+
+    f.deleted = true;
+    final unavailable = await limited.fetchReturnedWork(task);
+    expect(unavailable?.availability, AssignmentAvailability.unavailable);
+  });
 
   test('quick refresh persists reopened and late-submitted classroom tasks',
       () async {

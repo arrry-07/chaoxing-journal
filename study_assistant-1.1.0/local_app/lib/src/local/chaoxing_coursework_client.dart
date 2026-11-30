@@ -364,7 +364,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
           verificationProbe: courseProbe,
         );
         if (generation != _sessionGeneration) return null;
-        return matchesTarget(hydrated) ? hydrated : null;
+        return hydrated != null && matchesTarget(hydrated) ? hydrated : null;
       }
 
       final work = await _fetchCourseWork(
@@ -1185,6 +1185,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
               continue;
             }
             Assignment? task;
+            var personalIdentityUnavailable = false;
             progress?.attempt(seed.id);
             if (!isCurrent()) return false;
             if (blockedTypes.contains(type) || shouldStop?.call() == true) {
@@ -1199,6 +1200,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
                     generation: generation,
                     expectedCpi: course.cpi,
                     verificationProbe: courseProbe);
+                personalIdentityUnavailable = task == null;
               } catch (e) {
                 if (e is SyncReadException &&
                     e.issue.kind == SyncIssueKind.cancelled) {
@@ -1225,8 +1227,16 @@ extension _CourseworkClient on ChaoxingLocalClient {
               }
             }
             if (!isCurrent()) return false;
+            if (personalIdentityUnavailable) {
+              complete = false;
+              if (reasons[type]!.add('personalIdentityUnavailable')) {
+                issues.add(const SyncIssue(
+                    SyncIssueKind.partial, '本次未能确认分组任务的个人提交状态',
+                    stage: 'classroom'));
+              }
+            }
             if (task == null &&
-                preserveUnreadActivities &&
+                (preserveUnreadActivities || personalIdentityUnavailable) &&
                 cachedActivityKeys.contains(seed.courseTaskKey)) {
               progress?.discard(seed.id, courseKey: sourceCourseKey);
               if (!isCurrent()) return false;
@@ -1332,7 +1342,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
         circuitOpen: issue?.circuitOpen ?? false);
   }
 
-  Future<Assignment> _hydrateClassroomTask(Assignment seed,
+  /// Returns null when a group task's personal status cannot be read without UID.
+  Future<Assignment?> _hydrateClassroomTask(Assignment seed,
       {required String? uid,
       required int generation,
       String? expectedCpi,
@@ -1379,11 +1390,11 @@ extension _CourseworkClient on ChaoxingLocalClient {
       if (ChaoxingClassroomParser.isUnavailable(metadata)) {
         return ChaoxingClassroomParser.unavailable(seed);
       }
+      if (uid == null || uid.trim().isEmpty) return null;
       final detail = await read('/v2/apis/task/getTaskActiveInfo', q);
       if (generation != _sessionGeneration) return seed;
-      final personal = uid == null
-          ? {'result': 1, 'data': <String, dynamic>{}}
-          : await read('/v2/apis/taskStu/getMyGroupInfo', {...q, 'puid': uid});
+      final personal =
+          await read('/v2/apis/taskStu/getMyGroupInfo', {...q, 'puid': uid});
       if (generation != _sessionGeneration) return seed;
       return _measureParse(
           kind,
