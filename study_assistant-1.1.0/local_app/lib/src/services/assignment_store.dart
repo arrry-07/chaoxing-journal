@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,6 +15,7 @@ import '../local/chaoxing_sync_diagnostics_exporter.dart';
 import '../local/local_assignment_repository.dart';
 import '../models/assignment.dart';
 import '../models/assignment_sync_progress.dart';
+import '../models/cloud_sync_state.dart';
 import '../models/course_chapter_progress.dart';
 import '../models/course_notice.dart';
 import '../models/sync_report.dart';
@@ -35,6 +35,8 @@ import 'account_identity.dart';
 import 'assignment_reminder_planner.dart';
 import 'background_check_settings.dart';
 import 'background_reminder_gateway.dart';
+import 'cloud_sync_crypto.dart';
+import 'cloud_sync_transport.dart';
 import 'daytime_check_policy.dart';
 import '../models/assignment_change.dart';
 import '../models/backup_snapshot.dart';
@@ -50,6 +52,7 @@ import 'assignment_session_coordinator.dart';
 import 'assignment_sync_coordinator.dart';
 import 'course_term_catalog.dart';
 import 'coursework_deadline.dart';
+import 'manual_cloud_sync_engine.dart';
 
 part 'assignment_store_personal.dart';
 part 'assignment_store_session.dart';
@@ -94,6 +97,34 @@ class BackgroundCheckResult {
   final bool remoteReadInvoked;
 }
 
+class ManualCloudSyncState {
+  const ManualCloudSyncState({
+    required this.isConfigured,
+    required this.enabled,
+    required this.hasRecoveryCode,
+    required this.isSyncing,
+    required this.pendingCount,
+    required this.lastSyncedAt,
+    required this.lastResult,
+    required this.hasStorageError,
+  });
+
+  final bool isConfigured, enabled, hasRecoveryCode, isSyncing, hasStorageError;
+  final int pendingCount;
+  final DateTime? lastSyncedAt;
+  final CloudSyncResult? lastResult;
+}
+
+/// A sanitized local persistence failure, distinct from transport results.
+class CloudSyncStorageException implements Exception {
+  const CloudSyncStorageException();
+
+  @override
+  String toString() => '待办云同步本机存储操作失败，请重试';
+}
+
+enum _CloudSyncAction { sync, newKey, recovery, resume }
+
 class AssignmentStore extends ChangeNotifier {
   static const defaultAutoSyncIntervalMinutes =
       DaytimeCheckPolicy.defaultIntervalMinutes;
@@ -130,6 +161,7 @@ class AssignmentStore extends ChangeNotifier {
     this.nativeReminderDeliveryEnabled = false,
     AppLogRecorder? logRecorder,
     DateTime Function()? clock,
+    CloudSyncTransport? cloudSyncTransport,
   })  : manualAttachmentService =
             manualAttachmentService ?? ManualAttachmentService(),
         repository = repository ??
@@ -142,7 +174,11 @@ class AssignmentStore extends ChangeNotifier {
         backgroundReminderGateway = backgroundReminderGateway,
         _manageBackgroundSchedule = manageBackgroundSchedule,
         _logRecorder = logRecorder ?? AppLogRecorder.foreground,
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now,
+        _manualCloudSync = ManualCloudSyncEngine(
+          transport: cloudSyncTransport ?? SupabaseCloudSyncTransport(),
+          clock: clock,
+        );
 
   final DateTime Function() _clock;
   final AppLogRecorder _logRecorder;
@@ -182,6 +218,79 @@ class AssignmentStore extends ChangeNotifier {
   String exportSanitizedSyncDiagnostics() => _exportSanitizedSyncDiagnostics();
 
   Future<void>? _filterWrites;
+
+  final ManualCloudSyncEngine _manualCloudSync;
+  CloudSyncSettings _cloudSettings = (metadata: null, alternateKey: false);
+  String? _cloudSettingsAccountHash;
+  bool _cloudHasKey = false, _cloudBusy = false, _cloudStorageFailed = false;
+  bool _cloudPauseRequested = false;
+  int _cloudRevision = 0;
+  CloudSyncResult? _lastCloudResult;
+  ({
+    int accountEpoch,
+    int revision,
+    Future<CloudSyncResult> result,
+  })? _cloudFlight;
+
+  ManualCloudSyncState get cloudSyncState {
+    final active = _authenticated &&
+        !_loginRunning &&
+        _cloudSettingsAccountHash != null &&
+        _cloudSettingsAccountHash == _accountHash;
+    final metadata = active ? _cloudSettings.metadata : null;
+    return ManualCloudSyncState(
+      isConfigured: _manualCloudSync.transport.isConfigured,
+      enabled: !_cloudPauseRequested && (metadata?.enabled ?? false),
+      hasRecoveryCode: active && _cloudHasKey,
+      isSyncing: active && _cloudBusy,
+      pendingCount: metadata?.dirtyEntryIds.length ?? 0,
+      lastSyncedAt: metadata?.lastSyncedAt,
+      lastResult: active ? _lastCloudResult : null,
+      hasStorageError: active && _cloudStorageFailed,
+    );
+  }
+
+  /// Generates a device-independent ID. Existing entry IDs stay valid.
+  String newManualEntryId() {
+    final random = Random.secure();
+    final suffix = List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    return 'm-${_clock().millisecondsSinceEpoch}-$suffix';
+  }
+
+  Future<CloudSyncResult> enableCloudSyncWithNewKey() =>
+      _queueCloudSync(_CloudSyncAction.newKey);
+
+  Future<CloudSyncResult> enableCloudSyncWithRecoveryCode(String code) {
+    final CloudSyncRecoveryCode parsed;
+    try {
+      parsed = CloudSyncRecoveryCode.parse(code);
+    } on CloudSyncCryptoException {
+      return Future.value(_cloudResult(CloudSyncStatus.invalidLocalData));
+    }
+    return _queueCloudSync(_CloudSyncAction.recovery, recovery: parsed);
+  }
+
+  Future<CloudSyncResult> resumeCloudSync() =>
+      _queueCloudSync(_CloudSyncAction.resume);
+
+  Future<CloudSyncResult> syncManualEntriesNow() {
+    final flight = _cloudFlight;
+    if (flight != null &&
+        flight.accountEpoch == _generation &&
+        flight.revision == _cloudRevision) {
+      return flight.result;
+    }
+    return _queueCloudSync(_CloudSyncAction.sync);
+  }
+
+  Future<CloudSyncResult> disableCloudSync({bool forgetKey = false}) =>
+      _disableCloudSync(forgetKey: forgetKey);
+
+  Future<String?> exportCloudSyncRecoveryCode() =>
+      _exportCloudSyncRecoveryCode();
 
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) =>
       _saveHomeFilters(next, expectedEpoch);
@@ -781,7 +890,24 @@ class AssignmentStore extends ChangeNotifier {
   /// background check persisted newer state while this foreground store was idle.
   Future<bool> reconcileExternalSyncState() => _reconcileExternalSyncState();
 
-  Future<bool> runDueAutoSync({DateTime? now}) => _runDueAutoSync(now: now);
+  Future<bool> runDueAutoSync({DateTime? now}) async {
+    try {
+      return await _runDueAutoSync(now: now);
+    } finally {
+      final state = cloudSyncState;
+      if (_manageBackgroundSchedule && state.isConfigured && state.enabled) {
+        unawaited(syncManualEntriesNow().then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            // The cloud operation exposes persistence errors in its UI state.
+            if (error is! CloudSyncStorageException) {
+              Error.throwWithStackTrace(error, stack);
+            }
+          },
+        ));
+      }
+    }
+  }
 
   Future<BackgroundCheckResult> runBackgroundAutomaticCheck(
     BackgroundSyncTrigger trigger,

@@ -341,8 +341,8 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
-      final next = update(notebook);
-      await repository.saveNotebook(next, account);
+      final session = _captureSession();
+      final next = await _saveLocalNotebook(session, update);
       if (!_isSessionStateCurrent(
         epoch: expectedEpoch,
         requireNotDisposed: false,
@@ -350,29 +350,58 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       final previous = notebook;
-      notebook = StudyNotebook.decode(next.encode());
+      notebook = next;
       _invalidatePinnableKeys();
       saved = true;
-      await _cleanupRemovedManualAttachments(previous, notebook);
-      if (_pinsNeedSave || _pinned.keys.any(ManualEntry.isManualKey)) {
-        await _prunePins();
-      }
-      if (!_ownsAuthenticatedSession(expectedEpoch, account)) {
-        return;
-      }
-      final manualSucceeded = await _afterAssignmentsChanged(
-        updateAssignmentReminders: false,
-        updateSummary: false,
-        updateManual: true,
-        updateWidget: false,
-      );
-      await _recordManualCancellationOutcomes(
-        previous,
-        notebook,
-        rescheduleSucceeded: manualSucceeded,
-      );
+      await _afterManualNotebookSaved(previous, session);
     });
     return saved;
+  }
+
+  Future<StudyNotebook> _saveLocalNotebook(
+    _SessionSnapshot session,
+    StudyNotebook Function(StudyNotebook) update,
+  ) async {
+    final account = session.account!;
+    if (_cloudSettings.metadata == null) {
+      final next = update(notebook);
+      await repository.saveNotebook(next, account);
+      return StudyNotebook.decode(next.encode());
+    }
+    final (next, settings) = await repository.saveTrackedNotebook(
+      account,
+      update,
+      now: _clock(),
+      canCommit: _scopedWriteGateFor(session),
+    );
+    if (_isSessionCurrent(session)) _cloudSettings = settings;
+    return next;
+  }
+
+  Future<void> _afterManualNotebookSaved(
+    StudyNotebook previous,
+    _SessionSnapshot session, {
+    bool refreshAll = false,
+  }) async {
+    if (!_isSessionCurrent(session)) return;
+    await _cleanupRemovedManualAttachments(previous, notebook);
+    if (!_isSessionCurrent(session)) return;
+    if (!refreshAll &&
+        (_pinsNeedSave || _pinned.keys.any(ManualEntry.isManualKey))) {
+      await _prunePins();
+    }
+    if (!_isSessionCurrent(session)) return;
+    final manualSucceeded = await _afterAssignmentsChanged(
+      updateAssignmentReminders: refreshAll,
+      updateSummary: refreshAll,
+      updateWidget: refreshAll,
+    );
+    if (!_isSessionCurrent(session)) return;
+    await _recordManualCancellationOutcomes(
+      previous,
+      notebook,
+      rescheduleSucceeded: manualSucceeded,
+    );
   }
 
   Future<bool> _savePersonal(
@@ -507,11 +536,13 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
-      final existing = notice.linkedManualEntryId == null
-          ? null
-          : notebook.entries
-              .where((e) => e.id == notice.linkedManualEntryId)
-              .firstOrNull;
+      final currentNotice = _courseNotices.items
+          .where((item) => item.id == notice.id)
+          .firstOrNull;
+      final linkedId =
+          currentNotice?.linkedManualEntryId ?? notice.linkedManualEntryId;
+      final existing =
+          notebook.entries.where((e) => e.id == linkedId).firstOrNull;
       if (existing != null) {
         created = existing;
         return;
@@ -519,12 +550,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
       if (notebook.entries.length >= 500) {
         _error = '待办已达 500 条上限，请清理后再添加';
         return;
-      }
-      final baseId = 'notice-${notice.id.substring(10, 24)}';
-      var candidateId = baseId;
-      var suffix = 1;
-      while (notebook.entries.any((e) => e.id == candidateId)) {
-        candidateId = '$baseId-${suffix++}';
       }
       final rawTitle = '[课程通知] ${notice.title}';
       final entryTitle =
@@ -534,7 +559,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
           ? notice.summary.substring(0, 500)
           : notice.summary;
       final entry = ManualEntry(
-        id: candidateId,
+        id: this.newManualEntryId(),
         title: entryTitle,
         kind: 'todo',
         course: entryCourse.length > 200
@@ -543,9 +568,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
         note: entryNote,
         at: remindAt.toUtc(),
         remind: true,
+        updatedAt: _clock(),
       );
-      final nextNotebook = notebook.withEntries([...notebook.entries, entry]);
-      await repository.saveNotebook(nextNotebook, account);
+      final session = _captureSession();
+      final nextNotebook = await _saveLocalNotebook(session,
+          (current) => current.withEntries([...current.entries, entry]));
       if (!_isSessionStateCurrent(
         epoch: epoch,
         account: account,
@@ -554,14 +581,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       final previous = notebook;
-      notebook = StudyNotebook.decode(nextNotebook.encode());
+      notebook = nextNotebook;
       _invalidatePinnableKeys();
-      final manualSucceeded = await _afterAssignmentsChanged();
-      await _recordManualCancellationOutcomes(
-        previous,
-        notebook,
-        rescheduleSucceeded: manualSucceeded,
-      );
+      await _afterManualNotebookSaved(previous, session, refreshAll: true);
       if (!_isSessionStateCurrent(
         epoch: epoch,
         account: account,
@@ -579,7 +601,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       _courseNotices = nextNotices;
-      created = entry;
+      created = notebook.entries.firstWhere((item) => item.id == entry.id);
     });
     return created;
   }
@@ -604,11 +626,13 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
-      final existing = node.linkedManualEntryId == null
-          ? null
-          : notebook.entries
-              .where((e) => e.id == node.linkedManualEntryId)
-              .firstOrNull;
+      final currentNode = _courseChapters.byCourse[snapshot.courseKey]?.nodes
+          .where((item) => item.sectionId == node.sectionId)
+          .firstOrNull;
+      final linkedId =
+          currentNode?.linkedManualEntryId ?? node.linkedManualEntryId;
+      final existing =
+          notebook.entries.where((e) => e.id == linkedId).firstOrNull;
       if (existing != null) {
         created = existing;
         return;
@@ -617,15 +641,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
         _error = '待办已达 500 条上限，请清理后再添加';
         return;
       }
-      final digest = sha256
-          .convert(utf8.encode(node.sectionId))
-          .toString()
-          .substring(0, 14);
-      var candidateId = 'chap-$digest';
-      var suffix = 1;
-      while (notebook.entries.any((e) => e.id == candidateId)) {
-        candidateId = 'chap-$digest-${suffix++}';
-      }
       final rawTitle = '[章节任务点] ${node.code} ${node.title}';
       final entryTitle =
           rawTitle.length > 200 ? rawTitle.substring(0, 200) : rawTitle;
@@ -633,7 +648,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
           ? '待完成任务点：${node.pendingPoints} 个'
           : '';
       final entry = ManualEntry(
-        id: candidateId,
+        id: this.newManualEntryId(),
         title: entryTitle,
         kind: 'todo',
         course: snapshot.courseName.length > 200
@@ -643,9 +658,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
         at: remindAt?.toUtc(),
         remind: remindAt != null,
         minutes: minutes.clamp(0, 1440),
+        updatedAt: _clock(),
       );
-      final nextNotebook = notebook.withEntries([...notebook.entries, entry]);
-      await repository.saveNotebook(nextNotebook, account);
+      final session = _captureSession();
+      final nextNotebook = await _saveLocalNotebook(session,
+          (current) => current.withEntries([...current.entries, entry]));
       if (!_isSessionStateCurrent(
         epoch: epoch,
         account: account,
@@ -654,14 +671,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       final previous = notebook;
-      notebook = StudyNotebook.decode(nextNotebook.encode());
+      notebook = nextNotebook;
       _invalidatePinnableKeys();
-      final manualSucceeded = await _afterAssignmentsChanged();
-      await _recordManualCancellationOutcomes(
-        previous,
-        notebook,
-        rescheduleSucceeded: manualSucceeded,
-      );
+      await _afterManualNotebookSaved(previous, session, refreshAll: true);
       if (!_isSessionStateCurrent(
         epoch: epoch,
         account: account,
@@ -683,7 +695,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       _courseChapters = nextCatalog;
-      created = entry;
+      created = notebook.entries.firstWhere((item) => item.id == entry.id);
     });
     return created;
   }
@@ -1414,6 +1426,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
     final retained = <String>{
       for (final entry in current.entries)
         for (final item in entry.attachments) item.relativePath,
+      for (final term in current.terms)
+        for (final entry in term.entries)
+          for (final item in entry.attachments) item.relativePath,
     };
     final removed = <String>[
       for (final entry in previous.entries)

@@ -1,7 +1,40 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:study_assistant_mobile/src/services/cloud_sync_crypto.dart';
 import 'package:study_assistant_mobile/src/services/privacy_redactor.dart';
 
 void main() {
+  test('masks valid recovery codes across all accepted separators', () {
+    final grouped = CloudSyncRecoveryCode.fromMasterKey(
+      Uint8List.fromList(List.generate(32, (index) => index)),
+    ).format();
+    final compact = grouped.replaceAll('-', '');
+    expect(grouped.length, 67);
+    expect(compact.length, 54);
+    for (final code in [
+      grouped,
+      compact,
+      grouped.toLowerCase().replaceAll('-', ' -- \n'),
+    ]) {
+      final log = 'test $code end';
+      expect(PrivacyRedactor.hasSensitiveText(log), isTrue);
+      expect(PrivacyRedactor.redactText(log), 'test [REDACTED] end');
+    }
+    expect(PrivacyRedactor.redactText('test ${'a' * 64} ordinary'),
+        'test ${'a' * 64} ordinary');
+    expect(PrivacyRedactor.redactText('state of task today'),
+        'state of task today');
+  });
+
+  test('masks sync authentication header and named key values', () {
+    const log = 'x-Sync-Auth:\n  synthetic-proof\n'
+        '"vaultAuthKey": "synthetic-vault" cloudSyncMasterKey=synthetic-master '
+        'dataEncKey=synthetic-data authProof=synthetic-proof';
+    expect(PrivacyRedactor.hasSensitiveText(log), isTrue);
+    expect(PrivacyRedactor.redactText(log), isNot(contains('synthetic-')));
+  });
+
   test('keeps URL host and path and masks credentials and personal details',
       () {
     final result = PrivacyRedactor.redactText(

@@ -1,0 +1,699 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/models/backup_snapshot.dart';
+import 'package:study_assistant_mobile/src/models/cloud_sync_state.dart';
+import 'package:study_assistant_mobile/src/models/manual_attachment.dart';
+import 'package:study_assistant_mobile/src/models/study_notebook.dart';
+import 'package:study_assistant_mobile/src/services/account_identity.dart';
+import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
+import 'package:study_assistant_mobile/src/services/cloud_sync_crypto.dart';
+import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
+import 'package:study_assistant_mobile/src/services/manual_attachment_service.dart';
+import 'package:study_assistant_mobile/src/services/manual_cloud_sync_engine.dart';
+import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+
+import 'manual_cloud_sync_engine_test.dart' show FakeCloudSyncServer;
+import 'review_core_remediation_test.dart' as core;
+
+final _now = DateTime.utc(2026, 12, 1, 8);
+const _account = 'A';
+const _prefsMeta = 'cloud_sync_meta_v1';
+const _checkpoint = 'journal_account_switch';
+const _secure = FlutterSecureStorage();
+
+ManualEntry _entry(String id, {String? title}) =>
+    ManualEntry(id: id, title: title ?? id, kind: ManualEntry.kindTodo);
+
+Future<CloudSyncKeyMaterial> _keys(String code, {String account = _account}) =>
+    CloudSyncKeyMaterial.derive(
+      masterKey: CloudSyncRecoveryCode.parse(code).masterKeyBytes,
+      accountHash: AccountIdentity.hash(account),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late _Server server;
+  late _Notifications notifications;
+  late _Attachments attachments;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'chaoxingAccount': _account});
+    server = _Server();
+    notifications = _Notifications();
+    attachments = _Attachments();
+  });
+
+  Future<AssignmentStore> openStore({BackgroundReminderGateway? native}) async {
+    final store = AssignmentStore(
+      sessionStore: SecureSessionStore(),
+      notificationService: notifications,
+      widgetSnapshotService: core.WidgetService(),
+      manualAttachmentService: attachments,
+      chaoxingClient: core.Client(),
+      cloudSyncTransport: server,
+      clock: () => _now,
+      nativeReminderDeliveryEnabled: native != null,
+      backgroundReminderGateway: native ?? const BackgroundReminderGateway(),
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    return store;
+  }
+
+  Future<void> save(AssignmentStore store, List<ManualEntry> entries) async {
+    expect(
+      await store.saveNotebook(
+          (book) => book.withEntries(entries), store.accountEpoch),
+      isTrue,
+    );
+  }
+
+  test(
+      'the first key is readable before push and queued edits survive a lost acknowledgment',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('existing')]);
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    server.beforePush = () async {
+      final hash = AccountIdentity.hash(_account);
+      final key = await SecureSessionStore()
+          .readCloudSyncMasterKey(hash, alternate: false);
+      final prefs = await SharedPreferences.getInstance();
+      expect(key?.length, 32);
+      expect(jsonDecode(prefs.getString(_prefsMeta)!)['enabled'], isTrue);
+      entered.complete();
+      await release.future;
+    };
+    server.afterPush = (_) {
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    final enable = store.enableCloudSyncWithNewKey();
+    await entered.future;
+    final edit = store.saveNotebook(
+      (book) => book.withEntries([...book.entries, _entry('during-enable')]),
+      store.accountEpoch,
+    );
+    release.complete();
+    expect((await enable).status, CloudSyncStatus.unavailable);
+    expect(await edit, isTrue);
+    expect(store.cloudSyncState.pendingCount, 2);
+    expect(store.cloudSyncState.lastSyncedAt, isNull);
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final keys = await _keys(code);
+    expect(server.items(keys).single.entryId, 'existing');
+    server.beforePush = null;
+    server.afterPush = null;
+
+    await store.runDueAutoSync();
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+    expect(server.items(keys).map((row) => row.entryId).toSet(),
+        {'existing', 'during-enable'});
+    expect(store.cloudSyncState.pendingCount, 0);
+    final backup = jsonDecode(
+        (await store.repository.createBackupSnapshot(_account)).encode());
+    expect(backup['notebook']['version'], 1);
+    expect(backup['notebook']['entries'].every((e) => e.length == 10), isTrue);
+    expect(jsonEncode(backup).contains(code), isFalse);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys().any((key) => key.startsWith('cloudSyncMasterKey_')),
+        isFalse);
+    final key = CloudSyncRecoveryCode.parse(code).masterKeyBytes;
+    expect(
+        prefs
+            .getKeys()
+            .any((name) => '${prefs.get(name)}'.contains(base64Encode(key))),
+        isFalse);
+  });
+
+  test('switching A to B and back preserves each vault and rejects a late pull',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('a-only')]);
+    await store.enableCloudSyncWithNewKey();
+    final aCode = (await store.exportCloudSyncRecoveryCode())!;
+    final remote = _Remote(server, await _keys(aCode));
+    await remote.edit(_entry('a-only', title: 'late A update'));
+    final pull = _Block();
+    server.beforePull = pull.pause;
+    final syncing = store.syncManualEntriesNow();
+    await pull.entered.future;
+    expect(identical(store.syncManualEntriesNow(), syncing), isTrue);
+    final switching = store.loginChaoxing(
+        account: 'B', password: 'fixture', agreementAccepted: true);
+    pull.release.complete();
+    expect((await syncing).status, CloudSyncStatus.sessionChanged);
+    await switching;
+    server.beforePull = null;
+    expect(store.account, 'B');
+    expect(store.notebook.entries, isEmpty);
+    expect(store.cloudSyncState.enabled, isFalse);
+    expect(await store.exportCloudSyncRecoveryCode(), isNull);
+    await save(store, [_entry('b-only')]);
+    await store.enableCloudSyncWithNewKey();
+    final bCode = (await store.exportCloudSyncRecoveryCode())!;
+    expect(aCode != bCode, isTrue);
+
+    await store.loginChaoxing(
+        account: _account, password: 'fixture', agreementAccepted: true);
+    expect(store.notebook.entries.single.title, 'a-only');
+    expect(store.cloudSyncState.enabled, isTrue);
+    expect((await store.exportCloudSyncRecoveryCode()) == aCode, isTrue);
+    await store.loginChaoxing(
+        account: 'B', password: 'fixture', agreementAccepted: true);
+    expect(store.notebook.entries.single.id, 'b-only');
+    expect((await store.exportCloudSyncRecoveryCode()) == bCode, isTrue);
+  });
+
+  test('logout rejects a late push acknowledgment and clears keys and metadata',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('a-only')]);
+    await store.enableCloudSyncWithNewKey();
+    await save(store, [_entry('a-only', title: 'local edit')]);
+    final push = _Block();
+    server.beforePush = push.pause;
+    final syncing = store.syncManualEntriesNow();
+    await push.entered.future;
+    final logout = store.logout();
+    expect(store.cloudSyncState.enabled, isFalse);
+    push.release.complete();
+    expect((await syncing).status, CloudSyncStatus.sessionChanged);
+    await logout;
+    expect(store.notebook.entries, isEmpty);
+    expect(store.cloudSyncState.hasRecoveryCode, isFalse);
+    expect(await _secure.readAll(), isEmpty);
+    expect(
+        (await SharedPreferences.getInstance()).getString(_prefsMeta), isNull);
+  });
+
+  test(
+      'pause invalidates the flight immediately, tracks offline edits, and resumes the same key',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('base')]);
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final remote = _Remote(server, await _keys(code));
+    await remote.edit(_entry('base', title: 'remote edit'));
+    final pull = _Block();
+    server.beforePull = pull.pause;
+    final syncing = store.syncManualEntriesNow();
+    await pull.entered.future;
+    final pause = store.disableCloudSync();
+    expect(store.cloudSyncState.enabled, isFalse);
+    final edit = store.saveNotebook(
+      (book) =>
+          book.withEntries([...book.entries, _entry('queued-while-pausing')]),
+      store.accountEpoch,
+    );
+    pull.release.complete();
+    expect((await syncing).status, CloudSyncStatus.sessionChanged);
+    expect((await pause).status, CloudSyncStatus.disabled);
+    expect(await edit, isTrue);
+    expect(store.notebook.entries.first.title, 'base');
+    expect(store.cloudSyncState.pendingCount, 1);
+    expect((await store.exportCloudSyncRecoveryCode()) == code, isTrue);
+    server.beforePull = null;
+    expect((await store.resumeCloudSync()).status, CloudSyncStatus.synced);
+    expect(store.notebook.entries.first.title, 'remote edit');
+    expect(store.cloudSyncState.pendingCount, 0);
+
+    final book = store.notebook.encode();
+    expect((await store.disableCloudSync(forgetKey: true)).status,
+        CloudSyncStatus.disabled);
+    expect(store.notebook.encode(), book);
+    expect((await store.repository.loadNotebook()).encode(), book);
+    expect(store.cloudSyncState.hasRecoveryCode, isFalse);
+    expect(store.cloudSyncState.lastSyncedAt, isNull);
+    expect(await store.exportCloudSyncRecoveryCode(), isNull);
+    expect(
+        (await SharedPreferences.getInstance()).getString(_prefsMeta), isNull);
+    expect(
+        (await _secure.readAll())
+            .keys
+            .where((key) => key.startsWith('cloudSyncMasterKey_')),
+        isEmpty);
+  });
+
+  test('invalid, wrong, and corrupt-vault recovery do not replace state or key',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('local')]);
+    await store.enableCloudSyncWithNewKey();
+    await store.disableCloudSync();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final prefs = await SharedPreferences.getInstance();
+    final before = prefs.getString(_prefsMeta);
+    final book = prefs.getString('notebook_v1');
+    final keysBefore = await _secure.readAll();
+    final pulls = server.pullCalls;
+    expect((await store.enableCloudSyncWithRecoveryCode('bad')).status,
+        CloudSyncStatus.invalidLocalData);
+    expect(server.pullCalls, pulls);
+    final otherCode = CloudSyncRecoveryCode.generate().format();
+    final pushes = server.pushCalls;
+    expect((await store.enableCloudSyncWithRecoveryCode(otherCode)).status,
+        CloudSyncStatus.vaultNotFound);
+    expect(server.pushCalls, pushes);
+    final otherKeys = await _keys(otherCode);
+    final remote = _Remote(server, otherKeys);
+    await remote.edit(_entry('remote'));
+    final row = server.items(otherKeys).single;
+    server.replace(
+        otherKeys,
+        CloudSyncRemoteItem(
+          entryId: row.entryId,
+          version: row.version,
+          seq: row.seq,
+          deleted: row.deleted,
+          envelope: const {'bad': true},
+        ));
+    expect((await store.enableCloudSyncWithRecoveryCode(otherCode)).status,
+        CloudSyncStatus.invalidRemoteData);
+    expect(server.pushCalls, pushes + 1);
+    expect(prefs.getString(_prefsMeta), before);
+    expect(prefs.getString('notebook_v1'), book);
+    expect(
+        (await _secure.readAll())
+            .entries
+            .every((entry) => keysBefore[entry.key] == entry.value),
+        isTrue);
+    expect(store.cloudSyncState.enabled, isFalse);
+    expect((await store.exportCloudSyncRecoveryCode()) == code, isTrue);
+
+    server.replace(otherKeys, row);
+    expect((await store.enableCloudSyncWithRecoveryCode(otherCode)).status,
+        CloudSyncStatus.synced);
+    expect(store.cloudSyncState.enabled, isTrue);
+    expect(
+        store.notebook.entries.map((e) => e.id).toSet(), {'local', 'remote'});
+    expect((await store.exportCloudSyncRecoveryCode()) == otherCode, isTrue);
+    final reopened = await openStore();
+    expect((await reopened.exportCloudSyncRecoveryCode()) == otherCode, isTrue);
+    expect(reopened.cloudSyncState.enabled, isTrue);
+  });
+
+  test(
+      'payload edits become dirty but attachments and standalone time changes do not',
+      () async {
+    final store = await openStore();
+    await store.enableCloudSyncWithNewKey();
+    expect(store.newManualEntryId(), isNot(store.newManualEntryId()));
+    await save(store, [_entry('stable')]);
+    final firstTime = store.notebook.entries.single.updatedAt!;
+    expect(firstTime.toUtc(), _now);
+    await save(
+        store, [store.notebook.entries.single.completed(true, now: _now)]);
+    final completedTime = store.notebook.entries.single.updatedAt!;
+    expect(completedTime.isAfter(firstTime), isTrue);
+    expect(store.cloudSyncState.pendingCount, 1);
+    await store.syncManualEntriesNow();
+    final writes = server.pushCalls;
+    final attachment = ManualAttachment(
+      id: 'shared',
+      kind: ManualAttachment.kindFile,
+      name: 'sample.pdf',
+      relativePath: 'manual_attachments/shared.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 10,
+      addedAt: _now,
+    );
+    await save(store, [
+      store.notebook.entries.single.copyWith(
+          updatedAt: _now.add(const Duration(days: 1)),
+          attachments: [attachment]),
+    ]);
+    expect(store.notebook.entries.single.updatedAt?.toUtc(),
+        _now.add(const Duration(days: 1)));
+    expect(store.cloudSyncState.pendingCount, 0);
+    await store.syncManualEntriesNow();
+    expect(server.pushCalls, writes);
+    await save(store, [
+      store.notebook.entries.single,
+      _entry('also-references').copyWith(attachments: [attachment]),
+    ]);
+    await store.syncManualEntriesNow();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final remote = _Remote(server, await _keys(code));
+    await remote.edit(_entry('stable', title: 'remote-edit'));
+    final beforePullWrites = server.pushCalls;
+    await store.syncManualEntriesNow();
+    final changed = store.notebook.entries.firstWhere((e) => e.id == 'stable');
+    expect(changed.title, 'remote-edit');
+    expect(changed.attachments.single.relativePath, attachment.relativePath);
+    await store.syncManualEntriesNow();
+    expect(server.pushCalls, beforePullWrites);
+
+    expect(await store.toggleManualPin(changed), isTrue);
+    await remote.delete('stable');
+    await store.syncManualEntriesNow();
+    expect(store.isManualPinned(changed), isFalse);
+    expect(attachments.deleted, isEmpty);
+    expect(notifications.lastManual, ['also-references']);
+    await remote.delete('also-references');
+    await store.syncManualEntriesNow();
+    expect(attachments.deleted, [attachment.relativePath]);
+    expect(notifications.lastManual, isEmpty);
+  });
+
+  test(
+      'portable backup import tracks new records and preserves a confirmed tombstone',
+      () async {
+    final store = await openStore();
+    await store.enableCloudSyncWithNewKey();
+    await save(store, [_entry('deleted')]);
+    await store.syncManualEntriesNow();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final keys = await _keys(code);
+    await save(store, []);
+    expect(store.cloudSyncState.pendingCount, 1);
+    final prefs = await SharedPreferences.getInstance();
+    expect(jsonDecode(prefs.getString(_prefsMeta)!)['tombstones']['deleted'],
+        _now.toIso8601String());
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+    expect(store.notebook.entries, isEmpty);
+    await store.disableCloudSync();
+    final imported = BackupSnapshot.create(
+      owner: BackupSnapshot.ownerFor(_account),
+      records: const [],
+      hidden: const {},
+      courses: const [],
+      unfollowed: const {},
+      reminderOffsets: const [10],
+      autoSyncIntervalMinutes: 30,
+      createdAt: _now,
+      notebook: StudyNotebook(entries: [
+        _entry('deleted', title: 'backup copy'),
+        _entry('new-from-backup'),
+      ]),
+    );
+    expect(await store.restoreLocalBackup(imported), isTrue);
+    expect(store.cloudSyncState.pendingCount, 2);
+    final result = await store.resumeCloudSync();
+    expect(result.status, CloudSyncStatus.synced);
+    expect(result.conflictCount, 1);
+    expect(store.notebook.entries.map((e) => e.title).toSet(),
+        {'[冲突副本] backup copy', 'new-from-backup'});
+    expect(server.items(keys).firstWhere((e) => e.entryId == 'deleted').deleted,
+        isTrue);
+  });
+
+  test('a failed metadata write rolls back the notebook and skips side effects',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('local')]);
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final remote = _Remote(server, await _keys(code));
+    await remote.edit(_entry('local', title: 'remote'));
+    final prefs = await SharedPreferences.getInstance();
+    final prior = prefs.getString(_prefsMeta);
+    final platform = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = platform);
+    final failure = _PreferencesFailure({
+      for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
+    });
+    SharedPreferencesStorePlatform.instance = failure;
+    final schedules = notifications.reschedules;
+
+    await expectLater(store.syncManualEntriesNow(),
+        throwsA(isA<CloudSyncStorageException>()));
+    expect(store.notebook.entries.single.title, 'local');
+    expect(
+        (await store.repository.loadNotebook()).entries.single.title, 'local');
+    expect(prefs.getString(_prefsMeta), prior);
+    expect(prefs.getString(_checkpoint), isNull);
+    expect(notifications.reschedules, schedules);
+    expect(store.cloudSyncState.hasStorageError, isTrue);
+
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+    expect(store.notebook.entries.single.title, 'remote');
+    expect(store.cloudSyncState.hasStorageError, isFalse);
+    expect(notifications.reschedules, schedules + 1);
+  });
+
+  test(
+      'repository checksum guard rejects a late commit after an external write',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('base')]);
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    await _Remote(server, await _keys(code)).edit(_entry('remote'));
+    final pull = _Block();
+    server.beforePull = pull.pause;
+    final syncing = store.syncManualEntriesNow();
+    await pull.entered.future;
+    final writer = LocalAssignmentRepository();
+    await writer.saveNotebook(
+        StudyNotebook(entries: [_entry('base'), _entry('other-engine')]),
+        _account);
+    pull.release.complete();
+    expect((await syncing).status, CloudSyncStatus.sessionChanged);
+    expect((await writer.loadNotebook()).entries.map((e) => e.id),
+        ['base', 'other-engine']);
+    server.beforePull = null;
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+    expect(store.notebook.entries.map((e) => e.id).toSet(),
+        {'base', 'remote', 'other-engine'});
+  });
+
+  test('native epoch is rechecked under the repository write lease', () async {
+    final native = _NativeSession();
+    final store = await openStore(native: native);
+    await save(store, [_entry('existing')]);
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final remote = _Remote(server, await _keys(code));
+    await remote.edit(_entry('remote'));
+    final prefs = await SharedPreferences.getInstance();
+    final before = prefs.getString(_prefsMeta);
+    server.afterPull = () => native.epoch++;
+
+    expect((await store.syncManualEntriesNow()).status,
+        CloudSyncStatus.sessionChanged);
+    expect(native.checkedWhileLocked, isTrue);
+    expect(store.notebook.entries.single.id, 'existing');
+    expect(
+        (await store.repository.loadNotebook()).entries.single.id, 'existing');
+    expect(prefs.getString(_prefsMeta), before);
+    expect(await store.exportCloudSyncRecoveryCode(), isNull);
+  });
+
+  test('invalidation after the notebook write rolls back both persisted values',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('existing')]);
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    await _Remote(server, await _keys(code)).edit(_entry('remote'));
+    final prefs = await SharedPreferences.getInstance();
+    final oldMeta = prefs.getString(_prefsMeta)!;
+    final oldNotebook = prefs.getString('notebook_v1');
+    final platform = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = platform);
+    final write = _Block();
+    SharedPreferencesStorePlatform.instance = _PreferencesFailure({
+      for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
+    }, afterNotebookWrite: write.pause);
+    final syncing = store.syncManualEntriesNow();
+    await write.entered.future;
+    final paused = store.disableCloudSync();
+    write.release.complete();
+    expect((await syncing).status, CloudSyncStatus.sessionChanged);
+    expect((await paused).status, CloudSyncStatus.disabled);
+    expect(prefs.getString('notebook_v1'), oldNotebook);
+    expect(jsonDecode(prefs.getString(_prefsMeta)!), {
+      ...jsonDecode(oldMeta) as Map<String, dynamic>,
+      'enabled': false,
+    });
+    expect(prefs.containsKey(_checkpoint), isFalse);
+    expect(store.notebook.entries.single.id, 'existing');
+  });
+
+  test('restart rolls an interrupted notebook transaction back before loading',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('retained')]);
+    await store.enableCloudSyncWithNewKey();
+    final prefs = await SharedPreferences.getInstance();
+    final originalMeta = prefs.getString(_prefsMeta);
+    final originalNotebook = prefs.getString('notebook_v1');
+    await prefs.setString(
+        _checkpoint,
+        jsonEncode({
+          'notebookTransaction': true,
+          'owner': AccountIdentity.hash(_account),
+          'values': {'notebook_v1': originalNotebook, _prefsMeta: originalMeta},
+        }));
+    await prefs.setString(
+        'notebook_v1', StudyNotebook(entries: [_entry('partial')]).encode());
+    await prefs.remove(_prefsMeta);
+
+    final restored = await openStore();
+    expect(restored.notebook.entries.single.id, 'retained');
+    expect(restored.cloudSyncState.enabled, isTrue);
+    expect(restored.cloudSyncState.hasRecoveryCode, isTrue);
+    expect(prefs.getString(_prefsMeta), originalMeta);
+    expect(prefs.containsKey(_checkpoint), isFalse);
+  });
+}
+
+class _Block {
+  final entered = Completer<void>();
+  final release = Completer<void>();
+
+  Future<void> pause() async {
+    if (!entered.isCompleted) entered.complete();
+    await release.future;
+  }
+}
+
+class _Server extends FakeCloudSyncServer {
+  Future<void> Function()? beforePull;
+
+  @override
+  Future<CloudSyncPullPage> pull({
+    required CloudSyncKeyMaterial keys,
+    required int sinceSeq,
+    required int limit,
+  }) async {
+    await beforePull?.call();
+    return super.pull(keys: keys, sinceSeq: sinceSeq, limit: limit);
+  }
+}
+
+class _Remote {
+  _Remote(CloudSyncTransport transport, this.keys)
+      : engine = ManualCloudSyncEngine(transport: transport, clock: () => _now);
+
+  final ManualCloudSyncEngine engine;
+  final CloudSyncKeyMaterial keys;
+  var notebook = StudyNotebook();
+  var metadata = CloudSyncMetadata(enabled: true);
+
+  Future<void> sync() async {
+    final result = await engine.sync(
+      notebook: notebook,
+      metadata: metadata,
+      keys: keys,
+      ownsSession: () => true,
+      commit: (next, state) async {
+        notebook = next;
+        metadata = state;
+      },
+    );
+    expect(result.status, CloudSyncStatus.synced);
+  }
+
+  Future<void> edit(ManualEntry entry) async {
+    await sync();
+    notebook = notebook.withEntries([
+      ...notebook.entries.where((e) => e.id != entry.id),
+      entry,
+    ]);
+    metadata = metadata.copyWith(dirtyEntryIds: {entry.id});
+    await sync();
+  }
+
+  Future<void> delete(String id) async {
+    await sync();
+    notebook = notebook
+        .withEntries(notebook.entries.where((e) => e.id != id).toList());
+    metadata = metadata.copyWith(
+      dirtyEntryIds: {id},
+      tombstones: {...metadata.tombstones, id: _now},
+    );
+    await sync();
+  }
+}
+
+class _PreferencesFailure extends InMemorySharedPreferencesStore {
+  _PreferencesFailure(super.data, {this.afterNotebookWrite}) : super.withData();
+  Future<void> Function()? afterNotebookWrite;
+  bool _failMeta = true;
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (_failMeta &&
+        afterNotebookWrite == null &&
+        key == 'flutter.$_prefsMeta') {
+      _failMeta = false;
+      return false;
+    }
+    final result = await super.setValue(type, key, value);
+    final pause = afterNotebookWrite;
+    if (key == 'flutter.notebook_v1' && pause != null) {
+      _failMeta = false;
+      afterNotebookWrite = null;
+      await pause();
+    }
+    return result;
+  }
+}
+
+class _NativeSession extends BackgroundReminderGateway {
+  var epoch = 1;
+  var locked = false;
+  var checkedWhileLocked = false;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<int> ensureActiveAccount(String accountHash) async => epoch;
+
+  @override
+  Future<bool> acquireWriteLease(String owner) async {
+    expect(locked, isFalse);
+    locked = true;
+    return true;
+  }
+
+  @override
+  Future<void> releaseWriteLease(String owner) async {
+    expect(locked, isTrue);
+    locked = false;
+  }
+
+  @override
+  Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async {
+    expect(accountHash, AccountIdentity.hash(_account));
+    if (locked && sessionEpoch != epoch) checkedWhileLocked = true;
+    return sessionEpoch == epoch;
+  }
+}
+
+class _Notifications extends core.Notifications {
+  var reschedules = 0;
+  List<String> lastManual = [];
+
+  @override
+  Future<void> rescheduleManual(List<ManualEntry> items) async {
+    reschedules++;
+    lastManual = [for (final item in items) item.id];
+  }
+}
+
+class _Attachments extends ManualAttachmentService {
+  final deleted = <String>[];
+
+  @override
+  Future<int> deleteFiles(Iterable<String> paths) async {
+    deleted.addAll(paths);
+    return paths.length;
+  }
+
+  @override
+  Future<bool> deleteAllAttachments() async => true;
+}

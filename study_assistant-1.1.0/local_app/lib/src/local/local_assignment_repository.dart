@@ -12,6 +12,7 @@ import '../models/course_chapter_progress.dart';
 import '../models/course_notice.dart';
 import '../models/course_term_preferences.dart';
 import '../models/backup_snapshot.dart';
+import '../models/cloud_sync_state.dart';
 import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
 import '../models/pinned_assignments.dart';
@@ -23,6 +24,7 @@ import '../services/reminder_rule_store.dart';
 import '../services/background_reminder_gateway.dart';
 import '../services/background_check_settings.dart';
 import '../services/coursework_deadline.dart';
+import '../services/manual_cloud_sync_engine.dart';
 
 const int _kRepoIsolateJsonThreshold = 32 * 1024;
 
@@ -150,6 +152,26 @@ class StaleSessionWriteException extends StateError {
   StaleSessionWriteException(super.message);
 }
 
+typedef CloudSyncSettings = ({
+  CloudSyncMetadata? metadata,
+  bool alternateKey,
+});
+
+/// A notebook and its synchronization state as observed under the write lock.
+class CloudSyncLocalSnapshot {
+  const CloudSyncLocalSnapshot._(
+    this.notebook,
+    this.settings,
+    this._notebookRaw,
+    this._settingsRaw,
+  );
+
+  final StudyNotebook notebook;
+  final CloudSyncSettings settings;
+  final String? _notebookRaw;
+  final String? _settingsRaw;
+}
+
 class LocalAssignmentRepository {
   LocalAssignmentRepository({
     BackgroundReminderGateway backgroundReminderGateway =
@@ -174,6 +196,9 @@ class LocalAssignmentRepository {
   static const _key = 'chaoxing_journal_v2';
   static const _personalKey = 'personal_workspace_v1';
   static const _notebookKey = 'notebook_v1';
+  static const _cloudSyncMetaKey = 'cloud_sync_meta_v1';
+  static const _notebookRecoveryWarning =
+      '部分个人待办与学期归档无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。';
   static const _homeFiltersKey = 'home_filters_v1';
   static const _noticesKey = 'course_notices_v1';
   static const _chaptersKey = 'course_chapters_v1';
@@ -235,6 +260,7 @@ class LocalAssignmentRepository {
     'assignment_changes_v1',
     _personalKey,
     _notebookKey,
+    _cloudSyncMetaKey,
     _homeFiltersKey,
     _pinnedKey,
     _pinnedV2Key,
@@ -682,23 +708,32 @@ class LocalAssignmentRepository {
 
   Future<StudyNotebook> loadNotebook() => _serialized(() async {
         final p = await SharedPreferences.getInstance();
+        await _recoverNotebookCheckpoint(p);
         return _readProtected(
           p,
           _notebookKey,
           StudyNotebook.decode,
           StudyNotebook.new,
-          '部分个人待办与学期归档无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
+          _notebookRecoveryWarning,
         );
       });
   Future<void> saveNotebook(StudyNotebook value, String account) =>
       _serialized(() async {
         final p = await SharedPreferences.getInstance();
+        await _recoverNotebookCheckpoint(p);
         _checkOwner(p, account);
+        if (p.containsKey(_cloudSyncMetaKey)) {
+          final current = _readCloudSyncSnapshot(p);
+          final (next, settings) =
+              _trackManualChanges(current, value, DateTime.now());
+          await _writeCloudPair(p, next, settings);
+          return;
+        }
         await _protectExisting(
           p,
           _notebookKey,
           StudyNotebook.decode,
-          '部分个人待办与学期归档无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
+          _notebookRecoveryWarning,
         );
         final raw = await _encodeVerifiedPayload(
           value.toJson(),
@@ -707,6 +742,275 @@ class LocalAssignmentRepository {
         _checkOwner(p, account);
         await _writeVerified(p, _notebookKey, raw, '个人待办与学期归档保存失败');
       });
+
+  static CloudSyncSettings _decodeCloudSyncSettings(String? raw) {
+    if (raw == null) return (metadata: null, alternateKey: false);
+    final json = jsonDecode(raw);
+    if (json is! Map<String, dynamic>) {
+      throw const FormatException('Invalid cloud sync settings');
+    }
+    final alternate = json.remove('alternateKey');
+    if (alternate is! bool) {
+      throw const FormatException('Invalid cloud sync key slot');
+    }
+    return (
+      metadata: CloudSyncMetadata.fromJson(json),
+      alternateKey: alternate,
+    );
+  }
+
+  static String? _readCloudSyncString(SharedPreferences p, String key) {
+    final value = p.get(key);
+    if (value == null || value is String) return value as String?;
+    throw const FormatException('Invalid persisted cloud sync value');
+  }
+
+  static CloudSyncLocalSnapshot _readCloudSyncSnapshot(SharedPreferences p) {
+    final notebookRaw = _readCloudSyncString(p, _notebookKey);
+    final settingsRaw = _readCloudSyncString(p, _cloudSyncMetaKey);
+    return CloudSyncLocalSnapshot._(
+      notebookRaw == null ? StudyNotebook() : StudyNotebook.decode(notebookRaw),
+      _decodeCloudSyncSettings(settingsRaw),
+      notebookRaw,
+      settingsRaw,
+    );
+  }
+
+  Future<CloudSyncSettings> loadCloudSyncSettings(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) =>
+      runScopedWrite(
+        (p) async => _decodeCloudSyncSettings(
+            _readCloudSyncString(p, _cloudSyncMetaKey)),
+        account: account,
+        canCommit: canCommit,
+      );
+
+  Future<CloudSyncLocalSnapshot> loadCloudSyncSnapshot(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) =>
+      runScopedWrite(
+        (p) async => _readCloudSyncSnapshot(p),
+        account: account,
+        canCommit: canCommit,
+      );
+
+  Future<(StudyNotebook, CloudSyncSettings)> saveTrackedNotebook(
+    String account,
+    StudyNotebook Function(StudyNotebook) update, {
+    required DateTime now,
+    required Future<bool> Function() canCommit,
+  }) =>
+      runScopedWrite(
+        (p) async {
+          final current = _readCloudSyncSnapshot(p);
+          final (next, settings) =
+              _trackManualChanges(current, update(current.notebook), now);
+          final saved = await _writeCloudPair(
+            p,
+            next,
+            settings,
+            canCommit: canCommit,
+          );
+          return (StudyNotebook.decode(saved), settings);
+        },
+        account: account,
+        canCommit: canCommit,
+      );
+
+  Future<void> commitCloudSyncSnapshot(
+    String account,
+    CloudSyncLocalSnapshot expected,
+    StudyNotebook notebook,
+    CloudSyncSettings settings, {
+    required Future<bool> Function() canCommit,
+    Future<void> Function()? stageKey,
+    void Function()? didCommit,
+  }) =>
+      runScopedWrite(
+        (p) async {
+          if (p.get(_notebookKey) != expected._notebookRaw ||
+              p.get(_cloudSyncMetaKey) != expected._settingsRaw) {
+            throw StaleSessionWriteException('同步期间本机待办或设置已变化');
+          }
+          await _writeCloudPair(
+            p,
+            notebook,
+            settings,
+            canCommit: canCommit,
+            stageKey: stageKey,
+          );
+          didCommit?.call();
+        },
+        account: account,
+        canCommit: canCommit,
+      );
+
+  static (StudyNotebook, CloudSyncSettings) _trackManualChanges(
+    CloudSyncLocalSnapshot current,
+    StudyNotebook next,
+    DateTime now,
+  ) {
+    final metadata = current.settings.metadata;
+    if (metadata == null) return (next, current.settings);
+    final previous = {
+      for (final entry in current.notebook.entries) entry.id: entry
+    };
+    final dirty = {...metadata.dirtyEntryIds};
+    final tombstones = {...metadata.tombstones};
+    final utc = now.toUtc();
+    final entries = <ManualEntry>[];
+    for (final entry in next.entries) {
+      final old = previous.remove(entry.id);
+      if (old != null &&
+          ManualCloudSyncEngine.payloadHash(old) ==
+              ManualCloudSyncEngine.payloadHash(entry)) {
+        final previousTime = old.updatedAt;
+        final nextTime = entry.updatedAt;
+        entries.add(previousTime != null &&
+                (nextTime == null || nextTime.isBefore(previousTime))
+            ? entry.copyWith(updatedAt: previousTime)
+            : entry);
+        continue;
+      }
+      if (isCloudSyncEntryId(entry.id)) {
+        dirty.add(entry.id);
+        // A portable backup can reintroduce a deleted ID. Keep the confirmed
+        // tombstone so the engine preserves that content under a conflict ID.
+        if (metadata.itemVersions[entry.id]?.deleted != true) {
+          tombstones.remove(entry.id);
+        }
+      }
+      final prior = old?.updatedAt?.toUtc();
+      var updatedAt = utc;
+      if (prior != null && !utc.isAfter(prior)) {
+        updatedAt = prior.add(const Duration(microseconds: 1));
+        if (updatedAt.year > 2200) updatedAt = prior;
+      }
+      entries.add(entry.copyWith(updatedAt: updatedAt));
+    }
+    for (final id in previous.keys.where(isCloudSyncEntryId)) {
+      if (metadata.itemVersions[id]?.deleted == true) {
+        dirty.remove(id);
+      } else {
+        dirty.add(id);
+        tombstones[id] = utc;
+      }
+    }
+    return (
+      next.withEntries(entries),
+      (
+        metadata:
+            metadata.copyWith(dirtyEntryIds: dirty, tombstones: tombstones),
+        alternateKey: current.settings.alternateKey,
+      ),
+    );
+  }
+
+  static String? _encodeCloudSyncSettings(CloudSyncSettings settings) {
+    final metadata = settings.metadata;
+    return metadata == null
+        ? null
+        : jsonEncode(
+            {...metadata.toJson(), 'alternateKey': settings.alternateKey});
+  }
+
+  static const _notebookCheckpointKeys = [_notebookKey, _cloudSyncMetaKey];
+  static const _notebookCheckpointMarker = 'notebookTransaction';
+
+  Future<String> _writeCloudPair(
+    SharedPreferences p,
+    StudyNotebook notebook,
+    CloudSyncSettings settings, {
+    Future<bool> Function()? canCommit,
+    Future<void> Function()? stageKey,
+  }) async {
+    final notebookRaw = await _encodeVerifiedPayload(
+      notebook.toJson(),
+      _encodeAndVerifyNotebookStatic,
+    );
+    final settingsRaw = _encodeCloudSyncSettings(settings);
+    Future<void> check() async {
+      if (canCommit != null && !await canCommit()) {
+        throw StaleSessionWriteException('同步或账号会话已变化，旧写入已拒绝提交');
+      }
+    }
+
+    await check();
+    if (stageKey != null) {
+      await stageKey();
+      await check();
+    }
+    final before = <String, dynamic>{
+      _notebookCheckpointMarker: true,
+      'owner': p.getString(_ownerKey),
+      'values': {
+        for (final key in _notebookCheckpointKeys) key: p.get(key),
+      },
+    };
+    final checkpoint = jsonEncode(before);
+    await _writeVerified(p, _switchKey, checkpoint, '待办同步检查点保存失败');
+    var removingCheckpoint = false;
+    try {
+      await check();
+      if (notebookRaw != p.getString(_notebookKey)) {
+        await _writeVerified(p, _notebookKey, notebookRaw, '个人待办与学期归档保存失败');
+      }
+      await check();
+      if (settingsRaw != p.getString(_cloudSyncMetaKey)) {
+        if (settingsRaw == null) {
+          await _removeVerified(p, _cloudSyncMetaKey);
+        } else {
+          await _writeVerified(
+              p, _cloudSyncMetaKey, settingsRaw, '待办同步元数据保存失败');
+        }
+      }
+      await check();
+      removingCheckpoint = true;
+      await _removeVerified(p, _switchKey);
+    } catch (error, stack) {
+      _lastVerifiedRawByKey.clear();
+      try {
+        if (removingCheckpoint) {
+          // The removal may have reached disk before reporting a failure.
+          // Restore the checkpoint before attempting any writes to the pair.
+          await _writeVerified(p, _switchKey, checkpoint, '待办同步检查点恢复失败');
+        }
+        await _restoreScope(p, before);
+        await _removeVerified(p, _switchKey);
+      } catch (rollbackError) {
+        throw LocalStorageWriteException(
+          '待办同步保存结果未确认：${rollbackError.runtimeType}',
+        );
+      }
+      Error.throwWithStackTrace(error, stack);
+    }
+    return notebookRaw;
+  }
+
+  Future<void> _recoverNotebookCheckpoint(SharedPreferences p) async {
+    final pending = p.getString(_switchKey);
+    if (pending == null) return;
+    final snapshot = jsonDecode(pending) as Map<String, dynamic>;
+    if (snapshot[_notebookCheckpointMarker] != true) return;
+    _lastVerifiedRawByKey.clear();
+    await _restoreScope(p, snapshot);
+    await _removeVerified(p, _switchKey);
+  }
+
+  static Future<void> _removeVerified(SharedPreferences p, String key) async {
+    try {
+      if (await p.remove(key)) return;
+    } catch (_) {
+      // A platform error can be reported after the remove reached disk.
+    }
+    await p.reload();
+    if (p.containsKey(key)) {
+      throw LocalStorageWriteException('待办同步本机记录删除失败');
+    }
+  }
 
   Future<PersonalWorkspace> loadPersonalWorkspace() => _serialized(() async {
         final p = await SharedPreferences.getInstance();
@@ -875,6 +1179,7 @@ class LocalAssignmentRepository {
         if (!crossEngineLockEnabled) {
           await prefs.reload();
         }
+        await _recoverNotebookCheckpoint(prefs);
         if (account != null) {
           _checkOwner(prefs, account, message: rejectedMessage);
         } else if (prefs.containsKey(_switchKey)) {
@@ -1042,17 +1347,32 @@ class LocalAssignmentRepository {
           final encoded = merged.encode();
           PersonalWorkspace.decode(encoded);
           await _require(prefs.setString(_personalKey, encoded));
-          final notebook = (await _readProtected(
+          final previousNotebook = await _readProtected(
             prefs,
             _notebookKey,
             StudyNotebook.decode,
             StudyNotebook.new,
-            '部分个人待办与学期归档无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
-          ))
-              .mergeMissing(validated.notebook);
+            _notebookRecoveryWarning,
+          );
+          final rawSettings = prefs.getString(_cloudSyncMetaKey);
+          final (notebook, settings) = _trackManualChanges(
+            CloudSyncLocalSnapshot._(
+              previousNotebook,
+              _decodeCloudSyncSettings(rawSettings),
+              prefs.getString(_notebookKey),
+              rawSettings,
+            ),
+            previousNotebook.mergeMissing(validated.notebook),
+            DateTime.now(),
+          );
           final notebookRaw = notebook.encode();
           StudyNotebook.decode(notebookRaw);
           await _require(prefs.setString(_notebookKey, notebookRaw));
+          final nextSettings = _encodeCloudSyncSettings(settings);
+          if (nextSettings != null && nextSettings != rawSettings) {
+            await _writeVerified(
+                prefs, _cloudSyncMetaKey, nextSettings, '待办同步元数据保存失败');
+          }
           final validEntryIds = {for (final e in notebook.entries) e.id};
           if (validated.notices.items.isNotEmpty) {
             final notices = (await _readProtected(
@@ -1227,7 +1547,11 @@ class LocalAssignmentRepository {
   static Future<void> _restoreScope(
       SharedPreferences prefs, Map<String, dynamic> snapshot) async {
     final values = snapshot['values'] as Map<String, dynamic>;
-    for (final key in _scopedKeys) {
+    final notebookOnly = snapshot[_notebookCheckpointMarker] == true;
+    if (notebookOnly && prefs.getString(_ownerKey) != snapshot['owner']) {
+      throw StaleSessionWriteException('待办同步检查点账号不匹配');
+    }
+    for (final key in notebookOnly ? _notebookCheckpointKeys : _scopedKeys) {
       final value = values[key];
       if (value == null) {
         await _require(prefs.remove(key));
@@ -1243,6 +1567,7 @@ class LocalAssignmentRepository {
         throw StateError('账号本机记录格式无法识别');
       }
     }
+    if (notebookOnly) return;
     final owner = snapshot['owner'] as String?;
     await _require(owner == null
         ? prefs.remove(_ownerKey)
