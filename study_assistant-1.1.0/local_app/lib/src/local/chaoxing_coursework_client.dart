@@ -508,6 +508,11 @@ extension _CourseworkClient on ChaoxingLocalClient {
       final formalFailedCourseKeys = <String>{};
       var recognized =
           courses.isEmpty || (targetCourses.isEmpty && invalidCourseCount == 0);
+      final quickReads =
+          quickManual && selection.scope != AssignmentSyncScope.targeted
+              ? _QuickRefreshReads(readOptions!)
+              : null;
+      final formalTail = quickReads == null ? null : Completer<void>();
       final formalWatch = Stopwatch()..start();
       var nextCourseIndex = 0;
       Future<void> readFormalCourses() async {
@@ -621,46 +626,52 @@ extension _CourseworkClient on ChaoxingLocalClient {
         }
       }
 
-      if (quickManual) {
-        await Future.wait([
-          for (var slot = 0;
-              slot < _QuickRefreshReads.maxConcurrent &&
-                  slot < targetCourses.length;
-              slot++)
-            readFormalCourses(),
-        ]);
-      } else {
-        await readFormalCourses();
+      Future<void> readFormal() async {
+        if (quickManual) {
+          await Future.wait([
+            for (var slot = 0;
+                slot < _QuickRefreshReads.maxConcurrent &&
+                    slot < targetCourses.length;
+                slot++)
+              if (quickReads == null)
+                readFormalCourses()
+              else
+                quickReads.run(() async {
+                  await readFormalCourses();
+                  // Once a worker drains its courses, classroom lists can
+                  // use the slot while the last formal requests finish.
+                  if (!formalTail!.isCompleted) formalTail.complete();
+                }),
+          ]);
+        } else {
+          await readFormalCourses();
+        }
+        if (generation != _sessionGeneration) return;
+        readOptions?.throwIfRestricted();
+        _recordPhase('formalWork', formalWatch);
+        trackedFailedCourseKeys.addAll(formalFailedCourseKeys);
+        failedCourses = invalidCourseCount + formalFailedCourseKeys.length;
+        progress?.setWorkListFailureCount(failedCourses);
+        sourceResults = [
+          _formalSourceResult(assignments, succeededCourses, failedCourses)
+        ];
+        if (enableClassroomTasks) {
+          progress?.setStage(AssignmentSyncStage.classroomTasks);
+        }
       }
-      if (generation != _sessionGeneration) return const [];
-      readOptions?.throwIfRestricted();
-      _recordPhase('formalWork', formalWatch);
-      trackedFailedCourseKeys.addAll(formalFailedCourseKeys);
-      final formalFailureCount =
-          invalidCourseCount + formalFailedCourseKeys.length;
-      failedCourses = formalFailureCount;
-      progress?.setWorkListFailureCount(formalFailureCount);
-      sourceResults = [
-        _formalSourceResult(assignments, succeededCourses, failedCourses)
-      ];
-      final classroomWatch = Stopwatch()..start();
-      if (enableClassroomTasks) {
-        progress?.setStage(AssignmentSyncStage.classroomTasks);
-      }
-      // Formal reads populate signed course entries and establish the
-      // deployment before the exam collectors can use either observation.
-      final quickReads =
-          quickManual && selection.scope != AssignmentSyncScope.targeted
-              ? _QuickRefreshReads(readOptions!)
-              : null;
+
       late final _ClassroomRead classroom;
-      Future<void> readClassroom() async {
+      Future<void> readClassroom({Future<void>? pendingFormal}) async {
+        if (generation != _sessionGeneration) return;
+        final classroomWatch = Stopwatch()..start();
         classroom = await _fetchClassroomTasks(targetCourses,
             generation: generation,
             unreadCourses: invalidCourseCount,
             progress: progress,
             reuseTerminalActivitiesAt: quickManual ? syncAt : null,
-            quickReads: quickReads);
+            quickReads: quickReads,
+            pendingFormal: pendingFormal);
+        if (pendingFormal != null) await pendingFormal;
         if (generation != _sessionGeneration) return;
         readOptions?.throwIfRestricted();
         _recordPhase('classroomTasks', classroomWatch);
@@ -693,9 +704,20 @@ extension _CourseworkClient on ChaoxingLocalClient {
         if (generation == _sessionGeneration) _recordPhase('exams', examWatch);
       }
 
-      if (quickReads != null) {
-        await Future.wait([readClassroom(), readExams()]);
+      if (formalTail != null) {
+        final formal = readFormal();
+        await Future.wait([
+          Future.any([formalTail.future, formal])
+              .then((_) => readClassroom(pendingFormal: formal)),
+          // The exam collectors use the formal pass's signed entries and
+          // deployment evidence. Keep their existing dependency and order.
+          formal.then((_) async {
+            if (generation == _sessionGeneration) await readExams();
+          }),
+        ]);
       } else {
+        await readFormal();
+        if (generation != _sessionGeneration) return const [];
         await readClassroom();
         if (generation != _sessionGeneration) return const [];
         await readExams();
@@ -1000,7 +1022,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
       int unreadCourses = 0,
       _SyncProgressTracker? progress,
       DateTime? reuseTerminalActivitiesAt,
-      _QuickRefreshReads? quickReads}) async {
+      _QuickRefreshReads? quickReads,
+      Future<void>? pendingFormal}) async {
     const stale = (
       rows: <Assignment>[],
       recognized: false,
@@ -1056,11 +1079,14 @@ extension _CourseworkClient on ChaoxingLocalClient {
     SyncIssueKind? listBlockedBy;
     final failedCourseKeys = <String>{};
     var recognized = refs.isEmpty && unreadCourses == 0;
-    final uid = _readCookie('UID') ?? _readCookie('uid') ?? _readCookie('_uid');
+    String? readUid() =>
+        _readCookie('UID') ?? _readCookie('uid') ?? _readCookie('_uid');
+    final uid = pendingFormal == null ? readUid() : null;
     Future<bool> readCourse(int index) async {
       if (!isCurrent()) return false;
       final course = refs[index];
       final courseProbe = _courseVerificationEntry(course);
+      late final activityUid = pendingFormal == null ? uid : readUid();
       if (shouldStop?.call() == true || listBlockedBy != null) {
         final remaining = refs.length - index;
         for (final type in [35, 42, 77]) {
@@ -1080,7 +1106,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         Set<int> incompleteTypes
       }) activities;
       try {
-        final response = await _safeGet<dynamic>(
+        final request = _safeGet<dynamic>(
             'https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist',
             queryParameters: {
               'fid': 0,
@@ -1090,6 +1116,11 @@ extension _CourseworkClient on ChaoxingLocalClient {
             },
             requestKind: '课堂活动列表',
             verificationProbe: courseProbe);
+        // Only the list request can get ahead of the formal pass. Its results
+        // and any activity details still enter the existing progress stage.
+        final response = pendingFormal == null
+            ? await request
+            : await request.whenComplete(() => pendingFormal);
         if (!isCurrent()) return false;
         activities = _measureParse(
             '课堂活动列表',
@@ -1176,7 +1207,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
               }
               try {
                 task = await _hydrateClassroomTask(seed,
-                    uid: uid,
+                    uid: activityUid,
                     generation: generation,
                     expectedCpi: course.cpi,
                     verificationProbe: courseProbe);

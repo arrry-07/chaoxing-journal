@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
 import 'package:study_assistant_mobile/src/models/course_notice.dart';
 import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
@@ -49,6 +50,64 @@ void omitFirstExamCredential(ExamFixture f) {
 }
 
 void main() {
+  test('quick refresh uses idle formal lanes for live classroom lists',
+      () async {
+    final f = ExamFixture()..courseCount = 3;
+    final detailStarted = Completer<void>();
+    final detailRelease = Completer<void>();
+    final classroomRelease = Completer<void>();
+    f.dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) async {
+      final courseId = o.uri.queryParameters['courseId'];
+      switch (o.uri.path) {
+        case '/mooc2/work/list' when courseId == '7':
+          f.requests.add(o);
+          h.resolve(Response(
+            requestOptions: o,
+            statusCode: 200,
+            data: '<li onclick="goTask(this);" data="/work/task?workId=9">'
+                '<p class="overHidden2 fl">新作业</p>'
+                '<p class="status fl">未提交</p></li>',
+          ));
+        case '/work/task':
+          detailStarted.complete();
+          await detailRelease.future;
+          h.next(o);
+        case _classroomList:
+          f.requests.add(o);
+          await classroomRelease.future;
+          h.resolve(Response(
+              requestOptions: o, statusCode: 200, data: _emptyClassroom));
+        default:
+          h.next(o);
+      }
+    }));
+    final stages = <AssignmentSyncStage>[];
+    final client = ChaoxingLocalClient(dio: f.dio)
+      ..onProgress = (p) => stages.add(p.stage);
+    final refresh = _quickRefresh(client);
+    late final List<String> duringDetail;
+    late final AssignmentSyncStage stageDuringDetail;
+    try {
+      await detailStarted.future;
+      await pumpEventQueue();
+      duringDetail = f.requests.map((o) => o.uri.path).toList();
+      stageDuringDetail = stages.last;
+    } finally {
+      classroomRelease.complete();
+      detailRelease.complete();
+    }
+    final rows = await refresh;
+
+    expect(duringDetail.where((path) => path == _classroomList), hasLength(2));
+    expect(duringDetail, isNot(contains(_phoneExamList)));
+    expect(stageDuringDetail, AssignmentSyncStage.details);
+    expect(f.requests.where((o) => o.uri.path == _classroomList), hasLength(3));
+    expect(f.requests.where((o) => o.uri.path == '/exam/test'), hasLength(3));
+    expect(rows.singleWhere((r) => r.title == '新作业').deadlineTrusted, isTrue);
+    expect(rows.where((r) => r.isExam && !r.exam!.noticeOnly), hasLength(3));
+    expect(client.lastFetchedNotices, hasLength(2));
+  });
+
   test('quick refresh overlaps course lists within three total requests',
       () async {
     final f = ExamFixture()..courseCount = 3;
