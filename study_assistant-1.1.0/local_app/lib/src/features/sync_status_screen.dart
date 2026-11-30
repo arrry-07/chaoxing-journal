@@ -127,6 +127,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
       builder: (context, _) {
         final journal = Journal.of(context);
         final report = store.syncReport;
+        final diagnostics = store.chaoxingClient.diagnostics;
         final lastSyncAt = store.lastSyncAt;
         final currentSyncAt = report.lastCurrentSuccessAt;
         final effectiveSyncAt = currentSyncAt ?? lastSyncAt;
@@ -355,7 +356,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 },
               ),
               if (store.chaoxingClient.requestTimings.isNotEmpty ||
-                  store.chaoxingClient.diagnostics.phaseElapsedMs.isNotEmpty ||
+                  diagnostics.phaseElapsedMs.isNotEmpty ||
                   store.syncReport.sourceResults.isNotEmpty ||
                   store.syncReport.issues.isNotEmpty) ...[
                 const SizedBox(height: 14),
@@ -484,15 +485,19 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             ),
                         ],
                       ),
-                    if (store
-                        .chaoxingClient.diagnostics.phaseElapsedMs.isNotEmpty)
+                    if (diagnostics.phaseElapsedMs.isNotEmpty)
                       JournalExpansionTile(
                         title: Text('本机同步阶段采样', style: journal.entryTitle),
                         subtitle:
                             Text('仅客户端采集阶段，不含保存与提醒重排', style: journal.metadata),
                         children: [
-                          for (final entry in store.chaoxingClient.diagnostics
-                              .phaseElapsedMs.entries)
+                          if (diagnostics.fullSyncElapsedMs case final total?)
+                            ListTile(
+                              title: const Text('采集总耗时'),
+                              trailing: Text('$total 毫秒'),
+                            ),
+                          for (final entry
+                              in diagnostics.phaseElapsedMs.entries)
                             ListTile(
                               title: Text(const {
                                     'courseList': '课程索引',
