@@ -100,7 +100,7 @@ Use `verified-delivery` for general delivery evidence and the approved project p
 - Missing, mismatched, or failed required evidence stops the corresponding
   publication step. Record optional gaps and current accepted limits without
   marking them passed; never update a manifest to hide a missing asset.
-- Formal releases always bump `Y` (`<= 99`, rolling over to `X+1.0.0`) and automatically update `update-manual.json`; `update-stable.json` advances only when `--promote-stable` is explicitly enabled for major updates or urgent hotfixes, while `dev` MuMu test builds bump `Z` without `-dev.N`.
+- Formal releases always bump `Y` (`<= 99`, rolling over to `X+1.0.0`) and automatically update `update-manual.json`; `update-stable.json` advances only when `--promote-stable` is explicitly enabled for major updates or urgent hotfixes, while new dev revisions bump `Z` without `-dev.N`. For a same-revision local MuMu preview, follow the [version and build-code rules](../../../docs/ai-workflow/VALIDATION.md#版本号与迭代分级规则).
 
 ## Completion
 
