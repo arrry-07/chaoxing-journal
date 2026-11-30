@@ -911,7 +911,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   key: const ValueKey('feedback-include-diagnostics'),
                   title: const Text('附带本机脱敏运行日志与同步诊断'),
                   subtitle: const Text(
-                    '仅含近 24 小时脱敏告警、报错与同步结构摘要，不含账号、密码、Cookie 与课程作业内容。关闭后不附带。',
+                    '包含近 24 小时的脱敏告警、报错和同步摘要。直发后维护者可在飞书群查看。提交前可预览，关闭后不附带。',
                   ),
                   value: _includeDiagnostics,
                   onChanged: _isSubmitting

@@ -653,85 +653,141 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
       onTap: () => _openDetail(context, primary.id),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CourseMark(primary.courseName, size: 28),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: journal.entryTitle),
-                  if (courseName.isNotEmpty &&
-                      primary.title.trim().isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      showClass
-                          ? '$courseName · 班级 ${primary.clazzId}'
-                          : courseName,
-                      style: journal.metadata,
-                    ),
-                  ],
-                  const SizedBox(height: 5),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final stackLocalDone = constraints.maxWidth < 340 ||
+                JournalLayout.isLargeText(context);
+            final localDoneAction = !isHiddenTab && canToggleLocalDone
+                ? _LocalDoneActionButton(
+                    key: ValueKey('local-record-complete-toggle-${primary.id}'),
+                    localDone: localDoneOnly,
+                    onPressed: widget.store.isLoading
+                        ? null
+                        : () => widget.store.setLocallyCompleted(
+                              primary,
+                              !localDoneOnly,
+                            ),
+                  )
+                : null;
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CourseMark(primary.courseName, size: 28),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (group.hidden)
-                        _pill('已隐藏', bg: journal.parchment, fg: journal.muted),
-                      _pill(badge.label, bg: badge.bg, fg: badge.fg),
-                      if (localDoneOnly)
-                        _pill('本机标记', bg: journal.parchment, fg: journal.ink),
-                      if (primary.isExam || group.sources.length > 1)
-                        _pill(
-                          '${primary.isExam ? '考试' : _sourceLabel(primary.source)}${group.sources.length > 1 ? ' · ${group.sources.length} 条来源' : ''}',
-                          bg: journal.parchment,
-                          fg: journal.muted,
+                      Text(title, style: journal.entryTitle),
+                      if (courseName.isNotEmpty &&
+                          primary.title.trim().isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          showClass
+                              ? '$courseName · 班级 ${primary.clazzId}'
+                              : courseName,
+                          style: journal.metadata,
                         ),
+                      ],
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (group.hidden)
+                            _pill('已隐藏',
+                                bg: journal.parchment, fg: journal.muted),
+                          _pill(badge.label, bg: badge.bg, fg: badge.fg),
+                          if (localDoneOnly)
+                            _pill('本机标记',
+                                bg: journal.parchment, fg: journal.ink),
+                          if (primary.isExam || group.sources.length > 1)
+                            _pill(
+                              '${primary.isExam ? '考试' : _sourceLabel(primary.source)}${group.sources.length > 1 ? ' · ${group.sources.length} 条来源' : ''}',
+                              bg: journal.parchment,
+                              fg: journal.muted,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(timeText, style: journal.metadata),
+                      if (stackLocalDone && localDoneAction != null) ...[
+                        const SizedBox(height: 4),
+                        localDoneAction,
+                      ],
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(timeText, style: journal.metadata),
-                ],
-              ),
-            ),
-            if (isHiddenTab) ...[
-              const SizedBox(width: 8),
-              TextButton(
-                onPressed: widget.store.isLoading
-                    ? null
-                    : () => widget.store.setCourseworkGroupHidden(group, false),
-                child: const Text('恢复'),
-              ),
-            ] else ...[
-              if (canToggleLocalDone) ...[
-                const SizedBox(width: 4),
-                TextButton(
-                  key: ValueKey('local-record-complete-toggle-${primary.id}'),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                  ),
-                  onPressed: widget.store.isLoading
-                      ? null
-                      : () => widget.store.setLocallyCompleted(
-                            primary,
-                            !localDoneOnly,
-                          ),
-                  child: Text(localDoneOnly ? '撤销本机' : '本机已完成'),
                 ),
+                if (isHiddenTab) ...[
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: widget.store.isLoading
+                        ? null
+                        : () =>
+                            widget.store.setCourseworkGroupHidden(group, false),
+                    child: const Text('恢复'),
+                  ),
+                ] else ...[
+                  if (!stackLocalDone && localDoneAction != null) ...[
+                    const SizedBox(width: 4),
+                    localDoneAction,
+                    const SizedBox(width: 6),
+                  ],
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: journal.muted,
+                  ),
+                ],
               ],
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: journal.muted,
-              ),
-            ],
-          ],
+            );
+          },
         ),
       ),
+    );
+  }
+}
+
+class _LocalDoneActionButton extends StatelessWidget {
+  const _LocalDoneActionButton({
+    super.key,
+    required this.localDone,
+    required this.onPressed,
+  });
+
+  final bool localDone;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 34),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        backgroundColor: localDone ? journal.parchment : journal.sheet,
+        foregroundColor: localDone ? journal.muted : journal.primaryFill,
+        textStyle: journal.pillLabel.copyWith(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+        side: localDone
+            ? BorderSide(color: journal.ruleStrong, width: 0.9)
+            : BorderSide(
+                color: journal.primaryFill.withValues(
+                  alpha: journal.isDark ? 0.55 : 0.40,
+                ),
+              ),
+      ),
+      icon: localDone
+          ? const Icon(Icons.undo_rounded, size: 14)
+          : const Icon(Icons.check_circle_outline_rounded, size: 15),
+      label: Text(localDone ? '撤销标记' : '标为完成'),
     );
   }
 }

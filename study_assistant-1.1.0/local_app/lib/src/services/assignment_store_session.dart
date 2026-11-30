@@ -455,8 +455,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _visitLeftApp = false;
     _pendingReturnConfirmation = null;
     returnCheckMessage = null;
-    var loginSucceeded = false;
-    var preferIncrementalDetails = false;
+    ({AssignmentSyncScope scope, bool preferIncrementalDetails})? syncPlan;
     chaoxingClient.deferProfile = true;
     try {
       await _run(() async {
@@ -711,24 +710,27 @@ extension _AssignmentStoreSession on AssignmentStore {
         _chaoxingAvatarUrl = result.avatarUrl;
         _agreementAccepted = true;
         _authenticated = true;
-        loginSucceeded = true;
-        preferIncrementalDetails = !transition.changesLocalAccount &&
-            (_assignments.isNotEmpty || _hiddenAssignments.isNotEmpty);
+        syncPlan = AssignmentSessionCoordinator.planPostLoginSync(
+          changesLocalAccount: transition.changesLocalAccount,
+          hasLocalAssignments:
+              _assignments.isNotEmpty || _hiddenAssignments.isNotEmpty,
+        );
         await _reconcileBackgroundControls();
         await _maybeMigrateLegacyManualSchedules();
       });
     } finally {
       _loginRunning = false;
     }
-    if (loginSucceeded &&
+    final plan = syncPlan;
+    if (plan != null &&
         _authenticated &&
         !_disposed &&
         generation == _generation) {
       unawaited(this.syncAssignmentsForTrigger(
         BackgroundSyncTrigger.manual,
         skipTaskEngineProbe: true,
-        scope: AssignmentSyncScope.current,
-        preferIncrementalDetails: preferIncrementalDetails,
+        scope: plan.scope,
+        preferIncrementalDetails: plan.preferIncrementalDetails,
       ));
       unawaited(_hydrateProfile(generation));
     }

@@ -13,6 +13,8 @@
 
 一次 MuMu 预览包的真实账号快刷扫描了 16 门课，跳过 24 门课，复用了 42 项作业详情。该次采集用时约 9.4 秒，从点击到按钮恢复约 10.2–10.9 秒。实际耗时随课程、网络和缓存状态变化。
 
+- [正式验收与发布记录](docs/reviews/2026-11-30-v1.95.0-快速刷新反馈直发与Clawd正式发布验收记录.md)。
+
 ## 1.94.0（140） — 今日计划、增量同步与提醒升级
 
 - 今日计划的勾选与顶部计数随本机完成状态和同步结果更新。日历议程可滑动处理计划、置顶和个人安排。
@@ -42,7 +44,7 @@
   - 发布工作流升级为两阶段渐进式同步：GitHub Release 发布后先零依赖极速刷新保底索引，再安装校验工具并自动执行 `--mode latest --upload-missing` 校验签名与 SHA-256、上传 APK 至 Gitee Release 并在匿名完整回下载验证后将 `update-manual.json` 切换为「Gitee 主链 + GitHub 备用」；完善 `HTTP 000`/瞬时网络失败重试、上传防重与双通道回下载验证。
 - **同步汇入前期架构拆缝与非 UI 修复（整合 `v1.92.1` / `v1.92.3`）**：
   - 包含 `AssignmentStore` 与首页列表/筛选的深模块拆缝重构、北京时间自然日差 UTC 跨夏令时统一口径、置顶/按课程/整月完整日期展示、日历说明文案修正以及课程关注取消/恢复的 `operationError` 与 `accountEpoch` 撤销守卫。
-- PR [#72](https://github.com/arrry-07/chaoxing-journal/pull/72) 合入 `e7e3408`，已发布 [v1.93.0](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.93.0)。[验收与发布记录](docs/reviews/2026-11-28-v1.93.0-UI精修Clawd屋顶舞台统计口径性能与Gitee自动镜像正式发布验收记录.md)
+- PR [#72](https://github.com/arrry-07/chaoxing-journal/pull/72) 合入 `e7e3408`，已发布 [v1.93.0](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.93.0)。[验收与发布记录](docs/archive/reviews/2026-11-28-v1.93.0-UI精修Clawd屋顶舞台统计口径性能与Gitee自动镜像正式发布验收记录.md)
 
 ## 1.92.0（132） — Clawd 2.0 文字舞台、暖纸反差萌气泡、8-bit 芯片音效与轻量收口（正式发布，2026-11-26）
 

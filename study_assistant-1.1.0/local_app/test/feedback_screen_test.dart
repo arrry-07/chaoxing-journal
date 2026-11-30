@@ -196,6 +196,14 @@ void main() {
     await mount(tester, diagnosticsLoader: () async => bundle);
     await _enter(tester, 0, '合成问题');
     expect(tester.widget<SwitchListTile>(attachmentSwitch).value, isTrue);
+    expect(
+      tester.widget<SwitchListTile>(attachmentSwitch).subtitle,
+      isA<Text>().having(
+        (text) => text.data,
+        'diagnostics disclosure',
+        contains('直发后维护者可在飞书群查看'),
+      ),
+    );
     expect(_previewText(tester), contains(diagnostic));
     await _tap(tester, expansion);
     expect(find.widgetWithText(SelectableText, diagnostic), findsOneWidget);

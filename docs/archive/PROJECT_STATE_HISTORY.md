@@ -6,10 +6,28 @@
 
 ---
 
+## 2026-11-30 · 1.95.0 发布后滚动归档
+
+- **1.93.0+136（已归档，2026-11-28）**。PR `#72` 合入 `e7e3408`，`v1.93.0` 指向 `e7e3408`（汇入 `v1.92.1` 拆缝、`v1.92.3` 非 UI 修复及 M1–M6）：无阴影暖纸细边与「我的」页降噪及 GitHub Star 引导、首页 `31dp` 屋顶净空带 Clawd 文字舞台与 3 套新动作及四主页统一 `34dp` 尺寸、无 `courseKey` 三层学期归属根治跨学期「提交未知」并隔离纯广播分母、`45°` 斜纹逾期段与内嵌「各课程待处理 · 共 N 门」、LRU 拼音零分配排序/单槽投影缓存/`> 32 KiB` 解析与写盘校验移入 `Isolate.run` 及 Gitee 两步同步改造。[验收与发布记录](reviews/2026-11-28-v1.93.0-UI精修Clawd屋顶舞台统计口径性能与Gitee自动镜像正式发布验收记录.md) · [GitHub Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.93.0)
+
+## 2026-11-30 · dev 状态滚动归档
+
+### 2026-11-29 · v1.93.2 (1.93.2+138) FB-017 托管与飞书验收
+
+- 已完成改动：目标 Supabase 部署反馈迁移、`pg_net` 和飞书 Edge Function。服务端 API key 名称统一为 Supabase 接受的 `feedback_notifier`，Deno 6 项回归通过。
+- 当前 commit 与状态：两个独立出口核对来源，客户端自带来源头的测试在网关被拒绝，临时探针已清理。MuMu 原签名联调包 SHA-256 为 `c04950b11ed230c55c54f65aeb3826e7485339e3c5eebf95ee49d6e13ca204bf`，保数据覆盖后收到合成回执 `RPT-261128-YSKZ8KGB`，数据库仅一行且通知为 `sent`，维护者确认飞书只有一张同回执卡片。测试后匿名写入口关闭，合成行标记 `ignored`，托管日志未出现合成正文或提交键，证据见 `D:/campus-tools/build-work/fb017-tools/`。
+- 下一步待办：托管只读保活 HTTP 200，Actions 参数已配置。[PR #74](https://github.com/arrry-07/chaoxing-journal/pull/74) 最新 HEAD 通过 CI 后合入 `main`，核对主分支 CI 及保活手动、定时运行。
+
+### 2026-11-28 · v1.93.2 (1.93.2+138) FB-017 隔离验收与 MuMu 预览
+
+- 已完成改动：[FB-017](plans/2026-11-28-v1.93.2-FB017统一反馈系统与Supabase飞书接入方案.md) 从帮助中心提供完整安全预览、直发回执与备用渠道。后端迁移默认关闭匿名写入口，隔离环境已验证限流、幂等、签名通知和只读保活。
+- 当前 commit 与状态：源码 `d63007c0ef760de61ba34a3875f9e2cc605dd4ea` 的 UTC 全量 Flutter 2240 通过、1 跳过，Dart 分析 0 问题，Python 150 项、PostgreSQL 8 项、Deno 6 项与 PostgREST/飞书替身联测通过，代码复审核销两项 P1。MuMu「学习通」保数据覆盖且设备 APK SHA-256 与原签名预览包相同（`2d801a2bae23d2c151626fed97bab7280555123815354c5e6bcc0e527d4ca861`），浅深主题预览、直发关闭时留稿、复制、邮件兜底及协议实测通过，凭据拦截与 GitHub Issues 跳转已确认，Gemini 抽审 11 屏通过，证据见 `D:/campus-tools/build-work/fb017-tools/mumu-1.93.2/`。
+- 下一步待办：该预览包未注入托管公钥。真实直发、飞书及默认分支保活的后续状态见上条。
+
 ## 2026-11-28 · v1.93.0 (1.93.0+136) 正式发布、MuMu 终验 PASS、Gitee APK 主链双同步与全套文档收口
 
 - 已完成改动：承接归档 [v1.93.0 方案](../archive/plans/2026-11-28-v1.93.0-UI精修Clawd舞台统计口径性能热路径与Gitee自动镜像发布方案.md) 完成 M1–M6（暖纸无阴影细边与「我的」页降噪及 GitHub Star 引导、`31dp` 屋顶净空带 Clawd 文字舞台与四主页统一 `34dp`、无 `courseKey` 三层学期归属与 `noticeOnly` 统计隔离及 `45°` 斜纹进度条、LRU 拼音零分配排序/单槽首页记忆化/`> 32 KiB` 解析与持久化 `Isolate.run`、Gitee 两步同步脚本与工作流），`1.92.4+135` MuMu 早预览与 Codex→Gemini 4 两轮审查清零后冻结 `1.93.0+136`（`4f11a54`），`TZ=UTC verify_local_gate.py --mode full --release`（`+2185 ~1` / 143 Python / 0 分析问题）及 `PR #72` / `main` / Tag `v1.93.0` CI（Run `46052963766` / `46054365770` / `46056043992`）全部 `success`；自干净 ASCII 目录 `D:\cx_build_1930\local_app` 构建双架构原签名包 `D:\cx_build_1930\chaoxing-journal-1.93.0.apk`（`64,738,962` B，SHA-256 `59e542626b59de951681232e27eec7fa26b975862fcda98c7b4e12ae5006eefe`）于 MuMu「学习通」（`127.0.0.1:16448`，`firstInstallTime=2026-11-04 19:05:10`，`base.apk` 一致）采集 `D:\cx_build_1930\shots` 12 屏浅/深截图经 Gemini 4 视觉审图 `OVERALL: PASS`，公开 GitHub Release `460984901`（`latest`）完成五方哈希核验；自动镜像 `46097216629` 建 Gitee Release `1378249` 后因海外 Runner 限速 `19 KB/s` 超时，经维护者网页补传同包后运行 `gitee-release-sync` Run `46102148560`（`mode=latest, retention=3, promote_stable=true`）`success`，匿名回下载 Gitee APK 与 `update-manual.json` / `update-stable.json` 均验证切至 `1.93.0+136`（Gitee 主链 + GitHub 备用，`--retention 3` 留存 `v1.7.5` / `v1.7.52` / `v1.93.0`；`site-release-dispatch` Run `46097216594` 因缺 `SITE_DISPATCH_TOKEN` 明确失败）。
-- 当前 commit 与状态：发布代码与 annotated Tag `v1.93.0`（`5f4b3f32`）固定于 `e7e3408151cc161a35f69a2f9ae1c0888a5e020b`（不动 Tag）；本 `[skip ci]` 收口提交完成方案与第三旧验收归档、[1.93.0 验收记录](../reviews/2026-11-28-v1.93.0-UI精修Clawd屋顶舞台统计口径性能与Gitee自动镜像正式发布验收记录.md)落盘及全套状态/路线图/台账/架构/指南更新并同步至 `origin/main` 与 `origin/dev`。
+- 当前 commit 与状态：发布代码与 annotated Tag `v1.93.0`（`5f4b3f32`）固定于 `e7e3408151cc161a35f69a2f9ae1c0888a5e020b`（不动 Tag）；本 `[skip ci]` 收口提交完成方案与第三旧验收归档、[1.93.0 验收记录](reviews/2026-11-28-v1.93.0-UI精修Clawd屋顶舞台统计口径性能与Gitee自动镜像正式发布验收记录.md)落盘及全套状态/路线图/台账/架构/指南更新并同步至 `origin/main` 与 `origin/dev`。
 - 下一步待办：业务研发下一 `dev` 修订自 `1.93.1+137` 起步，优先立项 Supabase `FB-017`/`FB-015` 与收口 `chaoxing_local_client`/`Isolate.run`/`ClawdTitleStage` 测量缓存/小组件自然日差轻债。
 
 ## 2026-11-29 · 1.94.0 发布后滚动归档
