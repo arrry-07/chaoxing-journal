@@ -15,6 +15,8 @@ import 'exam_sync_test.dart' show ExamFixture, accountGoRow;
 
 const _classroomList = '/v2/apis/active/student/activelist';
 const _phoneExamList = '/phone/moocAnalysis/examList';
+const _accountExamList = '/exam-ans/exam/test/examcode/examlist';
+const _courseNoticeList = '/pc/notice/getNoticeList';
 const _emptyClassroom = {
   'result': 1,
   'data': {'activeList': []},
@@ -176,6 +178,152 @@ void main() {
     ]);
   });
 
+  for (final (status, issue) in [
+    (200, null),
+    (200, SyncIssueKind.schemaChanged),
+    (429, SyncIssueKind.rateLimited),
+    (200, SyncIssueKind.verificationRequired),
+  ]) {
+    test(
+        'quick refresh lends the exam lane after the final notice page ($issue)',
+        () async {
+      final f = ExamFixture()..courseCount = 4;
+      final classroomRelease = Completer<void>();
+      final accountStarted = Completer<void>();
+      final accountRelease = Completer<void>();
+      final finalNoticeStarted = Completer<void>();
+      final finalNoticeRelease = Completer<void>();
+      final classroomCourses = <String>[];
+      var noticePages = 0;
+      f.dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) async {
+        switch (o.uri.path) {
+          case _classroomList:
+            final course = o.uri.queryParameters['courseId']!;
+            classroomCourses.add(course);
+            await classroomRelease.future;
+            h.resolve(Response(
+                requestOptions: o, statusCode: 200, data: _emptyClassroom));
+          case _accountExamList:
+            accountStarted.complete();
+            await accountRelease.future;
+            h.next(o);
+          case _courseNoticeList when ++noticePages == 2:
+            finalNoticeStarted.complete();
+            await finalNoticeRelease.future;
+            if (issue == null) {
+              h.next(o);
+            } else {
+              h.resolve(Response(
+                requestOptions: o,
+                statusCode: status,
+                data: issue == SyncIssueKind.verificationRequired
+                    ? {'status': false, 'code': 9010}
+                    : {'status': false},
+              ));
+            }
+          default:
+            h.next(o);
+        }
+      }));
+      final client = ChaoxingLocalClient(dio: f.dio);
+      final refresh = _quickRefresh(client);
+      final restricted = issue == SyncIssueKind.rateLimited ||
+          issue == SyncIssueKind.verificationRequired;
+      final restriction = restricted
+          ? expectLater(
+              refresh,
+              throwsA(isA<SyncReadException>().having(
+                (e) => e.issue.kind,
+                'kind',
+                issue,
+              )),
+            )
+          : null;
+      const deadline = Duration(seconds: 2);
+      late final List<String> duringAccount, duringNotice, afterNotice;
+      late final Map<String, int> phasesAfterNotice;
+      try {
+        await accountStarted.future.timeout(deadline);
+        await pumpEventQueue();
+        duringAccount = List.of(classroomCourses);
+        accountRelease.complete();
+        await finalNoticeStarted.future.timeout(deadline);
+        await pumpEventQueue();
+        duringNotice = List.of(classroomCourses);
+        finalNoticeRelease.complete();
+        await pumpEventQueue();
+        afterNotice = List.of(classroomCourses);
+        phasesAfterNotice = client.diagnostics.phaseElapsedMs;
+      } finally {
+        if (!accountRelease.isCompleted) accountRelease.complete();
+        if (!finalNoticeRelease.isCompleted) finalNoticeRelease.complete();
+        classroomRelease.complete();
+      }
+      if (restriction != null) await restriction;
+      expect(duringAccount, ['7', '8']);
+      expect(duringNotice, ['7', '8']);
+      expect(phasesAfterNotice.keys, isNot(contains('classroomTasks')));
+      if (restricted) {
+        expect(afterNotice, ['7', '8']);
+        expect(classroomCourses, afterNotice);
+        expect(client.syncReadWasRestricted, isTrue);
+        return;
+      }
+
+      final rows = await refresh;
+      expect(phasesAfterNotice.keys, contains('exams'));
+      expect(afterNotice, ['7', '8', '9']);
+      expect(classroomCourses, ['7', '8', '9', '10']);
+      expect(rows.where((r) => r.isExam && !r.exam!.noticeOnly), hasLength(4));
+      expect(client.lastFetchedNotices, hasLength(2));
+      expect(
+          client.sourceResults
+              .singleWhere((s) => s.source == 'examNotice')
+              .phase,
+          issue == null ? SyncSourcePhase.success : SyncSourcePhase.partial);
+    });
+  }
+
+  for (final count in [1, 2, 4]) {
+    test('classroom timing stops before a slow exam chain ($count courses)',
+        () async {
+      final f = ExamFixture()..courseCount = count;
+      final accountStarted = Completer<void>();
+      final accountRelease = Completer<void>();
+      var classroomReads = 0;
+      f.dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) async {
+        if (o.uri.path == _classroomList) {
+          classroomReads++;
+          h.resolve(Response(
+              requestOptions: o, statusCode: 200, data: _emptyClassroom));
+        } else {
+          if (o.uri.path == _accountExamList) {
+            accountStarted.complete();
+            await accountRelease.future;
+          }
+          h.next(o);
+        }
+      }));
+      final client = ChaoxingLocalClient(dio: f.dio);
+      final refresh = _quickRefresh(client);
+      late final Map<String, int> phasesDuringAccount;
+      try {
+        await accountStarted.future.timeout(const Duration(seconds: 2));
+        await pumpEventQueue();
+        phasesDuringAccount = client.diagnostics.phaseElapsedMs;
+      } finally {
+        accountRelease.complete();
+      }
+      await refresh;
+
+      expect(phasesDuringAccount.keys, contains('classroomTasks'));
+      expect(phasesDuringAccount.keys, isNot(contains('exams')));
+      expect(client.diagnostics.phaseElapsedMs['classroomTasks'],
+          phasesDuringAccount['classroomTasks']);
+      expect(classroomReads, count);
+    });
+  }
+
   for (final (status, route, kind) in [
     (429, _classroomList, SyncIssueKind.rateLimited),
     (200, _phoneExamList, SyncIssueKind.verificationRequired),
@@ -253,32 +401,51 @@ void main() {
     });
   }
 
-  test('queued exam reads from a replaced session cannot publish sources',
-      () async {
+  test('queued classroom and exam reads stop on session replacement', () async {
     final oldGate = Completer<void>();
+    final oldClassroomGate = Completer<void>();
     final f = ExamFixture()
       ..courseCount = 5
       ..gate = oldGate;
-    final client = f.client();
+    final classroomCourses = <String>[];
+    var replaced = false;
+    f.dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) async {
+      if (o.uri.path != _classroomList) {
+        h.next(o);
+        return;
+      }
+      classroomCourses.add(o.uri.queryParameters['courseId']!);
+      if (!replaced) await oldClassroomGate.future;
+      h.resolve(
+          Response(requestOptions: o, statusCode: 200, data: _emptyClassroom));
+    }));
+    final client = ChaoxingLocalClient(dio: f.dio);
     final old = _quickRefresh(client);
-    await f.started.future;
-
-    client.clearSession();
-    f
-      ..gate = null
-      ..courseCount = 1;
-    final current = await _quickRefresh(client);
+    late final List<Assignment> current;
+    try {
+      await f.started.future.timeout(const Duration(seconds: 2));
+      await pumpEventQueue();
+      client.clearSession();
+      replaced = true;
+      f
+        ..gate = null
+        ..courseCount = 1;
+      current = await _quickRefresh(client);
+    } finally {
+      oldGate.complete();
+      oldClassroomGate.complete();
+    }
     expect(current.where((a) => a.isExam && !a.exam!.noticeOnly), hasLength(1));
     final sources = client.sourceResults;
     final notices = client.lastFetchedNotices.map((n) => n.id).toList();
     final timings = client.diagnostics.phaseElapsedMs;
-    oldGate.complete();
     expect(await old, isEmpty);
 
     expect(client.sourceResults, same(sources));
     expect(client.lastFetchedNotices.map((n) => n.id), notices);
     expect(client.diagnostics.phaseElapsedMs, timings);
     expect(client.lastFailedCourseKeys, isEmpty);
+    expect(classroomCourses, ['7', '8', '7']);
     expect(
         f.requests.where((r) =>
             r.uri.path == _phoneExamList &&
