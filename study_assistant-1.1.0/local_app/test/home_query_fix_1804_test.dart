@@ -95,14 +95,17 @@ class _Store extends AssignmentStore {
   }
 }
 
-Future<void> _pump(WidgetTester tester, _Store store) async {
+Future<void> _pump(WidgetTester tester, _Store store,
+    {DateTime Function()? clock}) async {
   tester.view.physicalSize = const Size(900, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(store.dispose);
   await tester.pumpWidget(
-    MaterialApp(home: Scaffold(body: AssignmentListScreen(store: store))),
+    MaterialApp(
+      home: Scaffold(body: AssignmentListScreen(store: store, clock: clock)),
+    ),
   );
   await tester.pumpAndSettle();
 }
@@ -123,7 +126,7 @@ void main() {
     ])
       ..homeFilters = const HomeFilters(sortOrder: HomeSortOrder.deadlineAsc);
 
-    await _pump(tester, store);
+    await _pump(tester, store, clock: () => _now);
 
     expect(_visibleTitles(tester), ['开放性期中考试', '十二月作业', '一月作业']);
     expect(find.text('11月16日–11月30日'), findsOneWidget);
