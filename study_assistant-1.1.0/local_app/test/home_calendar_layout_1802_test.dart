@@ -96,10 +96,8 @@ void main() {
         status: 'unknown',
         lastSyncedAt: now,
         exam: ExamInfo(examId: 'n', noticeOnly: true));
-    final store = _Store([
-      _work('work', deadline: DateTime.utc(2026, 12, 2)),
-      notice
-    ]);
+    final store =
+        _Store([_work('work', deadline: DateTime.utc(2026, 12, 2)), notice]);
     addTearDown(store.dispose);
     await _home(tester, store, clock: () => now);
     expect(find.text('11月16日–11月30日'), findsOneWidget);
