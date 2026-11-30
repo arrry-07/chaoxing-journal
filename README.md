@@ -6,17 +6,17 @@
 [![Release](https://img.shields.io/github/v/release/arrry-07/chaoxing-journal)](https://github.com/arrry-07/chaoxing-journal/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-243e34.svg)](LICENSE)
 
-**[下载 Android 安装包：1.94.0+140](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.94.0/chaoxing-journal-1.94.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.94.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
+**[下载 Android 安装包：1.95.0+150](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.95.0/chaoxing-journal-1.95.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.95.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
 
 这是社区维护的第三方工具，与学习通官方没有隶属关系。作业作答与提交仍需在学习通完成。
 
-**1.94.0（140）** 修复每日计划的完成态与课程列表解析，支持日历议程滑动、登录后本学期增量同步、早间截止预警、白天后台检查档位和反馈诊断预览。历次变更见[版本记录](CHANGELOG.md)。
+**1.95.0（150）** 支持本学期活跃课快速刷新和单课刷新，首页置顶即时更新，Clawd 可打开今日计划或发起快刷，意见反馈可在预览后直接提交。历次变更见[版本记录](CHANGELOG.md)。
 
 ## 功能
 
 - **作业时间轴**：按北京时间用日期标题分隔作业，按所选时间或课程排序。非置顶条目的色条区分三天内和两周内的可信截止，不确定的日期和提交状态单独保留。
 - **搜索、期限筛选与排序**：按作业标题或课程搜索，期限固定为“全部 / 未逾期 / 已逾期”；可按时间近到远、时间远到近或课程排序，中文拼音、英文和数字自然排序，并记住账号隔离偏好。
-- **明确的同步反馈**：登录后自动检查本学期，复用符合条件的未变作业详情。首次同步逐份确认截止时间，手动刷新重新核对详情，部分成功和失败分别提示。
+- **快速刷新与深度核对**：首页优先刷新本学期活跃课，复用近期已确认且列表信息未变的作业详情。支持单课刷新、深度核对本学期和全量扫描全部学期，部分成功和失败分别提示。
 - **近期考试与快捷操作**：首页展示未来 14 天近期考试细条；右上角「更多」浮层可脱敏复制近 7 天待办，并保留同步详情入口。
 - **白天后台检查与本地提醒**：检查可关闭，或选择每 4 小时和每 1 小时。默认每 4 小时在手机本地时间 08:00—次日 00:00 由 WorkManager 调度。早间截止作业可在前一晚 22:30 收到预警。
 - **每日计划与个人记录**：安排作业日期和预计耗时，保存个人清单、备注、HTTPS资料链接及本机文件关联；规则规划可按预算预览候选，用户填写耗时并确认后才保存，个人完成与学习通提交状态分开。
@@ -36,20 +36,20 @@
 
 ## 下载安装
 
-**当前正式包为 1.94.0（140）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
+**当前正式包为 1.95.0（150）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
 
-1. [下载 chaoxing-journal-1.94.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.94.0/chaoxing-journal-1.94.0.apk)。发布说明及校验文件见 [1.94.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.94.0)。
+1. [下载 chaoxing-journal-1.95.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.95.0/chaoxing-journal-1.95.0.apk)。发布说明及校验文件见 [1.95.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.95.0)。
 2. 按[安装指南](docs/guides/安装与使用.md#下载安装)核对 SHA-256，在手机上打开 APK 并按系统提示安装。
 3. 使用自己的学习通账号登录，点击首页右上角刷新；遇到验证提示时按应用指引处理。
 
 <details>
-<summary>已经安装：如何升级到 1.94.0？</summary>
+<summary>已经安装：如何升级到 1.95.0？</summary>
 
-1.7.56 起默认同时检查 Gitee 小索引与 GitHub 正式 Release；`1.93.0+136` 已推进 `update-manual.json` 与 `update-stable.json` 双清单并完成 Gitee Release APK 镜像回下载校验（Gitee 国内主链 + GitHub 官方备用链）。详见[更新渠道指南](docs/guides/更新渠道与国内分发.md)。
+打开「我的 → 检查更新」，或从上方 GitHub 发布页下载安装包，核对 SHA-256 后直接覆盖安装。详见[更新渠道指南](docs/guides/更新渠道与国内分发.md)。
 
 </details>
 
-正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。1.94.0 继续沿用既有包名与体验证书。
+正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。1.95.0 继续沿用既有包名与体验证书。
 
 ## 使用边界
 
