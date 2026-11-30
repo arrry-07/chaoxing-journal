@@ -5,6 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// Authentication data was removed, but native cloud key cleanup failed.
+class CloudSyncKeyCleanupException implements Exception {
+  const CloudSyncKeyCleanupException();
+
+  @override
+  String toString() => '云同步恢复码清理未完成';
+}
+
 class SecureSessionStore {
   SecureSessionStore() : _useAndroidCloudKeys = !kIsWeb && Platform.isAndroid;
 
@@ -21,6 +29,11 @@ class SecureSessionStore {
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
   );
+  static const _retiredCredentialKeys = [
+    'shuniZuilingSchoolUserLocalId',
+    'shuniZuilingPassword',
+    'shuniZuilingSchoolCode',
+  ];
 
   Future<void> saveChaoxingAccount({
     required String account,
@@ -50,11 +63,7 @@ class SecureSessionStore {
 
   Future<String?> readChaoxingAccount() async {
     // Older installations may still hold credentials for the retired provider.
-    for (final key in const [
-      'shuniZuilingSchoolUserLocalId',
-      'shuniZuilingPassword',
-      'shuniZuilingSchoolCode',
-    ]) {
+    for (final key in _retiredCredentialKeys) {
       await _storage.delete(key: key);
     }
     return _storage.read(key: 'chaoxingAccount');
@@ -151,15 +160,40 @@ class SecureSessionStore {
     }
   }
 
+  /// Rolls authentication back without removing saved cloud recovery keys.
+  Future<void> clearAuthentication() async {
+    try {
+      for (final key in const [
+        'chaoxingAccount',
+        'chaoxingPassword',
+        'chaoxingDisplayName',
+        'chaoxingAvatarUrl',
+        ..._retiredCredentialKeys,
+      ]) {
+        await _storage.delete(key: key);
+      }
+    } finally {
+      await clearWebSession();
+    }
+  }
+
   Future<void> clear() async {
+    StackTrace? cloudCleanupFailure;
     try {
       await _storage.deleteAll();
     } finally {
       try {
         if (_useAndroidCloudKeys) await _commitAndroidCloudKeys('clear');
+      } catch (_, stack) {
+        cloudCleanupFailure = stack;
       } finally {
         await clearWebSession();
       }
+    }
+    // A credential failure takes precedence when both stores fail to clear.
+    if (cloudCleanupFailure != null) {
+      Error.throwWithStackTrace(
+          const CloudSyncKeyCleanupException(), cloudCleanupFailure);
     }
   }
 }

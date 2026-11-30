@@ -57,11 +57,23 @@ extension _AssignmentStoreSession on AssignmentStore {
         return _cloudResult(CloudSyncStatus.invalidLocalData);
       }
       var alternate = local.settings.alternateKey;
-      var key = metadata == null
-          ? null
-          : await sessionStore.readCloudSyncMasterKey(accountHash,
-              alternate: alternate);
       final requireExistingVault = action == _CloudSyncAction.recovery;
+      Uint8List? key;
+      if (metadata != null) {
+        try {
+          key = await sessionStore.readCloudSyncMasterKey(accountHash,
+              alternate: alternate);
+        } on Exception catch (error) {
+          if (!requireExistingVault ||
+              (error is! PlatformException && error is! FormatException)) {
+            if (_ownsCloudSession(session, revision)) _cloudHasKey = false;
+            rethrow;
+          }
+        }
+        if (_ownsCloudSession(session, revision)) {
+          _cloudHasKey = key != null;
+        }
+      }
       Uint8List? replacementKey;
       CloudSyncMetadata seedMetadata() => CloudSyncMetadata(
             enabled: true,
@@ -76,6 +88,8 @@ extension _AssignmentStoreSession on AssignmentStore {
           replacementKey = null;
           metadata = metadata!.copyWith(enabled: true, lastServerSeq: 0);
         } else {
+          // Without a matching readable key, the old cursor and versions may
+          // describe a different vault. Treat local entries as unconfirmed.
           key = replacementKey;
           alternate = metadata == null ? false : !alternate;
           metadata = seedMetadata();
@@ -161,10 +175,14 @@ extension _AssignmentStoreSession on AssignmentStore {
             return _cloudResult(CloudSyncStatus.sessionChanged);
           }
           _lastCloudResult = result;
-          _cloudStorageFailed = false;
+          _cloudStorageFailed =
+              !_cloudHasKey && _cloudSettings.metadata != null;
           return result;
         } on StaleSessionWriteException {
           return _cloudResult(CloudSyncStatus.sessionChanged);
+        } on CloudSyncStorageException {
+          _cloudStorageFailed = true;
+          rethrow;
         } on Exception catch (_, stack) {
           _cloudStorageFailed = true;
           Error.throwWithStackTrace(const CloudSyncStorageException(), stack);
@@ -240,10 +258,15 @@ extension _AssignmentStoreSession on AssignmentStore {
         if (committed &&
             replacementKey != null &&
             local.settings.metadata != null) {
-          await sessionStore.deleteCloudSyncMasterKey(
-            accountHash,
-            alternate: local.settings.alternateKey,
-          );
+          try {
+            await sessionStore.deleteCloudSyncMasterKey(
+              accountHash,
+              alternate: local.settings.alternateKey,
+            );
+          } catch (_, stack) {
+            Error.throwWithStackTrace(
+                const _RetiredCloudSyncKeyCleanupException(), stack);
+          }
         }
       }
     }
@@ -969,7 +992,7 @@ extension _AssignmentStoreSession on AssignmentStore {
                   displayName: oldName,
                   avatarUrl: oldAvatar);
             } else {
-              await sessionStore.clear();
+              await sessionStore.clearAuthentication();
             }
             if (!_disposed &&
                 _nativeReminderAvailable &&
@@ -1002,7 +1025,7 @@ extension _AssignmentStoreSession on AssignmentStore {
             _courseChapters = CourseChapterCatalog();
             _invalidateHomeDisplayIndex();
             try {
-              await sessionStore.clear();
+              await sessionStore.clearAuthentication();
             } catch (_) {/* Already failed closed. */}
             if (!_disposed) await _afterAssignmentsChanged();
           }
@@ -1177,6 +1200,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       final sessionEpoch = _nativeSessionEpoch;
       String? historyLogoutWarning;
       String? widgetLogoutWarning;
+      String? cloudLogoutWarning;
       if (_nativeReminderAvailable && accountHash != null) {
         historyLogoutWarning = await _retireReminderHistoryBeforeLogout(
           accountHash,
@@ -1245,7 +1269,13 @@ extension _AssignmentStoreSession on AssignmentStore {
       chaoxingClient.clearSession();
       chaoxingClient.previousAssignments = {};
       chaoxingClient.trackedActivityIds = {};
-      await sessionStore.clear();
+      try {
+        await sessionStore.clear();
+      } on CloudSyncKeyCleanupException {
+        // Retry only during another explicit logout. A deferred global clear
+        // could remove keys saved for a subsequent account.
+        cloudLogoutWarning = '账号已退出，但云同步恢复码清理未完成。可在下次主动退出时重试。';
+      }
       if (logoutGen != _generation || _disposed) return;
       await repository.clear();
       if (logoutGen != _generation || _disposed) return;
@@ -1323,6 +1353,10 @@ extension _AssignmentStoreSession on AssignmentStore {
         nativeCleanupPending: _pendingNativeCleanupAccounts.isNotEmpty,
         currentError: _error,
       );
+      if (cloudLogoutWarning != null) {
+        _error = [if (_error case final warning?) warning, cloudLogoutWarning]
+            .join('\n');
+      }
     });
   }
 }

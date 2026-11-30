@@ -208,26 +208,57 @@ void main() {
     );
   }
 
-  for (final readFails in [false, true]) {
+  for (final failure in ['missing', 'native exception', 'invalid length']) {
     test(
-      'Android cold-start missing or unreadable key (error: $readFails)',
+      'cold-start key failure ($failure) permits only explicit vault recovery',
       () async {
         final native = _AndroidKeys();
         final store = await openStore(androidKeys: true);
         await save(store, [_entry('retained')]);
         await store.enableCloudSyncWithNewKey();
+        final code = (await store.exportCloudSyncRecoveryCode())!;
+        final remote = _Remote(server, await _keys(code));
+        await remote.edit(_entry('retained', title: 'remote edit'));
+        await save(store, [
+          _entry('retained', title: 'local edit'),
+          _entry('only-local'),
+        ]);
         final pulls = server.pullCalls;
         final pushes = server.pushCalls;
-        expect(pushes, 1);
-        if (readFails) {
-          native.beforeRead = () {
-            throw PlatformException(code: 'cloud_sync_key_storage_failed');
-          };
-        } else {
-          native.slots.clear();
+        final primary = native.slots.keys.single;
+        final alternate = '${primary}_alternate';
+        native.slots[alternate] = Uint8List(32);
+        switch (failure) {
+          case 'native exception':
+            native.beforeRead = (slot) {
+              if (slot == primary) {
+                throw PlatformException(code: 'cloud_sync_key_storage_failed');
+              }
+            };
+          case 'invalid length':
+            native.slots[primary] = Uint8List(1);
+          case 'missing':
+            native.slots.remove(primary);
         }
 
         final reopened = await openStore(androidKeys: true);
+        final prefs = await SharedPreferences.getInstance();
+        final original = {
+          for (final key in prefs.getKeys()) key: prefs.get(key),
+        };
+        final slotsBefore = Map.of(native.slots);
+        void expectUnchanged() {
+          expect({for (final key in prefs.getKeys()) key: prefs.get(key)},
+              original);
+          expect(native.slots, slotsBefore);
+          expect(reopened.cloudSyncState.hasRecoveryCode, isFalse);
+          expect(reopened.cloudSyncState.hasStorageError, isTrue);
+          expect(reopened.notebook.entries.map((e) => e.title).toSet(), {
+            'local edit',
+            'only-local',
+          });
+        }
+
         expect(reopened.cloudSyncState.hasStorageError, isTrue);
         expect(reopened.cloudSyncState.hasRecoveryCode, isFalse);
         expect(await reopened.exportCloudSyncRecoveryCode(), isNull);
@@ -239,12 +270,122 @@ void main() {
           reopened.enableCloudSyncWithNewKey(),
           throwsA(isA<CloudSyncStorageException>()),
         );
-        expect(reopened.notebook.entries.single.id, 'retained');
+        await expectLater(
+          reopened.resumeCloudSync(),
+          throwsA(isA<CloudSyncStorageException>()),
+        );
         expect(server.pullCalls, pulls);
         expect(server.pushCalls, pushes);
+
+        expect(
+          (await reopened.enableCloudSyncWithRecoveryCode('invalid')).status,
+          CloudSyncStatus.invalidLocalData,
+        );
+        expect(server.pullCalls, pulls);
+        expectUnchanged();
+        final unrelated = CloudSyncRecoveryCode.generate().format();
+        expect(
+          (await reopened.enableCloudSyncWithRecoveryCode(unrelated)).status,
+          CloudSyncStatus.vaultNotFound,
+        );
+        expect(server.pushCalls, pushes);
+        expectUnchanged();
+        server.afterPush = (_) {
+          throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+        };
+        expect(
+          (await reopened.enableCloudSyncWithRecoveryCode(code)).status,
+          CloudSyncStatus.unavailable,
+        );
+        expectUnchanged();
+
+        server.afterPush = null;
+        expect(
+          (await reopened.enableCloudSyncWithRecoveryCode(code)).status,
+          CloudSyncStatus.synced,
+        );
+        expect(reopened.notebook.entries.map((e) => e.title).toSet(), {
+          'remote edit',
+          '[冲突副本] local edit',
+          'only-local',
+        });
+        expect(reopened.notebook.entries, hasLength(3));
+        expect((await reopened.repository.loadNotebook()).encode(),
+            reopened.notebook.encode());
+        expect(native.slots.keys, [alternate]);
+        final restarted = await openStore(androidKeys: true);
+        expect((await restarted.exportCloudSyncRecoveryCode()) == code, isTrue);
+        expect(restarted.cloudSyncState.hasStorageError, isFalse);
       },
     );
   }
+
+  test('bad local encoding cannot carry versions into a different vault',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('shared', title: 'old vault')]);
+    await store.enableCloudSyncWithNewKey();
+    await save(store, [_entry('shared', title: 'updated old vault')]);
+    await store.syncManualEntriesNow();
+    final otherCode = CloudSyncRecoveryCode.generate().format();
+    final remote = _Remote(server, await _keys(otherCode));
+    await remote.edit(_entry('shared', title: 'other vault'));
+    final primary = 'cloudSyncMasterKey_${AccountIdentity.hash(_account)}';
+    await _secure.write(key: primary, value: 'invalid encoding');
+
+    final reopened = await openStore();
+    expect(reopened.cloudSyncState.hasRecoveryCode, isFalse);
+    expect(
+      (await reopened.enableCloudSyncWithRecoveryCode(otherCode)).status,
+      CloudSyncStatus.synced,
+    );
+    expect(reopened.notebook.entries.map((entry) => entry.title).toSet(), {
+      'other vault',
+      '[冲突副本] updated old vault',
+    });
+    expect((await reopened.exportCloudSyncRecoveryCode()) == otherCode, isTrue);
+    expect(await _secure.read(key: primary), isNull);
+  });
+
+  test('retired slot cleanup failure reports the committed recovery', () async {
+    final native = _AndroidKeys();
+    final store = await openStore(androidKeys: true);
+    await save(store, [_entry('local')]);
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final primary = native.slots.keys.single;
+    native.slots[primary] = Uint8List(1);
+    native.beforeDelete = (slot) {
+      if (slot == primary) {
+        throw PlatformException(code: 'synthetic_delete_failure');
+      }
+    };
+    final reopened = await openStore(androidKeys: true);
+
+    await expectLater(
+      reopened.enableCloudSyncWithRecoveryCode(code),
+      throwsA(isA<CloudSyncStorageException>().having(
+        (error) => error.toString(),
+        'message',
+        '恢复已提交，旧云同步恢复码清理未完成',
+      )),
+    );
+    expect(reopened.cloudSyncState.hasStorageError, isTrue);
+    expect(reopened.cloudSyncState.hasRecoveryCode, isTrue);
+    expect(native.slots.keys.toSet(), {primary, '${primary}_alternate'});
+    expect((await reopened.exportCloudSyncRecoveryCode()) == code, isTrue);
+    expect(
+        (await reopened.repository.loadNotebook()).entries.single.id, 'local');
+
+    final otherSlot = 'cloudSyncMasterKey_${AccountIdentity.hash('B')}';
+    native.slots[otherSlot] = Uint8List(32);
+    native.beforeDelete = null;
+    expect((await reopened.disableCloudSync(forgetKey: true)).status,
+        CloudSyncStatus.disabled);
+    expect(native.slots.keys, [otherSlot]);
+    expect(reopened.cloudSyncState.hasStorageError, isFalse);
+    expect(reopened.notebook.entries.single.id, 'local');
+  });
 
   test('switching A to B and back preserves each vault and rejects a late pull',
       () async {
@@ -322,6 +463,53 @@ void main() {
       );
     },
   );
+
+  test('logout still clears account and data if Android key cleanup fails',
+      () async {
+    final native = _AndroidKeys();
+    final store = await openStore(androidKeys: true);
+    await save(store, [_entry('a-only')]);
+    await store.enableCloudSyncWithNewKey();
+    final aSlot = native.slots.keys.single;
+    await store.sessionStore.saveChaoxingAccount(
+        account: _account, password: 'fixture', displayName: 'fixture');
+    native.beforeClear = () {
+      throw PlatformException(code: 'synthetic_native_failure');
+    };
+
+    await store.logout();
+    expect(store.isAuthenticated, isFalse);
+    expect(store.account, isNull);
+    expect(store.accountHash, isNull);
+    expect(store.notebook.entries, isEmpty);
+    expect(store.cloudSyncState.enabled, isFalse);
+    expect(store.cloudSyncState.hasRecoveryCode, isFalse);
+    expect(await _secure.readAll(), isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('journal_account_owner'), isNull);
+    expect(prefs.getString(_prefsMeta), isNull);
+    expect(prefs.getString('notebook_v1'), isNull);
+    expect(store.error, contains('云同步恢复码清理未完成'));
+    expect(store.error, isNot(contains('synthetic_native_failure')));
+    expect(native.slots.keys, [aSlot]);
+
+    native.beforeClear = null;
+    await store.loginChaoxing(
+        account: 'B', password: 'fixture', agreementAccepted: true);
+    await save(store, [_entry('b-only')]);
+    await store.enableCloudSyncWithNewKey();
+    final bCode = await store.exportCloudSyncRecoveryCode();
+    expect(bCode != null, isTrue);
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+    expect((await store.exportCloudSyncRecoveryCode()) == bCode, isTrue);
+    expect(native.slots, hasLength(2));
+    expect(native.clearCalls, 1);
+
+    await store.logout();
+    expect(native.clearCalls, 2);
+    expect(native.slots, isEmpty);
+    expect(store.error, isNull);
+  });
 
   test(
       'pause invalidates the flight immediately, tracks offline edits, and resumes the same key',
@@ -683,16 +871,19 @@ class _AndroidKeys {
       final slot = arguments?['slot'] as String?;
       switch (call.method) {
         case 'read':
-          beforeRead?.call();
+          beforeRead?.call(slot!);
           return slots[slot];
         case 'write':
           if (!await (beforeWrite?.call() ?? Future.value(true))) return false;
           slots[slot!] = arguments!['key'] as Uint8List;
           return true;
         case 'delete':
+          beforeDelete?.call(slot!);
           slots.remove(slot);
           return true;
         case 'clear':
+          clearCalls++;
+          beforeClear?.call();
           slots.clear();
           return true;
         default:
@@ -704,7 +895,10 @@ class _AndroidKeys {
 
   final slots = <String, Uint8List>{};
   Future<bool> Function()? beforeWrite;
-  void Function()? beforeRead;
+  void Function(String)? beforeRead;
+  void Function(String)? beforeDelete;
+  void Function()? beforeClear;
+  int clearCalls = 0;
 }
 
 class _Block {

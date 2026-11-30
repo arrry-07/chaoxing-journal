@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/app_version.dart';
@@ -121,6 +122,13 @@ class CloudSyncStorageException implements Exception {
 
   @override
   String toString() => '待办云同步本机存储操作失败，请重试';
+}
+
+class _RetiredCloudSyncKeyCleanupException extends CloudSyncStorageException {
+  const _RetiredCloudSyncKeyCleanupException();
+
+  @override
+  String toString() => '恢复已提交，旧云同步恢复码清理未完成';
 }
 
 enum _CloudSyncAction { sync, newKey, recovery, resume }
