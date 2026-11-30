@@ -19,6 +19,7 @@
 - 本地快检按[行为影响选入口](docs/ai-workflow/VALIDATION.md#local-checks)：纯文档或静态文案核对差异与适用场景，局部业务改动跑对应行为用例，Android/Kotlin 改动运行 `python scripts/run_android_tests.py --local-fast`。共享契约与集成按全量门禁执行。
 - 修改课业、时间信任或首页筛选时，读[学习通参考实现](docs/guides/开发与贡献.md#学习通参考实现)与[首页课业行为约束](docs/guides/开发与贡献.md#首页课业排序长期约束)。确认逾期在双向时间排序中始终置底，保留 `FB-005` 回归。
 - 第三方 API、版本兼容或升级先查锁文件（Flutter 用 `pubspec.lock`），再用 Context7 核对对应版本文档。项目内部逻辑直接检查本地源码和测试。
+- **飞书反馈优先走接口**：按回执用 [只读脚本](scripts/read_feedback_reports.py) 查 Supabase 脱敏诊断，核对投递优先查接口回执。只有验收飞书客户端的显示或交互时才查看界面，优先使用用户确认或截图，必要时再操作客户端。
 - 视觉与布局改动须有当前任务的明确要求；功能修复只改必需的可观察界面状态，并在交付中说明。无关视觉问题只记录。
 - 保留已有修改和未跟踪的 `docs/feedback/`、`scripts/demo-video/` 及个人材料。凭据、Cookie、账号响应或敏感日志不得进入提交。保持 Flutter、脚本、参考实现与 CI 约定的目录路径。
 - **研发风险分档**读全局 `staged-release-gate`，项目执行与验证看 [VALIDATION.md](docs/ai-workflow/VALIDATION.md)。按功能模块就地维护契约测试，阶段收口更新 `DEV_STATE.md`。
