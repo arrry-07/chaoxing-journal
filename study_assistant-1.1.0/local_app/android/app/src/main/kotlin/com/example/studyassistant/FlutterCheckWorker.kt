@@ -189,6 +189,7 @@ class FlutterCheckWorker(
                     return@post
                 }
                 GeneratedPluginRegistrant.registerWith(flutterEngine)
+                CloudSyncKeyStore.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
                 BackgroundReminderBridge.attach(flutterEngine, applicationContext)
                 val workerChannel = MethodChannel(
                     flutterEngine.dartExecutor.binaryMessenger,

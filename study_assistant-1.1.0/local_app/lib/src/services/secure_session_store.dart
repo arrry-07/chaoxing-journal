@@ -1,9 +1,20 @@
 import 'dart:convert';
+import 'dart:io';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class SecureSessionStore {
+  SecureSessionStore() : _useAndroidCloudKeys = !kIsWeb && Platform.isAndroid;
+
+  @visibleForTesting
+  SecureSessionStore.withAndroidCloudKeys() : _useAndroidCloudKeys = true;
+
+  final bool _useAndroidCloudKeys;
+  static const _androidCloudKeys = MethodChannel(
+    'study_assistant/cloud_sync_keys',
+  );
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
     iOptions: IOSOptions(
@@ -65,14 +76,21 @@ class SecureSessionStore {
     String accountHash, {
     required bool alternate,
   }) async {
-    final raw = await _storage.read(key: _cloudSyncKey(accountHash, alternate));
-    if (raw == null) return null;
-    final Uint8List bytes;
-    try {
-      bytes = base64Decode(raw);
-    } on FormatException {
-      throw const FormatException('Invalid stored cloud sync key');
+    final slot = _cloudSyncKey(accountHash, alternate);
+    final Uint8List? bytes;
+    if (_useAndroidCloudKeys) {
+      bytes = await _androidCloudKeys.invokeMethod<Uint8List>('read', {
+        'slot': slot,
+      });
+    } else {
+      final raw = await _storage.read(key: slot);
+      try {
+        bytes = raw == null ? null : base64Decode(raw);
+      } on FormatException {
+        throw const FormatException('Invalid stored cloud sync key');
+      }
     }
+    if (bytes == null) return null;
     if (bytes.length != 32) {
       throw const FormatException('Invalid stored cloud sync key length');
     }
@@ -85,6 +103,10 @@ class SecureSessionStore {
     required bool alternate,
   }) async {
     final storageKey = _cloudSyncKey(accountHash, alternate);
+    if (_useAndroidCloudKeys) {
+      await _commitAndroidCloudKeys('write', {'slot': storageKey, 'key': key});
+      return;
+    }
     final encoded = base64Encode(key);
     await _storage.write(key: storageKey, value: encoded);
     if (await _storage.read(key: storageKey) != encoded) {
@@ -97,9 +119,22 @@ class SecureSessionStore {
     required bool alternate,
   }) async {
     final storageKey = _cloudSyncKey(accountHash, alternate);
+    if (_useAndroidCloudKeys) {
+      await _commitAndroidCloudKeys('delete', {'slot': storageKey});
+      return;
+    }
     await _storage.delete(key: storageKey);
     if (await _storage.read(key: storageKey) != null) {
       throw StateError('Cloud sync key removal was not confirmed');
+    }
+  }
+
+  Future<void> _commitAndroidCloudKeys(
+    String method, [
+    Map<String, Object>? arguments,
+  ]) async {
+    if (await _androidCloudKeys.invokeMethod<bool>(method, arguments) != true) {
+      throw StateError('Cloud sync key storage change was not confirmed');
     }
   }
 
@@ -120,7 +155,11 @@ class SecureSessionStore {
     try {
       await _storage.deleteAll();
     } finally {
-      await clearWebSession();
+      try {
+        if (_useAndroidCloudKeys) await _commitAndroidCloudKeys('clear');
+      } finally {
+        await clearWebSession();
+      }
     }
   }
 }
