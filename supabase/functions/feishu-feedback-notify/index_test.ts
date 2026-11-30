@@ -6,7 +6,7 @@ import {
   type Report,
   validSignature,
 } from "./index.ts";
-import { deepStrictEqual, equal, match } from "node:assert/strict";
+import { deepStrictEqual, equal, match, ok } from "node:assert/strict";
 import { createHmac } from "node:crypto";
 
 const now = 1795824000000;
@@ -114,7 +114,7 @@ Deno.test("one claimed event sends one signed card and finalizes only its receip
 Deno.test("pure text card preserves user text and UTF-8 limit blocks oversized requests", async () => {
   const card = buildCard(report, "https://supabase.com/dashboard/project/fixture/editor");
   const [text, button] = card.body.elements;
-  equal(text.tag, "div");
+  ok(text.tag === "div");
   equal(text.text.tag, "plain_text");
   match(text.text.content, /<b>\{\{example\}\}<\/b>/);
   equal(button.tag, "button");
@@ -124,10 +124,68 @@ Deno.test("pure text card preserves user text and UTF-8 limit blocks oversized r
   equal((await allowed.handler(event())).status, 204);
   const outgoing = allowed.calls.find(({ url }) => url.startsWith("https://open.feishu.cn/"))!;
   equal(new TextEncoder().encode(String(outgoing.init.body)).length < 20000, true);
-  const oversized = setup({ claimed: () => Response.json({ ...largest, steps: "🙂".repeat(5000) }) });
+  const oversized = setup({ claimed: () => Response.json({ ...largest, os_version: "🙂".repeat(5000) }) });
   equal((await oversized.handler(event())).status, 502);
   equal(oversized.calls.length, 2);
   equal(oversized.calls[1].args.p_state, "failed");
+});
+
+Deno.test("signed webhook byte budget includes JSON escaping, metadata and full Unicode code points", async () => {
+  const message = "🙂".repeat(1997) + '"\\字';
+  const diagnostics = '🙂"\\\t字\n'.repeat(750);
+  const documentedReport = {
+    ...report, build_code: 151, problem: message, steps: message, diagnostics,
+    diagnostics_length: [...diagnostics].length,
+  };
+  const { handler, calls } = setup({
+    claimed: () => Response.json(documentedReport),
+    envOverrides: {
+      FEEDBACK_DASHBOARD_TABLE_URL: "https://supabase.com/dashboard/project/fixture/editor",
+    },
+  });
+  equal((await handler(event())).status, 204);
+  const outgoing = calls.filter(({ url }) => url.startsWith("https://open.feishu.cn/"));
+  equal(outgoing.length, 1);
+  const body = String(outgoing[0].init.body);
+  const size = new TextEncoder().encode(body).length;
+  ok(size <= 18_500 && size > 18_495);
+  const [main, panel, button] = JSON.parse(body).card.body.elements;
+  ok(main.text.content.includes("问题：" + message));
+  ok(main.text.content.includes("复现步骤：" + message));
+  equal(button.tag, "button");
+  const content = panel.elements[0].text.content as string;
+  const notice = "\n…（飞书单卡长度受限已截断，完整日志请凭回执号查 Supabase）";
+  ok(content.endsWith(notice));
+  const prefix = content.slice(0, -notice.length);
+  ok(prefix.length > 0 && prefix.length < diagnostics.length);
+  ok(diagnostics.startsWith(prefix));
+  ok(!/\p{Cs}/u.test(prefix));
+  equal(calls.at(-1)?.args.p_state, "sent");
+});
+
+Deno.test("escaped oversized base keeps both fields and the receipt lookup hint", async () => {
+  // Simulate an unexpectedly escape-heavy RPC result. Today's insert guard rejects C0
+  // controls other than tab and LF, independent of the notifier's byte protection.
+  const escaped = "\u001f".repeat(1998);
+  for (const diagnostics of ["", "近 24 小时运行日志\n2026-11-28T00:00:00Z [bg/error] clock 9010"]) {
+    const { handler, calls } = setup({
+      claimed: () => Response.json({
+        ...report, build_code: 151, problem: "问题字" + escaped, steps: "步骤字" + escaped,
+        diagnostics, diagnostics_length: [...diagnostics].length,
+      }),
+    });
+    equal((await handler(event())).status, 204);
+    equal(calls.length, 3);
+    const wire = String(calls[1].init.body);
+    ok(new TextEncoder().encode(wire).length <= 18_500);
+    const elements = JSON.parse(wire).card.body.elements;
+    equal(elements.length, 1);
+    match(elements[0].text.content, /问题：问题字\u001f+/);
+    match(elements[0].text.content, /复现步骤：步骤字\u001f+/);
+    match(elements[0].text.content, /完整反馈请凭回执号查 Supabase/);
+    equal(elements[0].text.content.includes("9010"), Boolean(diagnostics));
+    equal(calls[2].args.p_state, "sent");
+  }
 });
 
 Deno.test("Feishu replies distinguish refusal from an unknown delivery", async () => {
@@ -150,6 +208,7 @@ Deno.test("Feishu replies distinguish refusal from an unknown delivery", async (
 Deno.test("Feishu timeout is unknown; claim and write-back failure stay trackable", async () => {
   const timeout = setup({ feishu: () => { throw new DOMException("synthetic", "TimeoutError"); } });
   equal((await timeout.handler(event())).status, 502);
+  equal(timeout.calls.filter(({ url }) => url.startsWith("https://open.feishu.cn/")).length, 1);
   equal(timeout.calls.at(-1)?.args.p_state, "unknown");
   deepStrictEqual(timeout.logs, [["feedback_notification_unconfirmed", reportId, "unknown"]]);
 

@@ -24,6 +24,10 @@ const diagnosticsMigration = await readFile(
   new URL("../migrations/202611290001_feedback_diagnostics.sql", import.meta.url),
   "utf8",
 );
+const diagnosticsReadMigration = await readFile(
+  new URL("../migrations/202611300001_feedback_diagnostics_card_and_read_rpc.sql", import.meta.url),
+  "utf8",
+);
 const fixture = JSON.parse(await readFile(new URL(
   "../../study_assistant-1.1.0/local_app/test/fixtures/feedback_text_cases.json",
   import.meta.url,
@@ -37,7 +41,7 @@ const stateOf = async (id) =>
 before(async () => {
   assert.equal((await sql("select to_regclass('public.feedback_reports') as prior")).rows[0].prior, null);
   await sql(await readFile(new URL("./local_prerequisites.sql", import.meta.url), "utf8"));
-  for (const sqlMigration of [migration, diagnosticsMigration]) {
+  for (const sqlMigration of [migration, diagnosticsMigration, diagnosticsReadMigration]) {
     await sql(process.env.FB017_TEST_WITHOUT_LOCK === "1"
       ? sqlMigration.replace("perform pg_advisory_xact_lock(73017, 1);",
         "perform pg_sleep(0);")
@@ -107,6 +111,7 @@ test("only anon can insert whitelisted fields, no changes through reads/upserts/
     "delete from public.feedback_reports",
     "select public.feedback_claim_notification('RPT-261128-AAAAAAAB')",
     "select public.feedback_finish_notification('RPT-261128-AAAAAAAB','sent')",
+    "select public.feedback_read_reports()",
     "select * from feedback_private.accepted",
   ]) {
     await assert.rejects(asRole("anon", statement), failure("42501"));
@@ -228,6 +233,7 @@ test("only one notifier claims a report and queue contains only signed metadata"
     ...Object.keys(baseFields), "report_id", "created_at", "diagnostics_length",
   ].sort());
   assert.equal(reports[0].diagnostics_length, 0);
+  assert.equal(Object.hasOwn(reports[0], "diagnostics"), false);
   assert.equal(await stateOf(id), "sending");
   await assert.rejects(asRole("service_role", "select * from public.feedback_reports"), failure("42501"));
   await asRole("service_role", "select public.feedback_finish_notification($1,'sent')", [id]);
@@ -280,7 +286,7 @@ test("diagnostics reject private data while scrubbed text and ordinary contact p
     failure("PT409", "feedback_already_received"));
 });
 
-test("validates and deduplicates diagnostics, and notifies with their length only", async () => {
+test("validates and deduplicates diagnostics and gives disclosed builds the full claim text", async () => {
   const ip = "192.0.2.42";
   const n = 402;
   for (const diagnostics of [null, "🙂".repeat(4501)]) {
@@ -293,12 +299,67 @@ test("validates and deduplicates diagnostics, and notifies with their length onl
       failure("PT422", "feedback_sensitive_content"));
   }
   const diagnostics = "🙂".repeat(4500);
-  await insert(n, { ip, fields: { diagnostics } });
-  await assert.rejects(insert(n, { ip, fields: { diagnostics } }),
+  const fields = { build_code: 151, app_version: "1.95.1", diagnostics };
+  await insert(n, { ip, fields });
+  await assert.rejects(insert(n, { ip, fields }),
     failure("PT409", "feedback_already_received"));
-  await assert.rejects(insert(n, { ip }), failure("PT409", "feedback_submission_conflict"));
+  await assert.rejects(insert(n, { ip, fields: { ...fields, diagnostics: "" } }),
+    failure("PT409", "feedback_submission_conflict"));
   const [{ report }] = await asRole("service_role",
     "select public.feedback_claim_notification($1) as report", [reportId(n)]);
   assert.equal(report.diagnostics_length, 4500);
-  assert.equal(Object.hasOwn(report, "diagnostics"), false);
+  assert.equal(report.diagnostics, diagnostics);
+  assert.equal(Object.hasOwn(report, "submission_key_hash"), false);
+
+  const oldNumber = 404;
+  await insert(oldNumber, { ip, fields: { app_version: "1.95.0", build_code: 150, diagnostics } });
+  const [{ report: oldReport }] = await asRole("service_role",
+    "select public.feedback_claim_notification($1) as report", [reportId(oldNumber)]);
+  assert.equal(oldReport.diagnostics_length, 4500);
+  assert.equal(Object.hasOwn(oldReport, "diagnostics"), false);
+  assert.equal(await stateOf(reportId(oldNumber)), "sending");
+});
+
+test("service read RPC filters, sorts and limits explicit fields without changing delivery state", async () => {
+  const read = async (params = []) => {
+    const args = params.map((_, i) => "$" + (i + 1)).join(",");
+    const [{ reports }] = await asRole("service_role",
+      "select public.feedback_read_reports(" + args + ") as reports", params);
+    return reports;
+  };
+  await assert.rejects(asRole("service_role", "select diagnostics from public.feedback_reports"),
+    failure("42501"));
+  const diagnostics = "sync: [REDACTED]\ncontact f***@*** phone 138****8000\nexample.test/files";
+  const id = reportId(403);
+  const [report] = await read([id]);
+  assert.deepEqual(Object.keys(report).sort(), [
+    "report_id", "category", "status", "fb_ref", "maintainer_note", "problem", "steps",
+    "app_version", "build_code", "platform", "os_version", "channel", "diagnostics",
+    "diagnostics_length", "notification_state", "created_at", "updated_at",
+  ].sort());
+  assert.equal(report.report_id, id);
+  assert.equal(report.build_code, baseFields.build_code);
+  assert.equal(report.diagnostics, diagnostics);
+  assert.equal(report.diagnostics_length, diagnostics.length);
+  assert.equal(report.notification_state, "pending");
+  assert.equal(await stateOf(id), "pending");
+  assert.deepEqual(await read([id, "triaged"]), []);
+  assert.deepEqual(await read([reportId(405)]), []);
+  assert.equal((await read()).length, 10);
+  assert.equal((await read([null, null, 50])).length, 50);
+
+  const filteredIds = [id, reportId(402), reportId(404)];
+  await sql("update public.feedback_reports set status='planned', "
+    + "created_at='2026-11-30T00:00:00Z'::timestamptz + array_position($1::text[], report_id) * interval '1 second' "
+    + "where report_id=any($1)", [filteredIds]);
+  const latestPlanned = await read([null, "planned", 2]);
+  assert.deepEqual(latestPlanned.map((row) => row.report_id), [reportId(404), reportId(402)]);
+  assert.equal(latestPlanned[0].diagnostics, "🙂".repeat(4500));
+
+  for (const [args, reason] of [
+    [["RPT-261128-AAAAAAAA\n"], "feedback_invalid_report_id"],
+    [["RPT-261128-IIIIIIII"], "feedback_invalid_report_id"],
+    [[null, "invalid"], "feedback_invalid_status"],
+    ...[0, 51, null].map((limit) => [[null, null, limit], "feedback_invalid_limit"]),
+  ]) await assert.rejects(read(args), failure("PT422", reason));
 });
