@@ -20,7 +20,7 @@ const report: Report = {
 const diagnostics = [
   "同步结构摘要",
   JSON.stringify({
-    phase: "partial",
+    syncPhase: "partial",
     syncScope: "current",
     issueGroups: [{ stage: "courseList", kind: "network", httpStatuses: [503, 503] }],
     sources: [{ reasonCodes: ["collectionDeferred"] }],
@@ -69,7 +69,7 @@ Deno.test("Feishu puts four summary lines above a closed plain-text diagnostic p
 
 Deno.test("clipped JSON still yields the available recent error or the first three nonempty lines", () => {
   deepStrictEqual(summarizeDiagnostics(
-    '同步结构摘要\n{"phase":\n…（已截断）\n\n近 24 小时运行日志\n' +
+    '同步结构摘要\n{"syncPhase":\n…（已截断）\n\n近 24 小时运行日志\n' +
     "2026-11-29T04:00:00.000Z [fg/warn] sync unstable",
   ), ["2026-11-29T04:00:00.000Z [fg/warn] sync unstable"]);
   deepStrictEqual(summarizeDiagnostics("\nfirst\n\nsecond\r\nthird\nfourth"), ["first", "second", "third"]);

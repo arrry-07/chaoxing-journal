@@ -81,7 +81,7 @@ export function summarizeDiagnostics(diagnostics: string): string[] {
 
   const summary: string[] = [];
   if (sync) {
-    const phase = diagnosticLabels(sync.phase)[0];
+    const phase = diagnosticLabels(sync.syncPhase)[0];
     const scope = diagnosticLabels(sync.syncScope)[0];
     const context = [phase && "阶段 " + phase, scope && "范围 " + scope].filter(Boolean);
     if (context.length) summary.push("同步：" + context.join(" · "));
