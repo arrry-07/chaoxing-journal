@@ -74,17 +74,17 @@ void main() {
   group('JournalPalette optical tokens', () {
     test('light palette exposes the documented values', () {
       const palette = JournalPalette.light;
-      expect(palette.ambientPrimaryGlow, const Color(0x0E5B749B));
-      expect(palette.ambientWarmGlow, const Color(0x00000000));
+      expect(palette.ambientPrimaryGlow, const Color(0x1C3D63DD));
+      expect(palette.ambientWarmGlow, const Color(0x10E09A6B));
       expect(palette.cardShadowContact, const Color(0x071F2328));
       expect(palette.cardShadowAmbient, const Color(0x0A1F2328));
       expect(palette.cardTopHighlight, const Color(0xB8FFFFFF));
-      expect(palette.cardEmphasisTintStart, const Color(0x0F3D63DD));
+      expect(palette.cardEmphasisTintStart, const Color(0x163D63DD));
       expect(palette.cardEmphasisTintEnd, const Color(0x003D63DD));
       expect(palette.cardEmphasisBar, const Color(0xCC3D63DD));
       expect(palette.cardEmphasisBarGlow, const Color(0x2E3D63DD));
-      expect(palette.urgencySoonBar, const Color(0x8A5B7FE6));
-      expect(palette.urgencyUpcomingBar, const Color(0x528FA3C7));
+      expect(palette.urgencySoonBar, const Color(0xC23D63DD));
+      expect(palette.urgencyUpcomingBar, const Color(0xD85B76A5));
       // Existing tokens must not drift while the optical layer is added.
       expect(palette.paper, Journal.paper);
       expect(palette.sheet, Journal.sheet);
@@ -93,17 +93,17 @@ void main() {
 
     test('dark palette exposes the documented values', () {
       const palette = JournalPalette.dark;
-      expect(palette.ambientPrimaryGlow, const Color(0x0CEEDAC0));
-      expect(palette.ambientWarmGlow, const Color(0x00000000));
+      expect(palette.ambientPrimaryGlow, const Color(0x1888A8F8));
+      expect(palette.ambientWarmGlow, const Color(0x0EE09A6B));
       expect(palette.cardShadowContact, const Color(0x24000000));
       expect(palette.cardShadowAmbient, const Color(0x38000000));
       expect(palette.cardTopHighlight, const Color(0x18FFF8EB));
-      expect(palette.cardEmphasisTintStart, const Color(0x1888A8F8));
+      expect(palette.cardEmphasisTintStart, const Color(0x2288A8F8));
       expect(palette.cardEmphasisTintEnd, const Color(0x0488A8F8));
       expect(palette.cardEmphasisBar, const Color(0xCC88A8F8));
       expect(palette.cardEmphasisBarGlow, const Color(0x3688A8F8));
-      expect(palette.urgencySoonBar, const Color(0x8A7EA0F0));
-      expect(palette.urgencyUpcomingBar, const Color(0x52647898));
+      expect(palette.urgencySoonBar, const Color(0xB888A8F8));
+      expect(palette.urgencyUpcomingBar, const Color(0xC07690BA));
       expect(palette.cardBorder, const Color(0x14FFF8EB));
       expect(palette.sageBorder, const Color(0xFF3D4C6E));
     });

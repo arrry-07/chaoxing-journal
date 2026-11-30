@@ -1,6 +1,36 @@
 import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 
+class JournalCourseLabel extends StatelessWidget {
+  const JournalCourseLabel({
+    super.key,
+    required this.color,
+    required this.label,
+  });
+
+  static const _dotSize = 7.0;
+  static const _gap = 5.0;
+  static const leadingWidth = _dotSize + _gap;
+
+  final Color color;
+  final Text label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: _dotSize,
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+          ),
+          const SizedBox(width: _gap),
+          Flexible(child: label),
+        ],
+      );
+}
+
 enum CourseworkPillTone {
   overdue,
   urgentToday,

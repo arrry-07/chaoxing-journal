@@ -9,6 +9,7 @@ import 'package:study_assistant_mobile/src/local/chaoxing_api_parser.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/assignment_change.dart';
 import 'package:study_assistant_mobile/src/models/backup_snapshot.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
 import 'package:study_assistant_mobile/src/models/course_notice.dart';
@@ -22,8 +23,75 @@ import 'package:study_assistant_mobile/src/services/home_sync_presentation.dart'
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import 'classroom_client_integration_test.dart' show ClassroomFixture;
+import 'exam_sync_test.dart' show ExamFixture;
 
 void main() {
+  test('quick refresh discovers new work, classroom quiz and unread notice',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final classroom = ClassroomFixture()
+      ..includeQuiz = false
+      ..submittedTask = true;
+    final inbox = ExamFixture()
+      ..legacy = classroom.dio
+      ..emptyPhone = true
+      ..noticeRows = [];
+    final store = AssignmentStore(
+      repository: LocalAssignmentRepository(),
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _NoopNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: _ScopedSyncClient(
+          dio: inbox.dio, enableClassroomTasks: true, wait: (_) async {})
+        ..deferProfile = true,
+      clock: () => DateTime.utc(2026, 11, 30),
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.manual,
+        skipTaskEngineProbe: true);
+    expect(store.syncReport.phase, SyncPhase.success);
+    final oldTask = store.assignments.singleWhere((a) => a.activityType == 35);
+    expect(oldTask.status, 'submitted');
+    expect(oldTask.completedAt, isNotNull);
+    expect(store.changes, isEmpty);
+    final oldUnreadCount = store.unreadCourseNoticeCount;
+
+    classroom
+      ..hasFormal = true
+      ..includeQuiz = true
+      ..paths.clear();
+    inbox.noticeRows = [
+      {
+        'uuid': 'new-course-notice',
+        'title': '《合成课程》上课安排',
+        'content': '请携带课堂材料',
+        'sendTime': '2026-11-30 09:00',
+      },
+    ];
+    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.manual,
+        skipTaskEngineProbe: true, preferIncrementalDetails: true);
+
+    expect(store.syncReport.phase, SyncPhase.success);
+    final formal = store.assignments.singleWhere((a) => a.isFormal);
+    final quiz = store.assignments.singleWhere((a) => a.activityType == 42);
+    expect([formal.title, quiz.title], ['合成正式作业', '随堂练习']);
+    expect(
+        store.changes
+            .where((change) => change.kind == AssignmentChangeKind.published)
+            .map((change) => change.assignmentId),
+        unorderedEquals([formal.id, quiz.id]));
+    expect(store.courseNotices.primaryItems.single.title, '《合成课程》上课安排');
+    expect(store.unreadCourseNoticeCount, oldUnreadCount + 1);
+    final preserved = store.findAssignment(oldTask.id)!;
+    expect(preserved.toJson(),
+        oldTask.copyWith(lastSyncedAt: preserved.lastSyncedAt).toJson());
+    expect(classroom.paths, isNot(contains('/v2/apis/taskStu/getMyGroupInfo')));
+    expect(
+        classroom.paths, contains('/v2/apis/studentQuestion/getAnswerResult'));
+  });
+
   test(
       'failed formal work never requests activities; legacy remains in records',
       () async {

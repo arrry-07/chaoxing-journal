@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -213,17 +214,17 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     navGlassFill: Color(0xD9FFFFFF),
     navGlassBorder: Color(0xB3E5E5E0),
     navGlassHighlight: Color(0x80FFFFFF),
-    ambientPrimaryGlow: Color(0x0E5B749B),
-    ambientWarmGlow: Color(0x00000000),
+    ambientPrimaryGlow: Color(0x1C3D63DD),
+    ambientWarmGlow: Color(0x10E09A6B),
     cardShadowContact: Color(0x071F2328),
     cardShadowAmbient: Color(0x0A1F2328),
     cardTopHighlight: Color(0xB8FFFFFF),
-    cardEmphasisTintStart: Color(0x0F3D63DD),
+    cardEmphasisTintStart: Color(0x163D63DD),
     cardEmphasisTintEnd: Color(0x003D63DD),
     cardEmphasisBar: Color(0xCC3D63DD),
     cardEmphasisBarGlow: Color(0x2E3D63DD),
-    urgencySoonBar: Color(0x8A5B7FE6),
-    urgencyUpcomingBar: Color(0x528FA3C7),
+    urgencySoonBar: Color(0xC23D63DD),
+    urgencyUpcomingBar: Color(0xD85B76A5),
   );
 
   // "深夜台灯纸感" warm charcoal paper palette: avoids pure #000/#FFF glare.
@@ -263,17 +264,17 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     navGlassFill: Color(0xCC242320),
     navGlassBorder: Color(0x16FFF8EB),
     navGlassHighlight: Color(0x26FFF8EB),
-    ambientPrimaryGlow: Color(0x0CEEDAC0),
-    ambientWarmGlow: Color(0x00000000),
+    ambientPrimaryGlow: Color(0x1888A8F8),
+    ambientWarmGlow: Color(0x0EE09A6B),
     cardShadowContact: Color(0x24000000),
     cardShadowAmbient: Color(0x38000000),
     cardTopHighlight: Color(0x18FFF8EB),
-    cardEmphasisTintStart: Color(0x1888A8F8),
+    cardEmphasisTintStart: Color(0x2288A8F8),
     cardEmphasisTintEnd: Color(0x0488A8F8),
     cardEmphasisBar: Color(0xCC88A8F8),
     cardEmphasisBarGlow: Color(0x3688A8F8),
-    urgencySoonBar: Color(0x8A7EA0F0),
-    urgencyUpcomingBar: Color(0x52647898),
+    urgencySoonBar: Color(0xB888A8F8),
+    urgencyUpcomingBar: Color(0xC07690BA),
   );
 
   final bool isDark;
@@ -322,6 +323,38 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   final Color cardEmphasisBarGlow;
   final Color urgencySoonBar;
   final Color urgencyUpcomingBar;
+
+  static const _lightCourseDots = [
+    Color(0xFF667C9C), // Indigo
+    Color(0xFF687E6E), // Sage
+    Color(0xFFA07161), // Terracotta
+    Color(0xFF80728F), // Mauve
+    Color(0xFF557D81), // Mist teal
+    Color(0xFF927950), // Ochre
+    Color(0xFF607A75), // Pine
+    Color(0xFF9B6F80), // Dusty rose
+  ];
+
+  static const _darkCourseDots = [
+    Color(0xFF93A8CA),
+    Color(0xFF96B49E),
+    Color(0xFFCE9B89),
+    Color(0xFFB3A0C6),
+    Color(0xFF86B9BE),
+    Color(0xFFC8AF82),
+    Color(0xFF91AEA7),
+    Color(0xFFC99CB0),
+  ];
+
+  Color courseDotColor(String courseIdentity) {
+    // FNV-1a over UTF-8 bytes keeps the same slot across app restarts.
+    var hash = 0x811C9DC5;
+    for (final byte in utf8.encode(courseIdentity)) {
+      hash = ((hash ^ byte) * 0x01000193) & 0xFFFFFFFF;
+    }
+    final colors = isDark ? _darkCourseDots : _lightCourseDots;
+    return colors[hash % colors.length];
+  }
 
   Color get accent => slate;
 

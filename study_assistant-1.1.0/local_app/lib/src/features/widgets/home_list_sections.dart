@@ -32,7 +32,6 @@ class HomeAmbientGlowPainter extends CustomPainter {
     if (size.isEmpty || fade <= 0.01) return;
 
     final baseAlpha = (primaryGlow.a * fade).clamp(0.0, 1.0);
-    if (baseAlpha <= 0.001) return;
 
     final rect = Offset.zero & size;
     final paint = Paint()
@@ -47,6 +46,15 @@ class HomeAmbientGlowPainter extends CustomPainter {
           primaryGlow.withValues(alpha: 0.0),
         ],
       ).createShader(rect);
+    canvas.drawRect(rect, paint);
+    paint.shader = RadialGradient(
+      center: const Alignment(0.8, -0.85),
+      radius: 0.75,
+      colors: [
+        warmGlow.withValues(alpha: (warmGlow.a * fade).clamp(0.0, 1.0)),
+        warmGlow.withValues(alpha: 0.0),
+      ],
+    ).createShader(rect);
     canvas.drawRect(rect, paint);
   }
 
@@ -82,9 +90,16 @@ class HomeDayHeading extends StatelessWidget {
       HomeDayHeadingTone.today => journal.ink,
       HomeDayHeadingTone.normal => journal.muted,
     };
+    final dotColor = switch (tone) {
+      HomeDayHeadingTone.today => journal.accent,
+      HomeDayHeadingTone.normal => journal.urgencyUpcomingBar,
+      HomeDayHeadingTone.undated => journal.ochre,
+      HomeDayHeadingTone.overdue => journal.overdueSky,
+    };
     final baseStyle = journal.dayHeading.copyWith(
       color: textColor,
       fontSize: 14,
+      fontWeight: tone == HomeDayHeadingTone.today ? FontWeight.w600 : null,
     );
     final date = RegExp(r'^(\d{4}年)?(\d{1,2}月\d{1,2}日)(.*)$').firstMatch(label);
     final Widget labelWidget = date == null
@@ -102,7 +117,7 @@ class HomeDayHeading extends StatelessWidget {
               ),
               TextSpan(
                 text: date[3],
-                style: baseStyle.copyWith(fontWeight: FontWeight.w400),
+                style: baseStyle,
               ),
             ]),
             style: baseStyle,
@@ -111,6 +126,14 @@ class HomeDayHeading extends StatelessWidget {
       padding: EdgeInsets.only(top: top, bottom: bottom, left: 2),
       child: Row(
         children: [
+          SizedBox.square(
+            dimension: 6.5,
+            child: DecoratedBox(
+              decoration:
+                  BoxDecoration(color: dotColor, shape: BoxShape.circle),
+            ),
+          ),
+          const SizedBox(width: 6),
           Flexible(child: labelWidget),
           if (badge != null) ...[
             const SizedBox(width: 8),
@@ -118,7 +141,7 @@ class HomeDayHeading extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
                 color: tone == HomeDayHeadingTone.overdue
-                    ? journal.parchment
+                    ? journal.overdueSkyBg
                     : journal.sage,
                 borderRadius: BorderRadius.circular(10),
               ),
@@ -129,8 +152,8 @@ class HomeDayHeading extends StatelessWidget {
                   height: 1.2,
                   fontWeight: FontWeight.w600,
                   color: tone == HomeDayHeadingTone.overdue
-                      ? journal.muted
-                      : journal.ink,
+                      ? journal.overdueSky
+                      : journal.accent,
                 ),
               ),
             ),
@@ -628,21 +651,29 @@ class HomeSyncStatusRow extends StatelessWidget {
           return width;
         }
 
+        final quietSummary = !nearDueActive &&
+            dueSummary.dueToday == 0 &&
+            dueSummary.dueIn3Days == 0;
         final summaryStyle = journal.metadata.copyWith(
-          color: nearDueActive || dueSummary.dueToday > 0
-              ? journal.accent
-              : journal.muted,
-          fontWeight: nearDueActive || dueSummary.dueToday > 0
-              ? FontWeight.w600
-              : FontWeight.w400,
+          color: quietSummary ? journal.todoGreen : journal.accent,
+          fontWeight: FontWeight.w600,
         );
+        const summaryPadding = 8.0;
+        const summaryBorder = 0.7;
+        const quietDotSize = 6.0;
+        const quietDotGap = 5.0;
         final leftWidth = 14.5 +
             5.0 +
             measureWidth(effectiveStatusText, journal.metadata) +
             (showChevron ? 18.0 : 0.0) +
             4.0;
         final rightWidth = showDueSummary
-            ? measureWidth(summaryLabel, summaryStyle) + 4.0
+            ? (measureWidth(summaryLabel, summaryStyle) +
+                    2 * summaryPadding +
+                    (quietSummary
+                        ? quietDotSize + quietDotGap
+                        : 2 * summaryBorder))
+                .clamp(48.0, double.infinity)
             : 0.0;
         final fitsSingleRow = !showDueSummary ||
             (leftWidth + rightWidth + 6.0 <= constraints.maxWidth);
@@ -737,18 +768,52 @@ class HomeSyncStatusRow extends StatelessWidget {
                 child: InkWell(
                   key: const ValueKey('home-due-summary'),
                   onTap: onToggleNearDueFilter,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(16),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 40),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: Semantics(
-                        button: true,
-                        label: '$summaryLabel，点击筛选7天内临期课业',
-                        child: ExcludeSemantics(
-                          child: Center(
-                            widthFactor: 1,
-                            child: Text(summaryLabel, style: summaryStyle),
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    child: Semantics(
+                      button: true,
+                      label: '$summaryLabel，点击筛选7天内临期课业',
+                      child: ExcludeSemantics(
+                        child: Center(
+                          widthFactor: 1,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: summaryPadding,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: quietSummary
+                                  ? journal.todoGreenBg
+                                  : journal.sage,
+                              borderRadius: BorderRadius.circular(16),
+                              border: quietSummary
+                                  ? null
+                                  : Border.all(
+                                      color: journal.sageBorder,
+                                      width: summaryBorder),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (quietSummary) ...[
+                                  SizedBox.square(
+                                    dimension: quietDotSize,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: journal.todoGreen,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: quietDotGap),
+                                ],
+                                Flexible(
+                                    child: Text(summaryLabel,
+                                        style: summaryStyle)),
+                              ],
+                            ),
                           ),
                         ),
                       ),

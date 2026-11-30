@@ -7,6 +7,7 @@ import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
+import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 
 void main() {
   test(
@@ -202,6 +203,83 @@ void main() {
     expect(h.detailReads, [9, 10, 11]);
     expect(h.client.issues, isEmpty);
   });
+
+  for (final secondDetailFirst in [false, true]) {
+    test(
+        'quick refresh checks shared starts with second detail first: '
+        '$secondDetailFirst', () async {
+      const timeout = Duration(seconds: 5);
+      const secondId = 'cx:work:7:11:10';
+      final detailsStarted = Completer<void>();
+      final firstDetail = Completer<void>();
+      final secondDetail = Completer<void>();
+      final metadataStarted = Completer<void>();
+      final metadata = Completer<void>();
+      final releases = {9: firstDetail, 10: secondDetail};
+      var started = 0;
+      final h = _Harness(
+        ids: [9, 10],
+        details: {10: '作答时间：2024-10-27 08:00 至 11-05 23:59'},
+        beforeDetailResponse: (id) async {
+          if (++started == 2) detailsStarted.complete();
+          await releases[id]!.future;
+        },
+        onMetadata: (request, handler) async {
+          metadataStarted.complete();
+          await metadata.future;
+          handler.resolve(_ok(
+              request,
+              _page([
+                _row(9, start: _start),
+                _row(10, start: _start.add(const Duration(minutes: 1))),
+              ])));
+        },
+      );
+      addTearDown(() {
+        for (final release in [...releases.values, metadata]) {
+          if (!release.isCompleted) release.complete();
+        }
+      });
+      final events = <AssignmentSyncProgress>[];
+      h.client.onProgress = events.add;
+      final fetching = h.client.fetchAssignmentsForSync(
+        automatic: false,
+        forceDetailRevalidation: false,
+        quickManual: true,
+        knownNoticeIds: const {},
+        collectCourseNotices: false,
+        enableTaskEngineProbe: false,
+        preferIncrementalDetails: true,
+        watermarks: const SyncWatermarkState.empty(),
+      );
+      await detailsStarted.future.timeout(timeout);
+      if (secondDetailFirst) {
+        secondDetail.complete();
+        await pumpEventQueue();
+        firstDetail.complete();
+        await metadataStarted.future.timeout(timeout);
+      } else {
+        firstDetail.complete();
+        await metadataStarted.future.timeout(timeout);
+        secondDetail.complete();
+        await pumpEventQueue();
+      }
+      metadata.complete();
+      final works = await fetching.timeout(timeout);
+      final firstWork =
+          works.singleWhere((work) => work.id == 'cx:work:7:11:9');
+      expect(firstWork.deadlineTrusted, isTrue);
+      expect(firstWork.deadlineAt?.toUtc(), DateTime.utc(2024, 11, 5, 15, 59));
+      _expectUnconfirmed(works.singleWhere((work) => work.id == secondId));
+      expect(h.metadataReads, 1);
+      expect(
+          events.expand((event) => event.assignments).where((work) =>
+              work.id == secondId &&
+              work.deadlineAt != null &&
+              work.deadlineTrusted),
+          isEmpty);
+    });
+  }
 
   test('one lookup anchors HTML rows without importing API rows or states',
       () async {
@@ -468,6 +546,7 @@ class _Harness {
     Map<int, String> details = const {},
     Map<int, String> statuses = const {},
     List<Map<String, dynamic>>? rows,
+    Future<void> Function(int)? beforeDetailResponse,
     FutureOr<void> Function(RequestOptions, RequestInterceptorHandler)?
         onMetadata,
   }) {
@@ -498,6 +577,7 @@ class _Harness {
 </li>''').join();
           case '/work/task':
             final id = int.parse(request.uri.queryParameters['workId']!);
+            if (beforeDetailResponse != null) await beforeDetailResponse(id);
             data = details[id] ?? '作答时间：10-27 08:00 至 11-05 23:59';
           case '/mooc-ans/work/api/task':
             expect(request.uri.queryParameters['courseId'], '7');

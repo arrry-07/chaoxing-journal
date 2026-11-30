@@ -12,6 +12,7 @@ import 'package:study_assistant_mobile/src/models/sync_scope.dart';
 import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 import 'package:study_assistant_mobile/src/services/course_term_catalog.dart';
 import 'exam_sync_test.dart' show ExamFixture, accountGoRow;
+import 'classroom_client_integration_test.dart' show ClassroomFixture;
 
 const _classroomList = '/v2/apis/active/student/activelist';
 const _phoneExamList = '/phone/moocAnalysis/examList';
@@ -22,10 +23,11 @@ const _emptyClassroom = {
   'data': {'activeList': []},
 };
 
-Future<List<Assignment>> _quickRefresh(ChaoxingLocalClient client) =>
+Future<List<Assignment>> _quickRefresh(ChaoxingLocalClient client,
+        {bool forceDetailRevalidation = false}) =>
     client.fetchAssignmentsForSync(
       automatic: false,
-      forceDetailRevalidation: false,
+      forceDetailRevalidation: forceDetailRevalidation,
       quickManual: true,
       knownNoticeIds: const {},
       collectCourseNotices: true,
@@ -52,6 +54,259 @@ void omitFirstExamCredential(ExamFixture f) {
 }
 
 void main() {
+  for (final hasExamCredential in [false, true]) {
+    test(
+        'quick refresh reuses the confirmed Vue entrance '
+        '(signed PC exams: $hasExamCredential)', () async {
+      final fixture = ExamFixture();
+      var signed = hasExamCredential;
+      var entryReads = 0;
+      fixture.dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) {
+        switch (o.uri.path) {
+          case '/visit/stucoursemiddle':
+            entryReads++;
+            h.resolve(Response(
+              requestOptions: o,
+              statusCode: 302,
+              headers: Headers.fromMap({
+                'location': [
+                  'https://mooc2-ans.chaoxing.com/mooc2-ans-vue/fanyav3/stu'
+                      '?courseid=7&clazzid=11',
+                ],
+              }),
+            ));
+          case '/mooc2-ans-vue/fanyav3/stu':
+            h.resolve(Response(
+              requestOptions: o,
+              statusCode: 200,
+              data: '<input id="workEnc" value="synthetic">'
+                  '${signed ? '<input id="examEnc" value="synthetic">' : ''}',
+            ));
+          case _classroomList:
+            h.resolve(Response(
+                requestOptions: o, statusCode: 200, data: _emptyClassroom));
+          default:
+            h.next(o);
+        }
+      }));
+      final client = ChaoxingLocalClient(dio: fixture.dio);
+
+      final rows = await _quickRefresh(client);
+
+      expect(entryReads, hasExamCredential ? 2 : 1);
+      expect(fixture.requests.where((r) => r.uri.path == '/exam/test'),
+          hasLength(hasExamCredential ? 1 : 0));
+      expect(
+          rows.where((row) => row.isExam && !row.exam!.noticeOnly), isNotEmpty);
+      final report =
+          client.sourceResults.singleWhere((s) => s.source == 'exam');
+      expect(report.reasonCodes.contains('examPcSupplementUnavailable'),
+          !hasExamCredential);
+      if (!hasExamCredential) {
+        signed = true;
+        await _quickRefresh(client, forceDetailRevalidation: true);
+        expect(entryReads, 3);
+        expect(fixture.requests.where((r) => r.uri.path == '/exam/test'),
+            hasLength(1));
+      }
+    });
+  }
+
+  for (final paths in [
+    ['/v2/apis/task/getTaskActiveInfo', '/v2/apis/taskStu/getMyGroupInfo'],
+    ['/v2/apis/quiz/quizDetail2', '/v2/apis/studentQuestion/getAnswerResult'],
+  ]) {
+    for (final fails in [false, true]) {
+      test(
+          'classroom pair overlaps and drains both reads (${paths.first}, failure=$fails)',
+          () async {
+        final f = ClassroomFixture();
+        final release = Completer<void>();
+        final started = Completer<void>();
+        final seen = <String>[];
+        f.dio.interceptors.insert(0,
+            InterceptorsWrapper(onRequest: (o, h) async {
+          if (!paths.contains(o.uri.path)) {
+            h.next(o);
+            return;
+          }
+          seen.add(o.uri.path);
+          if (seen.length == 2) started.complete();
+          await release.future;
+          if (fails) {
+            h.resolve(Response(
+                requestOptions: o, data: 'forbidden', statusCode: 403));
+          } else {
+            h.next(o);
+          }
+        }));
+        final client = ChaoxingLocalClient(dio: f.dio, enableExams: false);
+        final refresh = _quickRefresh(client);
+        late final List<String> inFlight;
+        late final List<Assignment> rows;
+        try {
+          await started.future.timeout(const Duration(seconds: 2));
+          inFlight = List.of(seen);
+        } finally {
+          release.complete();
+          rows = await refresh;
+        }
+        expect(inFlight, unorderedEquals(paths));
+        final type = paths.first.contains('/task/') ? 35 : 42;
+        final row = rows.singleWhere((a) => a.activityType == type);
+        expect(row.status, fails ? 'unknown' : 'pending');
+        final source = client.sourceResults
+            .singleWhere((s) => s.source == 'classroomActivity:$type');
+        expect(source.reasonCodes, fails ? ['personalDetailFailed'] : isEmpty);
+      });
+    }
+  }
+
+  test('parallel quiz details share the three-slot limit with account exams',
+      () async {
+    const quizRoutes = {
+      '/v2/apis/quiz/quizDetail2',
+      '/v2/apis/studentQuestion/getAnswerResult',
+    };
+    final f = ExamFixture()..courseCount = 2;
+    final accountStarted = Completer<void>();
+    final releaseAccount = Completer<void>();
+    final releaseLists = Completer<void>();
+    final releaseRestricted = Completer<void>();
+    final releasePeer = Completer<void>();
+    final twoDetailsStarted = Completer<void>();
+    final dispatched = <String>[];
+    f.dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) async {
+      switch (o.uri.path) {
+        case _accountExamList:
+          accountStarted.complete();
+          await releaseAccount.future;
+          h.next(o);
+        case _classroomList:
+          await releaseLists.future;
+          h.resolve(Response(requestOptions: o, statusCode: 200, data: {
+            'result': 1,
+            'data': {
+              'activeList': [
+                {
+                  'id': o.uri.queryParameters['courseId'],
+                  'activeType': 42,
+                  'nameOne': '随堂练习',
+                }
+              ],
+            },
+          }));
+        case final path when quizRoutes.contains(path):
+          dispatched.add(path);
+          if (dispatched.length == 2) twoDetailsStarted.complete();
+          final restricted = dispatched.length == 1;
+          await (restricted ? releaseRestricted.future : releasePeer.future);
+          h.resolve(Response(
+              requestOptions: o,
+              statusCode: restricted ? 429 : 403,
+              data: 'unavailable'));
+        default:
+          h.next(o);
+      }
+    }));
+    final client = ChaoxingLocalClient(dio: f.dio, wait: (_) async {});
+    final refresh = _quickRefresh(client);
+    final checked = expectLater(
+      refresh,
+      throwsA(isA<SyncReadException>()
+          .having((e) => e.issue.kind, 'kind', SyncIssueKind.rateLimited)),
+    );
+    const timeout = Duration(seconds: 2);
+    try {
+      await accountStarted.future.timeout(timeout);
+      releaseLists.complete();
+      await twoDetailsStarted.future.timeout(timeout);
+      await pumpEventQueue();
+      expect(dispatched, hasLength(2));
+      releaseRestricted.complete();
+      await pumpEventQueue();
+    } finally {
+      if (!releaseLists.isCompleted) releaseLists.complete();
+      if (!releaseRestricted.isCompleted) releaseRestricted.complete();
+      releasePeer.complete();
+      releaseAccount.complete();
+      await checked;
+    }
+    expect(dispatched, hasLength(2));
+    expect(f.requests.any((r) => r.uri.path == _courseNoticeList), isFalse);
+    expect(client.syncReadWasRestricted, isTrue);
+  });
+
+  for (final restricted in [false, true]) {
+    test(
+        'quick refresh shares slots across details from one busy course ($restricted)',
+        () async {
+      final fixture = ExamFixture();
+      final detailsStarted = Completer<void>();
+      final releaseDetails = Completer<void>();
+      var active = 0;
+      var peak = 0;
+      var dispatched = 0;
+      fixture.dio.interceptors.insert(0,
+          InterceptorsWrapper(onRequest: (o, h) async {
+        switch (o.uri.path) {
+          case _classroomList:
+            h.resolve(Response(
+                requestOptions: o, statusCode: 200, data: _emptyClassroom));
+          case '/mooc2/work/list':
+            h.resolve(Response(
+                requestOptions: o,
+                statusCode: 200,
+                data: [
+                  for (var id = 1; id <= 5; id++)
+                    '<li onclick="goTask(this);" data="/work/task?workId=$id">'
+                        '<p class="overHidden2 fl">作业 $id</p>'
+                        '<p class="status fl">未提交</p></li>',
+                ].join()));
+          case '/work/task':
+            dispatched++;
+            active++;
+            if (active > peak) peak = active;
+            if (active == 3 && !detailsStarted.isCompleted) {
+              detailsStarted.complete();
+            }
+            await releaseDetails.future;
+            active--;
+            if (restricted) {
+              h.resolve(Response(requestOptions: o, statusCode: 429, data: ''));
+            } else {
+              h.next(o);
+            }
+          default:
+            h.next(o);
+        }
+      }));
+      final refresh = _quickRefresh(ChaoxingLocalClient(dio: fixture.dio));
+      var filledAvailableSlots = true;
+      try {
+        await detailsStarted.future.timeout(const Duration(seconds: 2));
+      } on TimeoutException {
+        filledAvailableSlots = false;
+      } finally {
+        releaseDetails.complete();
+      }
+      if (restricted) {
+        await expectLater(
+            refresh,
+            throwsA(isA<SyncReadException>().having((error) => error.issue.kind,
+                'kind', SyncIssueKind.rateLimited)));
+        expect(filledAvailableSlots, isTrue);
+        expect(dispatched, 3);
+        return;
+      }
+      final rows = await refresh;
+      expect(filledAvailableSlots, isTrue);
+      expect(peak, 3);
+      expect(rows.where((row) => row.isFormal && row.deadlineTrusted),
+          hasLength(5));
+    });
+  }
+
   test('quick refresh uses idle formal lanes for live classroom lists',
       () async {
     final f = ExamFixture()..courseCount = 3;

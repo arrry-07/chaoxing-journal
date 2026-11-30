@@ -7,7 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
+import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_list_sections.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_buttons.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.dart';
@@ -295,6 +297,29 @@ void main() {
 
       expect(find.byKey(const ValueKey('home-ambient-glow')), findsOneWidget);
 
+      const palette = JournalPalette.light;
+      final glow = tester
+          .widget<CustomPaint>(
+            find.byKey(const ValueKey('home-ambient-glow')),
+          )
+          .painter! as HomeAmbientGlowPainter;
+      expect(glow.warmGlow, palette.ambientWarmGlow);
+      expect(glow.warmGlow.a, greaterThan(0));
+
+      final add = find.byKey(const ValueKey('home-add-manual'));
+      final addLabel = find.descendant(of: add, matching: find.text('添加'));
+      expect(tester.widget<Text>(addLabel).style!.color, palette.onPrimaryFill);
+      final addPill = tester.widget<Container>(
+        find.descendant(of: add, matching: find.byType(Container)).first,
+      );
+      expect((addPill.decoration! as BoxDecoration).color, palette.primaryFill);
+      final dueSummary = find.byKey(const ValueKey('home-due-summary'));
+      expect(tester.getSize(dueSummary).height, greaterThanOrEqualTo(48));
+      final duePill = tester.widget<Container>(
+        find.descendant(of: dueSummary, matching: find.byType(Container)).first,
+      );
+      expect((duePill.decoration! as BoxDecoration).color, palette.sage);
+
       // Top 4 action buttons & status/summary stay unframed.
       for (final key in const [
         ValueKey('home-agenda-entry'),
@@ -354,6 +379,10 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(_sectionCardForText(tester, '逾期未交作业').emphasized, isFalse);
+      expect(
+        tester.widget<Text>(find.text('已逾期置底')).style!.color,
+        palette.overdueSky,
+      );
 
       // Once scrolled >= 110dp, ambient glow fades out completely.
       await tester.pumpAndSettle();
