@@ -26,7 +26,8 @@ String? _failureText(CloudSyncResult result) => switch (result.status) {
       CloudSyncStatus.invalidRemoteData =>
         '云端数据无法解密或已损坏，本机待办未改动。请确认恢复码正确；若曾重置过密钥，请使用新的恢复码。',
       CloudSyncStatus.invalidLocalData => '本机待办数据异常，已停止同步，本机待办未改动。',
-      CloudSyncStatus.capacityExceeded => '云端存储空间已满，本机待办未改动。请删除不再需要的待办后重试。',
+      CloudSyncStatus.capacityExceeded =>
+        '本机待办未改动。待办数量已达云端上限，删除待办也不会释放名额，请联系维护者。',
       CloudSyncStatus.unavailable => '云同步服务暂时无法连接，请检查网络后重试。未同步的修改会保留在本机。',
       CloudSyncStatus.rateLimited => '操作过于频繁，请稍等片刻再同步。',
       CloudSyncStatus.sessionChanged => '账号已切换，本次操作已取消。请在当前账号重新操作。',
@@ -64,16 +65,23 @@ class CloudSyncScreen extends StatefulWidget {
 class _CloudSyncScreenState extends State<CloudSyncScreen> {
   final _code = TextEditingController();
   bool _busy = false;
+  bool _pausing = false;
   bool _storageFailed = false;
   String? _revealedCode;
   String? _notice;
+  int _actionRevision = 0;
+  final _codeCardKey = GlobalKey();
+  bool _freshCode = false;
 
   Object get _session => (widget.store.accountEpoch, widget.store.account);
-  late Object _lastSession = _session;
+  late Object _lastSession;
 
   @override
   void initState() {
     super.initState();
+    // Capture at mount: a lazy `late` initializer could first run on the
+    // very notification that reports the switch and then miss it.
+    _lastSession = _session;
     widget.store.addListener(_storeChanged);
   }
 
@@ -84,9 +92,12 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     setState(() {
       _code.clear();
       _busy = false;
+      _pausing = false;
       _revealedCode = null;
       _notice = null;
       _storageFailed = false;
+      _actionRevision++;
+      _freshCode = false;
     });
   }
 
@@ -97,26 +108,94 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     super.dispose();
   }
 
-  Future<void> _run(Future<CloudSyncResult> Function() action,
-      {String? Function(CloudSyncResult)? notice}) async {
+  Future<void> _run(
+    Future<CloudSyncResult> Function() action, {
+    String? Function(CloudSyncResult)? notice,
+    bool revealNewCode = false,
+  }) async {
     final session = _session;
+    final revision = ++_actionRevision;
     setState(() {
       _busy = true;
       _notice = null;
       _storageFailed = false;
       _revealedCode = null;
+      _freshCode = false;
     });
     try {
       final result = await action();
-      if (!mounted || _session != session) return;
+      if (!mounted || _session != session || revision != _actionRevision) {
+        return;
+      }
+      if (revealNewCode && widget.store.cloudSyncState.hasRecoveryCode) {
+        // The store saved the key before the first upload, so the code is
+        // shown once even when that upload failed: losing it is unrecoverable.
+        final code = await widget.store.exportCloudSyncRecoveryCode();
+        if (!mounted || _session != session || revision != _actionRevision) {
+          return;
+        }
+        setState(() {
+          _revealedCode = code;
+          _freshCode = true;
+        });
+        _scrollToCode();
+      }
       final text = notice?.call(result);
       if (text != null) setState(() => _notice = text);
     } on CloudSyncStorageException {
       // The store reports the failure through hasStorageError as well.
-      if (mounted && _session == session) setState(() => _storageFailed = true);
+      if (mounted && _session == session && revision == _actionRevision) {
+        setState(() => _storageFailed = true);
+      }
     } finally {
-      if (mounted && _session == session) setState(() => _busy = false);
+      if (mounted && _session == session && revision == _actionRevision) {
+        setState(() => _busy = false);
+      }
     }
+  }
+
+  Future<void> _pause() async {
+    final session = _session;
+    final revision = ++_actionRevision;
+    setState(() {
+      // Take over from any in-flight sync on this page: its late result is
+      // discarded by the revision check and must not leave the page busy.
+      _busy = false;
+      _pausing = true;
+      _notice = null;
+      _revealedCode = null;
+      _freshCode = false;
+    });
+    try {
+      final result = await widget.store.disableCloudSync();
+      if (!mounted || _session != session || revision != _actionRevision) {
+        return;
+      }
+      if (result.status == CloudSyncStatus.disabled) {
+        setState(() => _notice = '已暂停云同步。恢复码仍保留在本机，可随时继续。');
+      }
+    } on CloudSyncStorageException {
+      if (mounted && _session == session && revision == _actionRevision) {
+        setState(() => _storageFailed = true);
+      }
+    } finally {
+      if (mounted && _session == session && revision == _actionRevision) {
+        setState(() => _pausing = false);
+      }
+    }
+  }
+
+  void _scrollToCode() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _codeCardKey.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   Future<bool> _confirm(
@@ -166,6 +245,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
       if (!mounted || _session != session) return;
       setState(() {
         _revealedCode = code;
+        _freshCode = false;
         _notice = code == null ? '读取恢复码失败，请稍后重试。' : null;
       });
     } on CloudSyncStorageException {
@@ -215,7 +295,10 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 ? '恢复码校验未通过，请核对后重新输入'
                 : '已输入 ${compactCode.length} / 54 位';
     final codeRejected = compactCode.length == 54 && !codeValid;
-    final locked = _busy || state.isSyncing;
+    final locked = _busy || _pausing || state.isSyncing;
+    // Pausing is the one action allowed during a sync: the store guard
+    // invalidates that sync's late result. It is itself single-flight.
+    final pauseLocked = _pausing;
     final inkMetadata = journal.metadata.copyWith(color: journal.ink);
 
     return Scaffold(
@@ -287,13 +370,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         JournalSecondaryButton(
                           icon: Icons.pause_circle_outline_rounded,
                           label: '暂停云同步',
-                          onPressed: locked
-                              ? null
-                              : () => _run(widget.store.disableCloudSync,
-                                  notice: (result) =>
-                                      result.status == CloudSyncStatus.disabled
-                                          ? '已暂停云同步。恢复码仍保留在本机，可随时继续。'
-                                          : null),
+                          onPressed: pauseLocked ? null : _pause,
                         ),
                       ] else ...[
                         JournalPrimaryButton(
@@ -318,6 +395,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
               if (state.enabled) ...[
                 const SizedBox(height: 14),
                 JournalGroupedCard(
+                  key: _codeCardKey,
                   title: '恢复码',
                   padding: const EdgeInsets.all(16),
                   children: [
@@ -325,10 +403,17 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          '恢复码已保存在本机。换手机时需要输入；丢失无法找回，维护者也无法解密。',
+                          '恢复码已保存在本机。同一学习通账号的新设备上输入它即可恢复同步；丢失无法找回，维护者也无法解密。',
                           style: journal.metadata,
                         ),
                         if (_revealedCode case final code?) ...[
+                          if (_freshCode) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              '这是本次生成的恢复码。请妥善保存：换手机时需要输入；丢失后无法找回，维护者也无法解密。请勿截图分享。',
+                              style: journal.metadata,
+                            ),
+                          ],
                           const SizedBox(height: 12),
                           SelectableText(
                             code,
@@ -378,9 +463,9 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         onPressed: locked
                             ? null
                             : () => _run(widget.store.enableCloudSyncWithNewKey,
-                                notice: (result) => _isSuccess(result)
-                                    ? '云同步已开启。请查看并妥善保存恢复码，换手机时需要它。'
-                                    : null),
+                                revealNewCode: true,
+                                notice: (result) =>
+                                    _isSuccess(result) ? '云同步已开启。' : null),
                       ),
                       const SizedBox(height: 18),
                       Text('已有恢复码，立即恢复同步',
@@ -419,9 +504,13 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                                   () => widget.store
                                       .enableCloudSyncWithRecoveryCode(
                                           _code.text),
-                                  notice: (result) => _isSuccess(result)
-                                      ? '已恢复云同步，另一台设备的待办已合并到本机。'
-                                      : null,
+                                  notice: (result) {
+                                    if (!_isSuccess(result)) return null;
+                                    // The store now holds the key; the input
+                                    // must not linger in memory.
+                                    _code.clear();
+                                    return '已恢复云同步，另一台设备的待办已合并到本机。';
+                                  },
                                 ),
                       ),
                     ],
