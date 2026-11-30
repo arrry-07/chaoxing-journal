@@ -26,8 +26,7 @@ String? _failureText(CloudSyncResult result) => switch (result.status) {
       CloudSyncStatus.invalidRemoteData =>
         '云端数据无法解密或已损坏，本机待办未改动。请确认恢复码正确；若曾重置过密钥，请使用新的恢复码。',
       CloudSyncStatus.invalidLocalData => '本机待办数据异常，已停止同步，本机待办未改动。',
-      CloudSyncStatus.capacityExceeded =>
-        '本机待办未改动。待办数量已达云端上限，删除待办也不会释放名额，请联系维护者。',
+      CloudSyncStatus.capacityExceeded => '待办数据超过本机或云端容量上限。本机待办未改动，请联系维护者。',
       CloudSyncStatus.unavailable => '云同步服务暂时无法连接，请检查网络后重试。未同步的修改会保留在本机。',
       CloudSyncStatus.rateLimited => '操作过于频繁，请稍等片刻再同步。',
       CloudSyncStatus.sessionChanged => '账号已切换，本次操作已取消。请在当前账号重新操作。',
