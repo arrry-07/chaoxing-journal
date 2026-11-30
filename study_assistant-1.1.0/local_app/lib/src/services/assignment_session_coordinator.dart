@@ -1,4 +1,5 @@
 import '../models/sync_report.dart';
+import '../models/sync_scope.dart';
 import 'account_identity.dart';
 
 enum NativeLoginRollback { none, keepRotatedEpoch, switchBack, clearNewAccount }
@@ -63,6 +64,20 @@ class AssignmentSessionTransition {
 
 /// User-visible recovery outcomes for account-scoped operations.
 abstract final class AssignmentSessionCoordinator {
+  static ({AssignmentSyncScope scope, bool preferIncrementalDetails})
+      planPostLoginSync({
+    required bool changesLocalAccount,
+    required bool hasLocalAssignments,
+  }) {
+    final useIncremental = !changesLocalAccount && hasLocalAssignments;
+    return (
+      scope: useIncremental
+          ? AssignmentSyncScope.current
+          : AssignmentSyncScope.all,
+      preferIncrementalDetails: useIncremental,
+    );
+  }
+
   static String? backupRestoreAccount({
     required String? account,
     required bool authenticated,

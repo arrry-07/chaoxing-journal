@@ -362,132 +362,209 @@ void main() {
     );
   });
 
-  test(
-      'login, daytime and quick refresh reuse same-account details; deep check revalidates',
-      () async {
-    var detailReads = 0;
-    var unexpectedArchivedReads = 0;
-    var directoryStatus = 200;
-    var now = DateTime(2026, 11, 29, 12);
-    final dio = Dio()
-      ..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
-        final dynamic body;
-        switch (request.uri.path) {
-          case '/v11/loginregister':
-            body = {'status': true};
-          case '/mycourse/backclazzdata':
-            body = {
-              'courses': [
-                // Unknown term remains active even when these opaque flags
-                // look inactive. They are not reliable term evidence.
-                {
-                  'courseId': '1',
-                  'clazzId': '2',
-                  'name': '未知学期',
-                  'state': 0,
-                  'isEnd': true
-                },
-                {
-                  'courseId': '3',
-                  'clazzId': '4',
-                  'name': '归档课程',
-                  'folderName': '2024年秋'
-                },
-              ],
-            };
-          case '/visit/stucoursemiddle':
-            if (request.uri.queryParameters['courseid'] == '3') {
-              unexpectedArchivedReads++;
-            }
-            body = '<input id="workEnc" value="signed">';
-          case '/mooc2/work/list':
-            final id = request.uri.queryParameters['courseId'] == '1' ? 9 : 10;
-            body = '<li onclick="goTask(this);" data="/work/task?workId=$id">'
-                '<p class="overHidden2 fl">合成作业</p><p class="status fl">未提交</p></li>';
-          case '/work/task':
-            detailReads++;
-            body = '截止时间：2026-12-04 12:00';
-          default:
-            fail('unexpected endpoint ${request.uri.path}');
-        }
-        final status = request.uri.path == '/mycourse/backclazzdata'
-            ? directoryStatus
-            : 200;
-        handler.resolve(Response(
-            requestOptions: request,
-            statusCode: status,
-            data: body,
-            headers: status == 302
-                ? Headers.fromMap({
-                    'location': ['https://example.invalid/stale']
-                  })
-                : null));
-      }));
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      chaoxingClient: ChaoxingLocalClient(
-        dio: dio,
+  group('post-login sync', () {
+    late AssignmentStore store;
+    late _MemorySessionStore session;
+    late List<String> courseReads;
+    late List<String> detailReads;
+    late Set<String> restoredIds;
+    late int directoryStatus;
+    late DateTime now;
+
+    setUp(() {
+      session = _MemorySessionStore();
+      courseReads = [];
+      detailReads = [];
+      restoredIds = {};
+      directoryStatus = 200;
+      now = DateTime(2026, 11, 29, 12);
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+          final dynamic body;
+          switch (request.uri.path) {
+            case '/v11/loginregister':
+              body = {'status': true};
+            case '/mycourse/backclazzdata':
+              restoredIds =
+                  store.assignments.map((assignment) => assignment.id).toSet();
+              body = {
+                'courses': [
+                  // Unknown term remains active even when these opaque flags
+                  // look inactive. They are not reliable term evidence.
+                  {
+                    'courseId': '1',
+                    'clazzId': '2',
+                    'name': '未知学期',
+                    'state': 0,
+                    'isEnd': true
+                  },
+                  {
+                    'courseId': '3',
+                    'clazzId': '4',
+                    'name': '归档课程',
+                    'folderName': '2024年秋'
+                  },
+                  {'courseId': '5', 'clazzId': '6', 'name': '学习通官方活动'},
+                ],
+              };
+            case '/visit/stucoursemiddle':
+              courseReads.add(request.uri.queryParameters['courseid']!);
+              body = '<input id="workEnc" value="signed">';
+            case '/mooc2/work/list':
+              final current = request.uri.queryParameters['courseId'] == '1';
+              final id = (session.account == 'synthetic-b' ? 10 : 0) +
+                  (current ? 9 : 10);
+              final status = current ? '未提交' : '已提交';
+              body = '<li onclick="goTask(this);" data="/work/task?workId=$id">'
+                  '<p class="overHidden2 fl">合成作业</p><p class="status fl">$status</p></li>';
+            case '/work/task':
+              final id = request.uri.queryParameters['workId']!;
+              detailReads.add(id);
+              body = id == '10' || id == '20'
+                  ? '截止时间：2024-12-04 12:00'
+                  : '截止时间：2026-12-04 12:00';
+            default:
+              fail('unexpected endpoint ${request.uri.path}');
+          }
+          final status = request.uri.path == '/mycourse/backclazzdata'
+              ? directoryStatus
+              : 200;
+          handler.resolve(Response(
+              requestOptions: request,
+              statusCode: status,
+              data: body,
+              headers: status == 302
+                  ? Headers.fromMap({
+                      'location': ['https://example.invalid/stale']
+                    })
+                  : null));
+        }));
+      store = AssignmentStore(
+        sessionStore: session,
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        chaoxingClient: ChaoxingLocalClient(
+          dio: dio,
+          clock: () => now,
+          enableClassroomTasks: false,
+          enableExams: false,
+        ),
         clock: () => now,
-        enableClassroomTasks: false,
-        enableExams: false,
-      ),
-      clock: () => now,
-      manageBackgroundSchedule: false,
-    );
-    addTearDown(store.dispose);
+        manageBackgroundSchedule: false,
+      );
+      addTearDown(store.dispose);
+    });
 
     Future<void> login(String account) async {
+      courseReads.clear();
+      detailReads.clear();
+      final synced = Completer<void>();
+      var sawRunning = false;
+      void watchSync() {
+        sawRunning = sawRunning || store.syncReport.phase == SyncPhase.running;
+        if (sawRunning && !store.isLoading) {
+          store.removeListener(watchSync);
+          synced.complete();
+        }
+      }
+
+      store.addListener(watchSync);
       await store.loginChaoxing(
           account: account, password: 'synthetic', agreementAccepted: true);
-      // Login returns while its asynchronous sync is running. Let the mocked
-      // network and preferences settle before reading the committed report.
-      await pumpEventQueue();
       expect(store.isAuthenticated, isTrue, reason: store.error);
+      expect(store.account, account);
+      await synced.future;
       expect(store.syncReport.phase, SyncPhase.success, reason: store.error);
-      expect(store.syncReport.syncScope, AssignmentSyncScope.current);
     }
 
-    await login('synthetic-a');
-    expect(detailReads, 1);
-    expect(store.syncReport.reusedWorkDetails, 0);
-    expect(
-        (await store.repository.loadSyncWatermarks('synthetic-a')).courses.keys,
-        ['1:2']);
+    Future<void> expectFullSync(
+        String currentWorkId, String archivedWorkId) async {
+      expect(store.syncReport.syncScope, AssignmentSyncScope.all);
+      expect(courseReads, unorderedEquals(['1', '3']));
+      expect(detailReads, unorderedEquals([currentWorkId, archivedWorkId]));
+      expect(store.syncReport.reusedWorkDetails, 0);
+      expect(
+        (await store.repository.loadJournal()).map((item) => item.id),
+        unorderedEquals(
+            ['cx:work:1:2:$currentWorkId', 'cx:work:3:4:$archivedWorkId']),
+      );
+    }
 
-    now = now.add(const Duration(minutes: 15));
-    await login('synthetic-a');
-    expect(detailReads, 1);
-    expect(store.syncReport.reusedWorkDetails, 1);
+    test('first login and login after logout scan all non-blocked courses',
+        () async {
+      await login('synthetic-b');
+      await expectFullSync('19', '20');
+      expect(
+        (await store.repository.loadSyncWatermarks('synthetic-b')).courses.keys,
+        unorderedEquals(['1:2', '3:4']),
+      );
 
-    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
-    expect(detailReads, 1);
-    expect(store.syncReport.reusedWorkDetails, 1);
+      await store.logout();
+      expect(store.isAuthenticated, isFalse);
+      await login('synthetic-b');
+      await expectFullSync('19', '20');
+    });
 
-    await store.syncAssignments();
-    expect(detailReads, 1);
-    expect(store.syncReport.reusedWorkDetails, 1);
+    test('same-account login without saved assignments scans all courses',
+        () async {
+      session.account = 'synthetic-a';
+      session.password = 'synthetic';
+      await store.restoreSession();
+      expect(store.account, 'synthetic-a');
+      expect(store.assignments, isEmpty);
 
-    await store.syncDeepCheck();
-    expect(detailReads, 2);
-    expect(store.syncReport.reusedWorkDetails, 0);
+      await login('synthetic-a');
+      await expectFullSync('9', '10');
+    });
 
-    directoryStatus = 302;
-    await store.syncDeepCheck();
-    expect(store.syncReport.phase, SyncPhase.failed);
-    expect(store.syncReport.issues.single.httpStatus, 302);
-    expect(store.syncReport.courseListShape?.isRedirect, isTrue);
-    expect((await store.repository.loadJournal()).single.id, 'cx:work:1:2:9');
-    directoryStatus = 200;
+    test('switching from A back to cached B rescans all courses and details',
+        () async {
+      await login('synthetic-b');
+      await login('synthetic-a');
 
-    await login('synthetic-b');
-    expect(detailReads, 3);
-    expect(store.syncReport.reusedWorkDetails, 0);
-    await login('synthetic-a');
-    expect(detailReads, 4);
-    expect(store.syncReport.reusedWorkDetails, 0);
-    expect(unexpectedArchivedReads, 0);
+      await login('synthetic-b');
+      expect(restoredIds, contains('cx:work:1:2:19'));
+      expect(restoredIds, isNot(contains('cx:work:1:2:9')));
+      await expectFullSync('19', '20');
+    });
+
+    test(
+        'cached re-login, daytime and quick refresh reuse details; deep check revalidates',
+        () async {
+      await login('synthetic-a');
+      now = now.add(const Duration(minutes: 15));
+      await login('synthetic-a');
+      expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+      expect(courseReads, everyElement('1'));
+      expect(detailReads, isEmpty);
+      expect(store.syncReport.reusedWorkDetails, 1);
+
+      await store
+          .syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
+      expect(detailReads, isEmpty);
+      expect(store.syncReport.reusedWorkDetails, 1);
+
+      await store.syncAssignments();
+      expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+      expect(courseReads, everyElement('1'));
+      expect(detailReads, isEmpty);
+      expect(store.syncReport.reusedWorkDetails, 1);
+
+      await store.syncDeepCheck();
+      expect(detailReads, ['9']);
+      expect(store.syncReport.reusedWorkDetails, 0);
+
+      final savedIds = (await store.repository.loadJournal())
+          .map((item) => item.id)
+          .toList();
+      directoryStatus = 302;
+      await store.syncDeepCheck();
+      expect(store.syncReport.phase, SyncPhase.failed);
+      expect(store.syncReport.issues.single.httpStatus, 302);
+      expect(store.syncReport.courseListShape?.isRedirect, isTrue);
+      expect((await store.repository.loadJournal()).map((item) => item.id),
+          savedIds);
+    });
   });
 
   test(
@@ -625,6 +702,14 @@ class _MemorySessionStore extends SecureSessionStore {
 
   @override
   Future<String?> readChaoxingPassword() async => password;
+
+  @override
+  Future<void> clear() async {
+    account = null;
+    password = null;
+    chaoxingDisplayName = null;
+    chaoxingAvatarUrl = null;
+  }
 }
 
 class _NoopNotificationService extends LocalNotificationService {
