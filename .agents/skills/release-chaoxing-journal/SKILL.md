@@ -111,3 +111,21 @@ from the APK mirror version. Include batch upload/retention details only when
 selected. List every unverified item. Note the release review status (reusing
 the final-HEAD PR review record by default, or appending fact-checked findings
 only when an extra release audit was explicitly run).
+
+## Automatic retrospective (standing rule)
+
+After every formal release is published and verified, run a retrospective
+without waiting for a reminder. It belongs to this release's closing
+documentation and ships through the normal `dev -> main` PR.
+
+- Record evidenced workflow and technical problems, root causes, rule fixes
+  and the pre-release checklist for next time, named
+  `YYYY-MM-DD-vX.Y.Z-发布复盘与防再犯清单.md` beside the release review, linked
+  from `PROJECT_STATE.md` and the skill entry that uses it.
+- Write back only reusable gates into this skill's references. Do not copy the
+  whole checklist per version or touch unrelated rules. See the `Lessons from
+  v1.97.0` section in `references/release-runbook.md` for the pattern.
+- Report every rule and documentation file the retrospective changed, with
+  what changed, in the final reply so the maintainer can veto unwanted edits.
+  User preferences, authorization scope and model-routing rules change only on
+  an explicit maintainer request.
