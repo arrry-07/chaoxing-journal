@@ -1,13 +1,39 @@
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// Authentication data was removed, but native cloud key cleanup failed.
+class CloudSyncKeyCleanupException implements Exception {
+  const CloudSyncKeyCleanupException();
+
+  @override
+  String toString() => '云同步恢复码清理未完成';
+}
 
 class SecureSessionStore {
+  SecureSessionStore() : _useAndroidCloudKeys = !kIsWeb && Platform.isAndroid;
+
+  @visibleForTesting
+  SecureSessionStore.withAndroidCloudKeys() : _useAndroidCloudKeys = true;
+
+  final bool _useAndroidCloudKeys;
+  static const _androidCloudKeys = MethodChannel(
+    'study_assistant/cloud_sync_keys',
+  );
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
   );
+  static const _retiredCredentialKeys = [
+    'shuniZuilingSchoolUserLocalId',
+    'shuniZuilingPassword',
+    'shuniZuilingSchoolCode',
+  ];
 
   Future<void> saveChaoxingAccount({
     required String account,
@@ -37,11 +63,7 @@ class SecureSessionStore {
 
   Future<String?> readChaoxingAccount() async {
     // Older installations may still hold credentials for the retired provider.
-    for (final key in const [
-      'shuniZuilingSchoolUserLocalId',
-      'shuniZuilingPassword',
-      'shuniZuilingSchoolCode',
-    ]) {
+    for (final key in _retiredCredentialKeys) {
       await _storage.delete(key: key);
     }
     return _storage.read(key: 'chaoxingAccount');
@@ -56,6 +78,75 @@ class SecureSessionStore {
   Future<String?> readChaoxingAvatarUrl() =>
       _storage.read(key: 'chaoxingAvatarUrl');
 
+  static String _cloudSyncKey(String accountHash, bool alternate) =>
+      'cloudSyncMasterKey_$accountHash${alternate ? '_alternate' : ''}';
+
+  Future<Uint8List?> readCloudSyncMasterKey(
+    String accountHash, {
+    required bool alternate,
+  }) async {
+    final slot = _cloudSyncKey(accountHash, alternate);
+    final Uint8List? bytes;
+    if (_useAndroidCloudKeys) {
+      bytes = await _androidCloudKeys.invokeMethod<Uint8List>('read', {
+        'slot': slot,
+      });
+    } else {
+      final raw = await _storage.read(key: slot);
+      try {
+        bytes = raw == null ? null : base64Decode(raw);
+      } on FormatException {
+        throw const FormatException('Invalid stored cloud sync key');
+      }
+    }
+    if (bytes == null) return null;
+    if (bytes.length != 32) {
+      throw const FormatException('Invalid stored cloud sync key length');
+    }
+    return bytes;
+  }
+
+  Future<void> saveCloudSyncMasterKey(
+    String accountHash,
+    Uint8List key, {
+    required bool alternate,
+  }) async {
+    final storageKey = _cloudSyncKey(accountHash, alternate);
+    if (_useAndroidCloudKeys) {
+      await _commitAndroidCloudKeys('write', {'slot': storageKey, 'key': key});
+      return;
+    }
+    final encoded = base64Encode(key);
+    await _storage.write(key: storageKey, value: encoded);
+    if (await _storage.read(key: storageKey) != encoded) {
+      throw StateError('Cloud sync key write was not confirmed');
+    }
+  }
+
+  Future<void> deleteCloudSyncMasterKey(
+    String accountHash, {
+    required bool alternate,
+  }) async {
+    final storageKey = _cloudSyncKey(accountHash, alternate);
+    if (_useAndroidCloudKeys) {
+      await _commitAndroidCloudKeys('delete', {'slot': storageKey});
+      return;
+    }
+    await _storage.delete(key: storageKey);
+    if (await _storage.read(key: storageKey) != null) {
+      throw StateError('Cloud sync key removal was not confirmed');
+    }
+  }
+
+  Future<void> _commitAndroidCloudKeys(
+    String method, [
+    Map<String, Object>? arguments,
+  ]) async {
+    if (await _androidCloudKeys.invokeMethod<bool>(method, arguments) != true) {
+      throw StateError('Cloud sync key storage change was not confirmed');
+    }
+  }
+
   /// WebView storage is shared across this application's verification sessions.
   /// A missing platform host or a cleanup failure must not retain credentials.
   Future<void> clearWebSession() async {
@@ -69,11 +160,40 @@ class SecureSessionStore {
     }
   }
 
+  /// Rolls authentication back without removing saved cloud recovery keys.
+  Future<void> clearAuthentication() async {
+    try {
+      for (final key in const [
+        'chaoxingAccount',
+        'chaoxingPassword',
+        'chaoxingDisplayName',
+        'chaoxingAvatarUrl',
+        ..._retiredCredentialKeys,
+      ]) {
+        await _storage.delete(key: key);
+      }
+    } finally {
+      await clearWebSession();
+    }
+  }
+
   Future<void> clear() async {
+    StackTrace? cloudCleanupFailure;
     try {
       await _storage.deleteAll();
     } finally {
-      await clearWebSession();
+      try {
+        if (_useAndroidCloudKeys) await _commitAndroidCloudKeys('clear');
+      } catch (_, stack) {
+        cloudCleanupFailure = stack;
+      } finally {
+        await clearWebSession();
+      }
+    }
+    // A credential failure takes precedence when both stores fail to clear.
+    if (cloudCleanupFailure != null) {
+      Error.throwWithStackTrace(
+          const CloudSyncKeyCleanupException(), cloudCleanupFailure);
     }
   }
 }

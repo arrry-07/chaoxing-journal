@@ -87,6 +87,7 @@ flutter {
 dependencies {
     implementation "androidx.core:core-ktx:1.16.0"
     implementation "androidx.work:work-runtime-ktx:2.12.0"
+    implementation "com.google.crypto.tink:tink-android:1.9.0" // Already used by security-crypto.
     testImplementation "junit:junit:4.13.2"
     androidTestImplementation "androidx.test:core:1.6.1"
     androidTestImplementation "androidx.test.ext:junit:1.2.1"

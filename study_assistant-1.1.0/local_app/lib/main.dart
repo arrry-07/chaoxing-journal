@@ -3,6 +3,7 @@ import 'dart:async';
 import 'src/services/app_update_controller.dart';
 import 'src/features/assignment_changes_screen.dart';
 import 'src/features/backup_screen.dart';
+import 'src/features/cloud_sync_screen.dart';
 import 'src/features/course_study_hub_screen.dart';
 import 'src/features/daily_plan_screen.dart';
 import 'src/features/display_settings_screen.dart';
@@ -530,6 +531,9 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
             GoRoute(
                 path: '/backup',
                 builder: (_, __) => BackupScreen(store: assignmentStore)),
+            GoRoute(
+                path: '/settings/cloud-sync',
+                builder: (_, __) => CloudSyncScreen(store: assignmentStore)),
             GoRoute(
               path: '/assignments',
               pageBuilder: (context, state) => _buildPrimaryTabPage(

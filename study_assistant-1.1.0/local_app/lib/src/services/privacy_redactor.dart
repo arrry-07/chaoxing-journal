@@ -1,3 +1,5 @@
+import 'cloud_sync_crypto.dart';
+
 abstract final class PrivacyRedactor {
   static const _replacement = '[REDACTED]';
   // Match the server's feedback validation for user-entered text.
@@ -44,6 +46,19 @@ abstract final class PrivacyRedactor {
     r'''["']?[ \t\n]*[:=：][ \t\n]*(?:"(?:\\.|[^"\\\n])*(?:"|$)|'(?:\\.|[^'\\\n])*(?:'|$)|[^\s,;}\]]+)''',
     caseSensitive: false,
   );
+  static final _cloudCredential = RegExp(
+    r'''(?<![a-z0-9_-])(?:x-sync-auth|vault[_-]?auth[_-]?key|auth[_-]?proof|data[_-]?enc[_-]?key|'''
+    r'''(?:cloud[_-]?sync[_-]?)?master[_-]?key(?:_[a-f0-9]{64}(?:_alternate)?)?|'''
+    r'''(?:cloud[_-]?sync[_-]?)?recovery[_-]?code)["']?[ \t\n]*[:=：][ \t\n]*'''
+    r'''(?:\[REDACTED\]|"(?:\\.|[^"\\\n])*(?:"|$)|'(?:\\.|[^'\\\n])*(?:'|$)|[^\s,;}\]]+)''',
+    caseSensitive: false,
+  );
+  // Use overlapping candidates. Ordinary words such as "test" before a
+  // spaced code can otherwise consume its first group in a failed match.
+  static final _recoveryCodeCandidate = RegExp(
+    r'(?<![a-z0-9])(?=([0-9a-hjkmnp-tv-z](?:[\s-]*[0-9a-hjkmnp-tv-z]){53})(?![a-z0-9]))',
+    caseSensitive: false,
+  );
   static final _logBearer = RegExp(
     r'(^|[^a-z0-9_])Bearer[ \t\n]+[A-Za-z0-9._~+/-]+=*',
     caseSensitive: false,
@@ -60,6 +75,8 @@ abstract final class PrivacyRedactor {
       _credential.hasMatch(text) ||
       _bearer.hasMatch(text) ||
       _signedLink.hasMatch(text) ||
+      _cloudCredential.hasMatch(text) ||
+      _recoveryCodes(text).isNotEmpty ||
       (forDiagnostics &&
           (_keyValue.hasMatch(text) ||
               _logBearer.hasMatch(text) ||
@@ -68,24 +85,30 @@ abstract final class PrivacyRedactor {
               _url.hasMatch(text)));
 
   static String redactText(String raw, {int maxChars = 240}) {
-    final cleaned = removeControls(raw.replaceAll(RegExp(r'\r\n?'), '\n'))
+    final unescaped = removeControls(raw.replaceAll(RegExp(r'\r\n?'), '\n'))
         .replaceAllMapped(_url, (match) {
-          final uri = Uri.tryParse(match[0]!);
-          if (uri == null || uri.host.isEmpty) return _replacement;
-          // Decode path escapes before masking credentials and PII in a path.
-          try {
-            return uri.host + removeControls(Uri.decodeComponent(uri.path));
-          } on FormatException {
-            return _replacement;
-          } on ArgumentError {
-            return _replacement;
-          }
-        })
-        .replaceAllMapped(
-          _bareSignedLink,
-          (match) => match[1]! + match[2]!,
-        )
+      final uri = Uri.tryParse(match[0]!);
+      if (uri == null || uri.host.isEmpty) return _replacement;
+      // Decode path escapes before masking credentials and PII in a path.
+      try {
+        return uri.host + removeControls(Uri.decodeComponent(uri.path));
+      } on FormatException {
+        return _replacement;
+      } on ArgumentError {
+        return _replacement;
+      }
+    }).replaceAllMapped(
+      _bareSignedLink,
+      (match) => match[1]! + match[2]!,
+    );
+    final codes = _recoveryCodes(unescaped).toList().reversed;
+    var withoutCodes = unescaped;
+    for (final (start, end) in codes) {
+      withoutCodes = withoutCodes.replaceRange(start, end, _replacement);
+    }
+    final cleaned = withoutCodes
         .replaceAll(_headerValue, _replacement)
+        .replaceAll(_cloudCredential, _replacement)
         .replaceAll(_keyValue, _replacement)
         .replaceAllMapped(_logBearer, (match) => match[1]! + _replacement)
         .replaceAllMapped(_phone, (match) => '${match[1]}****${match[2]}')
@@ -94,6 +117,25 @@ abstract final class PrivacyRedactor {
     return hasSensitiveText(result, forDiagnostics: true)
         ? _replacement
         : result;
+  }
+
+  static Iterable<(int, int)> _recoveryCodes(String text) sync* {
+    int? start;
+    var end = 0;
+    for (final match in _recoveryCodeCandidate.allMatches(text)) {
+      final candidate = match[1]!;
+      try {
+        CloudSyncRecoveryCode.parse(candidate);
+      } on CloudSyncCryptoException {
+        continue;
+      }
+      if (start == null || match.start >= end) {
+        if (start != null) yield (start, end);
+        start = match.start;
+      }
+      end = match.start + candidate.length;
+    }
+    if (start != null) yield (start, end);
   }
 
   static String limitText(String value, int maxChars) {

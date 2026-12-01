@@ -1,7 +1,7 @@
 name: study_assistant_mobile
 description: 学习通作业提醒本地版 App。
 publish_to: "none"
-version: 1.96.1+153
+version: 1.96.2+154
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -12,6 +12,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   crypto: ^3.0.7
+  cryptography: ^2.7.0
   dio: ^5.7.0
   flutter_secure_storage: ^9.2.2
   flutter_local_notifications: ^18.0.1
@@ -26,7 +27,6 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  cryptography: ^2.7.0
   flutter_lints: ^5.0.0
 
 flutter:
@@ -38,6 +38,7 @@ flutter:
           weight: 400
   assets:
     - assets/licenses/HY.txt
+    - assets/licenses/cryptography.txt
     - assets/licenses/lpinyin.txt
     - assets/licenses/xuexitong-cli.txt
     - assets/type/OFL-WenKai.txt

@@ -1,7 +1,9 @@
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
@@ -43,6 +45,52 @@ void main() {
     expect(session.account, isNull);
     expect(session.password, isNull);
   });
+
+  for (final repositoryRollbackFails in [false, true]) {
+    test(
+      'login commit failure preserves another recovery key '
+      '(repository rollback fails: $repositoryRollbackFails)',
+      () async {
+        const unrelatedSlot = 'cloudSyncMasterKey_fixture_alternate';
+        final unrelatedKey = Uint8List(32);
+        final webCalls = <String>[];
+        const web = MethodChannel('study_assistant/external_links');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(web, (call) async {
+          webCalls.add(call.method);
+          return true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(web, null));
+        FlutterSecureStorage.setMockInitialValues({});
+        final session = _FailingCredentialWrite();
+        const secure = FlutterSecureStorage();
+        await secure.write(
+            key: unrelatedSlot, value: base64Encode(unrelatedKey));
+        final store = AssignmentStore(
+          sessionStore: session,
+          repository: repositoryRollbackFails ? _FailingLoginRollback() : null,
+          notificationService: _NoopNotificationService(),
+          widgetSnapshotService: _NoopWidgetSnapshotService(),
+          chaoxingClient: _LoginOnlyChaoxingClient(),
+          manageBackgroundSchedule: false,
+        );
+        addTearDown(store.dispose);
+        await store.loginChaoxing(
+            account: 'synthetic', password: 'fixture', agreementAccepted: true);
+        expect(store.isAuthenticated, isFalse);
+        expect(store.account, isNull);
+        expect(store.error, contains('合成凭据写入失败'));
+        expect(await session.readChaoxingAccount(), isNull);
+        expect(await session.readChaoxingPassword(), isNull);
+        expect(await session.readChaoxingDisplayName(), isNull);
+        expect(await session.readChaoxingAvatarUrl(), isNull);
+        expect(webCalls, ['clearWebSession']);
+        expect(await session.readCloudSyncMasterKey('fixture', alternate: true),
+            unrelatedKey);
+      },
+    );
+  }
 
   test('authentication returns while homework remains blocked', () async {
     final client = _BlockedClient();
@@ -612,6 +660,29 @@ class _LoginOnlyChaoxingClient extends ChaoxingLocalClient {
   Future<List<Assignment>> fetchAssignments() async {
     throw StateError('同步失败');
   }
+}
+
+class _FailingCredentialWrite extends SecureSessionStore {
+  @override
+  Future<void> saveChaoxingAccount({
+    required String account,
+    required String password,
+    String? displayName,
+    String? avatarUrl,
+  }) async {
+    await super.saveChaoxingAccount(
+      account: account,
+      password: password,
+      displayName: displayName,
+      avatarUrl: avatarUrl,
+    );
+    throw StateError('合成凭据写入失败');
+  }
+}
+
+class _FailingLoginRollback extends LocalAssignmentRepository {
+  @override
+  Future<void> clear() async => throw StateError('合成账号仓库清理失败');
 }
 
 class _RefreshingChaoxingClient extends ChaoxingLocalClient {

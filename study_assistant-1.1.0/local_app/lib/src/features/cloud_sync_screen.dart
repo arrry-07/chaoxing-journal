@@ -1,0 +1,594 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../app/journal.dart';
+import '../app/transient_feedback.dart';
+import '../models/cloud_sync_state.dart';
+import '../services/assignment_store.dart';
+import '../services/cloud_sync_crypto.dart';
+import 'widgets/journal_buttons.dart';
+import 'widgets/journal_grouped_card.dart';
+
+/// One-line summary for the profile entry; refreshes with the store.
+String cloudSyncEntrySummary(ManualCloudSyncState state) {
+  if (!state.isConfigured) return '服务暂未配置';
+  if (!state.enabled) {
+    return state.hasRecoveryCode ? '已暂停，恢复码保留在本机' : '未开启 · 仅同步自建待办';
+  }
+  if (state.pendingCount > 0) return '待同步 ${state.pendingCount} 条';
+  return state.lastSyncedAt == null ? '已开启，尚未同步' : '已同步';
+}
+
+String? _failureText(CloudSyncResult result) => switch (result.status) {
+      CloudSyncStatus.vaultNotFound =>
+        '云端没有与此恢复码匹配的数据。请核对恢复码；若是新设备，请先在原设备开启云同步并成功同步至少一条待办。',
+      CloudSyncStatus.vaultIdentityUnverified =>
+        '无法确认恢复码是否对应原来的云库。未同步的删除仍保留在本机，请保留当前同步设置并联系维护者。',
+      CloudSyncStatus.authenticationFailed => '恢复码与云端数据不匹配，请核对后重新输入。',
+      CloudSyncStatus.invalidRemoteData =>
+        '云端数据无法解密或已损坏，本机待办未改动。请确认恢复码正确；若曾重置过密钥，请使用新的恢复码。',
+      CloudSyncStatus.invalidLocalData => '本机待办数据异常，已停止同步，本机待办未改动。',
+      CloudSyncStatus.capacityExceeded => '待办数据超过本机或云端容量上限。本机待办未改动，请联系维护者。',
+      CloudSyncStatus.unavailable => '云同步服务暂时无法连接，请检查网络后重试。未同步的修改会保留在本机。',
+      CloudSyncStatus.rateLimited => '操作过于频繁，请稍等片刻再同步。',
+      CloudSyncStatus.sessionChanged => '账号已切换，本次操作已取消。请在当前账号重新操作。',
+      CloudSyncStatus.notConfigured => '云同步服务暂未启用或配置未就绪，本机待办不受影响。',
+      CloudSyncStatus.disabled => '云同步已暂停。',
+      CloudSyncStatus.synced ||
+      CloudSyncStatus.conflictsPending ||
+      CloudSyncStatus.recoveredPending =>
+        null,
+    };
+
+String _syncedAt(DateTime? time) => time == null
+    ? '尚未同步'
+    : time.toLocal().toString().substring(0, 16).replaceFirst('T', ' ');
+
+/// Local form validation only; an invalid code never reaches the store.
+CloudSyncRecoveryCode? _parseCode(String text) {
+  try {
+    return CloudSyncRecoveryCode.parse(text);
+  } on CloudSyncCryptoException {
+    return null;
+  }
+}
+
+bool _isSuccess(CloudSyncResult result) =>
+    result.status == CloudSyncStatus.synced ||
+    result.status == CloudSyncStatus.recoveredPending ||
+    result.status == CloudSyncStatus.conflictsPending;
+
+class CloudSyncScreen extends StatefulWidget {
+  const CloudSyncScreen({super.key, required this.store});
+
+  final AssignmentStore store;
+
+  @override
+  State<CloudSyncScreen> createState() => _CloudSyncScreenState();
+}
+
+class _CloudSyncScreenState extends State<CloudSyncScreen> {
+  final _code = TextEditingController();
+  bool _busy = false;
+  bool _pausing = false;
+  bool _storageFailed = false;
+  String? _revealedCode;
+  String? _notice;
+  int _actionRevision = 0;
+  final _codeCardKey = GlobalKey();
+  bool _freshCode = false;
+
+  Object get _session => (widget.store.accountEpoch, widget.store.account);
+  late Object _lastSession;
+
+  @override
+  void initState() {
+    super.initState();
+    // Capture at mount: a lazy `late` initializer could first run on the
+    // very notification that reports the switch and then miss it.
+    _lastSession = _session;
+    widget.store.addListener(_storeChanged);
+  }
+
+  void _storeChanged() {
+    if (_lastSession == _session) return;
+    _lastSession = _session;
+    if (!mounted) return;
+    setState(() {
+      _code.clear();
+      _busy = false;
+      _pausing = false;
+      _revealedCode = null;
+      _notice = null;
+      _storageFailed = false;
+      _actionRevision++;
+      _freshCode = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_storeChanged);
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(
+    Future<CloudSyncResult> Function() action, {
+    String? Function(CloudSyncResult)? notice,
+    bool revealNewCode = false,
+  }) async {
+    final session = _session;
+    final revision = ++_actionRevision;
+    setState(() {
+      _busy = true;
+      _notice = null;
+      _storageFailed = false;
+      _revealedCode = null;
+      _freshCode = false;
+    });
+    try {
+      final result = await action();
+      if (!mounted || _session != session || revision != _actionRevision) {
+        return;
+      }
+      if (revealNewCode && widget.store.cloudSyncState.hasRecoveryCode) {
+        // The store saved the key before the first upload, so the code is
+        // shown once even when that upload failed: losing it is unrecoverable.
+        final code = await widget.store.exportCloudSyncRecoveryCode();
+        if (!mounted || _session != session || revision != _actionRevision) {
+          return;
+        }
+        setState(() {
+          _revealedCode = code;
+          _freshCode = true;
+        });
+        _scrollToCode();
+      }
+      final text = notice?.call(result);
+      if (text != null) setState(() => _notice = text);
+    } on CloudSyncStorageException {
+      // The store reports the failure through hasStorageError as well.
+      if (mounted && _session == session && revision == _actionRevision) {
+        setState(() => _storageFailed = true);
+      }
+    } finally {
+      if (mounted && _session == session && revision == _actionRevision) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _pause() async {
+    final session = _session;
+    final revision = ++_actionRevision;
+    setState(() {
+      // Take over from any in-flight sync on this page: its late result is
+      // discarded by the revision check and must not leave the page busy.
+      _busy = false;
+      _pausing = true;
+      _notice = null;
+      _revealedCode = null;
+      _freshCode = false;
+    });
+    try {
+      final result = await widget.store.disableCloudSync();
+      if (!mounted || _session != session || revision != _actionRevision) {
+        return;
+      }
+      if (result.status == CloudSyncStatus.disabled) {
+        setState(() => _notice = '已暂停云同步。恢复码仍保留在本机，可随时继续。');
+      }
+    } on CloudSyncStorageException {
+      if (mounted && _session == session && revision == _actionRevision) {
+        setState(() => _storageFailed = true);
+      }
+    } finally {
+      if (mounted && _session == session && revision == _actionRevision) {
+        setState(() => _pausing = false);
+      }
+    }
+  }
+
+  void _scrollToCode() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _codeCardKey.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  Future<bool> _confirm(
+      {required String title,
+      required String message,
+      required String confirmLabel,
+      bool destructive = false}) async {
+    final journal = Journal.of(context);
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(title),
+            content: SingleChildScrollView(child: Text(message)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                style: destructive
+                    ? FilledButton.styleFrom(
+                        backgroundColor: journal.berry,
+                        foregroundColor: journal.sheet,
+                      )
+                    : null,
+                child: Text(confirmLabel),
+              ),
+            ],
+          ),
+        ) ==
+        true;
+  }
+
+  Future<void> _revealRecoveryCode() async {
+    final session = _session;
+    final confirmed = await _confirm(
+      title: '查看恢复码？',
+      message: '恢复码等于解密云端待办的钥匙。任何看到它的人都能读取你的同步数据，请勿截图分享或在公共场合展示。',
+      confirmLabel: '查看恢复码',
+    );
+    if (!confirmed || !mounted || _session != session) return;
+    setState(() => _busy = true);
+    try {
+      // Read the code only after confirmation so it never renders unprompted.
+      final code = await widget.store.exportCloudSyncRecoveryCode();
+      if (!mounted || _session != session) return;
+      setState(() {
+        _revealedCode = code;
+        _freshCode = false;
+        _notice = code == null ? '读取恢复码失败，请稍后重试。' : null;
+      });
+    } on CloudSyncStorageException {
+      if (mounted && _session == session) setState(() => _storageFailed = true);
+    } finally {
+      if (mounted && _session == session) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _copyRecoveryCode() async {
+    final code = _revealedCode;
+    if (code == null) return;
+    await Clipboard.setData(ClipboardData(text: code));
+    if (mounted) showJournalMessage(context, '恢复码已复制');
+  }
+
+  Future<void> _resetSync() async {
+    final session = _session;
+    final confirmed = await _confirm(
+      title: '重置本机同步设置？',
+      message: '只清除本机的云同步设置与恢复码，不删除本机待办。若没有另存恢复码，云端数据将无法再解密，也无法找回。',
+      confirmLabel: '重置同步设置',
+      destructive: true,
+    );
+    if (!confirmed || !mounted || _session != session) return;
+    await _run(() => widget.store.disableCloudSync(forgetKey: true),
+        notice: (result) =>
+            result.status == CloudSyncStatus.disabled ? '已重置本机同步设置。' : null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final state = widget.store.cloudSyncState;
+    final result = state.lastResult;
+    final failure = _storageFailed ||
+            (state.hasStorageError &&
+                result?.status != CloudSyncStatus.vaultIdentityUnverified)
+        ? '本机同步设置读写失败，请重试。本机待办不受影响。'
+        : result == null
+            ? null
+            : _failureText(result);
+    final compactCode = _code.text.replaceAll(RegExp(r'[\s-]'), '');
+    final codeValid = _parseCode(_code.text) != null;
+    final codeHint = compactCode.isEmpty
+        ? '输入或粘贴 54 位恢复码，连字符可省略'
+        : codeValid
+            ? '格式正确，可以恢复'
+            : compactCode.length == 54
+                ? '恢复码校验未通过，请核对后重新输入'
+                : '已输入 ${compactCode.length} / 54 位';
+    final codeRejected = compactCode.length == 54 && !codeValid;
+    final locked = _busy || _pausing || state.isSyncing;
+    // Pausing is the one action allowed during a sync: the store guard
+    // invalidates that sync's late result. It is itself single-flight.
+    final pauseLocked = _pausing;
+    final inkMetadata = journal.metadata.copyWith(color: journal.ink);
+
+    return Scaffold(
+      backgroundColor: journal.paper,
+      appBar: AppBar(
+        backgroundColor: journal.paper,
+        title: const Text('待办云同步'),
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          children: [
+            if (!state.isConfigured)
+              JournalGroupedCard(
+                title: '云同步服务暂未启用',
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(
+                    '云同步服务暂未启用或配置未就绪，本机待办不受影响。你仍可以使用「加密备份与恢复」手动迁移记录。',
+                    style: inkMetadata,
+                  ),
+                ],
+              ),
+            if (state.isConfigured && state.hasRecoveryCode) ...[
+              JournalGroupedCard(
+                title: state.enabled ? '同步状态' : '云同步已暂停',
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '上次同步：${_syncedAt(state.lastSyncedAt)}\n'
+                        '${state.pendingCount > 0 ? '待同步 ${state.pendingCount} 条' : '本机待办已全部同步'}',
+                        style: inkMetadata,
+                      ),
+                      if (state.lastResult case final result?
+                          when result.conflictCount > 0 ||
+                              result.deleteConflictCount > 0) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          [
+                            if (result.conflictCount > 0)
+                              '${result.conflictCount} 条编辑冲突已另存为「冲突副本」待办',
+                            if (result.deleteConflictCount > 0)
+                              '${result.deleteConflictCount} 条本机删除的待办因云端有较新版本而保留',
+                          ].join('；'),
+                          style: journal.metadata,
+                        ),
+                      ],
+                      if (!state.enabled) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          '暂停期间的修改会在继续同步时上传；恢复码仍保留在本机。',
+                          style: journal.metadata,
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      if (state.enabled) ...[
+                        JournalPrimaryButton(
+                          icon: Icons.sync_rounded,
+                          label: '立即同步',
+                          loading: state.isSyncing,
+                          onPressed: locked
+                              ? null
+                              : () => _run(widget.store.syncManualEntriesNow),
+                        ),
+                        const SizedBox(height: 10),
+                        JournalSecondaryButton(
+                          icon: Icons.pause_circle_outline_rounded,
+                          label: '暂停云同步',
+                          onPressed: pauseLocked ? null : _pause,
+                        ),
+                      ] else ...[
+                        JournalPrimaryButton(
+                          icon: Icons.play_circle_outline_rounded,
+                          label: '继续云同步',
+                          onPressed: locked
+                              ? null
+                              : () => _run(widget.store.resumeCloudSync),
+                        ),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                              foregroundColor: journal.berry),
+                          onPressed: locked ? null : _resetSync,
+                          child: const Text('重置本机同步密钥'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+              if (state.enabled) ...[
+                const SizedBox(height: 14),
+                JournalGroupedCard(
+                  key: _codeCardKey,
+                  title: '恢复码',
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '恢复码已保存在本机。同一学习通账号的新设备上输入它即可恢复同步；丢失无法找回，维护者也无法解密。',
+                          style: journal.metadata,
+                        ),
+                        if (_revealedCode case final code?) ...[
+                          if (_freshCode) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              '这是本次生成的恢复码。请妥善保存：换手机时需要输入；丢失后无法找回，维护者也无法解密。请勿截图分享。',
+                              style: journal.metadata,
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          SelectableText(
+                            code,
+                            key: const ValueKey('cloud-sync-revealed-code'),
+                            textAlign: TextAlign.center,
+                            style: journal.entryTitle
+                                .copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 12),
+                          JournalPrimaryButton(
+                            icon: Icons.copy_rounded,
+                            label: '复制恢复码',
+                            onPressed: _copyRecoveryCode,
+                          ),
+                        ] else ...[
+                          const SizedBox(height: 12),
+                          JournalSecondaryButton(
+                            icon: Icons.vpn_key_rounded,
+                            label: '查看 / 复制恢复码',
+                            onPressed: locked ? null : _revealRecoveryCode,
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                              foregroundColor: journal.berry),
+                          onPressed: locked ? null : _resetSync,
+                          child: const Text('重置本机同步密钥'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ],
+            if (state.isConfigured && !state.hasRecoveryCode) ...[
+              JournalGroupedCard(
+                title: state.enabled ? '云同步已开启' : '开启云同步',
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      JournalPrimaryButton(
+                        icon: Icons.note_add_rounded,
+                        label: '首次开启并生成恢复码',
+                        onPressed: locked
+                            ? null
+                            : () => _run(widget.store.enableCloudSyncWithNewKey,
+                                revealNewCode: true,
+                                notice: (result) =>
+                                    _isSuccess(result) ? '云同步已开启。' : null),
+                      ),
+                      const SizedBox(height: 18),
+                      Text('已有恢复码，立即恢复同步',
+                          style: journal.section.copyWith(fontSize: 15)),
+                      const SizedBox(height: 6),
+                      Text(
+                        '在原设备成功同步至少一条待办后，新设备输入同一恢复码即可合并。',
+                        style: journal.metadata,
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _code,
+                        enabled: !locked,
+                        maxLines: 1,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        keyboardType: TextInputType.visiblePassword,
+                        textInputAction: TextInputAction.done,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          labelText: '恢复码',
+                          helperText: codeHint,
+                          helperMaxLines: 2,
+                          helperStyle: codeRejected
+                              ? journal.metadata.copyWith(color: journal.berry)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      JournalSecondaryButton(
+                        icon: Icons.cloud_download_rounded,
+                        label: '恢复并同步',
+                        onPressed: locked || !codeValid
+                            ? null
+                            : () => _run(
+                                  () => widget.store
+                                      .enableCloudSyncWithRecoveryCode(
+                                          _code.text),
+                                  notice: (result) {
+                                    if (!_isSuccess(result)) return null;
+                                    // The store now holds the key; the input
+                                    // must not linger in memory.
+                                    _code.clear();
+                                    if (result.status ==
+                                        CloudSyncStatus.recoveredPending) {
+                                      return '已恢复云同步，还有 ${result.pendingCount} 条本机修改待上传。点「立即同步」继续。';
+                                    }
+                                    return '已恢复云同步，另一台设备的待办已合并到本机。';
+                                  },
+                                ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+            if (locked)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: LinearProgressIndicator(),
+              ),
+            if (failure != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: JournalGroupedCard(
+                  backgroundColor: journal.berryBg,
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.error_outline_rounded,
+                            size: 20, color: journal.berry),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            failure,
+                            style: journal.entryTitle.copyWith(fontSize: 14.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            if (_notice != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: JournalGroupedCard(
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    Text(
+                      _notice!,
+                      style: journal.entryTitle.copyWith(fontSize: 14.5),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 14),
+            JournalGroupedCard(
+              title: '同步范围与隐私',
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  '· 仅同步你在本机自建的待办与考试（含完成状态），两台设备需登录同一学习通账号。\n'
+                  '· 端到端加密后上传，不上传学习通账号、密码或 Cookie。\n'
+                  '· 图片与文件附件只留在本机，不同步。\n'
+                  '· 恢复码用于解密，遗失后无法找回。',
+                  style: inkMetadata,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

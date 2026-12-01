@@ -1036,7 +1036,7 @@ class _EditorState extends State<ManualEntryEditor> {
       error = null;
     });
     final e = ManualEntry(
-        id: _entry?.id ?? 'm${DateTime.now().microsecondsSinceEpoch}',
+        id: _entry?.id ?? widget.store.newManualEntryId(),
         title: title.text.trim(),
         kind: kind,
         course: course.text.trim(),

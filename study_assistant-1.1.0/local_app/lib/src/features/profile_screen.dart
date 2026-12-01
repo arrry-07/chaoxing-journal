@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'display_settings_screen.dart';
+import 'cloud_sync_screen.dart';
 import 'widgets/appearance_controls.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
@@ -408,6 +409,13 @@ class _ProfileScreenState extends State<ProfileScreen>
                               title: '加密备份与恢复',
                               subtitle: '仅备份本机课业记录，不含登录凭据',
                               onTap: () => context.push('/backup'),
+                            ),
+                            _SettingsTile(
+                              icon: Icons.cloud_sync_outlined,
+                              title: '待办云同步',
+                              subtitle:
+                                  cloudSyncEntrySummary(store.cloudSyncState),
+                              onTap: () => context.push('/settings/cloud-sync'),
                             ),
                           ],
                         ),

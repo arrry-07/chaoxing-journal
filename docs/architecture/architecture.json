@@ -3,33 +3,61 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "学习通课业手记 · 系统架构与模块边界",
-    "subtitle": "v1.94.1 dev · 2026-11-30",
+    "subtitle": "v1.96.2 dev · 2026-12-01",
     "locale": "zh-CN",
     "output": "docs/architecture/architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "f8117b4baf81e8dbf232e93b4510647cc4df9c68"
+      "revision": "889514698cae47d67f370b9b8f465b36a1ec9892"
     },
     "views": [
       {
         "id": "sync_main_flow",
         "label": "课业同步主链路",
-        "focus": ["ui_shell", "assignment_store", "chaoxing_client", "local_storage", "chaoxing_remote"],
+        "focus": [
+          "ui_shell",
+          "assignment_store",
+          "chaoxing_client",
+          "local_storage",
+          "chaoxing_remote"
+        ],
         "note": "默认快速刷新、单课定向合并与显式深度核对"
       },
       {
         "id": "background_reminder_flow",
         "label": "后台检查与原生提醒",
-        "focus": ["assignment_store", "native_host", "native_reminder_worker", "reminder_sqlite_widget"],
+        "focus": [
+          "assignment_store",
+          "native_host",
+          "native_reminder_worker",
+          "reminder_sqlite_widget"
+        ],
         "note": "白天增量轮询、SQLite v11 档位身份与 v3 有声渠道投递"
       },
       {
         "id": "release_backup_flow",
         "label": "更新分发与加密备份",
-        "focus": ["ui_shell", "update_backup", "native_host", "release_channels"],
+        "focus": [
+          "ui_shell",
+          "update_backup",
+          "native_host",
+          "release_channels"
+        ],
         "note": "Gitee+GitHub 双源更新校验安装与 SAF 口令加密备份"
+      },
+      {
+        "id": "manual_cloud_sync_flow",
+        "label": "待办端到端加密云同步",
+        "focus": [
+          "ui_shell",
+          "assignment_store",
+          "local_storage",
+          "release_channels",
+          "local_storage"
+        ],
+        "note": "恢复码派生双域密钥、AES-256-GCM 条目信封、写入证明与恢复码绑定、删除墓碑与冲突副本"
       }
     ]
   },
@@ -65,7 +93,7 @@
     {
       "id": "home_interactions",
       "type": "frontend",
-      "label": "首页搜索、筛选与排序",
+      "label": "首页交互、列表与弹窗",
       "sublabel": "AssignmentListScreen · Sheet",
       "sources": [
         {
@@ -83,31 +111,9 @@
           "line": 32,
           "label": "搜索筛选面板与标签"
         }
-      ]
-    },
-    {
-      "id": "home_timeline",
-      "type": "frontend",
-      "label": "首页分区、时间线与弹窗",
-      "sublabel": "列表展示 · 共享 Sheet",
-      "sources": [
-        {
-          "path": "study_assistant-1.1.0/local_app/lib/src/features/widgets/home_list_sections.dart",
-          "line": 1006,
-          "label": "同步状态、标题栏与分组标题"
-        },
-        {
-          "path": "study_assistant-1.1.0/local_app/lib/src/features/widgets/home_timeline_list.dart",
-          "line": 261,
-          "label": "首页课业单槽投影缓存"
-        },
-        {
-          "path": "study_assistant-1.1.0/local_app/lib/src/features/widgets/home_timeline_list.dart",
-          "line": 714,
-          "label": "置顶拖拽与账号代次"
-        }
       ],
-      "explanation": "单槽缓存复用首页投影。置顶拖拽按账号暂存顺序，持久化后更新本地快照。"
+      "tag": "搜索筛选 + 置顶",
+      "explanation": "单槽缓存复用首页投影。顶部操作栏管理排序与筛选入口，弹窗使用共享 Sheet。置顶拖拽按账号暂存顺序，持久化后更新本地快照。"
     },
     {
       "id": "assignment_store",
@@ -250,23 +256,23 @@
           "label": "按账号键值与恢复备份"
         },
         {
-          "path": "study_assistant-1.1.0/local_app/lib/src/services/secure_session_store.dart",
-          "line": 4,
-          "end_line": 78,
-          "label": "加密凭据存储"
+          "path": "study_assistant-1.1.0/local_app/lib/src/local/local_assignment_repository.dart",
+          "line": 199,
+          "label": "cloud_sync_meta_v1 账号级元数据键"
         },
         {
-          "path": "study_assistant-1.1.0/local_app/lib/src/local/local_assignment_repository.dart",
-          "line": 115,
-          "label": "大快照编码与回读校验"
+          "path": "study_assistant-1.1.0/local_app/lib/src/services/secure_session_store.dart",
+          "line": 82,
+          "label": "按账号哈希隔离的云同步主密钥键"
         }
-      ]
+      ],
+      "explanation": "按账号隔离保存课业快照、待办与云同步元数据。SecureSessionStore 经 Android Keystore 加密按账号哈希保存云同步主密钥，登出统一清理；LocalAssignmentRepository 以 cloud_sync_meta_v1 保存 itemVersions、tombstones、dirtyEntryIds 与 localWriterSeed。"
     },
     {
       "id": "update_backup",
       "type": "backend",
       "label": "应用更新与加密备份",
-      "sublabel": "AppUpdateService · BackupService",
+      "sublabel": "AppUpdate · Backup",
       "tag": "双源清单 + 口令备份",
       "sources": [
         {
@@ -281,7 +287,8 @@
           "end_line": 55,
           "label": "加密备份服务"
         }
-      ]
+      ],
+      "explanation": "管理冷启动稳定清单与手动双源（Gitee + GitHub）合并更新、分片下载校验与安装；口令加密备份经原生 BackupCrypto 与系统文件选择器导入导出，绝不泄露云同步密钥或元数据。"
     },
     {
       "id": "native_host",
@@ -308,7 +315,7 @@
       "id": "native_reminder_worker",
       "type": "messagebus",
       "label": "后台检查与原生提醒引擎",
-      "sublabel": "WorkManager · AlarmManager · Listener",
+      "sublabel": "Worker · AlarmManager · Listener",
       "tag": "backgroundMain + v3 渠道",
       "sources": [
         {
@@ -383,9 +390,9 @@
     {
       "id": "release_channels",
       "type": "cloud",
-      "label": "CI 门禁与双源分发渠道",
-      "sublabel": "scripts/ · .github/workflows/",
-      "tag": "GitHub + Gitee",
+      "label": "CI 门禁、分发渠道与云同步后端",
+      "sublabel": "scripts/ · workflows/",
+      "tag": "GitHub + Gitee + RPC",
       "sources": [
         {
           "path": "scripts"
@@ -397,24 +404,39 @@
           "label": "Gitee 清单地址"
         },
         {
-          "path": ".github/workflows/gitee-release-sync.yml",
-          "line": 79,
-          "label": "Gitee 小索引与 APK 镜像两步分发"
+          "path": "supabase/migrations/202612010001_cloud_sync_manual_entries.sql",
+          "line": 141,
+          "label": "cloud_sync_pull / cloud_sync_push RPC 迁移"
         }
       ],
-      "explanation": "GitHub 发布后先同步小索引，完成 Gitee APK 回下载和原签名核对后切换 Gitee 主链。"
+      "explanation": "GitHub Release 发布后触发 Gitee 小索引同步，镜像 APK 完整回下载并核对签名与哈希后更新主链；Supabase 仅托管密文信封与版本序号，cloud_sync_private schema 撤销公开直连，仅经 cloud_sync_pull / cloud_sync_push 两个 security definer RPC 读写，服务端无法读取明文待办。"
     }
   ],
   "boundaries": [
     {
       "kind": "region",
       "label": "Flutter 业务与状态层 (Dart)",
-      "wraps": ["ui_shell", "home_interactions", "home_timeline", "assignment_store", "assignment_personal", "assignment_reminders", "assignment_sync", "assignment_session", "chaoxing_client", "local_storage", "update_backup"]
+      "wraps": [
+        "ui_shell",
+        "home_interactions",
+        "assignment_store",
+        "assignment_personal",
+        "assignment_reminders",
+        "assignment_sync",
+        "assignment_session",
+        "chaoxing_client",
+        "local_storage",
+        "update_backup"
+      ]
     },
     {
       "kind": "security-group",
       "label": "Android 原生宿主与后台层 (Kotlin / Java)",
-      "wraps": ["native_host", "native_reminder_worker", "reminder_sqlite_widget"]
+      "wraps": [
+        "native_host",
+        "native_reminder_worker",
+        "reminder_sqlite_widget"
+      ]
     }
   ],
   "connections": [
@@ -423,13 +445,6 @@
       "from": "ui_shell",
       "to": "home_interactions",
       "label": "首页入口",
-      "variant": "dashed"
-    },
-    {
-      "id": "shell_to_home_timeline",
-      "from": "ui_shell",
-      "to": "home_timeline",
-      "label": "首页展示组件",
       "variant": "dashed"
     },
     {
@@ -524,7 +539,7 @@
       "id": "worker_to_store",
       "from": "native_reminder_worker",
       "to": "assignment_store",
-      "label": "拉起 backgroundMain",
+      "label": "拉起后台",
       "variant": "dashed"
     },
     {
@@ -539,23 +554,51 @@
       "to": "reminder_sqlite_widget",
       "label": "刷新小组件快照",
       "variant": "dashed"
+    },
+    {
+      "id": "cloud_sync_to_backend",
+      "from": "local_storage",
+      "to": "release_channels",
+      "label": "x-sync-auth RPC",
+      "variant": "emphasis"
     }
   ],
   "cards": [
     {
       "dot": "cyan",
       "title": "双入口同步与反馈诊断",
-      "items": ["前台 main 与后台无界面 backgroundMain 共享 AssignmentStore 与解析层", "启动阶段先恢复本机快照再挂载路由，防止通知深链读到空白状态", "前后台滚动保存脱敏日志，反馈允许预览和关闭诊断附件"]
+      "items": [
+        "前台 main 与后台无界面 backgroundMain 共享 AssignmentStore 与解析层",
+        "启动阶段先恢复本机快照再挂载路由，防止通知深链读到空白状态",
+        "前后台滚动保存脱敏日志，反馈允许预览和关闭诊断附件"
+      ]
     },
     {
       "dot": "emerald",
       "title": "双存储跨引擎一致性",
-      "items": ["SharedPreferences 存按账号隔离的课业/待办快照并带损坏恢复副本", "Android 原生 ReminderDatabase (SQLite) 存账号 sessionEpoch 与提醒快照", "通过同步租约、写租约、pendingUpdate 与 mutationVersion 拒绝跨代脏写"]
+      "items": [
+        "SharedPreferences 存按账号隔离的课业/待办快照并带损坏恢复副本",
+        "Android 原生 ReminderDatabase (SQLite) 存账号 sessionEpoch 与提醒快照",
+        "通过同步租约、写租约、pendingUpdate 与 mutationVersion 拒绝跨代脏写"
+      ]
     },
     {
       "dot": "rose",
       "title": "时间信任与发版门禁",
-      "items": ["严格隔离展示时间范围与可信截止时间，确认逾期在双向排序中始终置底", "冷启动仅查 stable 清单，手动检查并行合并 Gitee manual 与 GitHub Release", "原生安装前强制校验包名、原签名指纹、递增版本码、SDK 与双 ABI"]
+      "items": [
+        "严格隔离展示时间范围与可信截止时间，确认逾期在双向排序中始终置底",
+        "冷启动仅查 stable 清单，手动检查并行合并 Gitee manual 与 GitHub Release",
+        "原生安装前强制校验包名、原签名指纹、递增版本码、SDK 与双 ABI"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "FB-015 端到端加密云同步",
+      "items": [
+        "恢复码 256-bit 主密钥经 HKDF 双域绑定账号哈希，绝不上传学习通凭据或明文待办",
+        "恢复码首次绑定时先持久化 localWriterSeed 与待上传队列再上传，避免迟到 ACK 丢失归属",
+        "大条目自动降级为紧凑数组编码，保证边界大小仍可同步；冲突副本与删除墓碑防静默丢失"
+      ]
     }
   ]
 }

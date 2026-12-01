@@ -8,6 +8,391 @@ void Function(String tag, String code, String message, StackTrace? stackTrace)?
     assignmentStoreLogWarning;
 
 extension _AssignmentStoreSession on AssignmentStore {
+  bool _ownsCloudSession(_SessionSnapshot session, int revision) =>
+      _ownsAuthenticatedSession(session.generation, session.account) &&
+      !_loginRunning &&
+      session.accountHash != null &&
+      session.accountHash == _accountHash &&
+      session.accountHash == _cloudSettingsAccountHash &&
+      session.sessionEpoch == _nativeSessionEpoch &&
+      revision == _cloudRevision;
+
+  Future<bool> Function() _cloudWriteGate(
+    _SessionSnapshot session,
+    int revision,
+  ) {
+    final nativeGate = _scopedWriteGateFor(session);
+    return () async =>
+        _ownsCloudSession(session, revision) &&
+        await nativeGate() &&
+        _ownsCloudSession(session, revision);
+  }
+
+  CloudSyncResult _cloudResult(CloudSyncStatus status) =>
+      CloudSyncResult(status, pendingCount: cloudSyncState.pendingCount);
+
+  Future<({Uint8List masterKey, CloudSyncKeyMaterial material})?>
+      _readCloudSyncKey(String accountHash, CloudSyncSettings settings) async {
+    final masterKey = await sessionStore.readCloudSyncMasterKey(
+      accountHash,
+      alternate: settings.alternateKey,
+    );
+    if (masterKey == null) return null;
+    final material = await CloudSyncKeyMaterial.derive(
+      masterKey: masterKey,
+      accountHash: accountHash,
+    );
+    final vaultId = settings.metadata?.vaultId;
+    if (vaultId != null && vaultId != material.vaultId) {
+      throw const FormatException(
+          'Stored cloud sync key does not match its vault');
+    }
+    return (masterKey: masterKey, material: material);
+  }
+
+  Future<CloudSyncResult> _queueCloudSync(
+    _CloudSyncAction action, {
+    CloudSyncRecoveryCode? recovery,
+  }) {
+    final session = _captureSession();
+    final revision = _cloudRevision;
+    final result = _enqueueCloudOperation(session, revision, () async {
+      if (!_manualCloudSync.transport.isConfigured) {
+        return _cloudResult(CloudSyncStatus.notConfigured);
+      }
+      final account = session.account!;
+      final accountHash = session.accountHash!;
+      final canCommit = _cloudWriteGate(session, revision);
+      var local = await repository.loadCloudSyncSnapshot(
+        account,
+        canCommit: canCommit,
+      );
+      final previous = local.settings.metadata;
+      if (action == _CloudSyncAction.sync && previous?.enabled != true) {
+        return _cloudResult(CloudSyncStatus.disabled);
+      }
+      final localIds = {for (final entry in local.notebook.entries) entry.id};
+      if (!localIds.every(isCloudSyncEntryId)) {
+        return _cloudResult(CloudSyncStatus.invalidLocalData);
+      }
+      var alternate = local.settings.alternateKey;
+      final requireExistingVault = action == _CloudSyncAction.recovery;
+      CloudSyncKeyMaterial? storedKeys;
+      if (previous != null) {
+        try {
+          storedKeys =
+              (await _readCloudSyncKey(accountHash, local.settings))?.material;
+        } on Exception catch (error) {
+          if (!requireExistingVault ||
+              (error is! PlatformException && error is! FormatException)) {
+            if (_ownsCloudSession(session, revision)) _cloudHasKey = false;
+            rethrow;
+          }
+        }
+        if (_ownsCloudSession(session, revision)) {
+          _cloudHasKey = storedKeys != null;
+        }
+      }
+      Uint8List? replacementKey;
+      final CloudSyncKeyMaterial keys;
+      CloudSyncMetadata metadata;
+      CloudSyncMetadata seedMetadata(String vaultId) => CloudSyncMetadata(
+            enabled: true,
+            vaultId: vaultId,
+            dirtyEntryIds: localIds,
+          );
+
+      if (requireExistingVault) {
+        final candidateKey = recovery!.masterKeyBytes;
+        keys = await CloudSyncKeyMaterial.derive(
+          masterKey: candidateKey,
+          accountHash: accountHash,
+        );
+        final knownVault = previous?.vaultId ?? storedKeys?.vaultId;
+        if (knownVault == null &&
+            previous != null &&
+            previous.dirtyEntryIds.any((id) => !localIds.contains(id))) {
+          // In a legacy snapshot, a dirty ID absent from the notebook is a
+          // pending delete. The entered code alone cannot identify its vault.
+          return _cloudResult(CloudSyncStatus.vaultIdentityUnverified);
+        }
+        metadata = knownVault == keys.vaultId
+            ? previous!.copyWith(
+                enabled: true, lastServerSeq: 0, vaultId: keys.vaultId)
+            : seedMetadata(keys.vaultId);
+        if (storedKeys?.vaultId != keys.vaultId) {
+          replacementKey = candidateKey;
+          alternate = previous != null && !alternate;
+        }
+      } else {
+        Uint8List? newKey;
+        if (previous == null) {
+          if (action != _CloudSyncAction.newKey) {
+            return _cloudResult(CloudSyncStatus.disabled);
+          }
+          newKey = CloudSyncRecoveryCode.generate().masterKeyBytes;
+          keys = await CloudSyncKeyMaterial.derive(
+            masterKey: newKey,
+            accountHash: accountHash,
+          );
+          metadata = seedMetadata(keys.vaultId).withLocalWriter();
+        } else {
+          if (storedKeys == null) throw const CloudSyncStorageException();
+          keys = storedKeys;
+          metadata = previous.copyWith(enabled: true, vaultId: keys.vaultId);
+        }
+        if (previous?.enabled != true || previous?.vaultId == null) {
+          // A new code must survive an ambiguous first push. A readable
+          // legacy key can bind its vault even while the device is offline.
+          // Persist the new vault's writer seed before any of its writes.
+          await _commitCloudSnapshot(
+            session,
+            local,
+            local.notebook,
+            (metadata: metadata, alternateKey: alternate),
+            canCommit: canCommit,
+            replacementKey: newKey,
+          );
+          local = await repository.loadCloudSyncSnapshot(account,
+              canCommit: canCommit);
+          final persisted = local.settings.metadata;
+          if (persisted == null ||
+              !persisted.enabled ||
+              persisted.vaultId != keys.vaultId ||
+              local.settings.alternateKey != alternate) {
+            return _cloudResult(CloudSyncStatus.sessionChanged);
+          }
+          metadata = persisted;
+        }
+      }
+
+      if (!await canCommit()) {
+        return _cloudResult(CloudSyncStatus.sessionChanged);
+      }
+      return _manualCloudSync.sync(
+        notebook: local.notebook,
+        metadata: metadata,
+        keys: keys,
+        ownsSession: () => _ownsCloudSession(session, revision),
+        requireExistingVault: requireExistingVault,
+        commit: (notebook, next) => _commitCloudSnapshot(
+          session,
+          local,
+          notebook,
+          (metadata: next, alternateKey: alternate),
+          canCommit: canCommit,
+          replacementKey: replacementKey,
+        ),
+      );
+    });
+    _cloudFlight =
+        (accountEpoch: session.generation, revision: revision, result: result);
+    // The queue observes failures itself. Keep the caller's original result.
+    unawaited(result.then<void>(
+      (_) {
+        if (identical(_cloudFlight?.result, result)) _cloudFlight = null;
+      },
+      onError: (Object _, StackTrace __) {
+        if (identical(_cloudFlight?.result, result)) _cloudFlight = null;
+      },
+    ));
+    return result;
+  }
+
+  Future<CloudSyncResult> _enqueueCloudOperation(
+    _SessionSnapshot session,
+    int revision,
+    Future<CloudSyncResult> Function() action,
+  ) =>
+      _enqueueOperation(() async {
+        if (!_ownsCloudSession(session, revision)) {
+          return _cloudResult(CloudSyncStatus.sessionChanged);
+        }
+        _cloudBusy = true;
+        this._notify();
+        try {
+          final result = await action();
+          if (!_ownsCloudSession(session, revision)) {
+            return _cloudResult(CloudSyncStatus.sessionChanged);
+          }
+          _lastCloudResult = result;
+          _cloudStorageFailed =
+              !_cloudHasKey && _cloudSettings.metadata != null;
+          return result;
+        } on StaleSessionWriteException {
+          return _cloudResult(CloudSyncStatus.sessionChanged);
+        } on CloudSyncStorageException {
+          _cloudStorageFailed = true;
+          rethrow;
+        } on Exception catch (_, stack) {
+          _cloudStorageFailed = true;
+          Error.throwWithStackTrace(const CloudSyncStorageException(), stack);
+        } on StateError catch (_, stack) {
+          _cloudStorageFailed = true;
+          Error.throwWithStackTrace(const CloudSyncStorageException(), stack);
+        } finally {
+          _cloudBusy = false;
+          if (!_disposed) this._notify();
+        }
+      });
+
+  Future<void> _commitCloudSnapshot(
+    _SessionSnapshot session,
+    CloudSyncLocalSnapshot local,
+    StudyNotebook next,
+    CloudSyncSettings settings, {
+    required Future<bool> Function() canCommit,
+    Uint8List? replacementKey,
+    bool clearKeys = false,
+  }) async {
+    final accountHash = session.accountHash!;
+    var committed = false;
+    final changed =
+        !identical(local.notebook, next) || notebook.encode() != next.encode();
+    try {
+      await repository.commitCloudSyncSnapshot(
+        session.account!,
+        local,
+        next,
+        settings,
+        canCommit: canCommit,
+        stageKey: replacementKey == null && !clearKeys
+            ? null
+            : () async {
+                if (clearKeys) {
+                  await sessionStore.deleteCloudSyncMasterKey(accountHash,
+                      alternate: !local.settings.alternateKey);
+                  await sessionStore.deleteCloudSyncMasterKey(accountHash,
+                      alternate: local.settings.alternateKey);
+                  if (_isSessionCurrent(session)) _cloudHasKey = false;
+                  return;
+                }
+                // The durable metadata selects the slot. Until commit, a
+                // crash leaves the old vault's key and cursor paired.
+                await sessionStore.saveCloudSyncMasterKey(
+                  accountHash,
+                  replacementKey!,
+                  alternate: settings.alternateKey,
+                );
+              },
+        didCommit: () {
+          committed = true;
+          if (!_isSessionCurrent(session) || _accountHash != accountHash) {
+            return;
+          }
+          _cloudSettings = settings;
+          if (replacementKey != null) _cloudHasKey = true;
+          if (changed) {
+            notebook = next;
+            _invalidatePinnableKeys();
+          }
+        },
+      );
+    } finally {
+      try {
+        if (committed && changed && await _scopedWriteGateFor(session)()) {
+          await _afterManualNotebookSaved(local.notebook, session);
+        }
+      } finally {
+        // An uncertain write can leave either slot selected. Reset and logout
+        // clear both slots, and a subsequent replacement reuses the inactive one.
+        if (committed &&
+            replacementKey != null &&
+            local.settings.metadata != null) {
+          try {
+            await sessionStore.deleteCloudSyncMasterKey(
+              accountHash,
+              alternate: local.settings.alternateKey,
+            );
+          } catch (_, stack) {
+            Error.throwWithStackTrace(
+                const _RetiredCloudSyncKeyCleanupException(), stack);
+          }
+        }
+      }
+    }
+  }
+
+  Future<CloudSyncResult> _disableCloudSync({required bool forgetKey}) {
+    final session = _captureSession();
+    final revision = ++_cloudRevision;
+    _cloudPauseRequested = true;
+    final operation = _enqueueCloudOperation(session, revision, () async {
+      final account = session.account!;
+      final canCommit = _cloudWriteGate(session, revision);
+      var local =
+          await repository.loadCloudSyncSnapshot(account, canCommit: canCommit);
+      final metadata = local.settings.metadata;
+      if (metadata?.enabled == true) {
+        await _commitCloudSnapshot(
+          session,
+          local,
+          local.notebook,
+          (
+            metadata: metadata!.copyWith(enabled: false),
+            alternateKey: local.settings.alternateKey,
+          ),
+          canCommit: canCommit,
+        );
+        local = await repository.loadCloudSyncSnapshot(account,
+            canCommit: canCommit);
+      }
+      if (forgetKey) {
+        await _commitCloudSnapshot(
+          session,
+          local,
+          local.notebook,
+          (metadata: null, alternateKey: false),
+          canCommit: canCommit,
+          clearKeys: true,
+        );
+      }
+      return _cloudResult(CloudSyncStatus.disabled);
+    });
+    if (!_disposed) this._notify();
+    return operation.whenComplete(() {
+      if (revision == _cloudRevision) {
+        _cloudPauseRequested = false;
+        if (!_disposed) this._notify();
+      }
+    });
+  }
+
+  Future<String?> _exportCloudSyncRecoveryCode() {
+    final session = _captureSession();
+    final revision = _cloudRevision;
+    return _enqueueOperation(() async {
+      if (!_ownsCloudSession(session, revision)) return null;
+      final canCommit = _cloudWriteGate(session, revision);
+      try {
+        return await repository.runScopedWrite(
+          (_) async {
+            if (!_cloudHasKey) return null;
+            final key = await _readCloudSyncKey(
+              session.accountHash!,
+              _cloudSettings,
+            );
+            if (!await canCommit()) return null;
+            if (key == null) throw const CloudSyncStorageException();
+            return CloudSyncRecoveryCode.fromMasterKey(key.masterKey).format();
+          },
+          account: session.account,
+          canCommit: canCommit,
+        );
+      } on StaleSessionWriteException {
+        return null;
+      } on Exception catch (_, stack) {
+        _cloudStorageFailed = true;
+        if (!_disposed) this._notify();
+        Error.throwWithStackTrace(const CloudSyncStorageException(), stack);
+      } on StateError catch (_, stack) {
+        _cloudStorageFailed = true;
+        if (!_disposed) this._notify();
+        Error.throwWithStackTrace(const CloudSyncStorageException(), stack);
+      }
+    });
+  }
+
   Future<void> _restoreSession() async {
     _warningBuckets.clearAll();
     _recoveryWarnings.clear();
@@ -406,6 +791,69 @@ extension _AssignmentStoreSession on AssignmentStore {
       notebook = await repository.loadNotebook();
       _invalidatePinnableKeys();
     });
+    await stage('待办云同步', () async {
+      final session = _captureSession();
+      if (_cloudSettingsAccountHash != session.accountHash) {
+        _lastCloudResult = null;
+      }
+      _cloudSettingsAccountHash =
+          session.authenticated ? session.accountHash : null;
+      _cloudSettings = (metadata: null, alternateKey: false);
+      _cloudHasKey = false;
+      _cloudStorageFailed = false;
+      if (!session.authenticated ||
+          session.account == null ||
+          session.accountHash == null) {
+        return;
+      }
+      try {
+        final account = session.account!;
+        final canCommit = _scopedWriteGateFor(session);
+        var settings = await repository.loadCloudSyncSettings(
+          account,
+          canCommit: canCommit,
+        );
+        if (!_isSessionCurrent(session)) return;
+        _cloudSettings = settings;
+        if (settings.metadata == null) return;
+        // Upgrade old metadata during local session loading so a failed
+        // network round does not need to checkpoint a new writer seed.
+        final legacy = settings.metadata!.vaultId == null ||
+                settings.metadata!.localWriterSeed == null
+            ? await repository.loadCloudSyncSnapshot(account,
+                canCommit: canCommit)
+            : null;
+        if (legacy != null) settings = legacy.settings;
+        final metadata = settings.metadata;
+        final key = metadata == null
+            ? null
+            : await _readCloudSyncKey(session.accountHash!, settings);
+        if (!_isSessionCurrent(session)) return;
+        _cloudSettings = settings;
+        _cloudHasKey = key != null;
+        _cloudStorageFailed = metadata != null && !_cloudHasKey;
+        if (legacy != null &&
+            metadata != null &&
+            (metadata.localWriterSeed == null ||
+                (metadata.vaultId == null && key != null))) {
+          await _commitCloudSnapshot(
+            session,
+            legacy,
+            legacy.notebook,
+            (
+              metadata: metadata
+                  .withLocalWriter()
+                  .copyWith(vaultId: key?.material.vaultId),
+              alternateKey: settings.alternateKey,
+            ),
+            canCommit: canCommit,
+          );
+        }
+      } on Exception {
+        if (_isSessionCurrent(session)) _cloudStorageFailed = true;
+        rethrow;
+      }
+    });
     await stage('课程通知', () async {
       _courseNotices = await repository.loadCourseNotices();
     });
@@ -613,7 +1061,7 @@ extension _AssignmentStoreSession on AssignmentStore {
                   displayName: oldName,
                   avatarUrl: oldAvatar);
             } else {
-              await sessionStore.clear();
+              await sessionStore.clearAuthentication();
             }
             if (!_disposed &&
                 _nativeReminderAvailable &&
@@ -646,7 +1094,7 @@ extension _AssignmentStoreSession on AssignmentStore {
             _courseChapters = CourseChapterCatalog();
             _invalidateHomeDisplayIndex();
             try {
-              await sessionStore.clear();
+              await sessionStore.clearAuthentication();
             } catch (_) {/* Already failed closed. */}
             if (!_disposed) await _afterAssignmentsChanged();
           }
@@ -801,6 +1249,9 @@ extension _AssignmentStoreSession on AssignmentStore {
 
   Future<void> _logout() async {
     final logoutGen = ++_generation;
+    _cloudSettingsAccountHash = null;
+    _cloudPauseRequested = false;
+    _lastCloudResult = null;
     this.cancelSynchronization();
     chaoxingClient.clearSession();
     _clearHomePreview(notify: true);
@@ -818,6 +1269,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       final sessionEpoch = _nativeSessionEpoch;
       String? historyLogoutWarning;
       String? widgetLogoutWarning;
+      String? cloudLogoutWarning;
       if (_nativeReminderAvailable && accountHash != null) {
         historyLogoutWarning = await _retireReminderHistoryBeforeLogout(
           accountHash,
@@ -886,7 +1338,13 @@ extension _AssignmentStoreSession on AssignmentStore {
       chaoxingClient.clearSession();
       chaoxingClient.previousAssignments = {};
       chaoxingClient.trackedActivityIds = {};
-      await sessionStore.clear();
+      try {
+        await sessionStore.clear();
+      } on CloudSyncKeyCleanupException {
+        // Retry only during another explicit logout. A deferred global clear
+        // could remove keys saved for a subsequent account.
+        cloudLogoutWarning = '账号已退出，但云同步恢复码清理未完成。可在下次主动退出时重试。';
+      }
       if (logoutGen != _generation || _disposed) return;
       await repository.clear();
       if (logoutGen != _generation || _disposed) return;
@@ -964,6 +1422,10 @@ extension _AssignmentStoreSession on AssignmentStore {
         nativeCleanupPending: _pendingNativeCleanupAccounts.isNotEmpty,
         currentError: _error,
       );
+      if (cloudLogoutWarning != null) {
+        _error = [if (_error case final warning?) warning, cloudLogoutWarning]
+            .join('\n');
+      }
     });
   }
 }

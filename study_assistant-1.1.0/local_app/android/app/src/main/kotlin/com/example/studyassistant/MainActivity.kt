@@ -87,6 +87,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        CloudSyncKeyStore.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         interactionSoundBridge = InteractionSoundBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         BackgroundReminderBridge.attach(flutterEngine, this)
         personalFileBridge = PersonalFileBridge(
