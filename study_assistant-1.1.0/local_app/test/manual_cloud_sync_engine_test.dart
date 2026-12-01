@@ -223,6 +223,49 @@ void main() {
     expect(server.pushCalls, writes);
   });
 
+  test('a proof copied to a new version does not authenticate a peer edit',
+      () async {
+    a.metadata = a.metadata.withLocalWriter();
+    a.edit(_entry('proof-bound'));
+    server.afterPush = (_) {
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    expect((await a.sync()).status, CloudSyncStatus.unavailable);
+    server.afterPush = null;
+    final row = server.items(a.keys).single;
+    const crypto = CloudSyncCrypto();
+    final payload = await crypto.decryptManualPayload(
+      keys: a.keys,
+      entryId: row.entryId,
+      deleted: false,
+      envelope: row.envelope,
+    );
+    expect(payload[CloudSyncCrypto.writeProofField], isA<String>());
+    final version = row.version + 1;
+    final envelope = await crypto.encryptManualPayload(
+      keys: a.keys,
+      entryId: row.entryId,
+      deleted: false,
+      payload: {...payload, 'version': version, 'title': 'peer edit'},
+    );
+    final remote = await server.push(keys: a.keys, operations: [
+      CloudSyncPushOperation(
+        entryId: row.entryId,
+        expectedVersion: row.version,
+        deleted: false,
+        envelope: envelope,
+      ),
+    ]);
+    expect(remote.applied.single.version, version);
+
+    a.delete(row.entryId);
+    final result = await a.sync();
+    expect(result.status, CloudSyncStatus.synced);
+    expect(result.deleteConflictCount, 1);
+    expect(a.notebook.entries.single.title, 'peer edit');
+    expect(server.items(a.keys).single.version, version);
+  });
+
   for (final action in ['unchanged', 'edited', 'deleted']) {
     test('lost conflict-copy ACK respects the $action remote copy', () async {
       a.edit(_entry('shared'));

@@ -348,7 +348,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                             if (result.conflictCount > 0)
                               '${result.conflictCount} 条编辑冲突已另存为「冲突副本」待办',
                             if (result.deleteConflictCount > 0)
-                              '${result.deleteConflictCount} 条本机删除的待办因另一台设备修改而保留',
+                              '${result.deleteConflictCount} 条本机删除的待办因云端有较新版本而保留',
                           ].join('；'),
                           style: journal.metadata,
                         ),

@@ -135,7 +135,7 @@ extension _AssignmentStoreSession on AssignmentStore {
             masterKey: newKey,
             accountHash: accountHash,
           );
-          metadata = seedMetadata(keys.vaultId);
+          metadata = seedMetadata(keys.vaultId).withLocalWriter();
         } else {
           if (storedKeys == null) throw const CloudSyncStorageException();
           keys = storedKeys;
@@ -144,6 +144,7 @@ extension _AssignmentStoreSession on AssignmentStore {
         if (previous?.enabled != true || previous?.vaultId == null) {
           // A new code must survive an ambiguous first push. A readable
           // legacy key can bind its vault even while the device is offline.
+          // Persist the new vault's writer seed before any of its writes.
           await _commitCloudSnapshot(
             session,
             local,
@@ -178,7 +179,7 @@ extension _AssignmentStoreSession on AssignmentStore {
           session,
           local,
           notebook,
-          (metadata: next, alternateKey: alternate),
+          (metadata: next.withLocalWriter(), alternateKey: alternate),
           canCommit: canCommit,
           replacementKey: replacementKey,
         ),
@@ -815,7 +816,10 @@ extension _AssignmentStoreSession on AssignmentStore {
         if (!_isSessionCurrent(session)) return;
         _cloudSettings = settings;
         if (settings.metadata == null) return;
-        final legacy = settings.metadata!.vaultId == null
+        // Upgrade old metadata during local session loading so a failed
+        // network round does not need to checkpoint a new writer seed.
+        final legacy = settings.metadata!.vaultId == null ||
+                settings.metadata!.localWriterSeed == null
             ? await repository.loadCloudSyncSnapshot(account,
                 canCommit: canCommit)
             : null;
@@ -830,14 +834,16 @@ extension _AssignmentStoreSession on AssignmentStore {
         _cloudStorageFailed = metadata != null && !_cloudHasKey;
         if (legacy != null &&
             metadata != null &&
-            metadata.vaultId == null &&
-            key != null) {
+            (metadata.localWriterSeed == null ||
+                (metadata.vaultId == null && key != null))) {
           await _commitCloudSnapshot(
             session,
             legacy,
             legacy.notebook,
             (
-              metadata: metadata.copyWith(vaultId: key.material.vaultId),
+              metadata: metadata
+                  .withLocalWriter()
+                  .copyWith(vaultId: key?.material.vaultId),
               alternateKey: settings.alternateKey,
             ),
             canCommit: canCommit,

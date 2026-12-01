@@ -158,9 +158,15 @@ void main() {
         isFalse,
       );
       final key = CloudSyncRecoveryCode.parse(code).masterKeyBytes;
+      final settings = jsonDecode(prefs.getString(_prefsMeta)!);
+      expect(settings['vaultId'] == keys.vaultId, isTrue);
+      final writerSeed = settings['localWriterSeed'] as String;
+      expect(jsonEncode(backup).contains(writerSeed), isFalse);
       expect(
-          jsonDecode(prefs.getString(_prefsMeta)!)['vaultId'] == keys.vaultId,
-          isTrue);
+          server
+              .items(keys)
+              .any((row) => jsonEncode(row.envelope).contains(writerSeed)),
+          isFalse);
       expect(jsonEncode(backup).contains(keys.vaultId), isFalse);
       expect(prefs.getString(_prefsMeta)!.contains(keys.authProof), isFalse);
       expect(
@@ -332,6 +338,255 @@ void main() {
       },
     );
   }
+
+  test(
+    'lost write ACK cannot revive an offline deletion with manual sync',
+    () async {
+      final store = await openStore();
+      await save(store, [_entry('lost-ack')]);
+      server.afterPush = (_) {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+      expect((await store.enableCloudSyncWithNewKey()).status,
+          CloudSyncStatus.unavailable);
+      server.afterPush = null;
+      final code = (await store.exportCloudSyncRecoveryCode())!;
+      final otherDevice = _Remote(server, await _keys(code));
+      await otherDevice.sync();
+      expect(otherDevice.notebook.entries.single.title, 'lost-ack');
+      expect(server.items(otherDevice.keys).single.version, 1);
+
+      await save(store, []);
+      final before = (await store.repository.loadCloudSyncSettings(
+        _account,
+        canCommit: () async => true,
+      ))
+          .metadata!;
+      expect(before.dirtyEntryIds, {'lost-ack'});
+      expect(before.tombstones, contains('lost-ack'));
+      expect(before.itemVersions, isEmpty);
+
+      // Exhaust this round's CAS budget to observe the rebased pending
+      // deletion, then let the next manual sync finish it.
+      server.rejectEntryId = 'lost-ack';
+      final retry = await store.syncManualEntriesNow();
+      expect(store.notebook.entries, isEmpty);
+      expect(retry.status, CloudSyncStatus.conflictsPending);
+      expect(retry.deleteConflictCount, 0);
+      final pending = (await store.repository.loadCloudSyncSettings(
+        _account,
+        canCommit: () async => true,
+      ))
+          .metadata!;
+      expect(pending.dirtyEntryIds, {'lost-ack'});
+      expect(pending.tombstones, before.tombstones);
+      expect(pending.itemVersions['lost-ack']?.version, 1);
+
+      server.rejectEntryId = null;
+      expect(
+          (await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+      expect(server.items(otherDevice.keys).single.deleted, isTrue);
+      expect(server.items(otherDevice.keys).single.version, 2);
+      await otherDevice.sync();
+      expect(otherDevice.notebook.entries, isEmpty);
+    },
+  );
+
+  for (final (path, restart, editAgain, acknowledged) in [
+    ('same-vault recovery', false, false, false),
+    ('manual retry after restart', true, false, false),
+    ('edit again before deleting', false, true, false),
+    ('already acknowledged base', false, true, true),
+  ]) {
+    test('lost write ACK cannot revive an offline deletion ($path)', () async {
+      final native = _AndroidKeys();
+      final store = await openStore(androidKeys: true);
+      await save(store, [_entry('lost-ack')]);
+      if (acknowledged) {
+        expect((await store.enableCloudSyncWithNewKey()).status,
+            CloudSyncStatus.synced);
+        await save(store, [_entry('lost-ack', title: 'sent edit')]);
+      }
+      server.afterPush = (_) {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+      final prefs = await SharedPreferences.getInstance();
+      final priorMetadata = prefs.getString(_prefsMeta);
+      final priorNotebook = prefs.getString('notebook_v1');
+      final lost = acknowledged
+          ? await store.syncManualEntriesNow()
+          : await store.enableCloudSyncWithNewKey();
+      expect(lost.status, CloudSyncStatus.unavailable);
+      expect(lost.pendingCount, 1);
+      if (acknowledged) {
+        expect(prefs.getString(_prefsMeta) == priorMetadata, isTrue);
+        expect(prefs.getString('notebook_v1'), priorNotebook);
+      }
+      server.afterPush = null;
+      final code = (await store.exportCloudSyncRecoveryCode())!;
+      final otherDevice = _Remote(server, await _keys(code));
+      await otherDevice.sync();
+      final written = server.items(otherDevice.keys).single;
+      expect(written.version, acknowledged ? 2 : 1);
+      if (editAgain) {
+        await save(store, [_entry('lost-ack', title: 'never sent edit')]);
+      }
+      await save(store, []);
+
+      final recovering = path == 'same-vault recovery';
+      if (recovering) {
+        final primary = native.slots.keys.single;
+        native.beforeRead = (slot) {
+          if (slot == primary) {
+            throw PlatformException(code: 'cloud_sync_key_storage_failed');
+          }
+        };
+      }
+      final retryStore = restart ? await openStore(androidKeys: true) : store;
+      final pending = (await retryStore.repository.loadCloudSyncSettings(
+        _account,
+        canCommit: () async => true,
+      ))
+          .metadata!;
+      expect(pending.dirtyEntryIds, {'lost-ack'});
+      expect(pending.tombstones, contains('lost-ack'));
+      expect(
+          pending.itemVersions['lost-ack']?.version, acknowledged ? 1 : null);
+
+      final retry = recovering
+          ? await retryStore.enableCloudSyncWithRecoveryCode(code)
+          : await retryStore.syncManualEntriesNow();
+      expect(retry.status, CloudSyncStatus.synced);
+      expect(retryStore.notebook.entries, isEmpty);
+      expect(retry.deleteConflictCount, 0);
+      expect(retry.pendingCount, 0);
+      final deleted = server.items(otherDevice.keys).single;
+      expect(deleted.deleted, isTrue);
+      expect(deleted.version, written.version + 1);
+      await otherDevice.sync();
+      expect(otherDevice.notebook.entries, isEmpty);
+      if (recovering) {
+        expect((await store.exportCloudSyncRecoveryCode()) == code, isTrue);
+      }
+    });
+  }
+
+  test('a newer local edit can still push to its ID after a lost write ACK',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('lost-ack-edit')]);
+    server.afterPush = (_) {
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    expect((await store.enableCloudSyncWithNewKey()).status,
+        CloudSyncStatus.unavailable);
+    server.afterPush = null;
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final otherDevice = _Remote(server, await _keys(code));
+    await otherDevice.sync();
+    await save(store, [_entry('lost-ack-edit', title: 'next local edit')]);
+
+    final retry = await store.syncManualEntriesNow();
+    expect(retry.status, CloudSyncStatus.synced);
+    expect(retry.conflictCount, 0);
+    expect(store.notebook.entries.single.title, 'next local edit');
+    expect(server.items(otherDevice.keys).single.version, 2);
+    await otherDevice.sync();
+    expect(otherDevice.notebook.entries.single.title, 'next local edit');
+  });
+
+  for (final legacy in [false, true]) {
+    final client = legacy ? 'an unmarked peer' : 'a peer';
+    test('$client edit after a lost write ACK wins and reports the conflict',
+        () async {
+      final store = await openStore();
+      await save(store, [_entry('lost-ack')]);
+      server.afterPush = (_) {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+      expect((await store.enableCloudSyncWithNewKey()).status,
+          CloudSyncStatus.unavailable);
+      server.afterPush = null;
+      final code = (await store.exportCloudSyncRecoveryCode())!;
+      final otherDevice = _Remote(server, await _keys(code));
+      if (legacy) {
+        otherDevice.metadata = CloudSyncMetadata(enabled: true);
+      }
+      await save(store, []);
+      if (legacy) {
+        await otherDevice.edit(_entry('lost-ack', title: 'peer edit'));
+      } else {
+        // The peer wins CAS after the local store has already recognized
+        // its own first write and prepared a deletion against version 1.
+        server.beforePush = () async {
+          server.beforePush = null;
+          await otherDevice.edit(_entry('lost-ack', title: 'peer edit'));
+        };
+      }
+      final retry = await store.syncManualEntriesNow();
+      expect(retry.status, CloudSyncStatus.synced);
+      expect(retry.deleteConflictCount, 1);
+      expect(retry.pendingCount, 0);
+      expect(store.notebook.entries.single.title, 'peer edit');
+      final edited = server.items(otherDevice.keys).single;
+      expect(edited.version, 2);
+      expect(edited.deleted, isFalse);
+    });
+  }
+
+  test('legacy metadata gains a writer but an old unmarked write is a conflict',
+      () async {
+    final store = await openStore();
+    await save(store, [_entry('legacy-write')]);
+    expect((await store.enableCloudSyncWithNewKey()).status,
+        CloudSyncStatus.synced);
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final keys = await _keys(code);
+    final prefs = await SharedPreferences.getInstance();
+    final legacy = (jsonDecode(prefs.getString(_prefsMeta)!) as Map)
+      ..remove('localWriterSeed');
+    // Reproduce old persisted state after a commit with no ACK.
+    (legacy['itemVersions'] as Map).clear();
+    legacy['dirtyEntryIds'] = ['legacy-write'];
+    legacy['lastSyncedAt'] = null;
+    expect(await prefs.setString(_prefsMeta, jsonEncode(legacy)), isTrue);
+    final row = server.items(keys).single;
+    const crypto = CloudSyncCrypto();
+    final payload = await crypto.decryptManualPayload(
+      keys: keys,
+      entryId: row.entryId,
+      deleted: false,
+      envelope: row.envelope,
+    );
+    payload.remove(CloudSyncCrypto.writeProofField);
+    server.replace(
+      keys,
+      CloudSyncRemoteItem(
+        entryId: row.entryId,
+        version: row.version,
+        seq: row.seq,
+        deleted: false,
+        envelope: await crypto.encryptManualPayload(
+          keys: keys,
+          entryId: row.entryId,
+          deleted: false,
+          payload: payload,
+        ),
+      ),
+    );
+
+    final reopened = await openStore();
+    final migrated = jsonDecode(prefs.getString(_prefsMeta)!) as Map;
+    expect(migrated.remove('localWriterSeed'), isA<String>());
+    expect(migrated, legacy);
+    await save(reopened, []);
+    final pushes = server.pushCalls;
+    final result = await reopened.syncManualEntriesNow();
+    expect(result.status, CloudSyncStatus.synced);
+    expect(result.deleteConflictCount, 1);
+    expect(reopened.notebook.entries.single.id, 'legacy-write');
+    expect(server.pushCalls, pushes);
+  });
 
   test(
       'original recovery code keeps an offline deletion with an unreadable key',
@@ -1185,7 +1440,7 @@ class _Remote {
   final ManualCloudSyncEngine engine;
   final CloudSyncKeyMaterial keys;
   var notebook = StudyNotebook();
-  var metadata = CloudSyncMetadata(enabled: true);
+  var metadata = CloudSyncMetadata(enabled: true).withLocalWriter();
 
   Future<void> sync() async {
     final result = await engine.sync(

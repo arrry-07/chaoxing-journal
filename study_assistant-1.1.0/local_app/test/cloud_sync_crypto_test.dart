@@ -186,18 +186,24 @@ void main() {
       // with nine spaces compared to compact JSON.
       const largestPlaintext = 24501;
       final largest = {'note': 'x' * (largestPlaintext - 11)};
-      Future<Map<String, Object?>> encrypt(Map<String, Object?> payload) =>
+      final proof = 'a' * 32;
+      Future<Map<String, Object?>> encrypt(Map<String, Object?> payload,
+              {String? writeProof}) =>
           crypto.encryptManualPayload(
             keys: keys,
             entryId: entryId,
             deleted: false,
             payload: payload,
+            writeProof: writeProof,
           );
 
-      final envelope = await encrypt(largest);
+      final envelope = await encrypt(largest, writeProof: proof);
       expect(utf8.encode(jsonEncode(envelope)).length + 9,
           lessThanOrEqualTo(32768));
       expect(await decrypt(envelope), largest);
+      final small = await encrypt(payload, writeProof: proof);
+      expect(await decrypt(small),
+          {...payload, CloudSyncCrypto.writeProofField: proof});
       await expectLater(
           encrypt({'note': 'x' * (largestPlaintext - 10)}), _throwsCrypto);
       await expectLater(encrypt({'note': '测' * 8192}), _throwsCrypto);

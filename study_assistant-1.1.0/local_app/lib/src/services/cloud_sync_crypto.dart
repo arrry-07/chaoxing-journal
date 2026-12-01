@@ -154,6 +154,7 @@ class CloudSyncKeyMaterial {
 class CloudSyncCrypto {
   const CloudSyncCrypto();
 
+  static const writeProofField = 'writeProof';
   static const _version = 1;
   static const _algorithm = 'AES-256-GCM';
   static const _maxPlaintextBytes = 24 * 1024;
@@ -168,10 +169,22 @@ class CloudSyncCrypto {
     required String entryId,
     required bool deleted,
     required Map<String, Object?> payload,
+    String? writeProof,
   }) async {
-    final List<int> plaintext;
+    List<int> plaintext;
     try {
-      plaintext = utf8.encode(jsonEncode(payload));
+      if (writeProof == null) {
+        plaintext = utf8.encode(jsonEncode(payload));
+      } else {
+        plaintext =
+            utf8.encode(jsonEncode({...payload, writeProofField: writeProof}));
+        // Keep boundary-sized v1 entries syncable. An unmarked record uses
+        // the legacy conflict rule if its ACK is lost.
+        if (_envelopeOverhead + _ciphertextBase64Length(plaintext.length) >
+            _maxEnvelopeBytes) {
+          plaintext = utf8.encode(jsonEncode(payload));
+        }
+      }
     } on JsonUnsupportedObjectError {
       throw const CloudSyncCryptoException('Invalid manual payload JSON');
     }
@@ -179,7 +192,7 @@ class CloudSyncCrypto {
       throw const CloudSyncCryptoException('Manual payload exceeds 24 KiB');
     }
     // GCM preserves the payload length and returns the tag separately.
-    _checkEnvelopeSize(4 * ((plaintext.length + 2) ~/ 3));
+    _checkEnvelopeSize(_ciphertextBase64Length(plaintext.length));
     final box = await _cipher.encrypt(
       plaintext,
       secretKey: keys.dataEncKey,
@@ -250,6 +263,9 @@ class CloudSyncCrypto {
 
   static List<int> _aad(String vaultId, String entryId, bool deleted) => utf8
       .encode('cxj-manual-v1|$vaultId|$entryId|${deleted ? 1 : 0}|$_version');
+
+  static int _ciphertextBase64Length(int plaintextLength) =>
+      4 * ((plaintextLength + 2) ~/ 3);
 
   static void _checkEnvelopeSize(int ciphertextLength) {
     if (_envelopeOverhead + ciphertextLength > _maxEnvelopeBytes) {

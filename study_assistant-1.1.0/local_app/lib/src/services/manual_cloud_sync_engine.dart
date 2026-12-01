@@ -34,14 +34,28 @@ class ManualCloudSyncEngine {
       CloudSyncTransportException(CloudSyncStatus.invalidRemoteData);
   static const _invalidLocal =
       CloudSyncTransportException(CloudSyncStatus.invalidLocalData);
+  static final _writeProofFormat = RegExp(r'^[0-9a-f]{32}$');
+
+  // The payload includes the entry ID, CAS version, and all synced fields.
+  // The writer seed is local; knowing the vault key cannot forge this proof.
+  static String _writeProof(
+    Hmac writer,
+    String vaultId,
+    Map<String, Object?> payload,
+  ) =>
+      writer
+          .convert(utf8
+              .encode(jsonEncode(['cxj-manual-write-v1', vaultId, payload])))
+          .toString()
+          .substring(0, 32);
 
   /// Also used by the Store to distinguish local edits from attachment-only
   /// changes and timestamp changes.
   static String payloadHash(ManualEntry entry) =>
       _hash(entry.toJson(portable: true));
 
-  /// Recovery must start with fresh metadata (cursor zero). A vault only
-  /// exists after its first acknowledged item, including a tombstone.
+  /// Recovery starts at cursor zero. A vault exists after its first committed
+  /// item, even when the device did not receive its acknowledgment.
   Future<CloudSyncResult> sync({
     required StudyNotebook notebook,
     required CloudSyncMetadata metadata,
@@ -72,11 +86,14 @@ class ManualCloudSyncEngine {
     if (requireExistingVault && metadata.lastServerSeq != 0) {
       return unchanged(CloudSyncStatus.invalidLocalData);
     }
+    final writerSeed = metadata.localWriterSeed;
+    final writer =
+        writerSeed == null ? null : Hmac(sha256, utf8.encode(writerSeed));
 
     try {
       for (var round = 0; round <= _conflictRetries; round++) {
         final (records, cursor) =
-            await _pull(keys, state.lastServerSeq, checkSession);
+            await _pull(keys, writer, state.lastServerSeq, checkSession);
         if (requireExistingVault && round == 0 && records.isEmpty) {
           return unchanged(CloudSyncStatus.vaultNotFound);
         }
@@ -96,7 +113,7 @@ class ManualCloudSyncEngine {
           }
         }
 
-        final prepared = await _preparePush(merge, keys, checkSession);
+        final prepared = await _preparePush(merge, keys, writer, checkSession);
         var sawConflict = false;
         for (var start = 0; start < prepared.length; start += _pushLimit) {
           final batch = prepared.skip(start).take(_pushLimit).toList();
@@ -163,6 +180,7 @@ class ManualCloudSyncEngine {
 
   Future<(List<_RemoteChange>, int)> _pull(
     CloudSyncKeyMaterial keys,
+    Hmac? writer,
     int cursor,
     void Function() checkSession,
   ) async {
@@ -201,16 +219,27 @@ class ManualCloudSyncEngine {
               version: item.version,
               entry: null,
               deletedAt: tombstone.deletedAt,
+              ownWrite: false,
             ));
           } else {
             if (payload.containsKey('attachments')) throw _invalidRemote;
-            final entry = ManualEntry.fromJson({...payload}..remove('version'));
+            var ownWrite = false;
+            if (payload.containsKey(CloudSyncCrypto.writeProofField)) {
+              final proof = payload.remove(CloudSyncCrypto.writeProofField);
+              if (proof is! String || !_writeProofFormat.hasMatch(proof)) {
+                throw _invalidRemote;
+              }
+              ownWrite = writer != null &&
+                  _writeProof(writer, keys.vaultId, payload) == proof;
+            }
+            final entry = ManualEntry.fromJson(payload..remove('version'));
             if (entry.id != item.entryId) throw _invalidRemote;
             records.add((
               id: item.entryId,
               version: item.version,
               entry: entry,
               deletedAt: null,
+              ownWrite: ownWrite,
             ));
           }
         } on CloudSyncCryptoException {
@@ -228,6 +257,7 @@ class ManualCloudSyncEngine {
   Future<List<(CloudSyncPushOperation, CloudSyncItemState)>> _preparePush(
     _Merge merge,
     CloudSyncKeyMaterial keys,
+    Hmac? writer,
     void Function() checkSession,
   ) async {
     final prepared = <(CloudSyncPushOperation, CloudSyncItemState)>[];
@@ -260,6 +290,9 @@ class ManualCloudSyncEngine {
           entryId: id,
           deleted: entry == null,
           payload: payload,
+          writeProof: entry == null || writer == null
+              ? null
+              : _writeProof(writer, keys.vaultId, payload),
         );
         prepared.add((
           CloudSyncPushOperation(
@@ -287,6 +320,7 @@ typedef _RemoteChange = ({
   int version,
   ManualEntry? entry,
   DateTime? deletedAt,
+  bool ownWrite,
 });
 
 String _hash(Object json) =>
@@ -336,7 +370,7 @@ class _Merge {
     _RemoteChange record,
     List<(ManualEntry, int)> conflictingEdits,
   ) {
-    final (:id, :version, :entry, :deletedAt) = record;
+    final (:id, :version, :entry, :deletedAt, :ownWrite) = record;
     final known = versions[id];
     final remoteHash =
         entry == null ? _deletedHash : ManualCloudSyncEngine.payloadHash(entry);
@@ -351,9 +385,23 @@ class _Merge {
     }
 
     final local = entries[id];
-    if (dirty.remove(id)) {
-      if (local != null &&
-          ManualCloudSyncEngine.payloadHash(local) != remoteHash) {
+    final remoteState = CloudSyncItemState(
+      version: version,
+      payloadHash: remoteHash,
+      deleted: entry == null,
+    );
+    if (dirty.contains(id)) {
+      final localHash = local == null
+          ? _deletedHash
+          : ManualCloudSyncEngine.payloadHash(local);
+      if (ownWrite && localHash != remoteHash) {
+        // The server has an earlier write of ours. Use its version for CAS
+        // and keep the newer local edit or deletion queued.
+        versions[id] = remoteState;
+        return;
+      }
+      dirty.remove(id);
+      if (local != null && localHash != remoteHash) {
         conflictingEdits.add((local, known?.version ?? 0));
       } else if (local == null && entry != null) {
         deleteConflictCount++;
@@ -375,11 +423,7 @@ class _Merge {
       );
       entriesChanged = true;
     }
-    versions[id] = CloudSyncItemState(
-      version: version,
-      payloadHash: remoteHash,
-      deleted: entry == null,
-    );
+    versions[id] = remoteState;
   }
 
   void _copyLocalEdit(ManualEntry entry, int baseVersion) {

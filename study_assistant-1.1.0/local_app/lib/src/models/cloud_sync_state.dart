@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'personal_workspace.dart';
 import 'study_notebook.dart';
@@ -33,7 +34,7 @@ class CloudSyncResult {
   /// Conflicts resolved by preserving a local edit in a separate entry.
   final int conflictCount;
 
-  /// Local deletions superseded by a remote edit. No local content to copy.
+  /// Local deletions superseded by a newer active cloud record.
   final int deleteConflictCount;
 }
 
@@ -127,6 +128,7 @@ class CloudSyncMetadata {
   CloudSyncMetadata({
     this.enabled = false,
     this.vaultId,
+    this.localWriterSeed,
     this.lastServerSeq = 0,
     this.lastSyncedAt,
     Map<String, CloudSyncItemState> itemVersions = const {},
@@ -141,6 +143,10 @@ class CloudSyncMetadata {
   /// Non-secret binding for these versions and tombstones. Legacy preview
   /// metadata has no binding until the selected key can be read.
   final String? vaultId;
+
+  /// Local-only entropy for identifying this installation's writes to the
+  /// vault after an ACK is lost. Never included in a portable backup.
+  final String? localWriterSeed;
   final int lastServerSeq;
   final DateTime? lastSyncedAt;
   final Map<String, CloudSyncItemState> itemVersions;
@@ -151,9 +157,20 @@ class CloudSyncMetadata {
   final Map<String, DateTime> tombstones;
   final Set<String> dirtyEntryIds;
 
+  CloudSyncMetadata withLocalWriter() {
+    if (localWriterSeed != null) return this;
+    final random = Random.secure();
+    final seed = List.generate(
+      32,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    return copyWith(localWriterSeed: seed);
+  }
+
   CloudSyncMetadata copyWith({
     bool? enabled,
     String? vaultId,
+    String? localWriterSeed,
     int? lastServerSeq,
     DateTime? lastSyncedAt,
     Map<String, CloudSyncItemState>? itemVersions,
@@ -163,6 +180,7 @@ class CloudSyncMetadata {
       CloudSyncMetadata(
         enabled: enabled ?? this.enabled,
         vaultId: vaultId ?? this.vaultId,
+        localWriterSeed: localWriterSeed ?? this.localWriterSeed,
         lastServerSeq: lastServerSeq ?? this.lastServerSeq,
         lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
         itemVersions: itemVersions ?? this.itemVersions,
@@ -173,6 +191,7 @@ class CloudSyncMetadata {
   Map<String, Object?> toJson() => {
         'enabled': enabled,
         if (vaultId != null) 'vaultId': vaultId,
+        if (localWriterSeed != null) 'localWriterSeed': localWriterSeed,
         'lastServerSeq': lastServerSeq,
         'lastSyncedAt': lastSyncedAt?.toUtc().toIso8601String(),
         'itemVersions': {
@@ -200,10 +219,12 @@ class CloudSyncMetadata {
       'tombstones',
       'dirtyEntryIds',
     }, optionalKeys: {
-      'vaultId'
+      'vaultId',
+      'localWriterSeed'
     });
     final enabled = json['enabled'];
     final vaultId = json['vaultId'];
+    final writerSeed = json['localWriterSeed'];
     final seq = json['lastServerSeq'];
     final versions = json['itemVersions'];
     final deletions = json['tombstones'];
@@ -211,6 +232,8 @@ class CloudSyncMetadata {
     if (enabled is! bool ||
         (vaultId != null &&
             (vaultId is! String || !_sha256Hex.hasMatch(vaultId))) ||
+        (json.containsKey('localWriterSeed') &&
+            (writerSeed is! String || !_sha256Hex.hasMatch(writerSeed))) ||
         seq is! int ||
         seq < 0 ||
         versions is! Map<String, Object?> ||
@@ -224,6 +247,7 @@ class CloudSyncMetadata {
     return CloudSyncMetadata(
       enabled: enabled,
       vaultId: vaultId as String?,
+      localWriterSeed: writerSeed as String?,
       lastServerSeq: seq,
       lastSyncedAt: notebookDate(json['lastSyncedAt'])?.toUtc(),
       itemVersions: versions.map(

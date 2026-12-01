@@ -466,7 +466,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('待同步 3 条'), findsOneWidget);
     expect(find.textContaining('2 条编辑冲突已另存为「冲突副本」待办'), findsOneWidget);
-    expect(find.textContaining('1 条本机删除的待办因另一台设备修改而保留'), findsOneWidget);
+    expect(find.textContaining('1 条本机删除的待办因云端有较新版本而保留'), findsOneWidget);
     expect(find.textContaining('上次同步：2026-12-01 10:30'), findsOneWidget);
   });
 
