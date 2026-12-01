@@ -349,7 +349,7 @@ void main() {
     });
 
     testWidgets('same-day exam heading stays single date', (tester) async {
-      final store = _ScreenStore()
+      final store = _ScreenStore(clock: () => now)
         ..replaceAssignmentsForTest([
           _exam('same',
               title: '同日考试',
@@ -357,7 +357,7 @@ void main() {
               end: DateTime.utc(2026, 12, 1, 3, 0)),
         ]);
       addTearDown(store.dispose);
-      await _pumpScreen(tester, store);
+      await _pumpScreen(tester, store, clock: () => now);
       expect(find.text('2026年12月1日 周二'), findsOneWidget);
       expect(find.textContaining('–'), findsNothing);
     });
