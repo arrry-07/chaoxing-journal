@@ -136,6 +136,39 @@ not reuse old `build/` output.
 
 ## Known time sinks
 
+## Lessons from v1.97.0
+
+Read `docs/reviews/2026-12-01-v1.97.0-发布复盘与防再犯清单.md` for the full
+record. The items below are the standing gates this skill enforces.
+
+- Update `PROJECT_STATE.md` only after remote objects are verified. Every
+  "released" claim needs the Release API response, Tag resolution and CI
+  status. Local Tag refs may be stale: confirm with
+  `git ls-remote --tags origin <tag>` and resolve to the commit, instead of
+  relying on a batch `git fetch --tags`.
+- Verify persistence before the first secret-bearing upload. Android
+  `SharedPreferences.apply()` and plugin channel returns are not durable
+  receipts. The first push waits for fsync, atomic replace and directory fsync
+  to complete natively.
+- Rebuilding sync metadata must preserve pending deletions, tombstones and
+  item versions. Write the retention matrix for these three before coding the
+  rebuild path.
+- An upload protocol whose ACK can be lost must distinguish its own earlier
+  write from a peer edit on retry, e.g. an HMAC writer proof inside the
+  encrypted payload. Otherwise a later local delete can be resurrected as a
+  delete conflict.
+- Recovery must work when the old key slot is missing, unreadable or
+  undecodable. Auxiliary cleanup inside logout, delete or disable flows must
+  not abort the main state transition.
+- Tests involving "today", "same day" or "this week" inject a fixed clock and
+  rerun in at least three timezones. On this Windows host, run serial Flutter
+  tests in the local timezone and leave UTC enforcement to CI or the full gate
+  script; do not override `TZ` in the shell, which triggers the native asset
+  hook rebuild warning.
+- Plan the Gitee upload-timeout fallback (local upload of the same APK,
+  anonymous full redownload and hash check, then primary switch) as a normal
+  branch, and the website backup sync when the dispatch token is absent.
+
 - Rediscovering paths or versions already stated in current docs: use the
   release ledger and query only live remote occupancy.
 - Repeated full suites after isolated docs/workflow edits: reuse matching
