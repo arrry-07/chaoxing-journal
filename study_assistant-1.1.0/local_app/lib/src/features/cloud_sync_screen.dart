@@ -22,6 +22,8 @@ String cloudSyncEntrySummary(ManualCloudSyncState state) {
 String? _failureText(CloudSyncResult result) => switch (result.status) {
       CloudSyncStatus.vaultNotFound =>
         '云端没有与此恢复码匹配的数据。请核对恢复码；若是新设备，请先在原设备开启云同步并成功同步至少一条待办。',
+      CloudSyncStatus.vaultIdentityUnverified =>
+        '无法确认恢复码是否对应原来的云库。未同步的删除仍保留在本机，请保留当前同步设置并联系维护者。',
       CloudSyncStatus.authenticationFailed => '恢复码与云端数据不匹配，请核对后重新输入。',
       CloudSyncStatus.invalidRemoteData =>
         '云端数据无法解密或已损坏，本机待办未改动。请确认恢复码正确；若曾重置过密钥，请使用新的恢复码。',
@@ -279,11 +281,14 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final state = widget.store.cloudSyncState;
-    final failure = _storageFailed || state.hasStorageError
+    final result = state.lastResult;
+    final failure = _storageFailed ||
+            (state.hasStorageError &&
+                result?.status != CloudSyncStatus.vaultIdentityUnverified)
         ? '本机同步设置读写失败，请重试。本机待办不受影响。'
-        : state.lastResult == null
+        : result == null
             ? null
-            : _failureText(state.lastResult!);
+            : _failureText(result);
     final compactCode = _code.text.replaceAll(RegExp(r'[\s-]'), '');
     final codeValid = _parseCode(_code.text) != null;
     final codeHint = compactCode.isEmpty

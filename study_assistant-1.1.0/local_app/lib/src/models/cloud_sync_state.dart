@@ -9,6 +9,7 @@ enum CloudSyncStatus {
   synced,
   sessionChanged,
   vaultNotFound,
+  vaultIdentityUnverified,
   authenticationFailed,
   unavailable,
   rateLimited,
@@ -125,6 +126,7 @@ class ManualTombstone {
 class CloudSyncMetadata {
   CloudSyncMetadata({
     this.enabled = false,
+    this.vaultId,
     this.lastServerSeq = 0,
     this.lastSyncedAt,
     Map<String, CloudSyncItemState> itemVersions = const {},
@@ -135,6 +137,10 @@ class CloudSyncMetadata {
         dirtyEntryIds = Set.unmodifiable(dirtyEntryIds);
 
   final bool enabled;
+
+  /// Non-secret binding for these versions and tombstones. Legacy preview
+  /// metadata has no binding until the selected key can be read.
+  final String? vaultId;
   final int lastServerSeq;
   final DateTime? lastSyncedAt;
   final Map<String, CloudSyncItemState> itemVersions;
@@ -147,6 +153,7 @@ class CloudSyncMetadata {
 
   CloudSyncMetadata copyWith({
     bool? enabled,
+    String? vaultId,
     int? lastServerSeq,
     DateTime? lastSyncedAt,
     Map<String, CloudSyncItemState>? itemVersions,
@@ -155,6 +162,7 @@ class CloudSyncMetadata {
   }) =>
       CloudSyncMetadata(
         enabled: enabled ?? this.enabled,
+        vaultId: vaultId ?? this.vaultId,
         lastServerSeq: lastServerSeq ?? this.lastServerSeq,
         lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
         itemVersions: itemVersions ?? this.itemVersions,
@@ -164,6 +172,7 @@ class CloudSyncMetadata {
 
   Map<String, Object?> toJson() => {
         'enabled': enabled,
+        if (vaultId != null) 'vaultId': vaultId,
         'lastServerSeq': lastServerSeq,
         'lastSyncedAt': lastSyncedAt?.toUtc().toIso8601String(),
         'itemVersions': {
@@ -190,13 +199,18 @@ class CloudSyncMetadata {
       'itemVersions',
       'tombstones',
       'dirtyEntryIds',
+    }, optionalKeys: {
+      'vaultId'
     });
     final enabled = json['enabled'];
+    final vaultId = json['vaultId'];
     final seq = json['lastServerSeq'];
     final versions = json['itemVersions'];
     final deletions = json['tombstones'];
     final dirty = json['dirtyEntryIds'];
     if (enabled is! bool ||
+        (vaultId != null &&
+            (vaultId is! String || !_sha256Hex.hasMatch(vaultId))) ||
         seq is! int ||
         seq < 0 ||
         versions is! Map<String, Object?> ||
@@ -209,6 +223,7 @@ class CloudSyncMetadata {
     }
     return CloudSyncMetadata(
       enabled: enabled,
+      vaultId: vaultId as String?,
       lastServerSeq: seq,
       lastSyncedAt: notebookDate(json['lastSyncedAt'])?.toUtc(),
       itemVersions: versions.map(

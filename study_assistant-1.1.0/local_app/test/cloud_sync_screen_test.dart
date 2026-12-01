@@ -483,6 +483,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('an unreadable legacy key shows the pending deletion guidance',
+      (tester) async {
+    final store = _Store()
+      ..set(const ManualCloudSyncState(
+        isConfigured: true,
+        enabled: true,
+        hasRecoveryCode: false,
+        isSyncing: false,
+        pendingCount: 1,
+        lastSyncedAt: null,
+        lastResult: CloudSyncResult(CloudSyncStatus.vaultIdentityUnverified,
+            pendingCount: 1),
+        hasStorageError: true,
+      ));
+    addTearDown(store.dispose);
+    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.scrollUntilVisible(
+      find.textContaining('未同步的删除仍保留在本机'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('请保留当前同步设置'), findsOneWidget);
+    expect(find.textContaining('本机同步设置读写失败'), findsNothing);
+  });
+
   for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
     for (final initial in [_off, _on]) {
       testWidgets(
