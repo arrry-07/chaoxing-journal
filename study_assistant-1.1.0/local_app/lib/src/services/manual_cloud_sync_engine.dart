@@ -86,9 +86,14 @@ class ManualCloudSyncEngine {
     if (requireExistingVault && metadata.lastServerSeq != 0) {
       return unchanged(CloudSyncStatus.invalidLocalData);
     }
-    final writerSeed = metadata.localWriterSeed;
-    final writer =
-        writerSeed == null ? null : Hmac(sha256, utf8.encode(writerSeed));
+    // First import, changing vaults and legacy recovery must durably bind the
+    // validated vault, writer and dirty queue before any upload can reach it.
+    final bindWriter = metadata.localWriterSeed == null;
+    if (bindWriter && !requireExistingVault) {
+      return unchanged(CloudSyncStatus.invalidLocalData);
+    }
+    state = state.withLocalWriter();
+    final writer = Hmac(sha256, utf8.encode(state.localWriterSeed!));
 
     try {
       for (var round = 0; round <= _conflictRetries; round++) {
@@ -113,9 +118,12 @@ class ManualCloudSyncEngine {
           }
         }
 
+        // Check even deferred entries against the real envelope limits before
+        // replacing the old local binding. The next sync will encrypt afresh.
         final prepared = await _preparePush(merge, keys, writer, checkSession);
+        final pushCount = bindWriter ? 0 : prepared.length;
         var sawConflict = false;
-        for (var start = 0; start < prepared.length; start += _pushLimit) {
+        for (var start = 0; start < pushCount; start += _pushLimit) {
           final batch = prepared.skip(start).take(_pushLimit).toList();
           checkSession();
           final response = await transport.push(
@@ -166,7 +174,11 @@ class ManualCloudSyncEngine {
       await commit(local, state);
       checkSession();
       return CloudSyncResult(
-        synced ? CloudSyncStatus.synced : CloudSyncStatus.conflictsPending,
+        synced
+            ? CloudSyncStatus.synced
+            : bindWriter
+                ? CloudSyncStatus.recoveredPending
+                : CloudSyncStatus.conflictsPending,
         pendingCount: state.dirtyEntryIds.length,
         conflictCount: conflictCount,
         deleteConflictCount: deleteConflictCount,
@@ -180,7 +192,7 @@ class ManualCloudSyncEngine {
 
   Future<(List<_RemoteChange>, int)> _pull(
     CloudSyncKeyMaterial keys,
-    Hmac? writer,
+    Hmac writer,
     int cursor,
     void Function() checkSession,
   ) async {
@@ -229,8 +241,7 @@ class ManualCloudSyncEngine {
               if (proof is! String || !_writeProofFormat.hasMatch(proof)) {
                 throw _invalidRemote;
               }
-              ownWrite = writer != null &&
-                  _writeProof(writer, keys.vaultId, payload) == proof;
+              ownWrite = _writeProof(writer, keys.vaultId, payload) == proof;
             }
             final entry = ManualEntry.fromJson(payload..remove('version'));
             if (entry.id != item.entryId) throw _invalidRemote;
@@ -257,7 +268,7 @@ class ManualCloudSyncEngine {
   Future<List<(CloudSyncPushOperation, CloudSyncItemState)>> _preparePush(
     _Merge merge,
     CloudSyncKeyMaterial keys,
-    Hmac? writer,
+    Hmac writer,
     void Function() checkSession,
   ) async {
     final prepared = <(CloudSyncPushOperation, CloudSyncItemState)>[];
@@ -290,9 +301,8 @@ class ManualCloudSyncEngine {
           entryId: id,
           deleted: entry == null,
           payload: payload,
-          writeProof: entry == null || writer == null
-              ? null
-              : _writeProof(writer, keys.vaultId, payload),
+          writeProof:
+              entry == null ? null : _writeProof(writer, keys.vaultId, payload),
         );
         prepared.add((
           CloudSyncPushOperation(

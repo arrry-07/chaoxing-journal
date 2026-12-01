@@ -179,7 +179,7 @@ extension _AssignmentStoreSession on AssignmentStore {
           session,
           local,
           notebook,
-          (metadata: next.withLocalWriter(), alternateKey: alternate),
+          (metadata: next, alternateKey: alternate),
           canCommit: canCommit,
           replacementKey: replacementKey,
         ),

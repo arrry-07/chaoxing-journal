@@ -230,8 +230,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('recovering another device clears the input', (tester) async {
-    final store = _Store();
+  testWidgets('a bound recovery clears the input and shows outstanding uploads',
+      (tester) async {
+    final store = _Store()
+      ..nextStatus = CloudSyncStatus.recoveredPending
+      ..nextPending = 2;
     addTearDown(store.dispose);
     await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
     final code = CloudSyncRecoveryCode.generate().format();
@@ -243,6 +246,7 @@ void main() {
     // The store holds the key; the input is gone from the page.
     expect(find.byType(TextField), findsNothing);
     expect(find.textContaining(code), findsNothing);
+    expect(find.textContaining('还有 2 条本机修改待上传'), findsOneWidget);
   });
 
   testWidgets('failed recovery keeps the input so the user can fix or retry',
@@ -629,6 +633,7 @@ class _Store extends AssignmentStore {
   }) async {
     if (throwStorage) throw const CloudSyncStorageException();
     final recovered = status == CloudSyncStatus.synced ||
+        status == CloudSyncStatus.recoveredPending ||
         status == CloudSyncStatus.conflictsPending;
     final result = CloudSyncResult(
       status,

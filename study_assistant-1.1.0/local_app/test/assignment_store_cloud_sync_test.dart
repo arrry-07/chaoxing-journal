@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -340,10 +341,23 @@ void main() {
   }
 
   test(
-    'lost write ACK cannot revive an offline deletion with manual sync',
+    'lost write ACK cannot revive a maximum-size entry with manual sync',
     () async {
       final store = await openStore();
-      await save(store, [_entry('lost-ack')]);
+      final entry = _entry('lost-ack').copyWith(updatedAt: _now);
+      final available = 24501 -
+          utf8.encode(jsonEncode({...entry.toJson(), 'version': 1})).length;
+      final note = '界' * (available ~/ 3) + 'x' * (available % 3);
+      expect(note.length, lessThanOrEqualTo(10000));
+      await save(store, [entry.copyWith(note: note)]);
+      expect(
+          utf8
+              .encode(jsonEncode({
+                ...store.notebook.entries.single.toJson(),
+                'version': 1,
+              }))
+              .length,
+          24501);
       server.afterPush = (_) {
         throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
       };
@@ -354,6 +368,7 @@ void main() {
       final otherDevice = _Remote(server, await _keys(code));
       await otherDevice.sync();
       expect(otherDevice.notebook.entries.single.title, 'lost-ack');
+      expect(otherDevice.notebook.entries.single.note == note, isTrue);
       expect(server.items(otherDevice.keys).single.version, 1);
 
       await save(store, []);
@@ -509,12 +524,22 @@ void main() {
       server.afterPush = null;
       final code = (await store.exportCloudSyncRecoveryCode())!;
       final otherDevice = _Remote(server, await _keys(code));
-      if (legacy) {
-        otherDevice.metadata = CloudSyncMetadata(enabled: true);
-      }
       await save(store, []);
       if (legacy) {
-        await otherDevice.edit(_entry('lost-ack', title: 'peer edit'));
+        final entry = _entry('lost-ack', title: 'peer edit');
+        final envelope = await const CloudSyncCrypto().encryptManualPayload(
+          keys: otherDevice.keys,
+          entryId: entry.id,
+          deleted: false,
+          payload: {...entry.toJson(), 'version': 2},
+        );
+        await server.push(keys: otherDevice.keys, operations: [
+          CloudSyncPushOperation(
+              entryId: entry.id,
+              expectedVersion: 1,
+              deleted: false,
+              envelope: envelope),
+        ]);
       } else {
         // The peer wins CAS after the local store has already recognized
         // its own first write and prepared a deletion against version 1.
@@ -664,6 +689,72 @@ void main() {
     expect(server.items(remote.keys).single.version, 2);
   });
 
+  for (final binding in ['fresh', 'other vault', 'same vault without writer']) {
+    test('recovery binds before upload ($binding)', () async {
+      final store = await openStore();
+      await save(store, [_entry('local')]);
+      final prefs = await SharedPreferences.getInstance();
+      if (binding != 'fresh') await store.enableCloudSyncWithNewKey();
+      final code = binding == 'same vault without writer'
+          ? (await store.exportCloudSyncRecoveryCode())!
+          : CloudSyncRecoveryCode.generate().format();
+      final peer = _Remote(server, await _keys(code));
+      await peer.edit(_entry('from-peer'));
+      await save(store, [...store.notebook.entries, _entry('to-upload')]);
+      if (binding == 'same vault without writer') {
+        final old = jsonDecode(prefs.getString(_prefsMeta)!) as Map;
+        old.remove('localWriterSeed');
+        await prefs.setString(_prefsMeta, jsonEncode(old));
+      }
+      final initialBook = prefs.getString('notebook_v1');
+      final initialMetadata = prefs.getString(_prefsMeta);
+      final initialKeys = await _secure.readAll();
+      final pushes = server.pushCalls;
+      server.beforePull = () async {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+      expect((await store.enableCloudSyncWithRecoveryCode(code)).status,
+          CloudSyncStatus.unavailable);
+      expect(prefs.getString(_prefsMeta), initialMetadata);
+      expect(prefs.getString('notebook_v1'), initialBook);
+      expect(mapEquals(await _secure.readAll(), initialKeys), isTrue);
+      expect(server.pushCalls, pushes);
+      server.beforePull = null;
+      final recovered = await store.enableCloudSyncWithRecoveryCode(code);
+      expect(server.pushCalls, pushes);
+      expect(recovered.status, CloudSyncStatus.recoveredPending);
+      expect(recovered.pendingCount,
+          binding == 'same vault without writer' ? 1 : 2);
+      final bound = prefs.getString(_prefsMeta)!;
+      expect(jsonDecode(bound)['localWriterSeed'], isA<String>());
+      expect(jsonDecode(bound)['vaultId'] == peer.keys.vaultId, isTrue);
+      expect((await store.exportCloudSyncRecoveryCode()) == code, isTrue);
+      final recoveredBook = prefs.getString('notebook_v1');
+      server.afterPush = (_) {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+      final restarted = await openStore();
+      expect((await restarted.syncManualEntriesNow()).status,
+          CloudSyncStatus.unavailable);
+      expect(prefs.getString(_prefsMeta), bound);
+      expect(prefs.getString('notebook_v1'), recoveredBook);
+      server.afterPush = null;
+      await peer.sync();
+      expect(peer.notebook.entries.any((e) => e.id == 'to-upload'), isTrue);
+      await save(
+          restarted,
+          restarted.notebook.entries
+              .where((e) => e.id != 'to-upload')
+              .toList());
+      final again = await openStore();
+      final retry = await again.syncManualEntriesNow();
+      expect(retry.status, CloudSyncStatus.synced);
+      expect(retry.deleteConflictCount, 0);
+      await peer.sync();
+      expect(peer.notebook.entries.any((e) => e.id == 'to-upload'), isFalse);
+    });
+  }
+
   test('a different vault keeps its same-ID row and the local active entries',
       () async {
     final native = _AndroidKeys();
@@ -678,7 +769,7 @@ void main() {
     native.slots.clear();
 
     expect((await store.enableCloudSyncWithRecoveryCode(otherCode)).status,
-        CloudSyncStatus.synced);
+        CloudSyncStatus.recoveredPending);
     expect(store.notebook.entries.map((e) => e.title).toSet(),
         {'keep-local', 'other vault'});
     expect(
@@ -692,7 +783,7 @@ void main() {
     final settings = jsonDecode(prefs.getString(_prefsMeta)!);
     expect(settings['vaultId'] == other.keys.vaultId, isTrue);
     expect(settings['tombstones'], isEmpty);
-    expect(settings['dirtyEntryIds'], isEmpty);
+    expect(settings['dirtyEntryIds'], ['keep-local']);
   });
 
   for (final bindBy in ['startup', 'offline sync', 'recovery']) {
@@ -845,7 +936,7 @@ void main() {
     expect(reopened.cloudSyncState.hasRecoveryCode, isFalse);
     expect(
       (await reopened.enableCloudSyncWithRecoveryCode(otherCode)).status,
-      CloudSyncStatus.synced,
+      CloudSyncStatus.recoveredPending,
     );
     expect(reopened.notebook.entries.map((entry) => entry.title).toSet(), {
       'other vault',
@@ -1103,17 +1194,13 @@ void main() {
     expect(server.pushCalls, pushes + 1);
     expect(prefs.getString(_prefsMeta), before);
     expect(prefs.getString('notebook_v1'), book);
-    expect(
-        (await _secure.readAll())
-            .entries
-            .every((entry) => keysBefore[entry.key] == entry.value),
-        isTrue);
+    expect(mapEquals(await _secure.readAll(), keysBefore), isTrue);
     expect(store.cloudSyncState.enabled, isFalse);
     expect((await store.exportCloudSyncRecoveryCode()) == code, isTrue);
 
     server.replace(otherKeys, row);
     expect((await store.enableCloudSyncWithRecoveryCode(otherCode)).status,
-        CloudSyncStatus.synced);
+        CloudSyncStatus.recoveredPending);
     expect(store.cloudSyncState.enabled, isTrue);
     expect(
         store.notebook.entries.map((e) => e.id).toSet(), {'local', 'remote'});

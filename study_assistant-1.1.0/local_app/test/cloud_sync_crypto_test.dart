@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cryptography/dart.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/account_identity.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_crypto.dart';
 
@@ -197,7 +199,7 @@ void main() {
             writeProof: writeProof,
           );
 
-      final envelope = await encrypt(largest, writeProof: proof);
+      final envelope = await encrypt(largest);
       expect(utf8.encode(jsonEncode(envelope)).length + 9,
           lessThanOrEqualTo(32768));
       expect(await decrypt(envelope), largest);
@@ -210,6 +212,64 @@ void main() {
       await expectLater(
           decrypt({...referenceEnvelope, 'c': 'A' * 32680}), _throwsCrypto);
       await expectLater(encrypt({'note': Object()}), _throwsCrypto);
+    });
+
+    for (final dated in [false, true]) {
+      test('maximum portable entry keeps its proof (updatedAt: $dated)',
+          () async {
+        final entry = ManualEntry(
+            id: entryId,
+            title: 'test',
+            kind: 'todo',
+            updatedAt: dated ? DateTime.utc(2026) : null);
+        final original = {...entry.toJson(), 'version': 1};
+        final space = 24501 - utf8.encode(jsonEncode(original)).length;
+        original['note'] = '界' * (space ~/ 3) + 'a' * (space % 3);
+        final proof = 'a' * 32;
+        Future<Map<String, Object?>> encrypt() => crypto.encryptManualPayload(
+              keys: keys,
+              entryId: entryId,
+              deleted: false,
+              payload: original,
+              writeProof: proof,
+            );
+        final envelope = await encrypt();
+        final signed = {...original, CloudSyncCrypto.writeProofField: proof};
+        // HMAC verification also depends on field order.
+        expect(
+            jsonEncode(await decrypt(envelope)) == jsonEncode(signed), isTrue);
+        expect(base64Decode(envelope['c'] as String).length,
+            24501 - (dated ? 63 : 51));
+        expect(utf8.encode(jsonEncode(envelope)).length + 9,
+            dated ? 32681 : 32697);
+        original['note'] = '${original['note']}x';
+        await expectLater(encrypt(), _throwsCrypto);
+      });
+    }
+
+    test('rejects authenticated unknown or incomplete compact records',
+        () async {
+      for (final record in [
+        [],
+        [1],
+        [2, ...List.filled(12, null)],
+        [1.0, ...List.filled(12, null)],
+        [1, ...List.filled(14, null)],
+      ]) {
+        final box = await DartAesGcm.with256bits(nonceLength: 12).encrypt(
+          utf8.encode(jsonEncode(record)),
+          secretKey: keys.dataEncKey,
+          aad: utf8.encode('cxj-manual-v1|${keys.vaultId}|$entryId|0|1'),
+        );
+        await expectLater(
+            decrypt({
+              ...referenceEnvelope,
+              'n': base64Encode(box.nonce),
+              'c': base64Encode(box.cipherText),
+              't': base64Encode(box.mac.bytes),
+            }),
+            _throwsCrypto);
+      }
     });
   });
 }

@@ -225,7 +225,6 @@ void main() {
 
   test('a proof copied to a new version does not authenticate a peer edit',
       () async {
-    a.metadata = a.metadata.withLocalWriter();
     a.edit(_entry('proof-bound'));
     server.afterPush = (_) {
       throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
@@ -559,6 +558,8 @@ void main() {
       envelope: row.envelope,
     );
     final expected = entry.toJson()..remove('attachments');
+    expect(payload.remove(CloudSyncCrypto.writeProofField),
+        matches(r'^[0-9a-f]{32}$'));
     expect(payload, {...expected, 'version': 1});
   });
 
@@ -702,7 +703,8 @@ class _Device {
   late final engine =
       ManualCloudSyncEngine(transport: server, clock: () => _now);
   StudyNotebook notebook = StudyNotebook();
-  CloudSyncMetadata metadata = CloudSyncMetadata(enabled: true);
+  CloudSyncMetadata metadata =
+      CloudSyncMetadata(enabled: true).withLocalWriter();
   var commits = 0;
   var ownsSession = true;
 

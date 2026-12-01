@@ -8,6 +8,7 @@ enum CloudSyncStatus {
   disabled,
   notConfigured,
   synced,
+  recoveredPending,
   sessionChanged,
   vaultNotFound,
   vaultIdentityUnverified,

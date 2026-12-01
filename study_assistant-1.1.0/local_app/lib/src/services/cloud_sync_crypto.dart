@@ -162,6 +162,20 @@ class CloudSyncCrypto {
   // PostgreSQL jsonb::text adds nine separator spaces to the compact JSON.
   // All five fields together take 97 ASCII bytes before ciphertext Base64.
   static const _envelopeOverhead = 97;
+  // Compact active record v1: [1, proof, ...fields, (updatedAt), version].
+  // Keep the expansion in the same order used to sign the ordinary object.
+  static const _entryFields = [
+    'id',
+    'title',
+    'kind',
+    'course',
+    'location',
+    'note',
+    'at',
+    'done',
+    'remind',
+    'minutes',
+  ];
   static final _cipher = DartAesGcm.with256bits(nonceLength: 12);
 
   Future<Map<String, Object?>> encryptManualPayload({
@@ -178,21 +192,31 @@ class CloudSyncCrypto {
       } else {
         plaintext =
             utf8.encode(jsonEncode({...payload, writeProofField: writeProof}));
-        // Keep boundary-sized v1 entries syncable. An unmarked record uses
-        // the legacy conflict rule if its ACK is lost.
         if (_envelopeOverhead + _ciphertextBase64Length(plaintext.length) >
             _maxEnvelopeBytes) {
-          plaintext = utf8.encode(jsonEncode(payload));
+          _checkPayloadSize(utf8.encode(jsonEncode(payload)).length);
+          final fields = [
+            ..._entryFields,
+            if (payload.containsKey('updatedAt')) 'updatedAt',
+            'version',
+          ];
+          if (deleted ||
+              fields.length != payload.length ||
+              !fields.every(payload.containsKey)) {
+            throw const CloudSyncCryptoException(
+                'Invalid compact manual entry');
+          }
+          plaintext = utf8.encode(jsonEncode([
+            1,
+            writeProof,
+            for (final field in fields) payload[field],
+          ]));
         }
       }
     } on JsonUnsupportedObjectError {
       throw const CloudSyncCryptoException('Invalid manual payload JSON');
     }
-    if (plaintext.length > _maxPlaintextBytes) {
-      throw const CloudSyncCryptoException('Manual payload exceeds 24 KiB');
-    }
-    // GCM preserves the payload length and returns the tag separately.
-    _checkEnvelopeSize(_ciphertextBase64Length(plaintext.length));
+    _checkPayloadSize(plaintext.length);
     final box = await _cipher.encrypt(
       plaintext,
       secretKey: keys.dataEncKey,
@@ -255,6 +279,24 @@ class CloudSyncCrypto {
     } on FormatException {
       throw const CloudSyncCryptoException('Invalid manual payload JSON');
     }
+    if (!deleted && payload is List) {
+      final basicLength = _entryFields.length + 3;
+      if ((payload.length != basicLength &&
+              payload.length != basicLength + 1) ||
+          payload.first is! int ||
+          payload.first != 1) {
+        throw const CloudSyncCryptoException('Invalid compact manual entry');
+      }
+      final entry = <String, Object?>{
+        for (var i = 0; i < _entryFields.length; i++)
+          _entryFields[i]: payload[i + 2],
+        if (payload.length > basicLength)
+          'updatedAt': payload[payload.length - 2],
+        'version': payload.last,
+      };
+      _checkPayloadSize(utf8.encode(jsonEncode(entry)).length);
+      return entry..[writeProofField] = payload[1];
+    }
     if (payload is! Map<String, Object?>) {
       throw const CloudSyncCryptoException('Invalid manual payload JSON');
     }
@@ -266,6 +308,13 @@ class CloudSyncCrypto {
 
   static int _ciphertextBase64Length(int plaintextLength) =>
       4 * ((plaintextLength + 2) ~/ 3);
+
+  static void _checkPayloadSize(int length) {
+    if (length > _maxPlaintextBytes) {
+      throw const CloudSyncCryptoException('Manual payload exceeds 24 KiB');
+    }
+    _checkEnvelopeSize(_ciphertextBase64Length(length));
+  }
 
   static void _checkEnvelopeSize(int ciphertextLength) {
     if (_envelopeOverhead + ciphertextLength > _maxEnvelopeBytes) {

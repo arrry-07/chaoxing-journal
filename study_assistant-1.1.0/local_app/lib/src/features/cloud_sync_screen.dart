@@ -34,7 +34,10 @@ String? _failureText(CloudSyncResult result) => switch (result.status) {
       CloudSyncStatus.sessionChanged => '账号已切换，本次操作已取消。请在当前账号重新操作。',
       CloudSyncStatus.notConfigured => '云同步服务暂未启用或配置未就绪，本机待办不受影响。',
       CloudSyncStatus.disabled => '云同步已暂停。',
-      CloudSyncStatus.synced || CloudSyncStatus.conflictsPending => null,
+      CloudSyncStatus.synced ||
+      CloudSyncStatus.conflictsPending ||
+      CloudSyncStatus.recoveredPending =>
+        null,
     };
 
 String _syncedAt(DateTime? time) => time == null
@@ -52,6 +55,7 @@ CloudSyncRecoveryCode? _parseCode(String text) {
 
 bool _isSuccess(CloudSyncResult result) =>
     result.status == CloudSyncStatus.synced ||
+    result.status == CloudSyncStatus.recoveredPending ||
     result.status == CloudSyncStatus.conflictsPending;
 
 class CloudSyncScreen extends StatefulWidget {
@@ -513,6 +517,10 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                                     // The store now holds the key; the input
                                     // must not linger in memory.
                                     _code.clear();
+                                    if (result.status ==
+                                        CloudSyncStatus.recoveredPending) {
+                                      return '已恢复云同步，还有 ${result.pendingCount} 条本机修改待上传。点「立即同步」继续。';
+                                    }
                                     return '已恢复云同步，另一台设备的待办已合并到本机。';
                                   },
                                 ),
