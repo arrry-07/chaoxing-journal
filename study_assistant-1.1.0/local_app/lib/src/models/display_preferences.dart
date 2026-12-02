@@ -23,6 +23,14 @@ enum ClawdVisibilityMode {
   final String label;
 }
 
+enum FontChoice {
+  wenkai('霞鹜文楷'),
+  system('系统字体');
+
+  const FontChoice(this.label);
+  final String label;
+}
+
 class DisplayPreferences {
   const DisplayPreferences({
     this.compact = false,
@@ -32,12 +40,14 @@ class DisplayPreferences {
     this.soundEnabled = true,
     this.hapticsEnabled = true,
     this.clawdVisibility = ClawdVisibilityMode.allPrimaryTabs,
+    this.fontChoice = FontChoice.wenkai,
   });
   final bool compact, countdown;
   final WidgetRange widgetRange;
   final JournalThemeMode themeMode;
   final bool soundEnabled, hapticsEnabled;
   final ClawdVisibilityMode clawdVisibility;
+  final FontChoice fontChoice;
 
   bool get showPixelBuddy => clawdVisibility != ClawdVisibilityMode.off;
 
@@ -53,6 +63,7 @@ class DisplayPreferences {
     bool? hapticsEnabled,
     ClawdVisibilityMode? clawdVisibility,
     bool? showPixelBuddy,
+    FontChoice? fontChoice,
   }) =>
       DisplayPreferences(
         compact: compact ?? this.compact,
@@ -61,6 +72,7 @@ class DisplayPreferences {
         themeMode: themeMode ?? this.themeMode,
         soundEnabled: soundEnabled ?? this.soundEnabled,
         hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
+        fontChoice: fontChoice ?? this.fontChoice,
         clawdVisibility: clawdVisibility ??
             (showPixelBuddy == null
                 ? this.clawdVisibility
@@ -76,6 +88,7 @@ class DisplayPreferences {
         'themeMode': themeMode.name,
         'sound': soundEnabled,
         'haptics': hapticsEnabled,
+        'fontChoice': fontChoice.name,
         'pixelBuddy': switch (clawdVisibility) {
           ClawdVisibilityMode.allPrimaryTabs => 'all',
           ClawdVisibilityMode.homeOnly => 'homeOnly',
@@ -88,6 +101,11 @@ class DisplayPreferences {
     if (raw == 'homeOnly') return ClawdVisibilityMode.homeOnly;
     return ClawdVisibilityMode.allPrimaryTabs;
   }
+
+  /// Missing, empty and unknown values fall back to WenKai so data written
+  /// by a newer or older build still opens safely.
+  static FontChoice _decodeFontChoice(Object? raw) =>
+      raw == FontChoice.system.name ? FontChoice.system : FontChoice.wenkai;
 
   factory DisplayPreferences.decode(String? raw) {
     try {
@@ -106,6 +124,7 @@ class DisplayPreferences {
         soundEnabled: j['sound'] != false,
         hapticsEnabled: j['haptics'] != false,
         clawdVisibility: _decodeClawdVisibility(j['pixelBuddy']),
+        fontChoice: _decodeFontChoice(j['fontChoice']),
       );
     } catch (_) {
       return const DisplayPreferences();

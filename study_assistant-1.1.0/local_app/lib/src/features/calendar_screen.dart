@@ -42,8 +42,6 @@ class _CalendarScreenState extends State<CalendarScreen>
   static const int _basePageIndex = 1200;
   static const int _maxWeekRows = 6;
   static const TextStyle _dateStyle = TextStyle(
-    fontFamily: Journal.bodyFamily,
-    fontFamilyFallback: Journal.bodyFallback,
     fontSize: 14,
     fontWeight: FontWeight.w500,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -1591,6 +1589,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                         maxLines: 1,
                         softWrap: false,
                         style: _dateStyle.copyWith(
+                          fontFamily: journal.fontFamily,
+                          fontFamilyFallback: Journal.bodyFallback,
                           color: isToday ? journal.accent : journal.ink,
                           fontWeight: isSelected || isToday
                               ? FontWeight.w700

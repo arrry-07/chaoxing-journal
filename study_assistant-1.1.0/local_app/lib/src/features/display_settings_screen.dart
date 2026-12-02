@@ -166,11 +166,108 @@ class DisplaySettingsScreen extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 14),
+                JournalGroupedCard(
+                  title: '字体',
+                  children: [
+                    for (final choice in FontChoice.values)
+                      _FontChoiceTile(
+                        key: ValueKey('display-font-${choice.name}'),
+                        choice: choice,
+                        selected: d.fontChoice == choice,
+                        onTap: () => saveDisplaySetting(
+                          context,
+                          store,
+                          store.display.copyWith(fontChoice: choice),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           );
         },
       );
+}
+
+/// One selectable font. The preview line always uses the option's own family
+/// so both choices can be compared before switching.
+class _FontChoiceTile extends StatelessWidget {
+  const _FontChoiceTile({
+    super.key,
+    required this.choice,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final FontChoice choice;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final previewStyle = Journal.withFamily(journal.entryTitle, choice)
+        .copyWith(
+          fontFamily: choice == FontChoice.system
+              ? Journal.systemPreviewFamily
+              : Journal.displayFamily,
+          color: journal.ink,
+        );
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: choice.label,
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '课业手记 08:14',
+                            key: ValueKey('font-preview-${choice.name}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: previewStyle,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(choice.label, style: journal.metadata),
+                        ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: selected
+                        ? Icon(
+                            Icons.check,
+                            key: ValueKey('font-selected-${choice.name}'),
+                            size: 22,
+                            color: journal.accent,
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _DensityPreview extends StatelessWidget {
