@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -157,6 +159,41 @@ def _parse_unified_zero_diff(diff_text: str) -> dict[str, list[tuple[int, str]]]
     return by_file
 
 
+def _find_gitleaks() -> str | None:
+    found = shutil.which("gitleaks")
+    if found:
+        return found
+    if os.name == "nt":
+        user_path = os.environ.get("Path", "")
+        for entry in user_path.split(";"):
+            entry = os.path.expandvars(entry.strip())
+            if not entry:
+                continue
+            cand = Path(entry) / "gitleaks.exe"
+            if cand.is_file():
+                return str(cand)
+    return None
+
+
+def _run_gitleaks_staged(repo: Path) -> list[str]:
+    exe = _find_gitleaks()
+    if not exe:
+        return []
+    proc = subprocess.run(
+        [exe, "git", "--pre-commit", "--staged", "--redact=100", "--exit-code", "23", "--no-banner"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode == 0:
+        return []
+    details = (proc.stdout or proc.stderr or f"exit code {proc.returncode}").strip().splitlines()
+    summary = details[0] if details else f"exit code {proc.returncode}"
+    return [f"[gitleaks-staged] {summary}"]
+
+
 def scan_staged(repo: Path) -> list[str]:
     violations: list[str] = []
     paths = _split_nul_paths(
@@ -170,6 +207,8 @@ def scan_staged(repo: Path) -> list[str]:
     diff_text = _git_text(repo, ["diff", "--cached", "--unified=0", "--no-color", "-p"])
     for path, added in _parse_unified_zero_diff(diff_text).items():
         violations.extend(check_lines(path, added))
+    if paths:
+        violations.extend(_run_gitleaks_staged(repo))
     return violations
 
 

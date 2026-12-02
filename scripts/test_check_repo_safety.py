@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -225,6 +226,17 @@ class CheckRepoSafetyTests(unittest.TestCase):
             subprocess.run(["git", "rm", "-f", "notes.txt"], cwd=repo, check=True, capture_output=True)
             self.assertEqual(mod.scan_worktree(repo), [])
             self.assertEqual(mod.main(["--repo-root", str(repo), "--worktree"]), 0)
+
+    def test_gitleaks_staged_reports_finding_when_nonzero(self) -> None:
+        fake_proc = subprocess.CompletedProcess(
+            args=["gitleaks"], returncode=23, stdout="Finding: generic-api-key in a.txt:1\n", stderr=""
+        )
+        with mock.patch.object(mod, "_find_gitleaks", return_value="gitleaks"), mock.patch.object(
+            mod.subprocess, "run", return_value=fake_proc
+        ):
+            hits = mod._run_gitleaks_staged(Path("."))
+        self.assertEqual(len(hits), 1)
+        self.assertIn("[gitleaks-staged]", hits[0])
 
 
 if __name__ == "__main__":

@@ -72,7 +72,7 @@ not reuse old `build/` output.
   ZIP CRC; 16 KiB alignment; exact byte size and SHA-256.
 - Name the artifact `chaoxing-journal-VERSION.apk`; generate
   `SHA256SUMS.txt`. Keep candidate and final-main artifacts separate.
-- Use `scripts/artifact.py` or the project's current equivalent to avoid
+- Use `python scripts/verify_apk_and_report.py <apk> --expected-version <X.Y.Z+CODE>` to avoid
   hand-rolled binary inspection.
 
 ## 5. Device roles and acceptance
