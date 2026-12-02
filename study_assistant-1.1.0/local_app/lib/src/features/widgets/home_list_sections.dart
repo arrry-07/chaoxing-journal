@@ -164,6 +164,88 @@ class HomeDayHeading extends StatelessWidget {
   }
 }
 
+class HomeOverdueGroupHeading extends StatelessWidget {
+  const HomeOverdueGroupHeading({
+    super.key,
+    required this.count,
+    required this.expanded,
+    required this.onToggle,
+    this.top = 18,
+  });
+
+  final int count;
+  final bool expanded;
+  final VoidCallback onToggle;
+  final double top;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final baseStyle = journal.dayHeading.copyWith(
+      color: journal.overdueSky,
+      fontSize: 14,
+    );
+    const radius = BorderRadius.all(Radius.circular(10));
+    return Semantics(
+      container: true,
+      button: true,
+      label: '已逾期 $count 项，${expanded ? '收起' : '展开'}',
+      excludeSemantics: true,
+      // The top margin lines the row up with a day heading; left/right keep
+      // the 48dp touch target inside the list padding.
+      child: Padding(
+        padding: EdgeInsets.only(top: top, left: 2, right: 2),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const ValueKey('home-overdue-group-header'),
+            onTap: onToggle,
+            child: DecoratedBox(
+              key: const ValueKey('home-overdue-group-surface'),
+              decoration: BoxDecoration(
+                color: journal.overdueSkyBg,
+                borderRadius: radius,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 6.5,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: journal.overdueSky,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text('已逾期 $count 项', style: baseStyle),
+                      ),
+                      Icon(
+                        expanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        key: const ValueKey('home-overdue-group-chevron'),
+                        color: journal.overdueSky,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class HomeUpcomingExamStrip extends StatelessWidget {
   const HomeUpcomingExamStrip({
     super.key,

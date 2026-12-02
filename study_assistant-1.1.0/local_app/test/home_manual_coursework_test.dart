@@ -10,6 +10,7 @@ import 'package:study_assistant_mobile/src/app/unsaved_edit_guard.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
@@ -149,6 +150,8 @@ Future<void> _pumpHome(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final now = DateTime(2026, 11, 23, 10, 0);
+
+  setUp(resetHomeOverdueGroupExpandedForTesting);
 
   testWidgets('home add entry opens the shared manual editor', (tester) async {
     final store = await _store([], clock: () => now);
@@ -362,6 +365,11 @@ void main() {
       sortOrder: HomeSortOrder.deadlineDesc,
     ));
     expect(find.text('手动普通待办'), findsOneWidget);
+    // Overdue rows are collapsed in the bottom group unless the deadline
+    // filter is "overdue"; expand it to keep checking their position.
+    expect(find.text('手动逾期待办'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
+    await tester.pumpAndSettle();
     expect(find.text('手动逾期待办'), findsOneWidget);
     expect(find.text('学习通普通作业'), findsNothing);
     expect(find.text('手动考试安排'), findsNothing);
@@ -395,6 +403,10 @@ void main() {
         entries: [overdueManual], clock: () => now);
     addTearDown(store.dispose);
     await _pumpHome(tester, store, now);
+    // The bottom overdue tier starts collapsed; expand it so the FB-005
+    // position checks below keep observing the real card positions.
+    await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
+    await tester.pumpAndSettle();
 
     double topOf(String title) => tester.getTopLeft(find.text(title)).dy;
 

@@ -694,6 +694,70 @@ ClawdPageContextSnapshot _buildClawdSnapshot(
   );
 }
 
+/// Process-wide expanded state of the home overdue group.
+///
+/// Lives outside the widget tree on purpose: the group is a lazy list item
+/// that is disposed whenever it scrolls away or a filter hides overdue rows,
+/// and the user's choice must outlive that without being persisted.
+final ValueNotifier<bool> _overdueGroupExpanded = ValueNotifier<bool>(false);
+
+/// Resets [HomeTimelineList]'s overdue group to its default collapsed state.
+///
+/// Tests need this because the real reset only happens on app restart.
+@visibleForTesting
+void resetHomeOverdueGroupExpandedForTesting() {
+  _overdueGroupExpanded.value = false;
+}
+
+/// Bottom overdue tier: collapsed by default, expanded for the rest of the
+/// process once tapped. Collapsed rows are not built at all.
+class _HomeOverdueGroup extends StatelessWidget {
+  const _HomeOverdueGroup({
+    required this.group,
+    required this.top,
+    required this.buildSection,
+  });
+
+  final HomeOverdueGroup group;
+  final double top;
+  final Widget Function(HomeTimelineSection section, int sectionIndex)
+      buildSection;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: _overdueGroupExpanded,
+      builder: (context, expanded, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HomeOverdueGroupHeading(
+            count: group.count,
+            expanded: expanded,
+            top: top,
+            onToggle: () => _overdueGroupExpanded.value = !expanded,
+          ),
+          AnimatedSize(
+            duration: JournalLayout.motionDuration(context),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: !expanded
+                ? const SizedBox.shrink()
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var index = 0;
+                          index < group.sections.length;
+                          index++)
+                        buildSection(group.sections[index], index),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class HomeTimelineList extends StatelessWidget {
   const HomeTimelineList({
     super.key,
@@ -1027,7 +1091,7 @@ class HomeTimelineList extends StatelessWidget {
     }
 
     final completingPinnedKeys = completingPinnedKeyById.values.toSet();
-    final timelineSections = sortedTimelineItems.isEmpty
+    final datedSections = sortedTimelineItems.isEmpty
         ? const <HomeTimelineSection>[]
         : buildHomeTimelineSections(
             list: sortedTimelineItems,
@@ -1040,6 +1104,15 @@ class HomeTimelineList extends StatelessWidget {
             keepPinnedKeys: completingPinnedKeys,
             completingPinnedSnapshot: completingPinnedSnapshot,
           );
+    final grouping = groupHomeOverdueSections(
+      datedSections,
+      // "期限=已逾期" keeps overdue rows flat under their own date headings.
+      groupOverdue:
+          store.homeFilters.deadline != AssignmentDeadlineFilter.overdue,
+      recovery: isRecovery,
+    );
+    final timelineSections = grouping.sections;
+    final overdueGroup = grouping.overdue;
 
     return ListView.builder(
       controller: scrollController,
@@ -1055,9 +1128,39 @@ class HomeTimelineList extends StatelessWidget {
         16,
         JournalLayout.floatingNavClearance(context),
       ),
-      itemCount: 1 + (timelineSections.isEmpty ? 1 : timelineSections.length),
+      itemCount: 1 +
+          (timelineSections.isEmpty && overdueGroup == null
+              ? 1
+              : timelineSections.length + (overdueGroup == null ? 0 : 1)),
       itemBuilder: (context, index) {
         if (index == 0) return headerBlock;
+        if (overdueGroup != null && index == timelineSections.length + 1) {
+          return _HomeOverdueGroup(
+            group: overdueGroup,
+            top: compactDensity
+                ? (timelineSections.isEmpty ? 4 : 10)
+                : (timelineSections.isEmpty ? 8 : 18),
+            buildSection: (section, sectionIndex) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (section.heading != null)
+                  HomeDayHeading(
+                    label: section.heading!,
+                    top: sectionIndex == 0 ? 0 : (compactDensity ? 10 : 18),
+                    bottom: compactDensity ? 4 : 8,
+                    tone: section.tone,
+                    badge: section.badge,
+                  ),
+                JournalGroupedCard(
+                  dividerIndent: 70.0,
+                  children: [
+                    for (final item in section.items) timelineCard(item),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
         if (timelineSections.isEmpty) return buildEmptyState();
         final sectionIndex = index - 1;
         final section = timelineSections[sectionIndex];

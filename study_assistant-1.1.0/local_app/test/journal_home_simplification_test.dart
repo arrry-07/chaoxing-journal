@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
@@ -28,6 +29,8 @@ class _Store extends AssignmentStore {
 }
 
 void main() {
+  setUp(resetHomeOverdueGroupExpandedForTesting);
+
   testWidgets('manual refresh still syncs when reminders have a warning',
       (t) async {
     final s = _Store()
@@ -81,6 +84,13 @@ void main() {
     expect(AssignmentQuery.nextActionable(s.courseAssignments, now: now)?.title,
         '下一份作业');
     final list = find.byType(Scrollable).first;
+    // Past work sits in the bottom group, collapsed by default.
+    final overdueHeader =
+        find.byKey(const ValueKey('home-overdue-group-header'));
+    await t.scrollUntilVisible(overdueHeader, 200, scrollable: list);
+    await t.pumpAndSettle();
+    await t.tap(overdueHeader);
+    await t.pumpAndSettle();
     for (var i = 0; i < 5; i++) {
       await t.scrollUntilVisible(find.text('过去作业$i'), 200, scrollable: list);
       expect(find.text('过去作业$i'), findsOneWidget);

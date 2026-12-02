@@ -377,8 +377,9 @@ void main() {
     addTearDown(store.dispose);
     expect(store.visibleAssignments.map((a) => a.id),
         contains('cx:examNotice:inbox:home-notice'));
-    await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: AssignmentListScreen(store: store))));
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: AssignmentListScreen(store: store, clock: () => _now))));
     await _tap(tester, '搜索与筛选');
     for (final type in homeTypeFilterChoices) {
       expect(find.byKey(ValueKey('type-${type.name}')), findsOneWidget);
