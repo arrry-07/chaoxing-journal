@@ -22,8 +22,10 @@ PACKAGE = "com.example.studyassistant.journal"
 TEST_PACKAGE = f"{PACKAGE}.test"
 TEST_CLASS_PACKAGE = "com.example.studyassistant"
 TEST_RUNNER = "androidx.test.runner.AndroidJUnitRunner"
-PROTECTED_SERIALS = {"127.0.0.1:16448"}
-PROTECTED_FIRST_INSTALL_TIMES = {"2026-11-04 19:05:10"}
+# Data-preserving devices: MuMu 学习通 instance and Huawei CDY-AN00. Keep in
+# sync with the device-roles table in the release runbook.
+PROTECTED_SERIALS = {"127.0.0.1:16448", "MKB4C20605047402"}
+PROTECTED_FIRST_INSTALL_TIMES = {"2026-11-04 19:05:10", "2026-11-11 22:53:16"}
 CRASH_MARKERS = ("FAILURES!!!", "Process crashed")
 CRASH_PREFIXES = (
     "INSTRUMENTATION_STATUS: Error=",

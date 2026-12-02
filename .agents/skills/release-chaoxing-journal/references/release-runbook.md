@@ -75,10 +75,36 @@ not reuse old `build/` output.
 - Use `scripts/artifact.py` or the project's current equivalent to avoid
   hand-rolled binary inspection.
 
-## 5. MuMu acceptance
+## 5. Device roles and acceptance
 
-- Discover devices with `adb devices -l`; do not assume the previous serial.
-- Select the existing `学习通` MuMu instance, not an unrelated emulator.
+<a id="device-roles"></a>
+
+### Device roles (verified 2026-12-02)
+
+T3 `device_list` labels (`physical`, model name) and adb serials are discovery
+hints, not identity. Confirm the role before every install.
+
+| Role | Confirm by | Use for | Never |
+| --- | --- | --- | --- |
+| MuMu `学习通` instance (primary acceptance) | MuMu Manager instance named `学习通`; installed app `firstInstallTime` = `2026-11-04 19:05:10`. On 2026-12-02 it showed as `emulator-5558` (T3 mislabeled it `physical` / `Samsung SM-S9280`) and also via `adb connect 127.0.0.1:16448`; both serials are the same instance. | Daily previews, Stage 1/2 original-signature data-preserving acceptance, screenshots, the single concentrated live-account refresh. | Uninstall, clear data, instrumentation, `--allow-wipe-physical`. |
+| Huawei CDY-AN00 (physical) | adb serial `MKB4C20605047402`, Android 10; installed app `firstInstallTime` = `2026-11-11 22:53:16`. | Maintainer standing authorization (2026-12-02): use proactively when connected, without asking each time, for data-preserving `install -r` acceptance, OEM notification/background/permission behavior, and real-device visual checks. | Same as MuMu; repeated live-account refreshes (`9010`). |
+| Isolated emulator `cx-journal-iso35` | AVD name in T3 `device_list` (not booted by default). | Instrumentation, destructive tests, fresh-install and from-scratch migration paths. | Data that must persist. |
+
+1. Run `device_list` and `adb devices -l`. Do not select a device by a
+   historical serial or by T3's `physical`/model label.
+2. Read `dumpsys package com.example.studyassistant.journal` on the candidate.
+   Proceed only when `firstInstallTime` (and the serial, for Huawei) matches the
+   table; when MuMu serials are ambiguous, check
+   `D:/mumu/nx_main/MuMuManager.exe info -v all` for the started `学习通`
+   instance and its adb port.
+3. On mismatch, stop and report. A changed `firstInstallTime` means the app was
+   reinstalled and data was lost; treat it as a P0 finding.
+4. `scripts/run_android_tests.py` refuses both data-preserving devices by
+   serial and `firstInstallTime`. Update `PROTECTED_*` there and this table
+   together when a role changes.
+
+### Acceptance
+
 - Before install, record `dumpsys package` `versionCode`, `versionName`,
   `firstInstallTime`, and `lastUpdateTime`.
 - Install with `adb install -r`; never uninstall or clear app data.
@@ -87,8 +113,10 @@ not reuse old `build/` output.
 - Pull or inspect the installed `base.apk` and compare its SHA-256 with the
   tested artifact.
 - Capture only the screenshots needed to prove untestable or visual behavior.
-- A connected physical-device acceptance may be stronger evidence, but its
-  absence is a disclosed gap according to the current user authorization.
+- MuMu alone satisfies ordinary acceptance. When the Huawei device is
+  connected, prefer adding it for login/Cookie, notification, background,
+  Kotlin/Manifest, or layout changes; it is stronger evidence. Disclose a
+  skipped real-device run as a gap; it does not block by itself.
 
 ## 6. GitHub publication
 
