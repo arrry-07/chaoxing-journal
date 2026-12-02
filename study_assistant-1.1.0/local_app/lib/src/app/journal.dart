@@ -23,8 +23,8 @@ class Journal {
   static const berry = Color(0xFFB5493A);
   static const berryBg = Color(0xFFFBF2EF);
   static const berryBorder = Color(0xFFECD0C8);
-  static const overdueSky = Color(0xFF0369A1);
-  static const overdueSkyBg = Color(0xFFE0F2FE);
+  static const overdueSky = Color(0xFF6B6760);
+  static const overdueSkyBg = Color(0xFFEEECE7);
   static const examOrange = Color(0xFFAD4E0E);
   static const examOrangeBg = Color(0xFFFDF2E6);
   static const examOrangeBorder = Color(0xFFEED3B6);
@@ -57,6 +57,18 @@ class Journal {
     height: 1.25,
     color: ink,
   );
+
+  /// Shared title for the four primary tabs. Paired with
+  /// [JournalTabTitleScale] so 1.0x and large system text share one size.
+  static const tabTitle = TextStyle(
+    fontFamily: titleFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 26,
+    fontWeight: FontWeight.w400,
+    height: 1.25,
+    color: ink,
+  );
+  static const tabTitleMaxScale = 1.15;
   static const pageTitle = TextStyle(
     fontFamily: titleFamily,
     fontFamilyFallback: bodyFallback,
@@ -248,8 +260,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     berry: Color(0xFFE27D70),
     berryBg: Color(0xFF342222),
     berryBorder: Color(0xFF61403C),
-    overdueSky: Color(0xFF5CC8FF),
-    overdueSkyBg: Color(0xFF152B3A),
+    overdueSky: Color(0xFFA29D94),
+    overdueSkyBg: Color(0xFF2A2825),
     examOrange: Color(0xFFF0A05A),
     examOrangeBg: Color(0xFF33271D),
     examOrangeBorder: Color(0xFF5D432E),
@@ -375,6 +387,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   Color get sectionHeaderFill => Color.lerp(sheet, parchment, 0.34)!;
 
   TextStyle get display => Journal.display.copyWith(color: ink);
+  TextStyle get tabTitle => Journal.tabTitle.copyWith(color: ink);
   TextStyle get pageTitle => Journal.pageTitle.copyWith(color: ink);
   TextStyle get dayHeading => Journal.dayHeading.copyWith(color: muted);
   TextStyle get section => Journal.section.copyWith(color: ink);
@@ -677,6 +690,19 @@ class JournalLayout {
       MediaQuery.disableAnimationsOf(context) ? Duration.zero : normal;
 }
 
+/// Caps system text scaling for primary tab titles so every tab title keeps
+/// the same size and never needs scale-down fitting.
+class JournalTabTitleScale extends StatelessWidget {
+  const JournalTabTitleScale({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: Journal.tabTitleMaxScale,
+        child: child,
+      );
+}
+
 class JournalHeading extends StatelessWidget {
   const JournalHeading(this.title,
       {super.key,
@@ -695,11 +721,11 @@ class JournalHeading extends StatelessWidget {
     return Stack(children: [
       Padding(
         padding: EdgeInsets.only(right: rightPad),
-        child: Text(
-          title,
-          style: bookTitle
-              ? journal.display
-              : TextStyle(
+        child: bookTitle
+            ? JournalTabTitleScale(child: Text(title, style: journal.tabTitle))
+            : Text(
+                title,
+                style: TextStyle(
                   fontFamily: Journal.titleFamily,
                   fontFamilyFallback: Journal.bodyFallback,
                   fontSize: 28,
@@ -707,7 +733,7 @@ class JournalHeading extends StatelessWidget {
                   height: 1.28,
                   color: journal.ink,
                 ),
-        ),
+              ),
       ),
       if (trailing != null) Positioned(top: 0, right: 0, child: trailing!),
     ]);

@@ -537,15 +537,19 @@ void main() {
         );
         expect(tester.takeException(), isNull);
 
-        // wSoon appears once non-pinned and once pinned; only non-pinned paints a bar.
+        // wSoon appears once non-pinned (urgency tone) and once pinned
+        // (neutral tone): every open card carries a left bar.
         final soonBar = find
             .byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:soon'));
-        expect(soonBar, findsOneWidget);
+        expect(soonBar, findsNWidgets(2));
         expect(
-            _barColor(tester,
-                const ValueKey('assignment-urgency-bar-cx:work:1:2:soon')),
-            palette.urgencySoonBar);
-        expect(tester.getSize(soonBar).width, 3.0);
+          tester
+              .widgetList<DecoratedBox>(soonBar)
+              .map((b) => (b.decoration as BoxDecoration).color)
+              .toSet(),
+          {palette.urgencySoonBar, palette.ruleStrong},
+        );
+        expect(tester.getSize(soonBar.first).width, 3.0);
 
         expect(
           _barColor(tester,
@@ -558,11 +562,23 @@ void main() {
           palette.urgencySoonBar,
         );
 
-        for (final hiddenId in [
+        for (final neutralId in [
           'cx:work:1:2:far',
-          'cx:work:1:2:overdue',
           'cx:work:1:2:nodue',
           'cx:work:1:2:untrusted',
+        ]) {
+          expect(
+            _barColor(tester, ValueKey('assignment-urgency-bar-$neutralId')),
+            palette.ruleStrong,
+            reason: neutralId,
+          );
+        }
+        expect(
+          _barColor(tester,
+              const ValueKey('assignment-urgency-bar-cx:work:1:2:overdue')),
+          palette.overdueSky,
+        );
+        for (final hiddenId in [
           'cx:work:1:2:localdone',
           'cx:exam:1:2:examcancel',
         ]) {
@@ -643,24 +659,36 @@ void main() {
         );
         expect(tester.takeException(), isNull);
 
+        // m-soon renders once non-pinned (urgency) and once pinned (neutral).
         final soonBar = find.byKey(const ValueKey('manual-urgency-bar-m-soon'));
-        expect(soonBar, findsOneWidget);
+        expect(soonBar, findsNWidgets(2));
         expect(
-          _barColor(tester, const ValueKey('manual-urgency-bar-m-soon')),
-          palette.urgencySoonBar,
+          tester
+              .widgetList<DecoratedBox>(soonBar)
+              .map((b) => (b.decoration as BoxDecoration).color)
+              .toSet(),
+          {palette.urgencySoonBar, palette.ruleStrong},
         );
-        expect(tester.getSize(soonBar).width, 3.0);
+        expect(tester.getSize(soonBar.first).width, 3.0);
         expect(
           _barColor(tester, const ValueKey('manual-urgency-bar-m-upcoming')),
           palette.urgencyUpcomingBar,
         );
-        for (final id in ['m-far', 'm-overdue', 'm-none', 'm-done']) {
+        for (final id in ['m-far', 'm-none']) {
           expect(
-            find.byKey(ValueKey('manual-urgency-bar-$id')),
-            findsNothing,
+            _barColor(tester, ValueKey('manual-urgency-bar-$id')),
+            palette.ruleStrong,
             reason: id,
           );
         }
+        expect(
+          _barColor(tester, const ValueKey('manual-urgency-bar-m-overdue')),
+          palette.overdueSky,
+        );
+        expect(
+          find.byKey(const ValueKey('manual-urgency-bar-m-done')),
+          findsNothing,
+        );
       });
     }
 
@@ -733,8 +761,9 @@ void main() {
       // Pinned group keeps emphasized: true and skips item-level bar.
       expect(sectionCardFor('置顶任务').emphasized, isTrue);
       expect(
-        find.byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned')),
-        findsNothing,
+        _barColor(tester,
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned')),
+        JournalPalette.light.ruleStrong,
       );
 
       // Today non-pinned card no longer carries section-level emphasized: true.
@@ -769,8 +798,9 @@ void main() {
         JournalPalette.light.urgencyUpcomingBar,
       );
       expect(
-        find.byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:far')),
-        findsNothing,
+        _barColor(
+            tester, const ValueKey('assignment-urgency-bar-cx:work:1:2:far')),
+        JournalPalette.light.ruleStrong,
       );
     });
   });

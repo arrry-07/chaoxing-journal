@@ -726,7 +726,9 @@ class _CalendarScreenState extends State<CalendarScreen>
             ),
             children: [
               Builder(builder: (context) {
-                final titleWidget = Text('课业日历', style: journal.display);
+                final titleWidget = JournalTabTitleScale(
+                  child: Text('课业日历', style: journal.tabTitle),
+                );
                 final cameo = showCameo
                     ? Padding(
                         padding: const EdgeInsets.only(left: 6),

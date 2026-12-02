@@ -490,14 +490,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             const Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: JournalHeading(
-                                  '课业统计',
-                                  bookTitle: true,
-                                ),
-                              ),
+                              child: JournalHeading('课业统计', bookTitle: true),
                             ),
                             if (showCameo)
                               Padding(

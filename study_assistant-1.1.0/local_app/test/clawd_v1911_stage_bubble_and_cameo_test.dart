@@ -574,7 +574,9 @@ void main() {
       );
       expect(
         calendarPillTop,
-        lessThanOrEqualTo(calendarTitleRect.bottom + 14.0),
+        // 26sp tab title sits shorter than the buddy, so allow a slightly
+        // larger gap while still anchoring the bubble just under the title.
+        lessThanOrEqualTo(calendarTitleRect.bottom + 18.0),
       );
       expect(
         calendarPillTop,

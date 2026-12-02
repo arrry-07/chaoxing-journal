@@ -10,6 +10,7 @@ import '../../services/home_manual_timeline.dart';
 import '../../services/local_notification_service.dart';
 import 'assignment_card.dart';
 import 'coursework_status_pill.dart';
+import 'home_card_bar.dart';
 import 'journal_buttons.dart';
 
 /// Local manual entry rendered in the same grouped timeline as coursework.
@@ -65,11 +66,12 @@ class ManualHomeCard extends StatelessWidget {
             isTrusted: at != null,
             isOverdue: overdue,
           );
-    final Color? urgencyBarColor = switch (urgencyTier) {
-      DeadlineUrgencyTier.withinThreeDays => journal.urgencySoonBar,
-      DeadlineUrgencyTier.withinTwoWeeks => journal.urgencyUpcomingBar,
-      DeadlineUrgencyTier.none => null,
-    };
+    final Color? urgencyBarColor = homeCardBarColor(
+      journal,
+      tier: urgencyTier,
+      active: !entry.done,
+      overdue: overdue,
+    );
     final largeText = JournalLayout.isLargeText(context);
     final compactLayout = compact && !largeText;
     final titleStyle = journal.entryTitle.copyWith(

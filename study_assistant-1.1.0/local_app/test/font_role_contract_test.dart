@@ -106,7 +106,8 @@ void main() {
           reason: '${page.title} title family');
       expect(titleStyle.fontWeight, FontWeight.w400,
           reason: '${page.title} title weight');
-      expect(titleStyle.fontSize, 30, reason: '${page.title} title size');
+      expect(titleStyle.fontSize, Journal.tabTitle.fontSize,
+          reason: '${page.title} title size');
       expect(titleStyle.height, 1.25, reason: '${page.title} title height');
     }
 

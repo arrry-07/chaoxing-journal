@@ -525,17 +525,19 @@ class HomeTitleHeaderRow extends StatelessWidget {
         );
         final titleStage = AnimatedBuilder(
           animation: controller,
-          builder: (context, _) => ClawdTitleStage(
-            title: '课业手记',
-            titleStyle: journal.display,
-            controller: controller,
-            showBuddy: showPixelBuddy,
-            buddySize: buddySize,
-            interactive: !busy && !syncErrorOrPending,
-            allowStageMotion: allowStageMotion,
-            snapshotBuilder: () => homeSnapshot,
-            anchorNotifier: stageAnchor,
-            moodOverride: buddyMood,
+          builder: (context, _) => JournalTabTitleScale(
+            child: ClawdTitleStage(
+              title: '课业手记',
+              titleStyle: journal.tabTitle,
+              controller: controller,
+              showBuddy: showPixelBuddy,
+              buddySize: buddySize,
+              interactive: !busy && !syncErrorOrPending,
+              allowStageMotion: allowStageMotion,
+              snapshotBuilder: () => homeSnapshot,
+              anchorNotifier: stageAnchor,
+              moodOverride: buddyMood,
+            ),
           ),
         );
         if (!largeText && constraints.maxWidth >= 300) {

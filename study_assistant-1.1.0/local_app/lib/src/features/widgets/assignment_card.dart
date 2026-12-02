@@ -9,6 +9,7 @@ import '../../services/coursework_deadline.dart';
 import '../../services/deadline_urgency_policy.dart';
 import '../../services/exam_schedule_presentation.dart';
 import 'coursework_status_pill.dart';
+import 'home_card_bar.dart';
 import 'journal_buttons.dart';
 
 class AssignmentCard extends StatelessWidget {
@@ -218,11 +219,13 @@ class AssignmentCard extends StatelessWidget {
                     bucket == AssignmentDeadlineBucket.notExpiredWithDeadline,
             isOverdue: overdue,
           );
-    final Color? urgencyBarColor = switch (urgencyTier) {
-      DeadlineUrgencyTier.withinThreeDays => journal.urgencySoonBar,
-      DeadlineUrgencyTier.withinTwoWeeks => journal.urgencyUpcomingBar,
-      DeadlineUrgencyTier.none => null,
-    };
+    final Color? urgencyBarColor = homeCardBarColor(
+      journal,
+      tier: urgencyTier,
+      active: bucket != AssignmentDeadlineBucket.completed &&
+          !(a.isExam && bucket == AssignmentDeadlineBucket.unconfirmed),
+      overdue: overdue,
+    );
     final today = d != null &&
         bucket != AssignmentDeadlineBucket.unconfirmed &&
         AssignmentQuery.dayKey(d) == AssignmentQuery.dayKey(now);
