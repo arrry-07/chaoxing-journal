@@ -71,7 +71,7 @@ void main() {
     await t.pumpWidget(MaterialApp(
         theme: StudyAssistantTheme.light,
         home: Scaffold(body: AssignmentListScreen(store: s))));
-    expect(find.byType(RefreshIndicator), findsNothing);
+    expect(find.byType(RefreshIndicator), findsOneWidget);
     expect(find.text('待办作业'), findsNothing);
     expect(find.textContaining('近期截止'), findsNothing);
     expect(find.textContaining('查看全部 5'), findsNothing);
