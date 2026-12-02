@@ -1599,9 +1599,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                       ),
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   SizedBox(
-                    height: 10,
+                    height: 7,
                     child: dots.isEmpty
                         ? const SizedBox.shrink()
                         : FittedBox(
@@ -1768,7 +1768,8 @@ class _CalendarScreenState extends State<CalendarScreen>
 
   double _calendarCellHeight(TextScaler textScaler) {
     final circleSize = (textScaler.scale(14) * 1.9).clamp(32.0, 46.0);
-    return math.max(50.0, circleSize + 18.0);
+    // Circle + 2dp gap + 7dp dot row + 3dp vertical margin.
+    return math.max(44.0, circleSize + 12.0);
   }
 }
 

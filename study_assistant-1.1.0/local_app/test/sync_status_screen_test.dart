@@ -8,6 +8,7 @@ import 'package:study_assistant_mobile/src/services/interaction_feedback_service
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_api_parser.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
@@ -279,6 +280,32 @@ void main() {
           .value,
       isFalse,
     );
+  });
+
+  testWidgets('failed last attempt shows a warning instead of a check',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(),
+      notificationService: _NoopNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    final now = DateTime.now();
+    store.syncReport = SyncReport(
+      phase: SyncPhase.failed,
+      attemptedAt: now,
+      lastCurrentSuccessAt: now.subtract(const Duration(hours: 1)),
+    );
+    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    await tester.pumpAndSettle();
+
+    final icon =
+        tester.widget<Icon>(find.byIcon(Icons.warning_amber_rounded).first);
+    expect(icon.color, JournalPalette.light.examOrange);
+    expect(find.byIcon(Icons.check_circle_outline_rounded), findsNothing);
+    expect(find.text('最后尝试'), findsOneWidget);
   });
 
   testWidgets('issue query opens grouped details immediately', (tester) async {
@@ -570,7 +597,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
     expect(find.text(store.syncSummary), findsOneWidget);
     expect(find.text('尚无完整同步记录'), findsNothing);
-    expect(find.textContaining('最近完整同步：'), findsOneWidget);
+    expect(find.text('最近完整同步'), findsOneWidget);
     expect(
         find.byKey(const ValueKey('sync-cached-record-status')), findsNothing);
 
@@ -684,8 +711,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('最近本学期同步：'), findsOneWidget);
-    expect(find.textContaining('最近完整同步：'), findsOneWidget);
+    expect(find.text('本学期同步'), findsOneWidget);
+    expect(find.text('最近完整同步'), findsOneWidget);
     expect(
       find.textContaining('本次范围：本学期优先 · 已扫描 2 门，跳过往期/归档 3 门'),
       findsOneWidget,
