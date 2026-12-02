@@ -167,14 +167,14 @@ void main() {
     expect(find.text('English Essay'), findsOneWidget);
     expect(find.text('高等数学练习'), findsNothing);
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await tapSheetOption(t, '已逾期', key: const ValueKey('deadline-overdue'));
     await tapSheetOption(t, '应用');
     expect(find.text('没有符合搜索、类型或期限条件的记录'), findsOneWidget);
     expect(find.text('English Essay'), findsNothing);
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '');
     await tapSheetOption(t, '应用');
@@ -182,7 +182,7 @@ void main() {
     expect(find.text('逾期的实验报告'), findsOneWidget);
     expect(find.text('待确认作业'), findsNothing);
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await tapSheetOption(t, '未逾期', key: const ValueKey('deadline-notExpired'));
     await tapSheetOption(t, '应用');
@@ -191,7 +191,7 @@ void main() {
     expect(find.text('逾期的实验报告'), findsNothing);
     expect(find.text('待确认作业'), findsNothing);
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await tapSheetOption(t, '全部', key: const ValueKey('deadline-all'));
     await tapSheetOption(t, '应用');
@@ -283,8 +283,23 @@ void main() {
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '不存在');
     await tapSheetOption(t, '应用');
-    expect(find.text('已筛选'), findsOneWidget);
+    // A single active condition is shown inside the filter pill itself.
+    expect(find.text('关键词：不存在'), findsOneWidget);
     expect(find.text('没有符合搜索、类型或期限条件的记录'), findsOneWidget);
+    // No separate condition row for a single condition; the pill carries a
+    // 48dp clear button instead.
+    expect(find.text('重置条件'), findsNothing);
+    final clear = find.byKey(const ValueKey('home-filter-pill-clear'));
+    expect(t.getSize(clear).height, greaterThanOrEqualTo(48));
+    await t.tap(clear);
+    await t.pumpAndSettle();
+    expect(s.homeFilters.query, '');
+    expect(find.text('搜索与筛选'), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '不存在');
+    await tapSheetOption(t, '应用');
 
     await t.tap(find.text('清除搜索与筛选条件'));
     await t.pumpAndSettle();

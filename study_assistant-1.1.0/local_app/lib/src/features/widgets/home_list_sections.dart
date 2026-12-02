@@ -1185,6 +1185,19 @@ class HomeHeaderSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final recoveryActive = recoveryLabel != null;
+    final singleCondition = filtersActive
+        ? homeSingleFilterCondition(
+            query: query,
+            typeFilter: typeFilter,
+            deadlineFilter: deadlineFilter,
+            courseKey: courseKey,
+            options: courseOptions,
+            onClearQuery: onClearQuery,
+            onClearType: onClearType,
+            onClearDeadline: onClearDeadline,
+            onClearCourse: onClearCourse,
+          )
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1257,12 +1270,14 @@ class HomeHeaderSection extends StatelessWidget {
             onOpenFilters: onOpenFilters,
             onSelectSortOrder: onSelectSortOrder,
             onAddManual: onAddManual,
+            conditionLabel: singleCondition?.$1,
+            onClearCondition: singleCondition?.$2,
           ),
           AnimatedSize(
             duration: JournalLayout.motionDuration(context),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: filtersActive
+            child: filtersActive && singleCondition == null
                 ? Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: ActiveFilterSummaryBar(

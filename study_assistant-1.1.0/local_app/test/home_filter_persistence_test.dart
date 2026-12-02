@@ -285,7 +285,7 @@ void main() {
     await t.pumpWidget(
         MaterialApp(home: Scaffold(body: AssignmentListScreen(store: s))));
     await t.pumpAndSettle();
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     expect(find.text('已选课程（当前无可显示作业）'), findsOneWidget);
     expect(find.text('private:class'), findsNothing);
@@ -416,7 +416,7 @@ void main() {
     s.replaceAssignmentsForTest([]);
     await t.pump();
     expect(s.homeFilters.query, '数学');
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '不保存');
     await tapSheetOption(t, '按课程');
@@ -425,7 +425,7 @@ void main() {
     expect(s.homeFilters.query, '数学');
     expect(s.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
     expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await tapSheetOption(t, '清空筛选');
     await tapSheetOption(t, '应用');
@@ -541,13 +541,13 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     expect(find.text('全部课程'), findsOneWidget);
     await tapSheetOption(t, '应用');
     expect(s.homeFilters.courseKey, isNull);
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
 
     now = now.add(const Duration(hours: 1));
@@ -702,7 +702,7 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
 
     final courseRow = find.byKey(const ValueKey('home-course-filter'));

@@ -740,7 +740,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump();
       await started.future;
-      await tester.tap(find.text('关键词：分组'));
+      await tester.tap(find.byKey(const ValueKey('home-filter-pill-clear')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(store.pinnedKeys, [keys[2], keys[1], keys[0]]);

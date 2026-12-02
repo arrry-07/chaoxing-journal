@@ -380,6 +380,36 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
   }
 }
 
+/// Returns the label and clear action when exactly one home filter condition
+/// is active, so the home action bar can show it inside the filter pill. With
+/// zero or several conditions it returns null and [ActiveFilterSummaryBar]
+/// keeps listing them. Labels match the summary bar tags.
+(String, VoidCallback)? homeSingleFilterCondition({
+  required String query,
+  required AssignmentTypeFilter typeFilter,
+  required AssignmentDeadlineFilter deadlineFilter,
+  required String? courseKey,
+  required List<HomeCourseFilterOption> options,
+  required VoidCallback onClearQuery,
+  required VoidCallback onClearType,
+  required VoidCallback onClearDeadline,
+  required VoidCallback onClearCourse,
+}) {
+  final conditions = <(String, VoidCallback)>[
+    if (query.trim().isNotEmpty) ('关键词：${query.trim()}', onClearQuery),
+    if (typeFilter != AssignmentTypeFilter.all)
+      ('类型：${typeFilter.label}', onClearType),
+    if (deadlineFilter != AssignmentDeadlineFilter.all)
+      ('期限：${homeDeadlineFilterLabel(deadlineFilter)}', onClearDeadline),
+    if (courseKey != null)
+      (
+        '课程：${options.where((option) => option.courseKey == courseKey).firstOrNull?.label ?? "已选课程"}',
+        onClearCourse,
+      ),
+  ];
+  return conditions.length == 1 ? conditions.single : null;
+}
+
 class ActiveFilterSummaryBar extends StatelessWidget {
   const ActiveFilterSummaryBar({
     super.key,
