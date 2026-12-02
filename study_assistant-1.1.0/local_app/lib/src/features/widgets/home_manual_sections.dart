@@ -8,6 +8,24 @@ import '../../services/home_manual_timeline.dart';
 
 enum HomeDayHeadingTone { normal, today, undated, overdue }
 
+/// Bottom home tier that holds the date groups of every overdue row.
+///
+/// The sort already keeps overdue rows adjacent and last (FB-005); this only
+/// wraps them so the home can fold the whole tier behind one header.
+class HomeOverdueGroup {
+  const HomeOverdueGroup({required this.sections});
+
+  final List<HomeTimelineSection> sections;
+
+  int get count =>
+      sections.fold(0, (total, section) => total + section.items.length);
+}
+
+typedef HomeTimelineGrouping = ({
+  List<HomeTimelineSection> sections,
+  HomeOverdueGroup? overdue,
+});
+
 typedef HomeTimelineSection = ({
   String? heading,
   HomeDayHeadingTone tone,
@@ -225,4 +243,50 @@ List<HomeTimelineSection> buildHomeTimelineSections({
     rows: activeRows,
   );
   return sections;
+}
+
+/// Moves the trailing overdue date groups of [sections] into the foldable tier.
+///
+/// Returns [HomeTimelineGrouping.overdue] null, leaving every group inline,
+/// when [groupOverdue] is false (the overdue deadline filter), in [recovery]
+/// views, or when an overdue group is not at the very bottom: folding there
+/// would hide rows that FB-005 requires to stay visible in list order.
+HomeTimelineGrouping groupHomeOverdueSections(
+  List<HomeTimelineSection> sections, {
+  required bool groupOverdue,
+  required bool recovery,
+}) {
+  if (!groupOverdue || recovery) {
+    return (sections: sections, overdue: null);
+  }
+  final firstOverdue = sections.indexWhere(
+    (section) => section.tone == HomeDayHeadingTone.overdue,
+  );
+  if (firstOverdue < 0) {
+    return (sections: sections, overdue: null);
+  }
+  final trailing = sections.sublist(firstOverdue);
+  final isOverdueTier = trailing.every(
+    (section) => section.tone == HomeDayHeadingTone.overdue,
+  );
+  if (!isOverdueTier) {
+    return (sections: sections, overdue: null);
+  }
+  return (
+    sections: sections.sublist(0, firstOverdue),
+    // The group header announces the tier, so the inner date headings drop
+    // their own "已逾期置底" badge.
+    overdue: HomeOverdueGroup(
+      sections: [
+        for (final section in trailing)
+          (
+            heading: section.heading,
+            tone: section.tone,
+            badge: null,
+            items: section.items,
+            pinned: section.pinned,
+          ),
+      ],
+    ),
+  );
 }

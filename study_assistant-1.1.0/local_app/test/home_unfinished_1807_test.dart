@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/services/assignment_query.dart';
@@ -127,6 +128,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
     AssignmentQuery.debugResetDisplayCaches();
+    resetHomeOverdueGroupExpandedForTesting();
   });
 
   group('unfinished home scope', () {
@@ -171,6 +173,10 @@ void main() {
       addTearDown(store.dispose);
       await _pumpScreen(tester, store);
 
+      // Overdue rows start folded in the bottom group; open it so the card
+      // sets below keep covering the whole "unfinished" union.
+      await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
+      await tester.pumpAndSettle();
       final all = _cardIds(tester).toSet();
       expect(all, {
         'cx:work:1:2:pending',

@@ -8,6 +8,7 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_change.dart';
@@ -78,6 +79,8 @@ String _heading(DateTime instant, DateTime now, {bool fullYear = false}) {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  setUp(resetHomeOverdueGroupExpandedForTesting);
 
   testWidgets(
       'all home sort modes keep their order and add trusted date headings',
@@ -507,10 +510,23 @@ void main() {
     );
 
     await _mountRoutedHomeWithClock(tester, store, () => now);
+    // Manual overdue joins the collapsed bottom tier instead of its own date
+    // group; expanding it restores the card and keeps it last.
+    final overdueHeader =
+        find.byKey(const ValueKey('home-overdue-group-header'));
+    expect(overdueHeader, findsOneWidget);
+    expect(
+      find.descendant(of: overdueHeader, matching: find.text('已逾期 1 项')),
+      findsOneWidget,
+    );
+    expect(find.text('手动截止已过'), findsNothing);
+    expect(find.text('已过手动截止的作业'), findsNothing);
+    await tester.tap(overdueHeader);
+    await tester.pumpAndSettle();
     expect(find.text('手动'), findsNWidgets(2));
     expect(find.textContaining('官方待确认'), findsNWidgets(2));
     expect(find.text('手动截止已过'), findsOneWidget);
-    expect(find.text('已逾期置底'), findsOneWidget);
+    expect(find.text('已逾期置底'), findsNothing);
 
     final cards =
         tester.widgetList<AssignmentCard>(find.byType(AssignmentCard)).toList();

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
@@ -89,6 +90,8 @@ Future<void> tapSheetOption(WidgetTester tester, String label,
 DateTime _filterTestClock() => DateTime(2030, 1, 15, 14);
 
 void main() {
+  setUp(resetHomeOverdueGroupExpandedForTesting);
+
   testWidgets(
       'expanded cards share exact list bounds and keep numeric course titles',
       (t) async {
@@ -197,8 +200,13 @@ void main() {
     await tapSheetOption(t, '应用');
     expect(find.text('高等数学练习'), findsOneWidget);
     expect(find.text('English Essay'), findsOneWidget);
-    await t.scrollUntilVisible(find.text('逾期的实验报告'), 180);
-    expect(find.text('逾期的实验报告'), findsOneWidget);
+    // Back on "全部" the overdue row is folded into the bottom group.
+    final overdueHeader =
+        find.byKey(const ValueKey('home-overdue-group-header'));
+    expect(
+      find.descendant(of: overdueHeader, matching: find.text('已逾期 1 项')),
+      findsOneWidget,
+    );
     await t.scrollUntilVisible(find.text('待确认作业'), 180);
     expect(find.text('待确认作业'), findsOneWidget);
     expect(find.text('提交状态未知'), findsWidgets);

@@ -8,6 +8,7 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
@@ -19,6 +20,8 @@ import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart
 
 void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
+
+  setUp(resetHomeOverdueGroupExpandedForTesting);
 
   Assignment buildWork(
     String id, {
@@ -82,8 +85,18 @@ void main() {
 
     expect(find.byType(CourseworkStatusPill), findsWidgets);
     expect(find.text('无日期与待确认'), findsOneWidget);
-    expect(find.text('已逾期置底'), findsOneWidget);
+    // The bottom overdue tier is announced by its collapsible header.
+    expect(find.text('已逾期置底'), findsNothing);
+    final overdueHeader =
+        find.byKey(const ValueKey('home-overdue-group-header'));
+    expect(overdueHeader, findsOneWidget);
+    expect(
+      find.descendant(of: overdueHeader, matching: find.text('已逾期 1 项')),
+      findsOneWidget,
+    );
     expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+    await tester.tap(overdueHeader);
+    await tester.pumpAndSettle();
     final overduePillText =
         tester.widget<Text>(find.textContaining('已逾期').last);
     expect(overduePillText.style?.color, JournalPalette.light.overdueSky);
@@ -215,6 +228,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(JournalFloatingNavBar), findsOneWidget);
+    // The only row is overdue, so it sits in the collapsed bottom group.
+    await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('第二次理论作业（办公自动化）'));
     await tester.pumpAndSettle();
 

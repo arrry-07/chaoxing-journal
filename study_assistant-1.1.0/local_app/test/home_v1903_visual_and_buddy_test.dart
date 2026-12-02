@@ -10,6 +10,7 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_list_sections.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_buttons.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.dart';
@@ -222,6 +223,7 @@ JournalGroupedCard _sectionCardForText(WidgetTester tester, String text) {
 
 void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
+  setUp(resetHomeOverdueGroupExpandedForTesting);
 
   group('M1 · home ambient glow, emphasized cards, and unframed chrome', () {
     testWidgets(
@@ -373,15 +375,38 @@ void main() {
       );
       expect(_sectionCardForText(tester, '无截止作业').emphasized, isFalse);
 
+      final overdueHeader =
+          find.byKey(const ValueKey('home-overdue-group-header'));
       await tester.scrollUntilVisible(
-        find.text('逾期未交作业'),
+        overdueHeader,
         220,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(_sectionCardForText(tester, '逾期未交作业').emphasized, isFalse);
+      // The bottom tier is announced by its graphite group header, which uses
+      // the overdue tokens instead of the old "已逾期置底" badge.
+      expect(find.text('已逾期置底'), findsNothing);
+      expect(find.text('逾期未交作业'), findsNothing);
       expect(
-        tester.widget<Text>(find.text('已逾期置底')).style!.color,
+        tester
+            .widget<Text>(find.descendant(
+                of: overdueHeader, matching: find.text('已逾期 1 项')))
+            .style!
+            .color,
         palette.overdueSky,
+      );
+      expect(
+        tester
+            .widget<Icon>(find.descendant(
+                of: overdueHeader,
+                matching: find.byIcon(Icons.expand_more_rounded)))
+            .color,
+        palette.overdueSky,
+      );
+      await tester.tap(overdueHeader);
+      await tester.pumpAndSettle();
+      expect(
+        _sectionCardForText(tester, '逾期未交作业').emphasized,
+        isFalse,
       );
 
       // Once scrolled >= 110dp, ambient glow fades out completely.
@@ -1605,6 +1630,19 @@ void main() {
 
       // 2) Scroll down to overdue manual entry at bottom of long list & complete it:
       // stays in overdue group inside visible viewport (does not jump upward to normal date tier).
+      // The overdue tier is collapsed first; open it before looking for the card.
+      final overdueHeaderFinder =
+          find.byKey(const ValueKey('home-overdue-group-header'));
+      await tester.scrollUntilVisible(
+        overdueHeaderFinder,
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(overdueHeaderFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(overdueHeaderFinder);
+      await tester.pumpAndSettle();
       final overdueCardFinder =
           find.byKey(const ValueKey('manual-m-overdue-done'));
       await tester.scrollUntilVisible(
