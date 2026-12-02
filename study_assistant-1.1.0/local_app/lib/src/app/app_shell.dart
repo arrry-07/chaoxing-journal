@@ -340,19 +340,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _applyClawdRouteState(AppShell.currentLocationOf(router));
       });
     }
-    // The store notifies on every display change, so a new font choice
-    // reaches every tab, the floating nav bar and root dialogs/sheets at once
-    // (they capture the Theme of the calling context when opened).
-    return AnimatedBuilder(
-      animation: widget.assignmentStore,
-      builder: (context, _) => Theme(
-        data: StudyAssistantTheme.forFont(
-          widget.assignmentStore.display.fontChoice,
-          Theme.of(context).brightness,
-        ),
-        child: ListenableBuilder(
-          listenable: _routerListenable!,
-          builder: (context, _) {
+    return ListenableBuilder(
+      listenable: _routerListenable!,
+      builder: (context, _) {
         final resolved = AppShell.currentLocationOf(router);
         final location = resolved.isNotEmpty
             ? resolved
@@ -434,9 +424,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             ),
           ),
         );
-          },
-        ),
-      ),
+      },
     );
   }
 

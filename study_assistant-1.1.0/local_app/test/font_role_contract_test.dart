@@ -17,6 +17,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import 'package:study_assistant_mobile/main.dart';
 
 class _Session extends SecureSessionStore {}
 
@@ -40,6 +41,10 @@ class _Store extends AssignmentStore {
 
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
+
+  bool authenticated = false;
+  @override
+  bool get isAuthenticated => authenticated;
 }
 
 TextStyle _renderedStyle(WidgetTester tester, Finder textFinder) {
@@ -207,43 +212,24 @@ void main() {
     }
   });
 
-  // Known limit: routes pushed straight onto the root navigator (the home
-  // "more" context menu, image gallery, ...) build under MaterialApp's fixed
-  // theme and keep WenKai; dialogs and bottom sheets capture the shell theme
-  // and do follow. Fixing that needs main.dart, outside this task's scope.
-  testWidgets('AppShell applies a font change live to tabs and the nav bar',
+  testWidgets(
+      'StudyAssistantApp applies the font choice to tabs, nav bar and menus',
       (tester) async {
     await initializeDateFormatting('zh_CN');
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    tester.binding.platformDispatcher.defaultRouteNameTestValue = '/assignments';
+    addTearDown(
+        tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = _Store();
+    final store = _Store()..authenticated = true;
     addTearDown(store.dispose);
 
-    final router = GoRouter(
-      initialLocation: '/assignments',
-      routes: [
-        ShellRoute(
-          builder: (_, __, child) =>
-              AppShell(assignmentStore: store, child: child),
-          routes: [
-            GoRoute(
-              path: '/assignments',
-              builder: (_, __) => AssignmentListScreen(store: store),
-            ),
-          ],
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-
-    // The MaterialApp keeps the default theme; only the shell follows the
-    // preference, exactly as in production.
-    await tester.pumpWidget(MaterialApp.router(
-      theme: StudyAssistantTheme.light,
-      routerConfig: router,
+    await tester.pumpWidget(StudyAssistantApp(
+      assignmentStore: store,
+      notificationService: _Notifications(),
     ));
     await tester.pumpAndSettle();
 
@@ -254,11 +240,25 @@ void main() {
           fontWeight: style.fontWeight,
           height: style.height,
         );
+    Future<TextStyle> openMoreMenuAndRead() async {
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      final label = find.text('同步详情');
+      expect(label, findsOneWidget);
+      final style = _renderedStyle(tester, label);
+      // Dismiss through the barrier so the next tap starts from a clean page.
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(label, findsNothing);
+      return style;
+    }
 
     final wenkaiTitle = rendered('课业手记');
     final wenkaiNav = rendered('日历');
+    final wenkaiMenu = await openMoreMenuAndRead();
     expect(wenkaiTitle.fontFamily, 'LXGW WenKai Screen');
     expect(wenkaiNav.fontFamily, 'LXGW WenKai Screen');
+    expect(wenkaiMenu.fontFamily, 'LXGW WenKai Screen');
 
     final error = await store.saveDisplay(
       store.display.copyWith(fontChoice: FontChoice.system),
@@ -268,10 +268,13 @@ void main() {
 
     final systemTitle = rendered('课业手记');
     final systemNav = rendered('日历');
+    final systemMenu = await openMoreMenuAndRead();
     expect(systemTitle.fontFamily, isNot('LXGW WenKai Screen'));
     expect(systemNav.fontFamily, isNot('LXGW WenKai Screen'));
+    expect(systemMenu.fontFamily, isNot('LXGW WenKai Screen'));
     expect(sizeWeightHeight(systemTitle), sizeWeightHeight(wenkaiTitle));
     expect(sizeWeightHeight(systemNav), sizeWeightHeight(wenkaiNav));
+    expect(sizeWeightHeight(systemMenu), sizeWeightHeight(wenkaiMenu));
 
     await store.saveDisplay(
       store.display.copyWith(fontChoice: FontChoice.wenkai),
@@ -279,6 +282,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(rendered('课业手记').fontFamily, 'LXGW WenKai Screen');
     expect(rendered('日历').fontFamily, 'LXGW WenKai Screen');
+    expect((await openMoreMenuAndRead()).fontFamily, 'LXGW WenKai Screen');
   });
 
   testWidgets('font role contract rejects bold headlines and sans body text',
