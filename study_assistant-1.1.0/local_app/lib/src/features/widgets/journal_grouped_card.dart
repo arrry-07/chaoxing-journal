@@ -309,9 +309,47 @@ class JournalGroupTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final effectiveIconColor = iconColor ?? journal.ink;
     final hasChevron = trailing == null && onTap != null && showChevron;
-    final row = ConstrainedBox(
+    final hasTrailingText = trailingText != null && trailingText!.isNotEmpty;
+    final trailingStyle = journal.metadata.copyWith(fontSize: 13);
+    final row = hasTrailingText
+        ? LayoutBuilder(
+            builder: (context, constraints) {
+              // When the current value would take more than about a quarter of
+              // the row (large text, long values), move it under the title so
+              // the description keeps the full width.
+              final painter = TextPainter(
+                text: TextSpan(text: trailingText, style: trailingStyle),
+                textScaler: MediaQuery.textScalerOf(context),
+                textDirection: Directionality.of(context),
+                maxLines: 1,
+              )..layout();
+              final valueWidth = painter.width;
+              painter.dispose();
+              final stacked = constraints.maxWidth.isFinite &&
+                  valueWidth > constraints.maxWidth * 0.24;
+              return _buildRow(journal, hasChevron, trailingStyle,
+                  stackedTrailing: stacked);
+            },
+          )
+        : _buildRow(journal, hasChevron, trailingStyle, stackedTrailing: false);
+
+    if (onTap == null) return row;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(onTap: onTap, child: row),
+    );
+  }
+
+  Widget _buildRow(
+    JournalPalette journal,
+    bool hasChevron,
+    TextStyle trailingStyle, {
+    required bool stackedTrailing,
+  }) {
+    final effectiveIconColor = iconColor ?? journal.ink;
+    final hasTrailingText = trailingText != null && trailingText!.isNotEmpty;
+    return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 50),
       child: Padding(
         // The 20dp chevron glyph leaves 7dp of blank space on its end.
@@ -332,6 +370,14 @@ class JournalGroupTile extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(title, style: journal.entryTitle),
+                  if (hasTrailingText && stackedTrailing) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      trailingText!,
+                      key: const ValueKey('journal-group-tile-stacked-value'),
+                      style: trailingStyle.copyWith(color: journal.ink),
+                    ),
+                  ],
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -342,7 +388,7 @@ class JournalGroupTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (trailingText != null && trailingText!.isNotEmpty) ...[
+            if (hasTrailingText && !stackedTrailing) ...[
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -350,7 +396,7 @@ class JournalGroupTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.end,
-                  style: journal.metadata.copyWith(fontSize: 13),
+                  style: trailingStyle,
                 ),
               ),
             ],
@@ -368,12 +414,6 @@ class JournalGroupTile extends StatelessWidget {
           ],
         ),
       ),
-    );
-
-    if (onTap == null) return row;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(onTap: onTap, child: row),
     );
   }
 }

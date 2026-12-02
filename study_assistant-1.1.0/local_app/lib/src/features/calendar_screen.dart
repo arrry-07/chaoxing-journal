@@ -1768,8 +1768,9 @@ class _CalendarScreenState extends State<CalendarScreen>
 
   double _calendarCellHeight(TextScaler textScaler) {
     final circleSize = (textScaler.scale(14) * 1.9).clamp(32.0, 46.0);
-    // Circle + 2dp gap + 7dp dot row + 3dp vertical margin.
-    return math.max(44.0, circleSize + 12.0);
+    // Circle + 2dp gap + 7dp dot row + 3dp vertical margin; cells keep a
+    // 48dp touch target.
+    return math.max(48.0, circleSize + 12.0);
   }
 }
 
