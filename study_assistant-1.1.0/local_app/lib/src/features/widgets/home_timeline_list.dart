@@ -728,6 +728,7 @@ class HomeTimelineList extends StatelessWidget {
     required this.onToggleTodayPlan,
     required this.onTogglePin,
     required this.onOpenContextMenu,
+    this.onPullRefresh,
   });
 
   final ScrollController scrollController;
@@ -768,6 +769,7 @@ class HomeTimelineList extends StatelessWidget {
     bool pinned,
     List<String> pinnedVisibleKeys,
   }) onOpenContextMenu;
+  final Future<void> Function()? onPullRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -1041,7 +1043,7 @@ class HomeTimelineList extends StatelessWidget {
             completingPinnedSnapshot: completingPinnedSnapshot,
           );
 
-    return ListView.builder(
+    final list = ListView.builder(
       controller: scrollController,
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
@@ -1225,6 +1227,13 @@ class HomeTimelineList extends StatelessWidget {
           ],
         );
       },
+    );
+    final pullRefresh = onPullRefresh;
+    return RefreshIndicator(
+      color: journal.accent,
+      backgroundColor: journal.sheet,
+      onRefresh: pullRefresh ?? () async {},
+      child: list,
     );
   }
 }
