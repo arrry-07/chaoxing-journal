@@ -304,6 +304,7 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     _lastAccountEpoch = assignmentStore.accountEpoch;
     _lastAccountHash = assignmentStore.accountHash;
     _themeMode = assignmentStore.display.themeMode;
+    _fontChoice = assignmentStore.display.fontChoice;
     assignmentStore.addListener(_handleStoreChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -313,6 +314,7 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
   }
 
   late JournalThemeMode _themeMode;
+  late FontChoice _fontChoice;
   bool _lastAuthenticated = false;
   int _lastAccountEpoch = 0;
   String? _lastAccountHash;
@@ -320,6 +322,8 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
   void _handleStoreChanged() {
     final mode = assignmentStore.display.themeMode;
     if (_themeMode != mode) setState(() => _themeMode = mode);
+    final fontChoice = assignmentStore.display.fontChoice;
+    if (_fontChoice != fontChoice) setState(() => _fontChoice = fontChoice);
     _handleStoreIdentityChanged();
   }
 
@@ -409,8 +413,9 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
-            theme: StudyAssistantTheme.light,
-            darkTheme: StudyAssistantTheme.dark,
+            theme: StudyAssistantTheme.forFont(_fontChoice, Brightness.light),
+            darkTheme:
+                StudyAssistantTheme.forFont(_fontChoice, Brightness.dark),
             themeAnimationDuration:
                 JournalMotion.themeTransitionDuration(context),
             themeAnimationCurve: JournalMotion.easeOut,

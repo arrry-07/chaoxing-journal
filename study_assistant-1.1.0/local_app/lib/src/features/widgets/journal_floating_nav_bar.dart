@@ -223,6 +223,7 @@ class _NavDestinationItemState extends State<_NavDestinationItem> {
 
   @override
   Widget build(BuildContext context) {
+    final journal = Journal.of(context);
     final fg = widget.selected ? widget.activeColor : widget.inactiveColor;
     final reduced = JournalMotion.isReducedMotion(context);
     final iconScale = _pressed && !reduced
@@ -273,7 +274,7 @@ class _NavDestinationItemState extends State<_NavDestinationItem> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontFamily: Journal.bodyFamily,
+                      fontFamily: journal.fontFamily,
                       fontFamilyFallback: Journal.bodyFallback,
                       fontSize: 11.5,
                       height: 1.15,

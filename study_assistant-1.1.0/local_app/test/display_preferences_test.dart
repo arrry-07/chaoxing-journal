@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
+import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +15,7 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -852,6 +855,88 @@ void main() {
     expect(t.getSize(complete).height, greaterThanOrEqualTo(48));
   });
 
+  testWidgets('font choice previews each family, saves and persists', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(420, 2400);
+    addTearDown(t.view.reset);
+    final s = store();
+    addTearDown(s.dispose);
+    expect(s.display.fontChoice, FontChoice.wenkai);
+
+    await t.pumpWidget(MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: DisplaySettingsScreen(store: s),
+    ));
+    await t.pumpAndSettle();
+
+    TextStyle renderedPreview(FontChoice choice) {
+      final preview = find.byKey(ValueKey('font-preview-${choice.name}'));
+      final richText = t.widget<RichText>(
+        find.descendant(of: preview, matching: find.byType(RichText)).first,
+      );
+      return richText.text.style ?? const TextStyle();
+    }
+
+    // Each option previews in its own family regardless of the active choice.
+    expect(renderedPreview(FontChoice.wenkai).fontFamily, Journal.titleFamily);
+    expect(renderedPreview(FontChoice.system).fontFamily, isNot(Journal.titleFamily));
+    expect(
+      renderedPreview(FontChoice.system).fontSize,
+      renderedPreview(FontChoice.wenkai).fontSize,
+    );
+
+    final systemTile = find.byKey(const ValueKey('display-font-system'));
+    expect(t.getSize(systemTile).height, greaterThanOrEqualTo(48));
+    expect(t.getSize(find.byKey(const ValueKey('display-font-wenkai'))).height,
+        greaterThanOrEqualTo(48));
+    final handle = t.ensureSemantics();
+    SemanticsNode fontTile(FontChoice choice) => t.getSemantics(
+          find.byKey(ValueKey('display-font-${choice.name}')),
+        );
+    expect(fontTile(FontChoice.wenkai).getSemanticsData().label, '霞鹜文楷');
+    expect(
+      fontTile(FontChoice.wenkai).flagsCollection.isButton,
+      isTrue,
+    );
+    expect(
+      fontTile(FontChoice.wenkai).flagsCollection.isSelected,
+      Tristate.isTrue,
+    );
+
+    await t.ensureVisible(systemTile);
+    await t.tap(systemTile);
+    await t.pumpAndSettle();
+    expect(s.display.fontChoice, FontChoice.system);
+    expect(fontTile(FontChoice.system).getSemanticsData().label, '系统字体');
+    expect(
+      fontTile(FontChoice.system).flagsCollection.isSelected,
+      Tristate.isTrue,
+    );
+    expect(
+      fontTile(FontChoice.wenkai).flagsCollection.isSelected,
+      Tristate.isFalse,
+    );
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      DisplayPreferences.decode(prefs.getString('display_preferences_v1'))
+          .fontChoice,
+      FontChoice.system,
+    );
+
+    await t.tap(find.byKey(const ValueKey('display-font-wenkai')));
+    await t.pumpAndSettle();
+    expect(s.display.fontChoice, FontChoice.wenkai);
+    expect(
+      DisplayPreferences.decode(prefs.getString('display_preferences_v1'))
+          .fontChoice,
+      FontChoice.wenkai,
+    );
+    handle.dispose();
+  });
+
   test('preferences round trip and recover malformed/unknown settings', () {
     final d = DisplayPreferences.decode(const DisplayPreferences(
             compact: true, countdown: true, widgetRange: WidgetRange.week)
@@ -863,6 +948,38 @@ void main() {
     expect(DisplayPreferences.decode('{"range":"future"}').widgetRange,
         WidgetRange.all);
   });
+
+  test('font choice round trips and falls back to WenKai', () {
+    expect(const DisplayPreferences().fontChoice, FontChoice.wenkai);
+
+    final system = DisplayPreferences.decode(
+      const DisplayPreferences(fontChoice: FontChoice.system).encode(),
+    );
+    expect(system.fontChoice, FontChoice.system);
+
+    final encoded = const DisplayPreferences(
+      compact: true,
+      fontChoice: FontChoice.system,
+    ).encode();
+    expect(encoded, contains('"fontChoice":"system"'));
+    final restored = DisplayPreferences.decode(encoded);
+    expect(restored.fontChoice, FontChoice.system);
+    expect(restored.compact, true);
+
+    for (final raw in [
+      null,
+      '',
+      '{}',
+      '{"fontChoice":""}',
+      '{"fontChoice":"future"}',
+      '{"fontChoice":true}',
+      'bad',
+    ]) {
+      expect(DisplayPreferences.decode(raw).fontChoice, FontChoice.wenkai,
+          reason: 'raw: $raw');
+    }
+  });
+
   test('widget ranges use Beijing midnight and exclude expired deadlines', () {
     final now = DateTime.utc(2026, 11, 6, 15);
     Assignment a(String id, DateTime? date) => Assignment(
