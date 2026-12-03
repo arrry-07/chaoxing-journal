@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1938 1250" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14" xmlns="http://www.w3.org/2000/svg" width="1938" height="1250" data-theme="light" data-archify-bake="static">
         <title id="archify-diagram-title">学习通课业手记 · 系统架构与模块边界</title>
-        <desc id="archify-diagram-description">v1.96.2 dev · 2026-12-01</desc>
+        <desc id="archify-diagram-description">v1.97.4 dev · 2026-12-03</desc>
         <style><![CDATA[
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
@@ -440,7 +440,7 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
         </g>
         <g data-graph-role="automatic-crossover" style="--step:17">
           <path data-graph-role="automatic-crossover-underlay" d="M 1611.7999999999997 926 L 1596.2999999999997 926 Q 1588.2999999999997 926 1588.2999999999997 934 L 1588.2999999999997 1100" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="x-sync-auth RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend" data-composition-points="1611.7999999999997,926;1588.2999999999997,926;1588.2999999999997,1100" data-composition-crossover="halo" data-composition-independent="true" d="M 1611.7999999999997 926 L 1596.2999999999997 926 Q 1588.2999999999997 926 1588.2999999999997 934 L 1588.2999999999997 1100" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="待办与设置加密 RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend" data-composition-points="1611.7999999999997,926;1588.2999999999997,926;1588.2999999999997,1100" data-composition-crossover="halo" data-composition-independent="true" d="M 1611.7999999999997 926 L 1596.2999999999997 926 Q 1588.2999999999997 926 1588.2999999999997 934 L 1588.2999999999997 1100" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
 
         <!-- Components -->
@@ -702,9 +702,9 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           <rect x="445.5333333333332" y="535.6666666666666" width="77.2" height="14" rx="3" class="c-mask"/>
           <text x="484.1333333333332" y="545.6666666666666" class="t-edge-dashed" font-size="9.5" font-weight="500" text-anchor="middle">刷新小组件快照</text>
         </g>
-        <g data-detail="context" data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="x-sync-auth RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend">
-          <rect x="1547.2999999999997" y="993" width="82" height="14" rx="3" class="c-mask"/>
-          <text x="1588.2999999999997" y="1003" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="78" lengthAdjust="spacingAndGlyphs" text-anchor="middle">x-sync-auth RPC</text>
+        <g data-detail="context" data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="待办与设置加密 RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend">
+          <rect x="1540.0999999999997" y="993" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
+          <text x="1588.2999999999997" y="1003" class="t-edge-emphasis" font-size="9.1" font-weight="500" text-anchor="middle">待办与设置加密 RPC</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
