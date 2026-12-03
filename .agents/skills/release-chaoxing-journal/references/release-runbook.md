@@ -164,6 +164,24 @@ hints, not identity. Confirm the role before every install.
 
 ## Known time sinks
 
+## Lessons from v1.98.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.98.0-发布复盘与防再犯清单.md).
+
+- Test the T3 device claim while final-main CI runs. When a prior session
+  holds the device after the documented wait, obtain authorization to close
+  that specific session. Match its device, close it without shutdown, and
+  open the app through the new bound command before the data-preserving install.
+- When a draft APK transfer stalls, read the asset state. A `starter` asset
+  without a digest can be removed from the draft after stopping its uploader
+  and rechecking the asset ID and state. Keep the draft and checksum asset.
+  Retry the same APK through a verified network path and require GitHub's
+  digest plus an authenticated full download before publication.
+- When a local Gitee upload and anonymous download succeed but manifest push
+  stalls in Windows Git credentials, confirm the attachment and public index
+  first. Use the authorized `mode=latest` workflow to verify the existing
+  asset and switch the manual index.
+
 ## Lessons from v1.97.0
 
 Read `docs/reviews/2026-12-01-v1.97.0-发布复盘与防再犯清单.md` for the full
