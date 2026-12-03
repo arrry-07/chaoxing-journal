@@ -42,8 +42,6 @@ class _CalendarScreenState extends State<CalendarScreen>
   static const int _basePageIndex = 1200;
   static const int _maxWeekRows = 6;
   static const TextStyle _dateStyle = TextStyle(
-    fontFamily: Journal.bodyFamily,
-    fontFamilyFallback: Journal.bodyFallback,
     fontSize: 14,
     fontWeight: FontWeight.w500,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -726,7 +724,9 @@ class _CalendarScreenState extends State<CalendarScreen>
             ),
             children: [
               Builder(builder: (context) {
-                final titleWidget = Text('课业日历', style: journal.display);
+                final titleWidget = JournalTabTitleScale(
+                  child: Text('课业日历', style: journal.tabTitle),
+                );
                 final cameo = showCameo
                     ? Padding(
                         padding: const EdgeInsets.only(left: 6),
@@ -1589,6 +1589,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                         maxLines: 1,
                         softWrap: false,
                         style: _dateStyle.copyWith(
+                          fontFamily: journal.fontFamily,
+                          fontFamilyFallback: Journal.bodyFallback,
                           color: isToday ? journal.accent : journal.ink,
                           fontWeight: isSelected || isToday
                               ? FontWeight.w700
@@ -1597,9 +1599,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                       ),
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   SizedBox(
-                    height: 10,
+                    height: 7,
                     child: dots.isEmpty
                         ? const SizedBox.shrink()
                         : FittedBox(
@@ -1766,7 +1768,9 @@ class _CalendarScreenState extends State<CalendarScreen>
 
   double _calendarCellHeight(TextScaler textScaler) {
     final circleSize = (textScaler.scale(14) * 1.9).clamp(32.0, 46.0);
-    return math.max(50.0, circleSize + 18.0);
+    // Circle + 2dp gap + 7dp dot row + 3dp vertical margin; cells keep a
+    // 48dp touch target.
+    return math.max(48.0, circleSize + 12.0);
   }
 }
 

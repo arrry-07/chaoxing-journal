@@ -23,13 +23,14 @@ Assignment _exam({
   bool entry = true,
   String? relatedExamId,
   DateTime? start,
+  DateTime? end,
 }) =>
     Assignment(
       id: notice ? 'cx:examNotice:inbox:notice1' : 'cx:exam:1:2:exam1',
       source: AssignmentSource.exam,
       courseName: '合成课程',
       title: notice ? '合成考试通知' : '合成考试',
-      deadlineAt: _end,
+      deadlineAt: end ?? _end,
       deadlineTrusted: endTrusted,
       requirementsText: '历史说明 https://example.test/?enc=private-body',
       status: status,
@@ -43,7 +44,7 @@ Assignment _exam({
         courseId: '1',
         clazzId: '2',
         startAt: start ?? _start,
-        endAt: _end,
+        endAt: end ?? _end,
         startTrusted: trusted,
         endTrusted: endTrusted,
         durationMinutes: 120,
@@ -366,22 +367,27 @@ void main() {
   });
 
   test('daily summary counts exam start instead of exam end as a deadline', () {
-    final exam = _exam();
+    // Summaries group by Beijing day; anchor both instants there so the
+    // expectation holds in every host time zone.
+    final now = DateTime.utc(2026, 11, 16, 1); // 09:00 Beijing
+    final start = DateTime.utc(2026, 11, 17, 2); // 10:00 Beijing
+    final end = DateTime.utc(2026, 11, 17, 4); // 12:00 Beijing
+    final exam = _exam(start: start, end: end);
     final summaries = DailySummary.build(
         [exam],
         PersonalWorkspace(
             summaryEnabled: true, summaryHour: 8, summaryMinute: 0),
-        _now,
-        _now);
+        now,
+        now);
     final examDay = summaries.singleWhere((s) =>
-        PersonalWorkspace.dayKey(s.at) == PersonalWorkspace.dayKey(_start));
+        PersonalWorkspace.dayKey(s.at) == PersonalWorkspace.dayKey(start));
     expect(examDay.body, contains('今日截止 0 项 · 今日开考 1 项'));
     final restored = DailySummary.build(
         _backup([exam]).records,
         PersonalWorkspace(
             summaryEnabled: true, summaryHour: 8, summaryMinute: 0),
-        _now,
-        _now);
+        now,
+        now);
     expect(restored.every((s) => !s.body.contains('今日开考')), isTrue);
   });
 

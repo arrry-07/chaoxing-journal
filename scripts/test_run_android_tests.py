@@ -332,6 +332,33 @@ class AndroidTestRunnerTests(unittest.TestCase):
             )
         )
 
+    def test_huawei_acceptance_device_is_rejected_even_with_allow_wipe_physical(
+        self,
+    ) -> None:
+        for serial, first_install in (
+            ("MKB4C20605047402", "2026-11-01 10:00:00"),
+            ("ABC123", "2026-11-11 22:53:16"),
+        ):
+            info = runner.DeviceInfo(
+                serial=serial,
+                sdk_int=29,
+                abi="arm64-v8a",
+                manufacturer="HUAWEI",
+                model="CDY-AN00",
+                timezone="Asia/Shanghai",
+                is_emulator=False,
+                installed_version="1.97.0",
+                installed_code="155",
+                first_install_time=first_install,
+            )
+            with self.subTest(serial=serial):
+                self.assertIsNotNone(
+                    runner.validate_destructive_target(
+                        info,
+                        allow_wipe_physical=True,
+                    )
+                )
+
     def test_multi_serial_matrix_builds_once_and_runs_each_target(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             build_root = Path(raw) / "local_app"

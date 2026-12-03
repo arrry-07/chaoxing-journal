@@ -1227,6 +1227,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                 data.sync.action == HomeSyncAction.verify
             ? data.sync.action
             : HomeSyncAction.retry;
+        final canPullRefresh = recoveryScope == null && store.isAuthenticated;
         final syncErrorOrPending =
             ClawdCompanionController.resolveHasBlockingSyncNotice(
           store,
@@ -1429,6 +1430,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           onToggleTodayPlan: _toggleTodayPlan,
           onTogglePin: _togglePin,
           onOpenContextMenu: _openContextMenu,
+          onPullRefresh: canPullRefresh ? () => refresh(syncAction) : null,
         );
 
         final headerActions = buildHomeSliverActions(

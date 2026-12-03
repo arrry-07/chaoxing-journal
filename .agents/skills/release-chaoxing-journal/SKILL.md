@@ -79,8 +79,12 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   `versionCode`; Tags and APKs are immutable.
 - Build from `lib/main.dart` with locked dependencies and the original package
   and signer. Verify identity, SDK, ABI, signature, ZIP, alignment, and SHA-256.
-- Use the existing data-preserving MuMu `学习通` instance. Do not uninstall or
-  clear it. Operate a physical device only when connected and authorized. For
+- Confirm each device's role with the
+  [device roles](references/release-runbook.md#device-roles) table before any
+  install; T3 labels and old serials are hints only. Use the data-preserving
+  MuMu `学习通` instance; the Huawei physical device may be used proactively
+  when connected (maintainer authorization 2026-12-02). Never uninstall or
+  clear either; destructive tests go to the isolated emulator. For
   both MuMu emulator and physical devices, drive app launch, taps, swipes, text
   entry, and screenshots through T3 `device_list` -> `device_open` and its
   bound `agent-device` CLI (never hand-rolled `adb shell input`/`screencap`

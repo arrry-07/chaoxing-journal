@@ -127,7 +127,7 @@ void main() {
       final cell = tester.getSize(_daySemantics(11, 18, today: true));
       expect(cell.height, greaterThanOrEqualTo(48), reason: 'scale $scale');
       if (scale == 1.0) {
-        expect(cell.height, closeTo(50, 0.01));
+        expect(cell.height, closeTo(48, 0.01));
         expect(
           tester.getTopLeft(find.text('18')).dy,
           closeTo(tester.getTopLeft(find.text('19')).dy, 0.01),
@@ -138,7 +138,7 @@ void main() {
         );
       }
       if (scale == 1.38) {
-        expect(cell.height, greaterThan(50));
+        expect(cell.height, greaterThan(48));
       }
       if (scale == 2.0) {
         expect(

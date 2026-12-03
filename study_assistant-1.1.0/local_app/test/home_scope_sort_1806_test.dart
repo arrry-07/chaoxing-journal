@@ -1013,14 +1013,18 @@ void main() {
         final statusWidget = tester.widget<Text>(find.text(statusText));
         expect(statusWidget.overflow, isNot(TextOverflow.ellipsis));
         expect(statusWidget.softWrap, isNot(false));
-        final filterLeft = tester.getTopLeft(find.text('搜索与筛选'));
-        final sortLeft =
-            tester.getTopLeft(find.byKey(const ValueKey('current-home-sort')));
-        final sideBySide = (filterLeft.dy - sortLeft.dy).abs() < 1;
-        if (!sideBySide) {
-          expect(filterLeft.dy, lessThan(sortLeft.dy));
-          expect(filterLeft.dx, sortLeft.dx);
-        }
+        // The action row never wraps: filter, sort and add share one row,
+        // and the sort button collapses to its icon when space is short.
+        final filterCenter = tester
+            .getCenter(find.byKey(const ValueKey('home-filter-pill-label')));
+        final addCenter =
+            tester.getCenter(find.byKey(const ValueKey('home-add-manual')));
+        expect((filterCenter.dy - addCenter.dy).abs(), lessThan(1),
+            reason: '${scenario.$1} @${scenario.$2}');
+        expect(
+          tester.getSize(find.byKey(const ValueKey('home-add-manual'))).height,
+          greaterThanOrEqualTo(48),
+        );
         expect(tester.takeException(), isNull,
             reason: '${scenario.$1} @${scenario.$2}');
         await tester.pumpWidget(const SizedBox.shrink());

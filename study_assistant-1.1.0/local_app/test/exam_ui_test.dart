@@ -11,6 +11,7 @@ import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/display_preferences.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/services/assignment_query.dart';
@@ -373,12 +374,17 @@ void main() {
       ..replaceAssignmentsForTest([
         _task('home-work'),
         _exam('home-notice', notice: true),
-      ]);
+      ])
+      // The pinned clock is local midnight under UTC, so Clawd's night
+      // bubble would sit over the filter pill; this test covers filters only.
+      ..display =
+          const DisplayPreferences(clawdVisibility: ClawdVisibilityMode.off);
     addTearDown(store.dispose);
     expect(store.visibleAssignments.map((a) => a.id),
         contains('cx:examNotice:inbox:home-notice'));
-    await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: AssignmentListScreen(store: store))));
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: AssignmentListScreen(store: store, clock: () => _now))));
     await _tap(tester, '搜索与筛选');
     for (final type in homeTypeFilterChoices) {
       expect(find.byKey(ValueKey('type-${type.name}')), findsOneWidget);
@@ -392,12 +398,14 @@ void main() {
     expect(find.textContaining('考试时间未知'), findsNothing);
     expect(find.text('期末考试'), findsOneWidget);
     expect(find.text('课后作业'), findsNothing);
-    await _tap(tester, '已筛选');
+    await tester.tap(find.byKey(const ValueKey('home-filter-pill-label')));
+    await tester.pumpAndSettle();
     await _tap(tester, '按课程');
     await _tap(tester, '应用');
     expect(store.homeFilters.type, AssignmentTypeFilter.exam);
     expect(store.homeFilters.sortOrder, HomeSortOrder.courseName);
-    await _tap(tester, '已筛选');
+    await tester.tap(find.byKey(const ValueKey('home-filter-pill-label')));
+    await tester.pumpAndSettle();
     await _tap(tester, '清空筛选');
     await _tap(tester, '应用');
     expect(store.homeFilters.type, AssignmentTypeFilter.all);

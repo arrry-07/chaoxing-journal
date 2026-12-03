@@ -9,6 +9,7 @@ import '../../services/coursework_deadline.dart';
 import '../../services/deadline_urgency_policy.dart';
 import '../../services/exam_schedule_presentation.dart';
 import 'coursework_status_pill.dart';
+import 'home_card_bar.dart';
 import 'journal_buttons.dart';
 
 class AssignmentCard extends StatelessWidget {
@@ -28,6 +29,7 @@ class AssignmentCard extends StatelessWidget {
       this.showDivider = true,
       this.enableTapFeedback = true,
       this.inPinnedSection = false,
+      this.homeTimelineBar = false,
       this.dragHandle,
       this.deadlinePending = false,
       this.hasDeadlineAlert = false,
@@ -46,7 +48,11 @@ class AssignmentCard extends StatelessWidget {
   final Widget? dragHandle;
   final EdgeInsetsGeometry contentPadding;
   final bool opening;
-  final bool showFullDeadline, inPinnedSection, showDivider, enableTapFeedback;
+  final bool showFullDeadline,
+      inPinnedSection,
+      homeTimelineBar,
+      showDivider,
+      enableTapFeedback;
   final bool deadlinePending, hasDeadlineAlert, previewOnly, previewSaving;
   final bool compact, countdown;
 
@@ -218,11 +224,19 @@ class AssignmentCard extends StatelessWidget {
                     bucket == AssignmentDeadlineBucket.notExpiredWithDeadline,
             isOverdue: overdue,
           );
-    final Color? urgencyBarColor = switch (urgencyTier) {
-      DeadlineUrgencyTier.withinThreeDays => journal.urgencySoonBar,
-      DeadlineUrgencyTier.withinTwoWeeks => journal.urgencyUpcomingBar,
-      DeadlineUrgencyTier.none => null,
-    };
+    final Color? urgencyBarColor = homeTimelineBar
+        ? homeCardBarColor(
+            journal,
+            tier: urgencyTier,
+            active: bucket != AssignmentDeadlineBucket.completed &&
+                !AssignmentQuery.isExamEnded(a, now),
+            overdue: overdue && !inPinnedSection,
+          )
+        : switch (urgencyTier) {
+            DeadlineUrgencyTier.withinThreeDays => journal.urgencySoonBar,
+            DeadlineUrgencyTier.withinTwoWeeks => journal.urgencyUpcomingBar,
+            DeadlineUrgencyTier.none => null,
+          };
     final today = d != null &&
         bucket != AssignmentDeadlineBucket.unconfirmed &&
         AssignmentQuery.dayKey(d) == AssignmentQuery.dayKey(now);

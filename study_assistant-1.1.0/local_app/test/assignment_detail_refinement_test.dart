@@ -15,6 +15,7 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/personal_work_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
@@ -31,6 +32,8 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
 void main() {
+  setUp(resetHomeOverdueGroupExpandedForTesting);
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => initializeDateFormatting('zh_CN'));
 
@@ -590,6 +593,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // The overdue row starts folded in the bottom group; open it so homeIds()
+    // keeps covering it and the "overdue stays last" order below still holds.
+    await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
+    await tester.pumpAndSettle();
     expect(homeIds(), [near.id, later.id, hide.id, overdue.id]);
     await tap(find.text(later.title));
     expect(find.descendant(of: pin, matching: find.text('置顶')), findsOneWidget);

@@ -12,6 +12,7 @@ import 'package:study_assistant_mobile/src/models/assignment_change.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
@@ -124,6 +125,7 @@ void _assertAllRenderedTextUsesWenKai(WidgetTester tester, String surface) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => initializeDateFormatting('zh_CN'));
+  setUp(resetHomeOverdueGroupExpandedForTesting);
 
   testWidgets(
       'D5: red (berry) is reserved for overdue/error and not used for today rail, day heading or due-today summary',
@@ -146,6 +148,17 @@ void main() {
     final todayTimeText = tester.widget<Text>(find.text('13:00'));
     expect(todayTimeText.style?.color, JournalPalette.light.accent);
 
+    // The bottom overdue tier is announced by its graphite group header, which
+    // must also stay clear of the reserved error red.
+    final overdueGroupHeader =
+        find.byKey(const ValueKey('home-overdue-group-header'));
+    final overdueGroupLabel = tester.widget<Text>(find.descendant(
+        of: overdueGroupHeader, matching: find.text('已逾期 1 项')));
+    expect(overdueGroupLabel.style?.color, isNot(Journal.berry));
+    expect(overdueGroupLabel.style?.color, JournalPalette.light.overdueSky);
+    // Open the tier so the inner date heading and pill stay covered.
+    await tester.tap(overdueGroupHeader);
+    await tester.pumpAndSettle();
     final overdueHeading = tester.widget<Text>(find.textContaining('11月24日'));
     expect(overdueHeading.style?.color, isNot(Journal.berry));
 
@@ -256,6 +269,10 @@ void main() {
     await tester.pumpAndSettle();
     _assertAllRenderedTextUsesWenKai(tester, 'Home');
 
+    // The fixture dates are overdue against the wall clock used by the full
+    // app, so the home row sits in the collapsed bottom group.
+    await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('今天截止的作业'));
     await tester.pumpAndSettle();
     _assertAllRenderedTextUsesWenKai(tester, 'AssignmentDetail');

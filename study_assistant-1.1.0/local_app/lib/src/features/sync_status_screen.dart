@@ -133,6 +133,8 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
         final effectiveSyncAt = currentSyncAt ?? lastSyncAt;
         final stale = effectiveSyncAt == null ||
             DateTime.now().difference(effectiveSyncAt).inHours >= 24;
+        final lastAttemptFailed = report.phase == SyncPhase.failed ||
+            report.phase == SyncPhase.partial;
         final issues = store.syncReport.issues;
         final needsVerification = issues
             .any((issue) => issue.kind == SyncIssueKind.verificationRequired);
@@ -147,6 +149,14 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
             '，跳过往期、结课等 ${report.skippedCourses} 门',
           _ => '，跳过往期/归档 ${report.skippedCourses} 门',
         };
+        final detailLines = [
+          if (report.plannedCourses > 0 || report.skippedCourses > 0)
+            '本次范围：${report.syncScope.label} · '
+                '已扫描 ${report.plannedCourses} 门$otherCourses',
+          if (report.reusedWorkDetails > 0)
+            '跳过未变详情 ${report.reusedWorkDetails} 项',
+          if (report.reusedWorkLists > 0) '复用作业列表 ${report.reusedWorkLists} 门',
+        ];
 
         return Scaffold(
           backgroundColor: journal.paper,
@@ -173,34 +183,49 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 children: [
                   ListTile(
                     leading: Icon(
-                      stale
+                      lastAttemptFailed || stale
                           ? Icons.warning_amber_rounded
                           : Icons.check_circle_outline_rounded,
-                      color: stale ? journal.berry : journal.ink,
+                      color: lastAttemptFailed
+                          ? journal.examOrange
+                          : stale
+                              ? journal.berry
+                              : journal.ink,
                     ),
                     title: Text(store.syncSummary, style: journal.entryTitle),
-                    subtitle: Text(
-                      [
-                        lastSyncAt == null
-                            ? '尚无完整同步记录'
-                            : '最近完整同步：${DateFormat('M月d日 HH:mm', 'zh_CN').format(lastSyncAt.toLocal())}',
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (lastSyncAt == null)
+                          Text('尚无完整同步记录', style: journal.metadata)
+                        else
+                          _SyncTimeRow(
+                            label: '最近完整同步',
+                            at: lastSyncAt,
+                            style: journal.metadata,
+                          ),
                         if (currentSyncAt != null &&
                             currentSyncAt != lastSyncAt)
-                          '最近本学期同步：${DateFormat('M月d日 HH:mm', 'zh_CN').format(currentSyncAt.toLocal())}',
-                        if (report.plannedCourses > 0 ||
-                            report.skippedCourses > 0)
-                          '本次范围：${report.syncScope.label} · '
-                              '已扫描 ${report.plannedCourses} 门$otherCourses',
-                        if (store.syncReport.reusedWorkDetails > 0)
-                          '跳过未变详情 ${store.syncReport.reusedWorkDetails} 项',
-                        if (store.syncReport.reusedWorkLists > 0)
-                          '复用作业列表 ${store.syncReport.reusedWorkLists} 门',
-                        if (store.syncReport.attemptedAt != null)
-                          '最后尝试：${DateFormat('M月d日 HH:mm').format(store.syncReport.attemptedAt!.toLocal())}',
-                        if (store.syncReport.lastDataSuccessAt != null)
-                          '最近数据成功：${DateFormat('M月d日 HH:mm').format(store.syncReport.lastDataSuccessAt!.toLocal())}',
-                      ].join('\n'),
-                      style: journal.metadata,
+                          _SyncTimeRow(
+                            label: '本学期同步',
+                            at: currentSyncAt,
+                            style: journal.metadata,
+                          ),
+                        if (report.attemptedAt != null)
+                          _SyncTimeRow(
+                            label: '最后尝试',
+                            at: report.attemptedAt!,
+                            style: journal.metadata,
+                          ),
+                        if (report.lastDataSuccessAt != null)
+                          _SyncTimeRow(
+                            label: '数据成功',
+                            at: report.lastDataSuccessAt!,
+                            style: journal.metadata,
+                          ),
+                        if (detailLines.isNotEmpty)
+                          Text(detailLines.join('\n'), style: journal.metadata),
+                      ],
                     ),
                   ),
                   if ((store.syncReport.failedCourses > 0 ||
@@ -566,5 +591,45 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
 
   void _showMessage(String message) {
     showJournalMessage(context, message);
+  }
+}
+
+/// One label/value line in the sync status card. The time sits right-aligned
+/// on its own so a large text scale never splits the date from the clock.
+class _SyncTimeRow extends StatelessWidget {
+  const _SyncTimeRow({
+    required this.label,
+    required this.at,
+    required this.style,
+  });
+
+  final String label;
+  final DateTime at;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final value = DateFormat('M月d日 HH:mm', 'zh_CN').format(at.toLocal());
+    return Semantics(
+      label: '$label：$value',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        // Label left, time right on one line; at very large text the time
+        // moves under the label as a whole instead of breaking mid-date.
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 12,
+          children: [
+            Text(label, style: style),
+            Text(
+              value,
+              style: style.copyWith(color: journal.ink),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

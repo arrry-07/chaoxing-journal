@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/widgets/journal_floating_nav_bar.dart';
 import '../features/widgets/update_scope.dart';
+import '../models/display_preferences.dart';
 import '../models/sync_report.dart';
 import '../services/assignment_store.dart';
 import '../services/clawd_companion_controller.dart';
@@ -529,10 +530,29 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 }
 
 class StudyAssistantTheme {
-  static final light = _build(JournalPalette.light, Brightness.light);
-  static final dark = _build(JournalPalette.dark, Brightness.dark);
+  static final light = forFont(FontChoice.wenkai, Brightness.light);
+  static final dark = forFont(FontChoice.wenkai, Brightness.dark);
+
+  static final _byFont = <(FontChoice, Brightness), ThemeData>{};
+
+  /// Builds (and caches) the theme for one font choice. The palette is the
+  /// single source of the family, so every role style, Material text theme
+  /// and component style follows it together.
+  static ThemeData forFont(FontChoice choice, Brightness brightness) =>
+      _byFont.putIfAbsent(
+        (choice, brightness),
+        () => _build(
+          (brightness == Brightness.dark
+                  ? JournalPalette.dark
+                  : JournalPalette.light)
+              .copyWith(fontChoice: choice),
+          brightness,
+        ),
+      );
 
   static ThemeData _build(JournalPalette journal, Brightness brightness) {
+    final family = journal.fontFamily;
+    final fallback = Journal.bodyFallback;
     final baseScheme = ColorScheme.fromSeed(
       seedColor: journal.accent,
       brightness: brightness,
@@ -563,8 +583,8 @@ class StudyAssistantTheme {
     );
 
     final baseText = Typography.material2021().black.apply(
-          fontFamily: Journal.bodyFamily,
-          fontFamilyFallback: Journal.bodyFallback,
+          fontFamily: family,
+          fontFamilyFallback: fallback,
           bodyColor: journal.ink,
           displayColor: journal.ink,
         );
@@ -574,8 +594,8 @@ class StudyAssistantTheme {
       extensions: [journal],
       scaffoldBackgroundColor: journal.paper,
       useMaterial3: true,
-      fontFamily: Journal.bodyFamily,
-      fontFamilyFallback: Journal.bodyFallback,
+      fontFamily: family,
+      fontFamilyFallback: fallback,
       dividerColor: journal.divider,
       splashFactory: NoSplash.splashFactory,
       splashColor: Colors.transparent,

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
@@ -89,6 +90,8 @@ Future<void> tapSheetOption(WidgetTester tester, String label,
 DateTime _filterTestClock() => DateTime(2030, 1, 15, 14);
 
 void main() {
+  setUp(resetHomeOverdueGroupExpandedForTesting);
+
   testWidgets(
       'expanded cards share exact list bounds and keep numeric course titles',
       (t) async {
@@ -167,14 +170,14 @@ void main() {
     expect(find.text('English Essay'), findsOneWidget);
     expect(find.text('高等数学练习'), findsNothing);
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await tapSheetOption(t, '已逾期', key: const ValueKey('deadline-overdue'));
     await tapSheetOption(t, '应用');
     expect(find.text('没有符合搜索、类型或期限条件的记录'), findsOneWidget);
     expect(find.text('English Essay'), findsNothing);
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '');
     await tapSheetOption(t, '应用');
@@ -182,7 +185,7 @@ void main() {
     expect(find.text('逾期的实验报告'), findsOneWidget);
     expect(find.text('待确认作业'), findsNothing);
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await tapSheetOption(t, '未逾期', key: const ValueKey('deadline-notExpired'));
     await tapSheetOption(t, '应用');
@@ -191,14 +194,19 @@ void main() {
     expect(find.text('逾期的实验报告'), findsNothing);
     expect(find.text('待确认作业'), findsNothing);
 
-    await t.tap(find.text('已筛选'));
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await t.pumpAndSettle();
     await tapSheetOption(t, '全部', key: const ValueKey('deadline-all'));
     await tapSheetOption(t, '应用');
     expect(find.text('高等数学练习'), findsOneWidget);
     expect(find.text('English Essay'), findsOneWidget);
-    await t.scrollUntilVisible(find.text('逾期的实验报告'), 180);
-    expect(find.text('逾期的实验报告'), findsOneWidget);
+    // Back on "全部" the overdue row is folded into the bottom group.
+    final overdueHeader =
+        find.byKey(const ValueKey('home-overdue-group-header'));
+    expect(
+      find.descendant(of: overdueHeader, matching: find.text('已逾期 1 项')),
+      findsOneWidget,
+    );
     await t.scrollUntilVisible(find.text('待确认作业'), 180);
     expect(find.text('待确认作业'), findsOneWidget);
     expect(find.text('提交状态未知'), findsWidgets);
@@ -283,8 +291,23 @@ void main() {
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '不存在');
     await tapSheetOption(t, '应用');
-    expect(find.text('已筛选'), findsOneWidget);
+    // A single active condition is shown inside the filter pill itself.
+    expect(find.text('关键词：不存在'), findsOneWidget);
     expect(find.text('没有符合搜索、类型或期限条件的记录'), findsOneWidget);
+    // No separate condition row for a single condition; the pill carries a
+    // 48dp clear button instead.
+    expect(find.text('重置条件'), findsNothing);
+    final clear = find.byKey(const ValueKey('home-filter-pill-clear'));
+    expect(t.getSize(clear).height, greaterThanOrEqualTo(48));
+    await t.tap(clear);
+    await t.pumpAndSettle();
+    expect(s.homeFilters.query, '');
+    expect(find.text('搜索与筛选'), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '不存在');
+    await tapSheetOption(t, '应用');
 
     await t.tap(find.text('清除搜索与筛选条件'));
     await t.pumpAndSettle();

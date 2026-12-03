@@ -702,14 +702,7 @@ class _ProfileHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               const Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: JournalHeading(
-                    '我的手帐',
-                    bookTitle: true,
-                  ),
-                ),
+                child: JournalHeading('我的手帐', bookTitle: true),
               ),
               if (titleTrailing != null)
                 Padding(

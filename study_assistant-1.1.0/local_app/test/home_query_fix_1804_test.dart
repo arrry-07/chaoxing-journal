@@ -142,7 +142,9 @@ void main() {
       _work('pending', '待提交', DateTime.utc(2026, 11, 20)),
     ];
     final store = _Store(rows);
-    await _pump(tester, store);
+    // Pin the clock to the fixture date so "待提交" (due 11-20) is not
+    // treated as overdue by the wall clock and folded into the bottom group.
+    await _pump(tester, store, clock: () => _now);
     expect(_visibleTitles(tester), ['待提交']);
 
     store.homeFilters = const HomeFilters(

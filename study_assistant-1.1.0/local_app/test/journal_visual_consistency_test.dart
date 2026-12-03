@@ -38,7 +38,7 @@ void main() {
         home: Scaffold(body: AssignmentListScreen(store: s))));
     expect(find.text('课业手记'), findsOneWidget);
     expect(find.text('CAMPUS JOURNAL   /   01'), findsNothing);
-    expect(t.widget<Text>(find.text('课业手记')).style, Journal.display);
+    expect(t.widget<Text>(find.text('课业手记')).style, Journal.tabTitle);
     expect(find.byTooltip('刷新作业'), findsOneWidget);
     expect(find.byTooltip('更多'), findsOneWidget);
     await t.tap(find.byTooltip('更多'));

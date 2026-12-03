@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../models/display_preferences.dart';
+
 class Journal {
   static JournalPalette of(BuildContext context) =>
       Theme.of(context).extension<JournalPalette>() ??
@@ -23,8 +25,8 @@ class Journal {
   static const berry = Color(0xFFB5493A);
   static const berryBg = Color(0xFFFBF2EF);
   static const berryBorder = Color(0xFFECD0C8);
-  static const overdueSky = Color(0xFF0369A1);
-  static const overdueSkyBg = Color(0xFFE0F2FE);
+  static const overdueSky = Color(0xFF6B6760);
+  static const overdueSkyBg = Color(0xFFEEECE7);
   static const examOrange = Color(0xFFAD4E0E);
   static const examOrangeBg = Color(0xFFFDF2E6);
   static const examOrangeBorder = Color(0xFFEED3B6);
@@ -49,6 +51,50 @@ class Journal {
     'sans-serif',
   ];
 
+  /// Family used for every title and body role under [choice]. `system`
+  /// leaves it unset so the platform default (and [bodyFallback]) applies;
+  /// sizes, weights and line heights never depend on the choice.
+  static String? familyFor(FontChoice choice) => switch (choice) {
+        FontChoice.wenkai => displayFamily,
+        FontChoice.system => null,
+      };
+
+  /// Explicit family for previewing `system` while WenKai is still active.
+  /// A `null` family inherits the surrounding default style, which there is
+  /// WenKai, so a preview must name the platform default instead.
+  static const systemPreviewFamily = 'sans-serif';
+
+  /// Replaces only the family of [style], keeping every other property.
+  /// [TextStyle.copyWith] keeps the old family when passed `null`, so the
+  /// style is rebuilt field by field to let `system` really drop WenKai.
+  static TextStyle withFamily(TextStyle style, FontChoice choice) => TextStyle(
+        inherit: style.inherit,
+        color: style.color,
+        backgroundColor: style.backgroundColor,
+        fontSize: style.fontSize,
+        fontWeight: style.fontWeight,
+        fontStyle: style.fontStyle,
+        letterSpacing: style.letterSpacing,
+        wordSpacing: style.wordSpacing,
+        textBaseline: style.textBaseline,
+        height: style.height,
+        leadingDistribution: style.leadingDistribution,
+        locale: style.locale,
+        foreground: style.foreground,
+        background: style.background,
+        shadows: style.shadows,
+        fontFeatures: style.fontFeatures,
+        fontVariations: style.fontVariations,
+        decoration: style.decoration,
+        decorationColor: style.decorationColor,
+        decorationStyle: style.decorationStyle,
+        decorationThickness: style.decorationThickness,
+        debugLabel: style.debugLabel,
+        overflow: style.overflow,
+        fontFamily: familyFor(choice),
+        fontFamilyFallback: bodyFallback,
+      );
+
   static const display = TextStyle(
     fontFamily: titleFamily,
     fontFamilyFallback: bodyFallback,
@@ -57,6 +103,18 @@ class Journal {
     height: 1.25,
     color: ink,
   );
+
+  /// Shared title for the four primary tabs. Paired with
+  /// [JournalTabTitleScale] so 1.0x and large system text share one size.
+  static const tabTitle = TextStyle(
+    fontFamily: titleFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 26,
+    fontWeight: FontWeight.w400,
+    height: 1.25,
+    color: ink,
+  );
+  static const tabTitleMaxScale = 1.15;
   static const pageTitle = TextStyle(
     fontFamily: titleFamily,
     fontFamilyFallback: bodyFallback,
@@ -131,6 +189,7 @@ class Journal {
 class JournalPalette extends ThemeExtension<JournalPalette> {
   const JournalPalette({
     required this.isDark,
+    this.fontChoice = FontChoice.wenkai,
     required this.paper,
     required this.sheet,
     required this.sheetElevated,
@@ -177,6 +236,10 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     required this.urgencySoonBar,
     required this.urgencyUpcomingBar,
   });
+
+  /// Drives every [TextStyle] this palette hands out. Defaults to WenKai so
+  /// the const light/dark instances keep the shipped look.
+  final FontChoice fontChoice;
 
   static const light = JournalPalette(
     isDark: false,
@@ -248,8 +311,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     berry: Color(0xFFE27D70),
     berryBg: Color(0xFF342222),
     berryBorder: Color(0xFF61403C),
-    overdueSky: Color(0xFF5CC8FF),
-    overdueSkyBg: Color(0xFF152B3A),
+    overdueSky: Color(0xFFA29D94),
+    overdueSkyBg: Color(0xFF2A2825),
     examOrange: Color(0xFFF0A05A),
     examOrangeBg: Color(0xFF33271D),
     examOrangeBorder: Color(0xFF5D432E),
@@ -374,19 +437,26 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
 
   Color get sectionHeaderFill => Color.lerp(sheet, parchment, 0.34)!;
 
-  TextStyle get display => Journal.display.copyWith(color: ink);
-  TextStyle get pageTitle => Journal.pageTitle.copyWith(color: ink);
-  TextStyle get dayHeading => Journal.dayHeading.copyWith(color: muted);
-  TextStyle get section => Journal.section.copyWith(color: ink);
-  TextStyle get entryTitle => Journal.entryTitle.copyWith(color: ink);
-  TextStyle get metadata => Journal.metadata.copyWith(color: muted);
-  TextStyle get time => Journal.time.copyWith(color: ink);
-  TextStyle get statHero => Journal.statHero.copyWith(color: ink);
-  TextStyle get pillLabel => Journal.pillLabel.copyWith(color: ink);
+  String? get fontFamily => Journal.familyFor(fontChoice);
+
+  TextStyle _role(TextStyle style, Color color) =>
+      Journal.withFamily(style, fontChoice).copyWith(color: color);
+
+  TextStyle get display => _role(Journal.display, ink);
+  TextStyle get tabTitle => _role(Journal.tabTitle, ink);
+  TextStyle get pageTitle => _role(Journal.pageTitle, ink);
+  TextStyle get dayHeading => _role(Journal.dayHeading, muted);
+  TextStyle get section => _role(Journal.section, ink);
+  TextStyle get entryTitle => _role(Journal.entryTitle, ink);
+  TextStyle get metadata => _role(Journal.metadata, muted);
+  TextStyle get time => _role(Journal.time, ink);
+  TextStyle get statHero => _role(Journal.statHero, ink);
+  TextStyle get pillLabel => _role(Journal.pillLabel, ink);
 
   @override
   JournalPalette copyWith({
     bool? isDark,
+    FontChoice? fontChoice,
     Color? paper,
     Color? sheet,
     Color? sheetElevated,
@@ -435,6 +505,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   }) =>
       JournalPalette(
         isDark: isDark ?? this.isDark,
+        fontChoice: fontChoice ?? this.fontChoice,
         paper: paper ?? this.paper,
         sheet: sheet ?? this.sheet,
         sheetElevated: sheetElevated ?? this.sheetElevated,
@@ -490,6 +561,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     if (t >= 1) return other;
     return JournalPalette(
       isDark: t < 0.5 ? isDark : other.isDark,
+      // Family is discrete: never settle mid-transition on a third state.
+      fontChoice: t < 0.5 ? fontChoice : other.fontChoice,
       paper: Color.lerp(paper, other.paper, t)!,
       sheet: Color.lerp(sheet, other.sheet, t)!,
       sheetElevated: Color.lerp(sheetElevated, other.sheetElevated, t)!,
@@ -553,6 +626,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       identical(this, other) ||
       other is JournalPalette &&
           isDark == other.isDark &&
+          fontChoice == other.fontChoice &&
           paper == other.paper &&
           sheet == other.sheet &&
           sheetElevated == other.sheetElevated &&
@@ -602,6 +676,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   @override
   int get hashCode => Object.hashAll([
         isDark,
+        fontChoice,
         paper,
         sheet,
         sheetElevated,
@@ -677,6 +752,19 @@ class JournalLayout {
       MediaQuery.disableAnimationsOf(context) ? Duration.zero : normal;
 }
 
+/// Caps system text scaling for primary tab titles so every tab title keeps
+/// the same size and never needs scale-down fitting.
+class JournalTabTitleScale extends StatelessWidget {
+  const JournalTabTitleScale({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: Journal.tabTitleMaxScale,
+        child: child,
+      );
+}
+
 class JournalHeading extends StatelessWidget {
   const JournalHeading(this.title,
       {super.key,
@@ -695,19 +783,12 @@ class JournalHeading extends StatelessWidget {
     return Stack(children: [
       Padding(
         padding: EdgeInsets.only(right: rightPad),
-        child: Text(
-          title,
-          style: bookTitle
-              ? journal.display
-              : TextStyle(
-                  fontFamily: Journal.titleFamily,
-                  fontFamilyFallback: Journal.bodyFallback,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w400,
-                  height: 1.28,
-                  color: journal.ink,
-                ),
-        ),
+        child: bookTitle
+            ? JournalTabTitleScale(child: Text(title, style: journal.tabTitle))
+            : Text(
+                title,
+                style: journal.pageTitle.copyWith(fontSize: 28, height: 1.28),
+              ),
       ),
       if (trailing != null) Positioned(top: 0, right: 0, child: trailing!),
     ]);

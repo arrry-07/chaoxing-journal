@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
@@ -120,6 +121,8 @@ Future<AssignmentStore> _authenticatedStore(List<Assignment> items) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final fixedMorning = DateTime(2026, 11, 22, 10, 0);
+
+  setUp(resetHomeOverdueGroupExpandedForTesting);
 
   testWidgets(
       'right swipe toggles today plan (30 min default) and left swipe toggles pin',
@@ -505,6 +508,12 @@ void main() {
       expect(store.pinnedKeys.take(2).toList(), [mk1, mk2]);
 
       // FB-005 non-pinned invariant: normal future item stays above overdue item.
+      // The overdue tier is collapsed by default; expand it to measure cards.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('home-overdue-group-header')),
+      );
+      await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
+      await tester.pumpAndSettle();
       final normalFinder = find.byKey(ValueKey('assignment-${normalDue.id}'));
       final overdueFinder = find.byKey(ValueKey('assignment-${overdue.id}'));
       expect(
@@ -740,7 +749,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump();
       await started.future;
-      await tester.tap(find.text('关键词：分组'));
+      await tester.tap(find.byKey(const ValueKey('home-filter-pill-clear')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(store.pinnedKeys, [keys[2], keys[1], keys[0]]);
