@@ -57,6 +57,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     final session = _captureSession();
     final revision = _cloudRevision;
     final result = _enqueueCloudOperation(session, revision, () async {
+      _lastCloudSettingsStatus = null;
       if (!_manualCloudSync.transport.isConfigured) {
         return _cloudResult(CloudSyncStatus.notConfigured);
       }

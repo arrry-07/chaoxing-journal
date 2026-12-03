@@ -1580,6 +1580,32 @@ void main() {
     expect(store.cloudSyncState.lastSyncedAt, _now);
   });
 
+  for (final failure in [
+    CloudSyncStatus.unavailable,
+    CloudSyncStatus.rateLimited,
+    CloudSyncStatus.invalidRemoteData,
+  ]) {
+    test('skipped settings clears its previous result after manual $failure',
+        () async {
+      final settings = SettingsServer();
+      final store = await openStore(settings: settings);
+      expect((await store.enableCloudSyncWithNewKey()).status,
+          CloudSyncStatus.synced);
+      expect(store.cloudSyncState.settingsStatus, CloudSyncStatus.synced);
+      final settingsEvents = settings.events.toList();
+      server.beforePull =
+          () async => throw CloudSyncTransportException(failure);
+      expect((await store.syncManualEntriesNow()).status, failure);
+      expect(store.cloudSyncState.lastResult?.status, failure);
+      expect(store.cloudSyncState.settingsStatus, isNull);
+      expect(settings.events, settingsEvents);
+      server.beforePull = null;
+      expect(
+          (await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+      expect(store.cloudSyncState.settingsStatus, CloudSyncStatus.synced);
+    });
+  }
+
   test('remote manual pin survives a missing target until its tombstone',
       () async {
     final settings = SettingsServer();

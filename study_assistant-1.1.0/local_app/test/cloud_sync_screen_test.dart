@@ -103,6 +103,10 @@ void main() {
     await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
     expect(find.textContaining('本机待办已全部同步'), findsOneWidget);
     expect(find.text('置顶与课程设置：服务暂不可用'), findsOneWidget);
+    store.nextStatus = CloudSyncStatus.unavailable;
+    await tester.tap(find.text('立即同步'));
+    await tester.pumpAndSettle();
+    expect(find.text('置顶与课程设置：尚未同步'), findsOneWidget);
   });
 
   testWidgets('damaged outbox points to the existing reset action',
