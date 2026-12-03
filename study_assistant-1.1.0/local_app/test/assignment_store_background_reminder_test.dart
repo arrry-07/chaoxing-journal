@@ -163,7 +163,9 @@ void main() {
     });
     var now = DateTime(2026, 11, 17, 23, 59);
     final gateway = _FakeGateway()
-      ..onAcquire = () => now = DateTime(2026, 11, 18, 0, 1);
+      ..onAcquire = () {
+        now = DateTime(2026, 11, 18, 0, 1);
+      };
     final client = _ClientQueue([[]]);
     final store = _store(
       gateway: gateway,
@@ -358,6 +360,64 @@ void main() {
           reason: '每次同步必须使用唯一的原生 requestId');
     });
   }
+
+  test('foreground lease waiter preserves the completed peer report', () async {
+    final today = DateTime.now();
+    final now = DateTime(today.year, today.month, today.day, 12, 13);
+    final previous = now.subtract(const Duration(days: 2));
+    SharedPreferences.setMockInitialValues({
+      'sync_report_v1': jsonEncode(SyncReport(
+        phase: SyncPhase.success,
+        attemptedAt: previous,
+        lastCurrentSuccessAt: previous,
+        lastFullSuccessAt: previous,
+        lastDataSuccessAt: previous,
+      ).toJson()),
+    });
+    final assignment = _assignment('peer', null);
+    final writer = _store(
+      gateway: _FakeGateway(),
+      client: _ClientQueue([
+        [assignment]
+      ]),
+      manageBackgroundSchedule: false,
+      clock: () => now,
+    );
+    final gateway = _FakeGateway()..waitedResult = true;
+    final client = _ClientQueue([[]]);
+    final reader = _store(gateway: gateway, client: client, clock: () => now);
+    addTearDown(reader.dispose);
+    addTearDown(writer.dispose);
+    await writer.restoreSession();
+    await reader.restoreSession();
+
+    final prefs = await SharedPreferences.getInstance();
+    Future<SyncReport> persistedReport() async {
+      await prefs.reload();
+      return SyncReport.fromJson(jsonDecode(prefs.getString('sync_report_v1')!)
+          as Map<String, dynamic>);
+    }
+
+    late SyncReport committed;
+    gateway.onAcquire = () async {
+      await writer.syncAssignmentsForTrigger(BackgroundSyncTrigger.daytime);
+      committed = await persistedReport();
+      expect(committed.phase, SyncPhase.success);
+      expect(committed.attemptedAt, now);
+    };
+    await reader.runDueAutoSync(now: now);
+
+    expect(client.calls, 0);
+    expect(reader.findAssignment(assignment.id), isNotNull);
+    final afterWait = await persistedReport();
+    expect(afterWait.phase, committed.phase,
+        reason: afterWait.issues.map((issue) => issue.message).join(', '));
+    expect(reader.syncReport.phase, committed.phase,
+        reason:
+            reader.syncReport.issues.map((issue) => issue.message).join(', '));
+    expect(reader.syncReport.toJson(), committed.toJson());
+    expect(afterWait.toJson(), committed.toJson());
+  });
 
   test('manual refresh keeps its own read after waiting for another engine',
       () async {
@@ -1678,7 +1738,7 @@ class _FakeGateway extends BackgroundReminderGateway {
   String? applyPlanWarning;
   final reconcileSettings = <bool>[];
   final updatedNightBreakthroughs = <bool>[];
-  void Function()? onAcquire;
+  FutureOr<void> Function()? onAcquire;
 
   @override
   Future<bool> isAvailable() async => true;
@@ -1849,7 +1909,7 @@ class _FakeGateway extends BackgroundReminderGateway {
     required DateTime requestedAt,
   }) async {
     syncAcquisitions.add(requestId);
-    onAcquire?.call();
+    await onAcquire?.call();
     if (!syncAcquired) {
       return const SyncLeaseResult(
         acquired: false,
