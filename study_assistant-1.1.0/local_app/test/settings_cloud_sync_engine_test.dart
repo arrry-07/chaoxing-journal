@@ -357,6 +357,100 @@ void main() {
         _archived.copyWith(blockMode: CourseBlockMode.allowed));
   });
 
+  for (final corruption in [
+    'malformed JSON',
+    'non-object JSON',
+    'applied shape',
+    'superseded shape',
+    'applied foreign account ID',
+    'superseded foreign key ID',
+  ]) {
+    test('damaged lineage ($corruption) falls back to a first-join union',
+        () async {
+      a.pins = PinnedAssignments(keys: ['remote']);
+      a.setCourse('1:1', _archived);
+      await a.sync();
+      await b.sync();
+      await b.sync();
+      final raw = jsonDecode(b.raw!) as Map<String, dynamic>;
+      expect(raw['cursor'], greaterThan(0));
+      final field = corruption.split(' ').first;
+      if (corruption.endsWith('shape')) raw[field] = ['wrong type'];
+      if (corruption.endsWith('ID')) {
+        final foreign = await CloudSyncKeyMaterial.derive(
+          masterKey: corruption.contains('account')
+              ? Uint8List(32)
+              : Uint8List.fromList(List.filled(32, 1)),
+          accountHash: (corruption.contains('account') ? 'b' : 'a') * 64,
+        );
+        final oldId = foreign.courseEntryId('1:1');
+        final current = raw['ancestors'][keys.courseEntryId('1:1')] as Map;
+        expect(oldId, isNot(keys.courseEntryId('1:1')));
+        raw[field] = {
+          oldId: {'record': current, 'source': current['payload']},
+        };
+      }
+      b.raw = switch (corruption) {
+        'malformed JSON' => '{"ances',
+        'non-object JSON' => '[]',
+        _ => jsonEncode(raw),
+      };
+      b.pins = PinnedAssignments(keys: ['local']);
+      b.setCourse('1:1', _allowed);
+      expect(await b.sync(), CloudSyncStatus.synced);
+      expect(b.pins.keys, ['remote', 'local']);
+      expect(b.courses.entryFor('1:1'),
+          _archived.copyWith(blockMode: CourseBlockMode.allowed));
+      expect(await a.sync(), CloudSyncStatus.synced);
+      expect(a.pins, b.pins);
+      expect(a.courses, b.courses);
+    });
+  }
+
+  for (final corruption in ['shape', 'envelope']) {
+    test('damaged outbox ($corruption) stops sync and keeps its evidence',
+        () async {
+      a.setCourse('1:1', _archived);
+      server.afterPush = () {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+      expect(await a.sync(), CloudSyncStatus.unavailable);
+      final raw = jsonDecode(a.raw!) as Map<String, dynamic>;
+      raw['applied'] = 'also damaged';
+      if (corruption == 'shape') {
+        raw['outbox'] = 'damaged';
+      } else {
+        raw['outbox']['items'][0]['envelope']['c'] = 'AAAA';
+      }
+      final damaged = jsonEncode(raw);
+      a.raw = damaged;
+      server.afterPush = null;
+      server.events.clear();
+      expect(await a.sync(), CloudSyncStatus.settingsOutboxDamaged);
+      expect(server.events, isEmpty);
+      expect(a.raw, damaged);
+      expect(a.commits, 0);
+    });
+  }
+
+  test('damaged lineage still replays a validated pending outbox', () async {
+    a.setCourse('1:1', _archived);
+    server.afterPush = () {
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    expect(await a.sync(), CloudSyncStatus.unavailable);
+    final raw = jsonDecode(a.raw!) as Map<String, dynamic>;
+    raw['superseded'] = 'damaged';
+    final restarted = _Device(server, keys)..raw = jsonEncode(raw);
+    server.afterPush = null;
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(jsonEncode(server.batches[1].single.toJson()),
+        jsonEncode(server.batches.first.single.toJson()));
+    expect(server.rows.values.single.version, 2);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(b.courses.isEmpty, isTrue);
+  });
+
   test('same-version altered contents and a lower authenticated version fail',
       () async {
     await server.seedCourse(keys, '1:1', _archived);

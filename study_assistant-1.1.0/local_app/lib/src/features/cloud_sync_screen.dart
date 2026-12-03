@@ -19,6 +19,8 @@ String cloudSyncEntrySummary(ManualCloudSyncState state) {
   return state.lastSyncedAt == null ? '已开启，尚未同步' : '已同步';
 }
 
+const _settingsOutboxRecoveryText = '本机设置发件箱已损坏。请先保存恢复码，再用「重置本机同步密钥」重置云同步。';
+
 String? _failureText(CloudSyncResult result) => switch (result.status) {
       CloudSyncStatus.vaultNotFound =>
         '云端没有与此恢复码匹配的数据。请核对恢复码，或先在原设备同步待办、置顶或课程设置。',
@@ -28,6 +30,7 @@ String? _failureText(CloudSyncResult result) => switch (result.status) {
       CloudSyncStatus.invalidRemoteData =>
         '云端数据无法解密或已损坏，本机待办未改动。请确认恢复码正确；若曾重置过密钥，请使用新的恢复码。',
       CloudSyncStatus.invalidLocalData => '本机待办数据异常，已停止同步，本机待办未改动。',
+      CloudSyncStatus.settingsOutboxDamaged => _settingsOutboxRecoveryText,
       CloudSyncStatus.capacityExceeded => '待办数据超过本机或云端容量上限。本机待办未改动，请联系维护者。',
       CloudSyncStatus.unavailable => '云同步服务暂时无法连接，请检查网络后重试。未同步的修改会保留在本机。',
       CloudSyncStatus.rateLimited => '操作过于频繁，请稍等片刻再同步。',
@@ -51,6 +54,7 @@ String _settingsStatusText(CloudSyncStatus? status) => switch (status) {
       CloudSyncStatus.rateLimited => '稍后重试',
       CloudSyncStatus.capacityExceeded => '超过容量上限',
       CloudSyncStatus.invalidLocalData => '本机设置暂无法同步',
+      CloudSyncStatus.settingsOutboxDamaged => _settingsOutboxRecoveryText,
       CloudSyncStatus.invalidRemoteData => '云端设置校验失败',
       CloudSyncStatus.authenticationFailed => '恢复码验证失败',
       _ => '尚未同步',

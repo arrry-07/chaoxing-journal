@@ -17,6 +17,7 @@ enum CloudSyncStatus {
   rateLimited,
   invalidRemoteData,
   invalidLocalData,
+  settingsOutboxDamaged,
   capacityExceeded,
   conflictsPending,
 }
