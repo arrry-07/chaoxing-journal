@@ -29,8 +29,8 @@ class SettingsCloudSyncEngine {
 
   final CloudSyncTransport transport;
   static const _crypto = CloudSyncCrypto();
-  static const _pullLimit = 100;
-  static const _pushLimit = 50;
+  static const _pullLimit = cloudSyncPullLimit;
+  static const _pushLimit = cloudSyncPushLimit;
   static const _maxPins = 500;
   static const _pinsPerShard = 13;
   static const _pinsId = 'pins';
@@ -163,8 +163,14 @@ class SettingsCloudSyncEngine {
           // Compare against the decoded wire value so a known alias can be
           // migrated even if no other user edit occurred.
           if (next != (cloud?.value ?? empty)) {
+            final expectedVersion = cloud?.version ?? 0;
+            if (expectedVersion > cloudSyncMaxExpectedVersion) {
+              throw const CloudSyncTransportException(
+                CloudSyncStatus.invalidLocalData,
+              );
+            }
             edits[id] = (
-              record: (version: (cloud?.version ?? 0) + 1, value: next),
+              record: (version: expectedVersion + 1, value: next),
               source: physical,
             );
           }
@@ -665,7 +671,11 @@ class SettingsCloudSyncEngine {
               'expected_version': final int version,
               'deleted': false,
               'envelope': final Map<String, Object?> envelope,
-            } when isCloudSettingsEntryId(id) && ids.add(id) && version >= 0) {
+            }
+            when isCloudSettingsEntryId(id) &&
+                ids.add(id) &&
+                version >= 0 &&
+                version <= cloudSyncMaxExpectedVersion) {
           final clear = await _crypto.decryptSettingsPayload(
             keys: keys,
             entryId: id,

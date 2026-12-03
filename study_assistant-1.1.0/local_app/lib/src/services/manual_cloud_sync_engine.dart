@@ -27,8 +27,8 @@ class ManualCloudSyncEngine {
   final CloudSyncCrypto crypto;
   final DateTime Function() _clock;
 
-  static const _pullLimit = 100;
-  static const _pushLimit = 50;
+  static const _pullLimit = cloudSyncPullLimit;
+  static const _pushLimit = cloudSyncPushLimit;
   static const _conflictRetries = 2;
   static const _invalidRemote =
       CloudSyncTransportException(CloudSyncStatus.invalidRemoteData);
@@ -283,7 +283,7 @@ class ManualCloudSyncEngine {
       final expected = merge.versions[id]?.version ?? 0;
       if (!isCloudSyncEntryId(id) ||
           (entry == null) == (deletedAt == null) ||
-          expected > 2147483646) {
+          expected > cloudSyncMaxExpectedVersion) {
         throw _invalidLocal;
       }
       final version = expected + 1;

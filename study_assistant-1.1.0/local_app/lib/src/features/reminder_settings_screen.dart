@@ -10,7 +10,7 @@ import '../app/transient_feedback.dart';
 import '../models/reminder_rule_limits.dart';
 import '../services/assignment_store.dart';
 import '../services/background_reminder_gateway.dart';
-import '../services/daily_summary.dart';
+import '../services/reminder_health.dart';
 import '../services/daytime_check_policy.dart';
 import '../services/local_notification_service.dart';
 import '../services/permission_settings_service.dart';

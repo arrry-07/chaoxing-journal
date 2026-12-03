@@ -20,12 +20,12 @@ class DeadlineUrgencyPolicy {
   static const int preNightWarningHour = 22;
   static const int preNightWarningMinute = 30;
 
-  static DateTime _inZone(DateTime instant, tz.Location? location) =>
+  static DateTime inZone(DateTime instant, tz.Location? location) =>
       location == null
           ? instant.toLocal()
           : tz.TZDateTime.from(instant.toUtc(), location);
 
-  static DateTime _atLocalWallTime(
+  static DateTime atLocalWallTime(
     DateTime zoneRef,
     int dayDelta,
     int hour,
@@ -87,7 +87,7 @@ class DeadlineUrgencyPolicy {
     DateTime deadlineAt, {
     tz.Location? location,
   }) {
-    final zoned = _inZone(deadlineAt, location);
+    final zoned = inZone(deadlineAt, location);
     return zoned.hour >= 0 && zoned.hour < morningCriticalEndHour;
   }
 
@@ -106,8 +106,8 @@ class DeadlineUrgencyPolicy {
         !isMorningCritical(deadlineAt, location: location)) {
       return null;
     }
-    final zonedDeadline = _inZone(deadlineAt, location);
-    final warningAt = _atLocalWallTime(
+    final zonedDeadline = inZone(deadlineAt, location);
+    final warningAt = atLocalWallTime(
       zonedDeadline,
       -1,
       preNightWarningHour,
@@ -133,8 +133,8 @@ class DeadlineUrgencyPolicy {
         !isMorningCritical(deadlineAt, location: location)) {
       return false;
     }
-    final zonedDeadline = _inZone(deadlineAt, location);
-    final zonedNow = _inZone(now, location);
+    final zonedDeadline = inZone(deadlineAt, location);
+    final zonedNow = inZone(now, location);
     final prevDay = DateTime.utc(
       zonedDeadline.year,
       zonedDeadline.month,
@@ -158,7 +158,7 @@ class DeadlineUrgencyPolicy {
     DateTime deadlineAt, {
     tz.Location? location,
   }) {
-    final zoned = _inZone(deadlineAt, location);
+    final zoned = inZone(deadlineAt, location);
     final hh = zoned.hour.toString().padLeft(2, '0');
     final mm = zoned.minute.toString().padLeft(2, '0');
     return '明早 $hh:$mm 截止';

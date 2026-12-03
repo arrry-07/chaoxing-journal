@@ -499,6 +499,20 @@ void main() {
     expect(await b.sync(), CloudSyncStatus.invalidRemoteData);
     expect(b.commits, 0);
   });
+
+  test('rejects local edits past max 32-bit item version before pushing',
+      () async {
+    await server.seedCourse(
+      keys,
+      '1:1',
+      _allowed,
+      version: cloudSyncMaxExpectedVersion + 1,
+    );
+    expect(await a.sync(), CloudSyncStatus.synced);
+    a.setCourse('1:1', _archived);
+    expect(await a.sync(), CloudSyncStatus.invalidLocalData);
+    expect(server.batches, isEmpty);
+  });
 }
 
 class _Device {

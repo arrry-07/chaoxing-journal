@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:crypto/crypto.dart';
+import 'account_identity.dart';
 import 'assignment.dart';
 import 'course.dart';
 import 'course_chapter_progress.dart';
@@ -55,8 +55,7 @@ class BackupSnapshot {
   final PinnedAssignments pinned;
   final LocalCourseworkState courseworkState;
   final CourseTermPreferences courseTermPreferences;
-  static String ownerFor(String account) =>
-      sha256.convert(utf8.encode(account.trim())).toString();
+  static String ownerFor(String account) => AccountIdentity.hash(account);
 
   static final RegExp _portableStartTextPattern = RegExp(
       r'^(?:20\d{2}[-/年])?\d{1,2}[-/月]\d{1,2}日?\s+\d{1,2}[:：]\d{2}(?:[:：]\d{2})?$');

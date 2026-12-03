@@ -14,7 +14,7 @@ import java.time.ZonedDateTime
 import java.util.concurrent.Executors
 
 object BackgroundReminderBridge {
-    const val CHANNEL = "study_assistant/background_reminders"
+    const val CHANNEL = PlatformChannels.BACKGROUND_REMINDERS
     private const val TAG = "BackgroundReminderBridge"
     private const val CONFIRMATION_TIMEOUT_SECONDS = 10L
     private val leaseExecutor = Executors.newCachedThreadPool()
@@ -165,127 +165,101 @@ object BackgroundReminderBridge {
                             ),
                         )
                     }
-                    "updateSettings" -> {
-                        leaseExecutor.execute {
-                            runCatching {
-                                val accountHash = call.requiredString("accountHash")
-                                val previousChannel = database.readAccount(accountHash)?.deadlineChannelId
-                                val requestedChannel = call.argument<String>("deadlineChannelId")
-                                val normalizedRequested =
-                                    DeadlineChannelPolicy.normalizeChannelId(requestedChannel)
-                                val state = database.updateSettings(
-                                    accountHash = accountHash,
-                                    sessionEpoch = call.requiredLong("sessionEpoch"),
-                                    backgroundEnabled =
-                                        call.argument<Boolean>("enabled") == true,
-                                    intervalMinutes = call.daytimeIntervalMinutes(),
-                                    listenerEnabled =
-                                        call.argument<Boolean>(
-                                            "notificationListenerEnabled",
-                                        ) == true,
-                                    newAssignmentEnabled =
-                                        call.argument<Boolean>(
-                                            "newAssignmentReminderEnabled",
-                                        ) == true,
-                                    showDetails =
-                                        call.argument<Boolean>("showDetails") == true,
-                                    allowUrgentNightBreakthrough =
-                                        call.argument<Boolean>("allowUrgentNightBreakthrough"),
-                                    deadlineChannelId = normalizedRequested,
-                                )
-                                AssignmentNotificationPublisher.ensureChannels(
-                                    appContext,
-                                    state.deadlineChannelId,
-                                )
-                                if (normalizedRequested != null &&
-                                    previousChannel != null &&
-                                    previousChannel != state.deadlineChannelId
-                                ) {
-                                    AssignmentNotificationPublisher.cancelDeadlineReminders(
-                                        appContext,
-                                        database,
-                                        accountHash,
-                                    )
-                                }
-                                val reconcileSchedules =
-                                    call.argument<Boolean>("reconcileSchedules") != false
-                                if (reconcileSchedules) {
-                                    BackgroundWorkScheduler.reconcileDaytime(
-                                        appContext,
-                                        database,
-                                        state.nextCheckAt,
-                                        state.backgroundEnabled,
-                                        state.intervalMinutes,
-                                        state.accountHash,
-                                        state.sessionEpoch,
-                                    )
-                                    BackgroundWorkScheduler.reconcileNotification(
-                                        appContext,
-                                        database,
-                                        accountHash = state.accountHash,
-                                        expectedSessionEpoch = state.sessionEpoch,
-                                    )
-                                } else {
-                                    // A restored background engine only mirrors
-                                    // settings. Disabled features still retire
-                                    // work that is no longer permitted.
-                                    if (!state.backgroundEnabled) {
-                                        BackgroundWorkScheduler.reconcileDaytime(
-                                            appContext,
-                                            database,
-                                            state.nextCheckAt,
-                                            false,
-                                            state.intervalMinutes,
-                                            state.accountHash,
-                                            state.sessionEpoch,
-                                        )
-                                    }
-                                    if (!state.listenerEnabled) {
-                                        BackgroundWorkScheduler.reconcileNotification(
-                                            appContext,
-                                            database,
-                                            accountHash = state.accountHash,
-                                            expectedSessionEpoch = state.sessionEpoch,
-                                        )
-                                    }
-                                }
-                            }.onSuccess {
-                                mainHandler.post { result.success(null) }
-                            }.onFailure {
-                                mainHandler.post {
-                                    result.error(
-                                        "background_reminder_error",
-                                        it.message,
-                                        null,
-                                    )
-                                }
-                            }
+                    "updateSettings" -> tasks.execute(result) { reply ->
+                        val accountHash = call.requiredString("accountHash")
+                        val previousChannel = database.readAccount(accountHash)?.deadlineChannelId
+                        val requestedChannel = call.argument<String>("deadlineChannelId")
+                        val normalizedRequested =
+                            DeadlineChannelPolicy.normalizeChannelId(requestedChannel)
+                        val state = database.updateSettings(
+                            accountHash = accountHash,
+                            sessionEpoch = call.requiredLong("sessionEpoch"),
+                            backgroundEnabled =
+                                call.argument<Boolean>("enabled") == true,
+                            intervalMinutes = call.daytimeIntervalMinutes(),
+                            listenerEnabled =
+                                call.argument<Boolean>(
+                                    "notificationListenerEnabled",
+                                ) == true,
+                            newAssignmentEnabled =
+                                call.argument<Boolean>(
+                                    "newAssignmentReminderEnabled",
+                                ) == true,
+                            showDetails =
+                                call.argument<Boolean>("showDetails") == true,
+                            allowUrgentNightBreakthrough =
+                                call.argument<Boolean>("allowUrgentNightBreakthrough"),
+                            deadlineChannelId = normalizedRequested,
+                        )
+                        AssignmentNotificationPublisher.ensureChannels(
+                            appContext,
+                            state.deadlineChannelId,
+                        )
+                        if (normalizedRequested != null &&
+                            previousChannel != null &&
+                            previousChannel != state.deadlineChannelId
+                        ) {
+                            AssignmentNotificationPublisher.cancelDeadlineReminders(
+                                appContext,
+                                database,
+                                accountHash,
+                            )
                         }
-                    }
-                    "reconcileDaytimeSchedule" -> {
-                        leaseExecutor.execute {
-                            runCatching {
-                                val target =
-                                    ReminderDatabase.parseInstant(call.argument("targetAt"))
+                        val reconcileSchedules =
+                            call.argument<Boolean>("reconcileSchedules") != false
+                        if (reconcileSchedules) {
+                            BackgroundWorkScheduler.reconcileDaytime(
+                                appContext,
+                                database,
+                                state.nextCheckAt,
+                                state.backgroundEnabled,
+                                state.intervalMinutes,
+                                state.accountHash,
+                                state.sessionEpoch,
+                            )
+                            BackgroundWorkScheduler.reconcileNotification(
+                                appContext,
+                                database,
+                                accountHash = state.accountHash,
+                                expectedSessionEpoch = state.sessionEpoch,
+                            )
+                        } else {
+                            // A restored background engine only mirrors
+                            // settings. Disabled features still retire
+                            // work that is no longer permitted.
+                            if (!state.backgroundEnabled) {
                                 BackgroundWorkScheduler.reconcileDaytime(
                                     appContext,
                                     database,
-                                    target,
-                                    call.argument<Boolean>("enabled") == true,
-                                    call.daytimeIntervalMinutes(),
+                                    state.nextCheckAt,
+                                    false,
+                                    state.intervalMinutes,
+                                    state.accountHash,
+                                    state.sessionEpoch,
                                 )
-                            }.onSuccess {
-                                mainHandler.post { result.success(null) }
-                            }.onFailure {
-                                mainHandler.post {
-                                    result.error(
-                                        "background_reminder_error",
-                                        it.message,
-                                        null,
-                                    )
-                                }
+                            }
+                            if (!state.listenerEnabled) {
+                                BackgroundWorkScheduler.reconcileNotification(
+                                    appContext,
+                                    database,
+                                    accountHash = state.accountHash,
+                                    expectedSessionEpoch = state.sessionEpoch,
+                                )
                             }
                         }
+                        reply.success(null)
+                    }
+                    "reconcileDaytimeSchedule" -> tasks.execute(result) { reply ->
+                        val target =
+                            ReminderDatabase.parseInstant(call.argument("targetAt"))
+                        BackgroundWorkScheduler.reconcileDaytime(
+                            appContext,
+                            database,
+                            target,
+                            call.argument<Boolean>("enabled") == true,
+                            call.daytimeIntervalMinutes(),
+                        )
+                        reply.success(null)
                     }
                     "acquireSyncLease" -> {
                         val accountHash = call.requiredString("accountHash")
@@ -494,13 +468,6 @@ object BackgroundReminderBridge {
                             appContext,
                             database,
                             call.requiredString("accountHash"),
-                        )
-                        reply.success(null)
-                    }
-                    "consumeNotificationSignal" -> tasks.execute(result) { reply ->
-                        database.consumeSignal(
-                            call.requiredString("accountHash"),
-                            call.requiredLong("version"),
                         )
                         reply.success(null)
                     }

@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import '../models/platform_channels.dart';
+
 enum AssignmentLaunchTarget {
   chaoxing,
   browser,
@@ -13,7 +15,7 @@ enum AssignmentLaunchTarget {
 }
 
 class ExternalLinkService {
-  static const _channel = MethodChannel('study_assistant/external_links');
+  static const _channel = MethodChannel(PlatformChannels.externalLinks);
 
   Future<bool> openUrl(String url) async {
     return _open('openUrl', url);

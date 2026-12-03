@@ -1,5 +1,6 @@
 import 'package:timezone/timezone.dart' as tz;
 
+import '../models/deadline_channel_ids.dart';
 import '../models/study_notebook.dart';
 import 'deadline_quiet_hours_policy.dart';
 
@@ -8,32 +9,24 @@ class NotificationSchedulePolicy {
   const NotificationSchedulePolicy._();
 
   // Shared wire IDs for platform registration and journal ownership checks.
-  static const assignmentChannel = 'assignment_deadlines';
-  static const assignmentV2Channel = 'assignment_deadlines_v2';
-  static const assignmentV3Channel = 'assignment_deadlines_v3';
-  static const assignmentSilentChannel = 'assignment_silent';
-  static const assignmentUpdatesChannel = 'assignment_updates';
-  static const assignmentUpdatesV2Channel = 'assignment_updates_v2';
-  static const assignmentUpdatesV3Channel = 'assignment_updates_v3';
-  static const summaryChannel = 'daily_summary';
-  static const summaryV2Channel = 'daily_summary_v2';
-  static const summaryV3Channel = 'daily_summary_v3';
-  static const manualChannel = 'personal_schedule';
-  static const manualV2Channel = 'personal_schedule_v2';
-  static const manualV3Channel = 'personal_schedule_v3';
+  static const assignmentChannel = DeadlineChannelIds.assignment;
+  static const assignmentV2Channel = DeadlineChannelIds.assignmentV2;
+  static const assignmentV3Channel = DeadlineChannelIds.assignmentV3;
+  static const assignmentSilentChannel = DeadlineChannelIds.assignmentSilent;
+  static const assignmentUpdatesChannel = DeadlineChannelIds.assignmentUpdates;
+  static const assignmentUpdatesV2Channel =
+      DeadlineChannelIds.assignmentUpdatesV2;
+  static const assignmentUpdatesV3Channel =
+      DeadlineChannelIds.assignmentUpdatesV3;
+  static const summaryChannel = DeadlineChannelIds.summary;
+  static const summaryV2Channel = DeadlineChannelIds.summaryV2;
+  static const summaryV3Channel = DeadlineChannelIds.summaryV3;
+  static const manualChannel = DeadlineChannelIds.manual;
+  static const manualV2Channel = DeadlineChannelIds.manualV2;
+  static const manualV3Channel = DeadlineChannelIds.manualV3;
 
-  static String? normalizeDeadlineChannelId(String? raw) {
-    switch (raw?.trim()) {
-      case assignmentChannel:
-        return assignmentChannel;
-      case assignmentV2Channel:
-        return assignmentV2Channel;
-      case assignmentV3Channel:
-        return assignmentV3Channel;
-      default:
-        return null;
-    }
-  }
+  static String? normalizeDeadlineChannelId(String? raw) =>
+      DeadlineChannelIds.normalizeDeadlineChannelId(raw);
 
   static String channelNameForId(String channelId) => switch (channelId) {
         manualV3Channel || manualV2Channel || manualChannel => '待办与考试提醒',

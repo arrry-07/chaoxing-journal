@@ -44,6 +44,7 @@ import 'src/features/stats_screen.dart';
 import 'src/features/sync_status_screen.dart';
 import 'src/features/widgets/update_dialog.dart';
 import 'src/models/display_preferences.dart';
+import 'src/models/platform_channels.dart';
 import 'src/services/app_log_recorder.dart';
 import 'src/services/assignment_store.dart';
 import 'src/services/background_reminder_gateway.dart';
@@ -141,7 +142,7 @@ Future<void> backgroundMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   final recorder = AppLogRecorder(background: true);
   _installAppLogHandlers(recorder);
-  const channel = MethodChannel('study_assistant/background_worker');
+  const channel = MethodChannel(PlatformChannels.backgroundWorker);
   AssignmentStore? activeStore;
   var cancelled = false;
 

@@ -454,7 +454,7 @@ class FlutterCheckWorker(
         private const val TAG = "FlutterCheckWorker"
         const val SKIP_REASON_OUTSIDE_WINDOW =
             NotificationAttemptRollbackPolicy.OUTSIDE_WINDOW
-        const val CHANNEL = "study_assistant/background_worker"
+        const val CHANNEL = PlatformChannels.BACKGROUND_WORKER
         const val KEY_REASON = "reason"
         const val KEY_ACCOUNT_HASH = "accountHash"
         const val KEY_REQUESTED_AT = "requestedAt"

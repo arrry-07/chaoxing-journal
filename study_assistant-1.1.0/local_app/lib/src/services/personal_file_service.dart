@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../models/personal_workspace.dart';
+import '../models/platform_channels.dart';
 
 class PersonalFileService {
   const PersonalFileService();
 
-  static const channel = MethodChannel('study_assistant/personal_files');
+  static const channel = MethodChannel(PlatformChannels.personalFiles);
   Future<PersonalLink?> pick() async {
     final data = await channel.invokeMapMethod<String, dynamic>('pick');
     if (data == null) return null;

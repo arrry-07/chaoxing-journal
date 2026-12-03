@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/account_identity.dart';
 import '../models/assignment.dart';
+import '../models/deadline_channel_ids.dart';
 import '../models/course.dart';
 import '../models/course_chapter_progress.dart';
 import '../models/course_notice.dart';
@@ -311,8 +312,7 @@ class LocalAssignmentRepository {
     '${_chaptersKey}_recovery_backups',
   ];
 
-  static String _owner(String account) =>
-      sha256.convert(utf8.encode(account.trim())).toString();
+  static String _owner(String account) => AccountIdentity.hash(account);
 
   Future<HomeFilters> loadHomeFilters() => _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -661,18 +661,8 @@ class LocalAssignmentRepository {
     throw LocalStorageWriteException('夜间静音穿透设置保存失败：$writeError');
   }
 
-  static String? normalizeDeadlineChannelId(String? raw) {
-    switch (raw?.trim()) {
-      case 'assignment_deadlines':
-        return 'assignment_deadlines';
-      case 'assignment_deadlines_v2':
-        return 'assignment_deadlines_v2';
-      case 'assignment_deadlines_v3':
-        return 'assignment_deadlines_v3';
-      default:
-        return null;
-    }
-  }
+  static String? normalizeDeadlineChannelId(String? raw) =>
+      DeadlineChannelIds.normalizeDeadlineChannelId(raw);
 
   Future<String?> loadDeadlineChannelId(String account) =>
       _serialized(() async {

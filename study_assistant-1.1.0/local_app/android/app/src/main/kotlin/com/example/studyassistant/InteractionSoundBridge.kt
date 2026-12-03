@@ -29,7 +29,7 @@ internal class InteractionSoundBridge(
         @Suppress("DEPRECATION")
         activity.getSystemService(Vibrator::class.java)
     }
-    private val channel = MethodChannel(messenger, "study_assistant/interaction_sound")
+    private val channel = MethodChannel(messenger, PlatformChannels.INTERACTION_SOUND)
     private val pool = SoundPool.Builder()
         .setMaxStreams(6)
         .setAudioAttributes(

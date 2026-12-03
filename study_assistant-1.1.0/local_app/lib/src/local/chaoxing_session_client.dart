@@ -8,7 +8,7 @@ extension _SessionClient on ChaoxingLocalClient {
     final target =
         ChaoxingRequestPolicy.trustedVerificationUri(candidate?.toString());
     if (target == null) throw const VerificationTargetUnavailable();
-    final rows = await const MethodChannel('study_assistant/external_links')
+    final rows = await const MethodChannel(PlatformChannels.externalLinks)
         .invokeListMethod<dynamic>('verifySession', {
       'url': target.toString(),
       'userAgent': ChaoxingLocalClient.courseUserAgent,

@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import '../app/journal.dart';
 import '../models/reminder_history.dart';
 import '../services/assignment_store.dart';
-import '../services/daily_summary.dart';
+import '../services/reminder_health.dart';
 import '../services/permission_settings_service.dart';
 import 'reminder_history_screen.dart';
 import 'widgets/journal_buttons.dart';
