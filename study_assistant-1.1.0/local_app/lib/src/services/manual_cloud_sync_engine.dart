@@ -63,6 +63,7 @@ class ManualCloudSyncEngine {
     required bool Function() ownsSession,
     required CloudSyncCommit commit,
     bool requireExistingVault = false,
+    Future<bool> Function()? probeSettingsVault,
   }) async {
     var local = notebook;
     var state = metadata;
@@ -100,7 +101,10 @@ class ManualCloudSyncEngine {
         final (records, cursor) =
             await _pull(keys, writer, state.lastServerSeq, checkSession);
         if (requireExistingVault && round == 0 && records.isEmpty) {
-          return unchanged(CloudSyncStatus.vaultNotFound);
+          if (probeSettingsVault == null || !await probeSettingsVault()) {
+            return unchanged(CloudSyncStatus.vaultNotFound);
+          }
+          checkSession();
         }
 
         final merge = _Merge(local, state)..apply(records);

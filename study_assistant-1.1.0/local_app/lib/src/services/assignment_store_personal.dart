@@ -388,7 +388,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (!_isSessionCurrent(session)) return;
     if (!refreshAll &&
         (_pinsNeedSave || _pinned.keys.any(ManualEntry.isManualKey))) {
-      await _prunePins();
+      final remaining = {for (final entry in notebook.entries) entry.id};
+      await _prunePins(knownRemovedManual: {
+        for (final entry in previous.entries)
+          if (!remaining.contains(entry.id)) entry.id,
+      });
     }
     if (!_isSessionCurrent(session)) return;
     final manualSucceeded = await _afterAssignmentsChanged(
@@ -1018,6 +1022,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
     String account,
     int generation, {
     required Future<bool> Function() canCommit,
+    bool requireMirror = false,
   }) async {
     try {
       await repository.savePinnedAssignments(pins, account,
@@ -1031,7 +1036,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
           !_recoveryWarnings.contains(warning)) {
         _recoveryWarnings.add(warning);
       }
-      return true;
+      return !requireMirror;
     } on LocalStorageLeaseReleaseException {
       const warning = '置顶状态已保存，本机写入通道释放未确认，请稍后重试其他写入';
       if (_ownsAuthenticatedSession(generation, account) &&
@@ -1042,7 +1047,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
     }
   }
 
-  Future<void> _prunePins() async {
+  Future<void> _prunePins({Set<String> knownRemovedManual = const {}}) async {
     final account = _account;
     // Only the foreground store manages pins, and never prune after a
     // failed/damaged journal read. Keys absent merely due to unfollowed
@@ -1055,12 +1060,17 @@ extension _AssignmentStorePersonal on AssignmentStore {
         repository.recoveryWarning != null) {
       return;
     }
+    final metadata = _cloudSettings.metadata;
+    final syncing = metadata?.enabled == true;
     final retained = AssignmentPersonalStateCoordinator.computePrunedPins(
       current: _pinned,
       localRecordGroups: localRecordGroups,
       notebook: notebook,
       now: _clock(),
       isLocallyCompleted: this.isLocallyCompleted,
+      knownManualDeletions: syncing
+          ? {...metadata!.tombstones.keys, ...knownRemovedManual}
+          : null,
     );
     if (retained == _pinned && !_pinsNeedSave) return;
     _pinned = retained;
@@ -1069,13 +1079,13 @@ extension _AssignmentStorePersonal on AssignmentStore {
     final generation = session.generation;
     try {
       final persisted = await _savePins(_pinned, account, generation,
-          canCommit: _scopedWriteGateFor(session));
+          canCommit: _scopedWriteGateFor(session), requireMirror: syncing);
       if (persisted && _ownsAuthenticatedSession(generation, account)) {
         _pinsNeedSave = false;
       }
-    } catch (_) {
-      // The next successful journal update can retry without restoring pins
-      // for entries already removed during this session.
+    } catch (_, stack) {
+      assignmentStoreLogWarning?.call('storage', 'pin_prune',
+          'Pruned pins could not be saved; the snapshot is pending', stack);
     }
   }
 

@@ -11,7 +11,9 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/backup_snapshot.dart';
 import 'package:study_assistant_mobile/src/models/cloud_sync_state.dart';
+import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
 import 'package:study_assistant_mobile/src/models/manual_attachment.dart';
+import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/account_identity.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
@@ -21,15 +23,23 @@ import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
 import 'package:study_assistant_mobile/src/services/manual_attachment_service.dart';
 import 'package:study_assistant_mobile/src/services/manual_cloud_sync_engine.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import 'package:study_assistant_mobile/src/services/settings_cloud_sync_engine.dart';
 
 import 'manual_cloud_sync_engine_test.dart' show FakeCloudSyncServer;
 import 'review_core_remediation_test.dart' as core;
+import 'settings_cloud_sync_engine_test.dart' show SettingsServer;
 
 final _now = DateTime.utc(2026, 12, 1, 8);
 const _account = 'A';
 const _prefsMeta = 'cloud_sync_meta_v1';
 const _checkpoint = 'journal_account_switch';
 const _secure = FlutterSecureStorage();
+const _settingsMeta = 'cloud_sync_settings_meta_v1';
+const _pinV2 = 'pinned_assignments_v2';
+const _pinV1 = 'pinned_assignment_ids_v1';
+const _courses = 'course_term_preferences_v1';
+const _settingsKeys = [_pinV2, _pinV1, _courses, _settingsMeta];
+const _archived = CourseTermOverride(archiveMode: CourseArchiveMode.archived);
 
 ManualEntry _entry(String id, {String? title}) =>
     ManualEntry(id: id, title: title ?? id, kind: ManualEntry.kindTodo);
@@ -57,6 +67,7 @@ void main() {
   Future<AssignmentStore> openStore({
     BackgroundReminderGateway? native,
     bool androidKeys = false,
+    SettingsServer? settings,
   }) async {
     final store = AssignmentStore(
       sessionStore: androidKeys
@@ -67,6 +78,7 @@ void main() {
       manualAttachmentService: attachments,
       chaoxingClient: core.Client(),
       cloudSyncTransport: server,
+      cloudSettingsTransport: settings,
       clock: () => _now,
       nativeReminderDeliveryEnabled: native != null,
       backgroundReminderGateway: native ?? const BackgroundReminderGateway(),
@@ -1454,6 +1466,541 @@ void main() {
     expect(prefs.getString(_prefsMeta), originalMeta);
     expect(prefs.containsKey(_checkpoint), isFalse);
   });
+
+  Future<void> seedSettings(SettingsServer settings, CloudSyncKeyMaterial keys,
+      PinnedAssignments pins) async {
+    expect(
+        await SettingsCloudSyncEngine(settings).sync(
+          keys: keys,
+          binding: 'a' * 64,
+          pins: pins,
+          courses: CourseTermPreferences(entries: {'1:1': _archived}),
+          metadataRaw: null,
+          aliasToCanonical: const {},
+          canCommit: () async => true,
+          saveProgress: (_) async {},
+          commit: (_, __, ___) async {},
+        ),
+        CloudSyncStatus.synced);
+  }
+
+  test('settings-only recovery works, including after the old logout cleanup',
+      () async {
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings);
+    final code = CloudSyncRecoveryCode.generate().format();
+    final keys = await _keys(code);
+    await seedSettings(
+        settings, keys, PinnedAssignments(keys: ['cx:work:1:1:1']));
+    expect((await store.enableCloudSyncWithRecoveryCode(code)).status,
+        CloudSyncStatus.synced);
+    expect(await store.exportCloudSyncRecoveryCode(), code);
+    expect(store.pinnedAssignments.keys, ['cx:work:1:1:1']);
+    final prefs = await SharedPreferences.getInstance();
+    final retainedByOldCode = prefs.getString(_settingsMeta)!;
+    final oldManualSeed =
+        jsonDecode(prefs.getString(_prefsMeta)!)['localWriterSeed'];
+
+    // v1.97.0 tag (9a215ad) logout calls SecureSessionStore.clear and then
+    // LocalAssignmentRepository.clear. Simulate the exact retained key by
+    // restoring it after the current logout executes the shared cleanup.
+    await store.logout();
+    expect(prefs.getString(_prefsMeta), isNull);
+    expect(prefs.getString(_pinV2), isNull);
+    expect(prefs.getString(_settingsMeta), isNull);
+    await prefs.setString(_settingsMeta, retainedByOldCode);
+    FlutterSecureStorage.setMockInitialValues({'chaoxingAccount': _account});
+    final upgraded = await openStore(settings: settings);
+    expect(upgraded.pinnedAssignments.isEmpty, isTrue);
+    expect((await upgraded.enableCloudSyncWithRecoveryCode(code)).status,
+        CloudSyncStatus.synced);
+    expect(jsonDecode(prefs.getString(_prefsMeta)!)['localWriterSeed'],
+        isNot(oldManualSeed));
+    expect(upgraded.pinnedAssignments.keys, ['cx:work:1:1:1']);
+    expect(upgraded.courseTermPreferences.entryFor('1:1'), _archived);
+    expect(settings.batches, hasLength(2));
+  });
+
+  test('full settings probe validates later rows before changing existing key',
+      () async {
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings);
+    await store.enableCloudSyncWithNewKey();
+    final original = await store.exportCloudSyncRecoveryCode();
+    final candidate = CloudSyncRecoveryCode.generate().format();
+    final keys = await _keys(candidate);
+    await settings.seedCourse(keys, '1:1', _archived);
+    await settings.seedCourse(keys, '2:2', _archived);
+    final id = keys.courseEntryId('2:2');
+    final row = settings.rows[id]!;
+    settings.rows[id] = CloudSyncRemoteItem(
+      entryId: id,
+      seq: row.seq,
+      version: row.version,
+      deleted: false,
+      envelope: const {'bad': true},
+    );
+    expect((await store.enableCloudSyncWithRecoveryCode(candidate)).status,
+        CloudSyncStatus.invalidRemoteData);
+    expect(await store.exportCloudSyncRecoveryCode(), original);
+    expect(store.courseTermPreferences.isEmpty, isTrue);
+  });
+
+  for (final (failure, expected) in [
+    (null, CloudSyncStatus.vaultNotFound),
+    (CloudSyncStatus.unavailable, CloudSyncStatus.unavailable),
+    (CloudSyncStatus.rateLimited, CloudSyncStatus.rateLimited),
+    (
+      CloudSyncStatus.authenticationFailed,
+      CloudSyncStatus.authenticationFailed
+    ),
+  ]) {
+    test('empty manual recovery respects settings probe status $expected',
+        () async {
+      final settings = SettingsServer()..pullFailure = failure;
+      final store = await openStore(settings: settings);
+      expect(
+          (await store.enableCloudSyncWithRecoveryCode(
+                  CloudSyncRecoveryCode.generate().format()))
+              .status,
+          expected);
+      expect(await store.exportCloudSyncRecoveryCode(), isNull);
+    });
+  }
+
+  test('old server leaves successful manual result and time intact', () async {
+    final settings = SettingsServer()
+      ..pullFailure = CloudSyncStatus.unavailable;
+    final store = await openStore(settings: settings);
+    await save(store, [_entry('active')]);
+    expect((await store.enableCloudSyncWithNewKey()).status,
+        CloudSyncStatus.synced);
+    expect(store.cloudSyncState.lastResult?.status, CloudSyncStatus.synced);
+    expect(store.cloudSyncState.settingsStatus, CloudSyncStatus.unavailable);
+    expect(store.cloudSyncState.lastSyncedAt, _now);
+  });
+
+  for (final failure in [
+    CloudSyncStatus.unavailable,
+    CloudSyncStatus.rateLimited,
+    CloudSyncStatus.invalidRemoteData,
+  ]) {
+    test('skipped settings clears its previous result after manual $failure',
+        () async {
+      final settings = SettingsServer();
+      final store = await openStore(settings: settings);
+      expect((await store.enableCloudSyncWithNewKey()).status,
+          CloudSyncStatus.synced);
+      expect(store.cloudSyncState.settingsStatus, CloudSyncStatus.synced);
+      final settingsEvents = settings.events.toList();
+      server.beforePull =
+          () async => throw CloudSyncTransportException(failure);
+      expect((await store.syncManualEntriesNow()).status, failure);
+      expect(store.cloudSyncState.lastResult?.status, failure);
+      expect(store.cloudSyncState.settingsStatus, isNull);
+      expect(settings.events, settingsEvents);
+      server.beforePull = null;
+      expect(
+          (await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+      expect(store.cloudSyncState.settingsStatus, CloudSyncStatus.synced);
+    });
+  }
+
+  test('remote manual pin survives a missing target until its tombstone',
+      () async {
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings);
+    await store.enableCloudSyncWithNewKey();
+    final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+    final remote = _Remote(server, keys);
+    await seedSettings(settings, keys, PinnedAssignments(keys: ['manual:new']));
+    await store.syncManualEntriesNow();
+    expect(store.pinnedAssignments.keys, ['manual:new']);
+    await save(store, [_entry('unrelated')]);
+    expect(store.pinnedAssignments.keys, ['manual:new']);
+    await remote.edit(_entry('new'));
+    await remote.delete('new');
+    await store.syncManualEntriesNow();
+    expect(store.pinnedAssignments.isEmpty, isTrue);
+    final restarted = await openStore(settings: settings);
+    expect(restarted.pinnedAssignments.isEmpty, isTrue);
+  });
+
+  Future<void> changeSettingsSession(
+      AssignmentStore store, String action) async {
+    await switch (action) {
+      'pause' => store.disableCloudSync(),
+      'reset' => store.disableCloudSync(forgetKey: true),
+      'switch' => store.loginChaoxing(
+          account: 'B', password: 'fixture', agreementAccepted: true),
+      'logout' => store.logout(),
+      _ => throw ArgumentError.value(action),
+    };
+  }
+
+  const peerPin = 'cx:work:9:9:9';
+  final localEntry = _entry('local-pin');
+
+  for (final action in ['pause', 'reset', 'switch', 'logout']) {
+    for (final atCommitTail in [false, true]) {
+      final phase = atCommitTail ? 'commit tail' : 'push receipt';
+      test('settings $phase tolerates $action and preserves the peer pin',
+          () async {
+        final settings = SettingsServer();
+        final store = await openStore(settings: settings);
+        await save(store, [localEntry]);
+        await store.enableCloudSyncWithNewKey();
+        expect(await store.toggleManualPin(localEntry), isTrue);
+        final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+        await seedSettings(settings, keys, PinnedAssignments(keys: [peerPin]));
+
+        final original = SharedPreferencesStorePlatform.instance;
+        final backend = _CommitTailPrefs(await original.getAll());
+        addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+        SharedPreferencesStorePlatform.instance = backend;
+        var commits = 0;
+        Future<void>? changed;
+        backend.onSettingsCheckpointCleared = () {
+          commits++;
+          if (atCommitTail) changed ??= changeSettingsSession(store, action);
+        };
+        if (!atCommitTail) {
+          settings.mapPushResult = (receipt) => _SettingsReceipt(receipt, () {
+                changed ??= changeSettingsSession(store, action);
+              });
+        }
+        final result = await store.syncManualEntriesNow();
+        expect(changed, isNotNull);
+        await changed;
+        expect(result.status, CloudSyncStatus.sessionChanged);
+        expect(commits, atCommitTail ? 1 : 0);
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.reload();
+        final diskPins = PinnedAssignments.decode(prefs.getString(_pinV2));
+        final diskCourses = prefs.getString(_courses);
+        final retainedAccount = action == 'pause' || action == 'reset';
+        expect(diskPins.keys, [
+          if (retainedAccount && atCommitTail) peerPin,
+          if (retainedAccount) localEntry.pinKey,
+        ]);
+        expect(store.pinnedAssignments, diskPins);
+        expect(
+            store.courseTermPreferences,
+            diskCourses == null
+                ? const CourseTermPreferences.empty()
+                : CourseTermPreferences.decode(diskCourses));
+        expect(store.courseTermPreferences.entryFor('1:1'),
+            retainedAccount && atCommitTail ? _archived : null);
+        if (action == 'switch') expect(store.account, 'B');
+        if (action == 'logout') expect(store.account, isNull);
+
+        settings.mapPushResult = null;
+        final pushes = settings.batches.length;
+        PinnedAssignments? peer;
+        expect(
+            await SettingsCloudSyncEngine(settings).sync(
+              keys: keys,
+              binding: 'b' * 64,
+              pins: const PinnedAssignments.empty(),
+              courses: const CourseTermPreferences.empty(),
+              metadataRaw: null,
+              aliasToCanonical: const {},
+              canCommit: () async => true,
+              saveProgress: (_) async {},
+              commit: (pins, _, __) async => peer = pins,
+            ),
+            CloudSyncStatus.synced);
+        expect(peer?.keys, [peerPin, localEntry.pinKey]);
+        expect(settings.batches, hasLength(pushes));
+      });
+    }
+  }
+
+  for (final action in ['pause', 'reset', 'switch', 'logout']) {
+    test('settings rejects a response arriving after $action', () async {
+      final settings = SettingsServer();
+      final store = await openStore(settings: settings);
+      await store.enableCloudSyncWithNewKey();
+      final before = settings.batches.length;
+      final block = _Block();
+      settings.beforePull = block.pause;
+      final syncing = store.syncManualEntriesNow();
+      await block.entered.future;
+      final changed = switch (action) {
+        'pause' => store.disableCloudSync(),
+        'reset' => store.disableCloudSync(forgetKey: true),
+        'switch' => store.loginChaoxing(
+            account: 'B', password: 'fixture', agreementAccepted: true),
+        _ => store.logout(),
+      };
+      block.release.complete();
+      expect((await syncing).status, CloudSyncStatus.sessionChanged);
+      await changed;
+      expect(settings.batches.length, before);
+      expect(store.cloudSyncState.enabled, isFalse);
+      if (action == 'reset' || action == 'logout') {
+        expect(
+            (await SharedPreferences.getInstance()).get(_settingsMeta), isNull);
+      }
+    });
+  }
+
+  for (final action in ['pause', 'reset']) {
+    test('settings memory follows disk when $action lands in the commit tail',
+        () async {
+      final settings = SettingsServer();
+      final store = await openStore(settings: settings);
+      await store.enableCloudSyncWithNewKey();
+      final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+      await seedSettings(
+          settings, keys, PinnedAssignments(keys: ['cx:work:9:9:9']));
+      final original = SharedPreferencesStorePlatform.instance;
+      final backend = _CommitTailPrefs(await original.getAll());
+      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+      SharedPreferencesStorePlatform.instance = backend;
+      Future<CloudSyncResult>? changed;
+      backend.onSettingsCheckpointCleared = () {
+        changed ??= store.disableCloudSync(forgetKey: action == 'reset');
+      };
+      await store.syncManualEntriesNow();
+      expect(changed, isNotNull);
+      await changed;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final disk = PinnedAssignments.decode(prefs.getString(_pinV2)!);
+      expect(disk.keys, ['cx:work:9:9:9']);
+      expect(store.pinnedAssignments, disk);
+      expect(store.courseTermPreferences,
+          CourseTermPreferences.decode(prefs.getString(_courses)!));
+    });
+  }
+
+  for (final failing in _settingsKeys) {
+    test('settings rolls back all four values if $failing fails', () async {
+      final repo = LocalAssignmentRepository();
+      addTearDown(repo.dispose);
+      await repo.activateAccount(_account);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_pinV1, ['old-legacy-pin']);
+      await prefs.setString(_courses,
+          CourseTermPreferences(entries: {'2:2': _archived}).encode());
+      await prefs.setString(_settingsMeta, '{"old":true}');
+      final snapshot = await repo.loadCloudSettingsSnapshot(_account,
+          canCommit: () async => true);
+      final old = [for (final key in _settingsKeys) prefs.get(key)];
+      final original = SharedPreferencesStorePlatform.instance;
+      final backend = _SettingsPrefs(await original.getAll(), failing);
+      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+      SharedPreferencesStorePlatform.instance = backend;
+      await expectLater(
+          repo.commitCloudSettingsSnapshot(
+            _account,
+            snapshot,
+            PinnedAssignments(keys: ['remote']),
+            CourseTermPreferences(entries: {'1:1': _archived}),
+            '{"new":true}',
+            canCommit: () async => true,
+          ),
+          throwsA(isA<Exception>()));
+      expect(backend.didFail, isTrue);
+      await prefs.reload();
+      expect([for (final key in _settingsKeys) prefs.get(key)], old);
+      expect(prefs.getString(_checkpoint), isNull);
+    });
+
+    test('restart restores settings checkpoint interrupted after $failing',
+        () async {
+      final first = await openStore();
+      final prefs = await SharedPreferences.getInstance();
+      final old = {for (final key in _settingsKeys) key: prefs.get(key)};
+      final next = {
+        _pinV2: PinnedAssignments(keys: ['unfinished']).encode(),
+        _pinV1: ['unfinished'],
+        _courses: CourseTermPreferences(entries: {'1:1': _archived}).encode(),
+        _settingsMeta: '{"unfinished":true}',
+      };
+      await prefs.setString(
+          _checkpoint,
+          jsonEncode({
+            'notebookTransaction': true,
+            'settingsTransaction': true,
+            'owner': AccountIdentity.hash(_account),
+            'values': old,
+          }));
+      for (final key in _settingsKeys) {
+        final value = next[key]!;
+        if (value is String) {
+          await prefs.setString(key, value);
+        } else {
+          await prefs.setStringList(key, value as List<String>);
+        }
+        if (key == failing) break;
+      }
+      final restored = await openStore();
+      expect(restored.pinnedAssignments, first.pinnedAssignments);
+      expect(restored.courseTermPreferences, first.courseTermPreferences);
+      expect({for (final key in _settingsKeys) key: prefs.get(key)}, old);
+      expect(prefs.getString(_checkpoint), isNull);
+    });
+  }
+
+  test('settings detects a concurrent legacy mirror write', () async {
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings);
+    await store.enableCloudSyncWithNewKey();
+    final prefs = await SharedPreferences.getInstance();
+    final block = _Block();
+    settings.beforePull = block.pause;
+    final syncing = store.syncManualEntriesNow();
+    await block.entered.future;
+    await prefs.setStringList(_pinV1, ['external']);
+    block.release.complete();
+    await syncing;
+    expect(store.cloudSyncState.settingsStatus, CloudSyncStatus.sessionChanged);
+    expect(prefs.getStringList(_pinV1), ['external']);
+  });
+
+  test('rollback warning blocks settings before any remote access', () async {
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings);
+    await store.enableCloudSyncWithNewKey();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_pinV2, 'damaged pins');
+    settings.events.clear();
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+    expect(
+        store.cloudSyncState.settingsStatus, CloudSyncStatus.invalidLocalData);
+    expect(settings.events, isEmpty);
+    expect(prefs.getString(_pinV2), 'damaged pins');
+  });
+
+  test('settings commit remains durable when releasing the lease fails',
+      () async {
+    final native = _NativeSession();
+    final repo = LocalAssignmentRepository(backgroundReminderGateway: native)
+      ..crossEngineLockEnabled = true;
+    addTearDown(repo.dispose);
+    await repo.activateAccount(_account);
+    final snapshot = await repo.loadCloudSettingsSnapshot(_account,
+        canCommit: () async => true);
+    final next = PinnedAssignments(keys: ['durable']);
+    var committed = false;
+    native.failRelease = true;
+    await expectLater(
+      repo.commitCloudSettingsSnapshot(_account, snapshot, next,
+          const CourseTermPreferences.empty(), '{"new":true}',
+          canCommit: () async => true, didCommit: () => committed = true),
+      throwsA(isA<LocalStorageLeaseReleaseException>()),
+    );
+    expect(committed, isTrue);
+    expect(await repo.loadPinnedAssignments(_account), next);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList(_pinV1), next.keys);
+    expect(prefs.getString(_settingsMeta), '{"new":true}');
+    expect(prefs.containsKey(_checkpoint), isFalse);
+  });
+
+  test(
+      'a settings response cannot write while a background writer holds the lease',
+      () async {
+    final settings = SettingsServer();
+    final native = _NativeSession();
+    final store = await openStore(settings: settings, native: native);
+    await store.enableCloudSyncWithNewKey();
+    final before = settings.batches.length;
+    final block = _Block();
+    settings.beforePull = block.pause;
+    final syncing = store.syncManualEntriesNow();
+    await block.entered.future;
+    native.denyLease = true;
+    block.release.complete();
+    expect((await syncing).status, CloudSyncStatus.synced);
+    expect(
+        store.cloudSyncState.settingsStatus, CloudSyncStatus.invalidLocalData);
+    expect(settings.batches.length, before);
+  });
+
+  test('a failed prune blocks settings push until the pin drop is durable',
+      () async {
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings);
+    final entry = _entry('active');
+    await save(store, [entry]);
+    expect(await store.toggleManualPin(entry), isTrue);
+    await store.enableCloudSyncWithNewKey();
+    final original = SharedPreferencesStorePlatform.instance;
+    final backend =
+        _SettingsPrefs(await original.getAll(), _pinV2, failAlways: true);
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    SharedPreferencesStorePlatform.instance = backend;
+    await save(store, [entry.copyWith(done: true)]);
+    final before = settings.batches.length;
+    await store.syncManualEntriesNow();
+    expect(backend.didFail, isTrue);
+    expect(
+        store.cloudSyncState.settingsStatus, CloudSyncStatus.invalidLocalData);
+    expect(settings.batches.length, before);
+  });
+}
+
+/// Fires once the settings checkpoint is removed, i.e. right after the
+/// settings commit is durable but before the store publishes it in memory.
+class _CommitTailPrefs extends InMemorySharedPreferencesStore {
+  _CommitTailPrefs(super.data) : super.withData();
+  void Function()? onSettingsCheckpointCleared;
+  bool _settingsCheckpointOpen = false;
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (key == 'flutter.$_checkpoint' &&
+        value is String &&
+        value.contains('"settingsTransaction":true')) {
+      _settingsCheckpointOpen = true;
+    }
+    return super.setValue(type, key, value);
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    final removed = await super.remove(key);
+    if (key == 'flutter.$_checkpoint' && _settingsCheckpointOpen) {
+      _settingsCheckpointOpen = false;
+      onSettingsCheckpointCleared?.call();
+    }
+    return removed;
+  }
+}
+
+/// Invalidates the session as the client reads the already returned ACKs.
+class _SettingsReceipt extends CloudSyncPushResult {
+  _SettingsReceipt(CloudSyncPushResult result, this.onRead)
+      : super(applied: result.applied, conflicts: result.conflicts);
+
+  final void Function() onRead;
+
+  @override
+  List<CloudSyncPushAck> get applied {
+    onRead();
+    return super.applied;
+  }
+}
+
+class _SettingsPrefs extends InMemorySharedPreferencesStore {
+  _SettingsPrefs(super.data, this.failing, {this.failAlways = false})
+      : super.withData();
+  final String failing;
+  final bool failAlways;
+  bool didFail = false;
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (key == 'flutter.$failing' && (!didFail || failAlways)) {
+      didFail = true;
+      return false;
+    }
+    return super.setValue(type, key, value);
+  }
 }
 
 class _AndroidKeys {
@@ -1591,6 +2138,8 @@ class _PreferencesFailure extends InMemorySharedPreferencesStore {
 
 class _NativeSession extends BackgroundReminderGateway {
   var epoch = 1;
+  var denyLease = false;
+  var failRelease = false;
   var locked = false;
   var checkedWhileLocked = false;
 
@@ -1602,6 +2151,7 @@ class _NativeSession extends BackgroundReminderGateway {
 
   @override
   Future<bool> acquireWriteLease(String owner) async {
+    if (denyLease) return false;
     expect(locked, isFalse);
     locked = true;
     return true;
@@ -1611,6 +2161,10 @@ class _NativeSession extends BackgroundReminderGateway {
   Future<void> releaseWriteLease(String owner) async {
     expect(locked, isTrue);
     locked = false;
+    if (failRelease) {
+      failRelease = false;
+      throw StateError('fixture lease release failed');
+    }
   }
 
   @override

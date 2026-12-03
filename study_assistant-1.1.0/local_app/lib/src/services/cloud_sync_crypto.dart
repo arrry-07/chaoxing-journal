@@ -110,7 +110,8 @@ class CloudSyncRecoveryCode {
 
 /// Account-bound credentials and the separate local encryption key.
 class CloudSyncKeyMaterial {
-  const CloudSyncKeyMaterial._(this.vaultId, this.authProof, this.dataEncKey);
+  const CloudSyncKeyMaterial._(
+      this.vaultId, this.authProof, this.dataEncKey, this._idKey);
 
   static const _hkdf = DartHkdf(hmac: DartHmac(DartSha256()), outputLength: 32);
   static final _salt = utf8.encode('cxj-cloud-sync-v1');
@@ -119,6 +120,10 @@ class CloudSyncKeyMaterial {
   final String vaultId;
   final String authProof;
   final SecretKey dataEncKey;
+  final crypto.Hmac _idKey;
+
+  String courseEntryId(String courseKey) =>
+      'c-${_idKey.convert(utf8.encode('cxj-course-id-v1:$courseKey')).toString().substring(0, 40)}';
 
   static Future<CloudSyncKeyMaterial> derive({
     required Uint8List masterKey,
@@ -142,12 +147,18 @@ class CloudSyncKeyMaterial {
       nonce: _salt,
       info: utf8.encode('enc:$accountHash'),
     );
+    final idKey = await _hkdf.deriveKey(
+      secretKey: inputKey,
+      nonce: _salt,
+      info: utf8.encode('id:$accountHash'),
+    );
     final vaultId = crypto.sha256.convert(
         [...utf8.encode('cxj-vault-v1:'), ...authKey.bytes]).toString();
     final authProof = crypto.Hmac(crypto.sha256, authKey.bytes)
         .convert(utf8.encode('cxj-proof-v1:$vaultId'))
         .toString();
-    return CloudSyncKeyMaterial._(vaultId, authProof, dataEncKey);
+    return CloudSyncKeyMaterial._(vaultId, authProof, dataEncKey,
+        crypto.Hmac(crypto.sha256, idKey.bytes));
   }
 }
 
@@ -216,19 +227,7 @@ class CloudSyncCrypto {
     } on JsonUnsupportedObjectError {
       throw const CloudSyncCryptoException('Invalid manual payload JSON');
     }
-    _checkPayloadSize(plaintext.length);
-    final box = await _cipher.encrypt(
-      plaintext,
-      secretKey: keys.dataEncKey,
-      aad: _aad(keys.vaultId, entryId, deleted),
-    );
-    return {
-      'v': _version,
-      'alg': _algorithm,
-      'n': base64Encode(box.nonce),
-      'c': base64Encode(box.cipherText),
-      't': base64Encode(box.mac.bytes),
-    };
+    return _seal(plaintext, keys, _aad(keys.vaultId, entryId, deleted));
   }
 
   Future<Map<String, Object?>> decryptManualPayload({
@@ -237,48 +236,9 @@ class CloudSyncCrypto {
     required bool deleted,
     required Object? envelope,
   }) async {
-    const invalid = CloudSyncCryptoException('Invalid cloud sync envelope');
-    if (envelope is! Map ||
-        envelope.length != 5 ||
-        envelope['v'] is! int ||
-        envelope['v'] != _version ||
-        envelope['alg'] != _algorithm) {
-      throw invalid;
-    }
-    final nonce = envelope['n'];
-    final ciphertext = envelope['c'];
-    final tag = envelope['t'];
-    if (nonce is! String ||
-        nonce.length != 16 ||
-        ciphertext is! String ||
-        tag is! String ||
-        tag.length != 24) {
-      throw invalid;
-    }
-    _checkEnvelopeSize(ciphertext.length);
-    final List<int> cleartext;
-    try {
-      final nonceBytes = _decodeBase64(nonce);
-      final ciphertextBytes = _decodeBase64(ciphertext);
-      final tagBytes = _decodeBase64(tag);
-      if (nonceBytes.length != 12 || tagBytes.length != 16) throw invalid;
-      cleartext = await _cipher.decrypt(
-        SecretBox(ciphertextBytes, nonce: nonceBytes, mac: Mac(tagBytes)),
-        secretKey: keys.dataEncKey,
-        aad: _aad(keys.vaultId, entryId, deleted),
-      );
-    } on FormatException {
-      throw invalid;
-    } on SecretBoxAuthenticationError {
-      throw const CloudSyncCryptoException('Cloud sync authentication failed');
-    }
-
-    final Object? payload;
-    try {
-      payload = jsonDecode(utf8.decode(cleartext));
-    } on FormatException {
-      throw const CloudSyncCryptoException('Invalid manual payload JSON');
-    }
+    final cleartext =
+        await _open(envelope, keys, _aad(keys.vaultId, entryId, deleted));
+    final payload = _decodePayload(cleartext);
     if (!deleted && payload is List) {
       final basicLength = _entryFields.length + 3;
       if ((payload.length != basicLength &&
@@ -303,15 +263,112 @@ class CloudSyncCrypto {
     return payload;
   }
 
+  Future<Map<String, Object?>> encryptSettingsPayload({
+    required CloudSyncKeyMaterial keys,
+    required String entryId,
+    required int recordVersion,
+    required Map<String, Object?> payload,
+  }) async {
+    final List<int> plaintext;
+    try {
+      plaintext = utf8.encode(jsonEncode(payload));
+    } on JsonUnsupportedObjectError {
+      throw const CloudSyncCryptoException('Invalid settings payload JSON');
+    }
+    return _seal(plaintext, keys, _settingsAad(keys, entryId, recordVersion));
+  }
+
+  Future<Map<String, Object?>> decryptSettingsPayload({
+    required CloudSyncKeyMaterial keys,
+    required String entryId,
+    required int recordVersion,
+    required Object? envelope,
+  }) async {
+    final plaintext =
+        await _open(envelope, keys, _settingsAad(keys, entryId, recordVersion));
+    final payload = _decodePayload(plaintext);
+    if (payload is! Map<String, Object?>) {
+      throw const CloudSyncCryptoException('Invalid settings payload JSON');
+    }
+    return payload;
+  }
+
+  static Future<Map<String, Object?>> _seal(
+      List<int> plaintext, CloudSyncKeyMaterial keys, List<int> aad) async {
+    _checkPayloadSize(plaintext.length);
+    final box = await _cipher.encrypt(
+      plaintext,
+      secretKey: keys.dataEncKey,
+      aad: aad,
+    );
+    return {
+      'v': _version,
+      'alg': _algorithm,
+      'n': base64Encode(box.nonce),
+      'c': base64Encode(box.cipherText),
+      't': base64Encode(box.mac.bytes),
+    };
+  }
+
+  static Future<List<int>> _open(
+      Object? envelope, CloudSyncKeyMaterial keys, List<int> aad) async {
+    const invalid = CloudSyncCryptoException('Invalid cloud sync envelope');
+    if (envelope is! Map ||
+        envelope.length != 5 ||
+        envelope['v'] is! int ||
+        envelope['v'] != _version ||
+        envelope['alg'] != _algorithm) {
+      throw invalid;
+    }
+    final nonce = envelope['n'];
+    final ciphertext = envelope['c'];
+    final tag = envelope['t'];
+    if (nonce is! String ||
+        nonce.length != 16 ||
+        ciphertext is! String ||
+        tag is! String ||
+        tag.length != 24) {
+      throw invalid;
+    }
+    _checkEnvelopeSize(ciphertext.length);
+    try {
+      final nonceBytes = _decodeBase64(nonce);
+      final ciphertextBytes = _decodeBase64(ciphertext);
+      final tagBytes = _decodeBase64(tag);
+      if (nonceBytes.length != 12 || tagBytes.length != 16) throw invalid;
+      return await _cipher.decrypt(
+        SecretBox(ciphertextBytes, nonce: nonceBytes, mac: Mac(tagBytes)),
+        secretKey: keys.dataEncKey,
+        aad: aad,
+      );
+    } on FormatException {
+      throw invalid;
+    } on SecretBoxAuthenticationError {
+      throw const CloudSyncCryptoException('Cloud sync authentication failed');
+    }
+  }
+
+  static Object? _decodePayload(List<int> cleartext) {
+    try {
+      return jsonDecode(utf8.decode(cleartext));
+    } on FormatException {
+      throw const CloudSyncCryptoException('Invalid cloud sync payload JSON');
+    }
+  }
+
   static List<int> _aad(String vaultId, String entryId, bool deleted) => utf8
       .encode('cxj-manual-v1|$vaultId|$entryId|${deleted ? 1 : 0}|$_version');
+
+  static List<int> _settingsAad(
+          CloudSyncKeyMaterial keys, String entryId, int version) =>
+      utf8.encode('cxj-setting-v1|${keys.vaultId}|$entryId|$version');
 
   static int _ciphertextBase64Length(int plaintextLength) =>
       4 * ((plaintextLength + 2) ~/ 3);
 
   static void _checkPayloadSize(int length) {
     if (length > _maxPlaintextBytes) {
-      throw const CloudSyncCryptoException('Manual payload exceeds 24 KiB');
+      throw const CloudSyncCryptoException('Cloud sync payload exceeds 24 KiB');
     }
     _checkEnvelopeSize(_ciphertextBase64Length(length));
   }

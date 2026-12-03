@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/app_version.dart';
@@ -54,6 +55,7 @@ import 'assignment_sync_coordinator.dart';
 import 'course_term_catalog.dart';
 import 'coursework_deadline.dart';
 import 'manual_cloud_sync_engine.dart';
+import 'settings_cloud_sync_engine.dart';
 
 part 'assignment_store_personal.dart';
 part 'assignment_store_session.dart';
@@ -108,12 +110,14 @@ class ManualCloudSyncState {
     required this.lastSyncedAt,
     required this.lastResult,
     required this.hasStorageError,
+    this.settingsStatus,
   });
 
   final bool isConfigured, enabled, hasRecoveryCode, isSyncing, hasStorageError;
   final int pendingCount;
   final DateTime? lastSyncedAt;
   final CloudSyncResult? lastResult;
+  final CloudSyncStatus? settingsStatus;
 }
 
 /// A sanitized local persistence failure, distinct from transport results.
@@ -170,6 +174,7 @@ class AssignmentStore extends ChangeNotifier {
     AppLogRecorder? logRecorder,
     DateTime Function()? clock,
     CloudSyncTransport? cloudSyncTransport,
+    CloudSyncTransport? cloudSettingsTransport,
   })  : manualAttachmentService =
             manualAttachmentService ?? ManualAttachmentService(),
         repository = repository ??
@@ -186,6 +191,9 @@ class AssignmentStore extends ChangeNotifier {
         _manualCloudSync = ManualCloudSyncEngine(
           transport: cloudSyncTransport ?? SupabaseCloudSyncTransport(),
           clock: clock,
+        ),
+        _settingsCloudSync = SettingsCloudSyncEngine(
+          cloudSettingsTransport ?? SupabaseCloudSettingsTransport(),
         );
 
   final DateTime Function() _clock;
@@ -228,12 +236,14 @@ class AssignmentStore extends ChangeNotifier {
   Future<void>? _filterWrites;
 
   final ManualCloudSyncEngine _manualCloudSync;
+  final SettingsCloudSyncEngine _settingsCloudSync;
   CloudSyncSettings _cloudSettings = (metadata: null, alternateKey: false);
   String? _cloudSettingsAccountHash;
   bool _cloudHasKey = false, _cloudBusy = false, _cloudStorageFailed = false;
   bool _cloudPauseRequested = false;
   int _cloudRevision = 0;
   CloudSyncResult? _lastCloudResult;
+  CloudSyncStatus? _lastCloudSettingsStatus;
   ({
     int accountEpoch,
     int revision,
@@ -255,6 +265,7 @@ class AssignmentStore extends ChangeNotifier {
       lastSyncedAt: metadata?.lastSyncedAt,
       lastResult: active ? _lastCloudResult : null,
       hasStorageError: active && _cloudStorageFailed,
+      settingsStatus: active ? _lastCloudSettingsStatus : null,
     );
   }
 

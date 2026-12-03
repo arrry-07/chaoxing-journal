@@ -19,15 +19,18 @@ String cloudSyncEntrySummary(ManualCloudSyncState state) {
   return state.lastSyncedAt == null ? '已开启，尚未同步' : '已同步';
 }
 
+const _settingsOutboxRecoveryText = '本机设置发件箱已损坏。请先保存恢复码，再用「重置本机同步密钥」重置云同步。';
+
 String? _failureText(CloudSyncResult result) => switch (result.status) {
       CloudSyncStatus.vaultNotFound =>
-        '云端没有与此恢复码匹配的数据。请核对恢复码；若是新设备，请先在原设备开启云同步并成功同步至少一条待办。',
+        '云端没有与此恢复码匹配的数据。请核对恢复码，或先在原设备同步待办、置顶或课程设置。',
       CloudSyncStatus.vaultIdentityUnverified =>
         '无法确认恢复码是否对应原来的云库。未同步的删除仍保留在本机，请保留当前同步设置并联系维护者。',
       CloudSyncStatus.authenticationFailed => '恢复码与云端数据不匹配，请核对后重新输入。',
       CloudSyncStatus.invalidRemoteData =>
         '云端数据无法解密或已损坏，本机待办未改动。请确认恢复码正确；若曾重置过密钥，请使用新的恢复码。',
       CloudSyncStatus.invalidLocalData => '本机待办数据异常，已停止同步，本机待办未改动。',
+      CloudSyncStatus.settingsOutboxDamaged => _settingsOutboxRecoveryText,
       CloudSyncStatus.capacityExceeded => '待办数据超过本机或云端容量上限。本机待办未改动，请联系维护者。',
       CloudSyncStatus.unavailable => '云同步服务暂时无法连接，请检查网络后重试。未同步的修改会保留在本机。',
       CloudSyncStatus.rateLimited => '操作过于频繁，请稍等片刻再同步。',
@@ -43,6 +46,19 @@ String? _failureText(CloudSyncResult result) => switch (result.status) {
 String _syncedAt(DateTime? time) => time == null
     ? '尚未同步'
     : time.toLocal().toString().substring(0, 16).replaceFirst('T', ' ');
+
+String _settingsStatusText(CloudSyncStatus? status) => switch (status) {
+      CloudSyncStatus.synced => '已同步',
+      CloudSyncStatus.conflictsPending => '有修改待同步',
+      CloudSyncStatus.unavailable || CloudSyncStatus.notConfigured => '服务暂不可用',
+      CloudSyncStatus.rateLimited => '稍后重试',
+      CloudSyncStatus.capacityExceeded => '超过容量上限',
+      CloudSyncStatus.invalidLocalData => '本机设置暂无法同步',
+      CloudSyncStatus.settingsOutboxDamaged => _settingsOutboxRecoveryText,
+      CloudSyncStatus.invalidRemoteData => '云端设置校验失败',
+      CloudSyncStatus.authenticationFailed => '恢复码验证失败',
+      _ => '尚未同步',
+    };
 
 /// Local form validation only; an invalid code never reaches the store.
 CloudSyncRecoveryCode? _parseCode(String text) {
@@ -339,10 +355,15 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        '上次同步：${_syncedAt(state.lastSyncedAt)}\n'
+                        '待办上次同步：${_syncedAt(state.lastSyncedAt)}\n'
                         '${state.pendingCount > 0 ? '待同步 ${state.pendingCount} 条' : '本机待办已全部同步'}',
                         style: inkMetadata,
                       ),
+                      if (state.enabled)
+                        Text(
+                          '置顶与课程设置：${_settingsStatusText(state.settingsStatus)}',
+                          style: inkMetadata,
+                        ),
                       if (state.lastResult case final result?
                           when result.conflictCount > 0 ||
                               result.deleteConflictCount > 0) ...[
@@ -480,7 +501,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                           style: journal.section.copyWith(fontSize: 15)),
                       const SizedBox(height: 6),
                       Text(
-                        '在原设备成功同步至少一条待办后，新设备输入同一恢复码即可合并。',
+                        '在原设备成功同步待办、置顶或课程设置后，新设备输入同一恢复码即可合并。',
                         style: journal.metadata,
                       ),
                       const SizedBox(height: 10),
@@ -578,7 +599,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  '· 仅同步你在本机自建的待办与考试（含完成状态），两台设备需登录同一学习通账号。\n'
+                  '· 同步自建待办与考试（含完成状态）、置顶顺序和课程学期设置。两台设备需登录同一学习通账号。\n'
                   '· 端到端加密后上传，不上传学习通账号、密码或 Cookie。\n'
                   '· 图片与文件附件只留在本机，不同步。\n'
                   '· 恢复码用于解密，遗失后无法找回。',
