@@ -6,11 +6,11 @@
 [![Release](https://img.shields.io/github/v/release/arrry-07/chaoxing-journal)](https://github.com/arrry-07/chaoxing-journal/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-243e34.svg)](LICENSE)
 
-**[下载 Android 安装包：1.97.0+155](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.97.0/chaoxing-journal-1.97.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.97.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
+**[下载 Android 安装包：1.98.0+161](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.98.0/chaoxing-journal-1.98.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.98.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
 
 这是社区维护的第三方工具，与学习通官方没有隶属关系。作业作答与提交仍需在学习通完成。
 
-**1.96.0（152）** 支持换号或空库登录后自动扫描全部学期。统计页的课业清单可标记或撤销本机完成状态，反馈附带的脱敏诊断可由维护者在飞书查看。历次变更见[版本记录](CHANGELOG.md)。
+**1.98.0（161）** 支持同账号设备加密同步首页置顶顺序、课程归档和学期设置。首页可下拉刷新，逾期课业折叠在底部。历次变更见[版本记录](CHANGELOG.md)。
 
 ## 功能
 
@@ -36,20 +36,20 @@
 
 ## 下载安装
 
-**当前正式包为 1.97.0（155）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
+**当前正式包为 1.98.0（161）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
 
-1. [下载 chaoxing-journal-1.97.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.97.0/chaoxing-journal-1.97.0.apk)。发布说明及校验文件见 [1.97.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.97.0)。
+1. [下载 chaoxing-journal-1.98.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v1.98.0/chaoxing-journal-1.98.0.apk)。发布说明及校验文件见 [1.98.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.98.0)。
 2. 按[安装指南](docs/guides/安装与使用.md#下载安装)核对 SHA-256，在手机上打开 APK 并按系统提示安装。
 3. 使用自己的学习通账号登录并等待自动同步。遇到验证提示时按应用指引处理。
 
 <details>
-<summary>已经安装：如何升级到 1.97.0？</summary>
+<summary>已经安装：如何升级到 1.98.0？</summary>
 
 打开「我的 → 检查更新」，或从上方 GitHub 发布页下载安装包，核对 SHA-256 后直接覆盖安装。详见[更新渠道指南](docs/guides/更新渠道与国内分发.md)。
 
 </details>
 
-正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。1.97.0 继续沿用既有包名与体验证书。
+正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。1.98.0 继续沿用既有包名与体验证书。
 
 ## 使用边界
 
