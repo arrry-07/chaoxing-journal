@@ -207,13 +207,13 @@ class _FontChoiceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final previewStyle = Journal.withFamily(journal.entryTitle, choice)
-        .copyWith(
-          fontFamily: choice == FontChoice.system
-              ? Journal.systemPreviewFamily
-              : Journal.displayFamily,
-          color: journal.ink,
-        );
+    final previewStyle =
+        Journal.withFamily(journal.entryTitle, choice).copyWith(
+      fontFamily: choice == FontChoice.system
+          ? Journal.systemPreviewFamily
+          : Journal.displayFamily,
+      color: journal.ink,
+    );
     return Semantics(
       button: true,
       selected: selected,
@@ -226,25 +226,24 @@ class _FontChoiceTile extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 children: [
                   Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '课业手记 08:14',
-                            key: ValueKey('font-preview-${choice.name}'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: previewStyle,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(choice.label, style: journal.metadata),
-                        ],
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '课业手记 08:14',
+                          key: ValueKey('font-preview-${choice.name}'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: previewStyle,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(choice.label, style: journal.metadata),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 8),

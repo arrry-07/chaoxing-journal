@@ -881,7 +881,8 @@ void main() {
         );
         expect(tester.takeException(), isNull);
 
-        const soonKey = ValueKey('assignment-urgency-bar-cx:work:1:2:soon-default');
+        const soonKey =
+            ValueKey('assignment-urgency-bar-cx:work:1:2:soon-default');
         expect(
           _barColorInside(
             tester,
@@ -900,14 +901,16 @@ void main() {
         expect(
           _barColor(
             tester,
-            const ValueKey('assignment-urgency-bar-cx:work:1:2:upcoming-default'),
+            const ValueKey(
+                'assignment-urgency-bar-cx:work:1:2:upcoming-default'),
           ),
           palette.urgencyUpcomingBar,
         );
         expect(
           _barColor(
             tester,
-            const ValueKey('assignment-urgency-bar-cx:exam:1:2:examsoon-default'),
+            const ValueKey(
+                'assignment-urgency-bar-cx:exam:1:2:examsoon-default'),
           ),
           palette.urgencySoonBar,
         );
@@ -1264,7 +1267,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('日历远期'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:cal-far')),
+        find.byKey(
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:cal-far')),
         findsNothing,
       );
     });
