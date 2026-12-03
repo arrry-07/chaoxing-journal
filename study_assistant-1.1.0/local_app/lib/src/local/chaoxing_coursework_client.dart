@@ -956,7 +956,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         if (openc != null && openc.isNotEmpty) 'openc': openc,
         'fromMiddle': '1',
         'ut': 's',
-        't': '${DateTime.now().millisecondsSinceEpoch}',
+        't': '${_clock().millisecondsSinceEpoch}',
       },
     );
     final response = await _safeGet<dynamic>(
@@ -1589,7 +1589,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
           'openc': middlePage.openc ?? '',
           'stuenc': middlePage.stuenc ?? '',
           'isdisplaytable': '2',
-          't': DateTime.now().millisecondsSinceEpoch.toString(),
+          't': _clock().millisecondsSinceEpoch.toString(),
         });
     final resource = navigationUri == null
         ? uri.replace(queryParameters: {...uri.queryParameters}..remove('t'))
@@ -2258,7 +2258,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
                 requirementsText: '',
                 status: state,
                 submitUrl: url.toString(),
-                lastSyncedAt: DateTime.now()));
+                lastSyncedAt: _clock()));
           }
           return (rowCount: rows.length, total: total);
         });

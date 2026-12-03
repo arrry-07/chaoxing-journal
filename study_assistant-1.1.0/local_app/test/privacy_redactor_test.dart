@@ -85,4 +85,31 @@ void main() {
     expect(result, isNot(contains('remainder')));
     expect(PrivacyRedactor.hasSensitiveText(result), isFalse);
   });
+
+  test('strips relative signed paths and diagnostic query parameters', () {
+    for (final raw in [
+      'GET /work/doHomeWorkNew?courseId=1&enc=deadbeef 403',
+      'GET /files/report.pdf?X-Amz-Signature=deadbeef#access_token=opaque',
+      'query ?user%20name=alice&ok=1 failed',
+      'fragment #sig=deadbeef',
+    ]) {
+      expect(
+        PrivacyRedactor.hasSensitiveText(raw, forDiagnostics: true),
+        isTrue,
+        reason: raw,
+      );
+      final redacted = PrivacyRedactor.redactText(raw);
+      expect(
+        PrivacyRedactor.hasSensitiveText(redacted, forDiagnostics: true),
+        isFalse,
+        reason: '$raw -> $redacted',
+      );
+      expect(redacted, isNot(contains('deadbeef')));
+      expect(redacted, isNot(contains('opaque')));
+    }
+    expect(
+      PrivacyRedactor.redactText('GET /work/doHomeWorkNew?enc=deadbeef 403'),
+      'GET /work/doHomeWorkNew 403',
+    );
+  });
 }

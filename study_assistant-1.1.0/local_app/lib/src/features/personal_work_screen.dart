@@ -7,7 +7,6 @@ import '../app/unsaved_edit_guard.dart';
 import '../models/personal_workspace.dart';
 import '../services/assignment_store.dart';
 import '../services/external_link_service.dart';
-import '../services/personal_file_service.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
 
@@ -438,7 +437,8 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                           onTap: busy
                               ? null
                               : () async {
-                                  final ok = await PersonalFileService()
+                                  final ok = await widget
+                                      .store.personalFileService
                                       .open(files[i].url);
                                   if (mounted && !ok) {
                                     setState(() =>
@@ -467,8 +467,9 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                                 : () async {
                                     setState(() => busy = true);
                                     try {
-                                      final file =
-                                          await PersonalFileService().pick();
+                                      final file = await widget
+                                          .store.personalFileService
+                                          .pick();
                                       if (mounted &&
                                           file != null &&
                                           !files

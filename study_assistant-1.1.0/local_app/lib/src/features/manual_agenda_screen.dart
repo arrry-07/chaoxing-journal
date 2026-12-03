@@ -44,14 +44,7 @@ class ManualAgendaScreen extends StatefulWidget {
 }
 
 class _AgendaState extends State<ManualAgendaScreen> {
-  late final int epoch;
   final _feedback = TransientFeedbackController();
-
-  @override
-  void initState() {
-    super.initState();
-    epoch = widget.store.accountEpoch;
-  }
 
   @override
   void dispose() {
@@ -65,13 +58,14 @@ class _AgendaState extends State<ManualAgendaScreen> {
 
   Future<void> _toggleDoneWithUndo(ManualEntry e) async {
     if (busy) return;
+    final actionEpoch = widget.store.accountEpoch;
     setState(() => busy = true);
     final nextDone = !e.done;
     final ok = await widget.store.saveNotebook(
       (n) => n.withEntries([
         for (final q in n.entries) q.id == e.id ? q.completed(nextDone) : q,
       ]),
-      epoch,
+      actionEpoch,
     );
     if (!mounted) return;
     setState(() => busy = false);
@@ -99,14 +93,14 @@ class _AgendaState extends State<ManualAgendaScreen> {
         action: SnackBarAction(
           label: '撤销',
           onPressed: () {
-            if (widget.store.accountEpoch != epoch) return;
+            if (widget.store.accountEpoch != actionEpoch) return;
             unawaited(
               widget.store.saveNotebook(
                 (n) => n.withEntries([
                   for (final q in n.entries)
                     q.id == e.id ? q.completed(!nextDone) : q,
                 ]),
-                epoch,
+                actionEpoch,
               ),
             );
           },
@@ -117,6 +111,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
 
   Future<void> remove(ManualEntry e) async {
     if (busy) return;
+    final actionEpoch = widget.store.accountEpoch;
     final yes = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
@@ -138,7 +133,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
     setState(() => busy = true);
     final ok = await widget.store.saveNotebook(
       (n) => n.withEntries(n.entries.where((v) => v.id != e.id).toList()),
-      epoch,
+      actionEpoch,
     );
     if (!mounted) return;
     setState(() => busy = false);

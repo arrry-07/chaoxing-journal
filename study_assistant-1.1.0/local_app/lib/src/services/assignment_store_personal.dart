@@ -87,7 +87,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
       _authenticated && pinnedAssignments.containsAny(_pinAliases(assignment));
 
   Future<bool> _togglePin(Assignment assignment) => _togglePinKey(
-        AssignmentStore._pinKey(assignment),
+        AssignmentStore.pinKeyOf(assignment),
         _pinAliases(assignment),
         () => this.canTogglePin(assignment),
       );
@@ -123,9 +123,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
 
   bool _isCourseActive(String key) =>
       this.follows(key) && this.termCatalog.isActiveOrRecalled(key);
-
-  List<Assignment> get _formalAssignments =>
-      this.courseAssignments.where((a) => a.isFormal).toList();
 
   List<CourseworkGroup> get _localRecordGroups =>
       _localRecordGroupsCache ??= List.unmodifiable(AssignmentGrouping.group(
@@ -753,21 +750,13 @@ extension _AssignmentStorePersonal on AssignmentStore {
 
   Future<bool> _mutateCourseworkState(
     _SessionSnapshot snap,
-    LocalCourseworkState Function(Assignment current) transform, {
+    LocalCourseworkState Function() transform, {
     required String leaseWarning,
   }) async {
     var saved = false;
     await _run(() async {
       if (!_isSessionCurrent(snap)) return;
-      final next = transform(Assignment(
-        id: '_',
-        courseName: '',
-        title: '',
-        deadlineAt: null,
-        requirementsText: '',
-        status: 'unknown',
-        lastSyncedAt: _clock(),
-      ));
+      final next = transform();
       if (next == _courseworkState) {
         saved = true;
         return;
@@ -817,7 +806,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
     }
     return _mutateCourseworkState(
       snap,
-      (_) {
+      () {
         final current = this.findAnyAssignment(assignment.id) ?? assignment;
         return AssignmentPersonalStateCoordinator.computeManualDeadlineState(
               currentState: _courseworkState,
@@ -838,7 +827,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (!snap.authenticated || snap.account == null) return false;
     return _mutateCourseworkState(
       snap,
-      (_) {
+      () {
         final current = this.findAnyAssignment(assignment.id) ?? assignment;
         return AssignmentPersonalStateCoordinator.computeLocallyCompletedState(
           currentState: _courseworkState,

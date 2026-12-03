@@ -662,7 +662,7 @@ extension _ExamCollection on ChaoxingLocalClient {
           status: 'unknown',
           availability: AssignmentAvailability.unknown,
           clearCompletedAt: true,
-          lastSyncedAt: DateTime.now()));
+          lastSyncedAt: _clock()));
     }
     final enriched = ChaoxingExamParser.enrichNotices(rows);
     final freshNotices = enriched

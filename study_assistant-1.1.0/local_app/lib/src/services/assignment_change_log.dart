@@ -5,16 +5,46 @@ import '../models/assignment_change.dart';
 
 class AssignmentChangeLog {
   static const key = 'assignment_changes_v1';
+
+  static ({bool initialized, List<AssignmentChange> events}) _decodeStored(
+    String? raw,
+  ) {
+    if (raw == null || raw.isEmpty) {
+      return (initialized: false, events: const <AssignmentChange>[]);
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return (initialized: false, events: const <AssignmentChange>[]);
+      }
+      final initialized = (decoded['initialized'] ?? true) == true;
+      final rawEvents = decoded['events'];
+      if (rawEvents is! List) {
+        return (
+          initialized: initialized,
+          events: const <AssignmentChange>[],
+        );
+      }
+      final events = <AssignmentChange>[];
+      for (final item in rawEvents) {
+        if (events.length >= 200) break;
+        if (item is! Map) continue;
+        try {
+          events
+              .add(AssignmentChange.fromJson(Map<String, dynamic>.from(item)));
+        } on Object {
+          // Skip a single malformed historical event instead of failing sync.
+        }
+      }
+      return (initialized: initialized, events: events);
+    } on FormatException {
+      return (initialized: false, events: const <AssignmentChange>[]);
+    }
+  }
+
   Future<List<AssignmentChange>> load({SharedPreferences? prefs}) async {
     final p = prefs ?? await SharedPreferences.getInstance();
-    final raw = p.getString(key);
-    if (raw == null) return [];
-    final j = jsonDecode(raw) as Map<String, dynamic>;
-    return (j['events'] as List)
-        .map((v) =>
-            AssignmentChange.fromJson(Map<String, dynamic>.from(v as Map)))
-        .take(200)
-        .toList();
+    return List<AssignmentChange>.of(_decodeStored(p.getString(key)).events);
   }
 
   Future<void> record(List<Assignment> previous, List<Assignment> current,
@@ -23,10 +53,9 @@ class AssignmentChangeLog {
       SharedPreferences? prefs,
       DateTime? at}) async {
     final p = prefs ?? await SharedPreferences.getInstance();
-    final raw = p.getString(key);
-    final initialized = raw != null &&
-        ((jsonDecode(raw) as Map)['initialized'] ?? true) == true;
-    final old = await load(prefs: p);
+    final stored = _decodeStored(p.getString(key));
+    final initialized = stored.initialized;
+    final old = stored.events;
     final delta = initialized
         ? AssignmentChange.compare(
             previous, current, observedIds, at ?? DateTime.now())

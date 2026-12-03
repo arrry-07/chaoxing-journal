@@ -5,15 +5,14 @@ import '../../app/transient_feedback.dart';
 import '../../services/app_update_controller.dart';
 import 'update_dialog.dart';
 
-class AppUpdateScope extends InheritedWidget {
-  const AppUpdateScope(
-      {super.key, required this.controller, required super.child});
-  final AppUpdateController controller;
+class AppUpdateScope extends InheritedNotifier<AppUpdateController> {
+  const AppUpdateScope({
+    super.key,
+    required AppUpdateController controller,
+    required super.child,
+  }) : super(notifier: controller);
   static AppUpdateController? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<AppUpdateScope>()?.controller;
-  @override
-  bool updateShouldNotify(AppUpdateScope oldWidget) =>
-      controller != oldWidget.controller;
+      context.dependOnInheritedWidgetOfExactType<AppUpdateScope>()?.notifier;
 }
 
 class UpdateDownloadBanner extends StatelessWidget {

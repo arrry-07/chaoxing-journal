@@ -107,6 +107,11 @@ void main() {
     await tester.tap(find.text('立即同步'));
     await tester.pumpAndSettle();
     expect(find.text('置顶与课程设置：尚未同步'), findsOneWidget);
+
+    // Same-account background cloud sync notifications re-render immediately.
+    store.set(_threePending);
+    await tester.pump();
+    expect(find.textContaining('待同步 3 条'), findsOneWidget);
   });
 
   testWidgets('damaged outbox points to the existing reset action',

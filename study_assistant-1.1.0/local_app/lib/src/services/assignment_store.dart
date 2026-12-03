@@ -10,7 +10,6 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/app_version.dart';
-import '../local/chaoxing_assignment_parser.dart';
 import '../local/chaoxing_local_client.dart';
 import '../local/chaoxing_sync_diagnostics_exporter.dart';
 import '../local/local_assignment_repository.dart';
@@ -181,7 +180,7 @@ class AssignmentStore extends ChangeNotifier {
               backgroundReminderGateway: backgroundReminderGateway,
               writeLeaseOwner: nativeLeaseOwner,
             ),
-        chaoxingClient = chaoxingClient ?? ChaoxingLocalClient(),
+        chaoxingClient = chaoxingClient ?? ChaoxingLocalClient(clock: clock),
         reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
         backgroundReminderGateway = backgroundReminderGateway,
         _manageBackgroundSchedule = manageBackgroundSchedule,
@@ -364,7 +363,10 @@ class AssignmentStore extends ChangeNotifier {
         expectedEpoch: expectedEpoch,
       );
 
-  List<AssignmentChange> changes = [];
+  List<AssignmentChange> _changes = const [];
+  List<AssignmentChange> get changes => _changes;
+  set changes(List<AssignmentChange> value) =>
+      _changes = List.unmodifiable(value);
   Set<String> _acknowledgedDeadlineChangeIds = <String>{};
   String? returnCheckMessage;
   String? _visitedAssignment;
@@ -523,12 +525,8 @@ class AssignmentStore extends ChangeNotifier {
   static const _pinSaveError = '置顶更改未保存，请稍后重试';
   bool _journalRestoreFailed = false;
 
-  static String _pinKey(Assignment assignment) =>
-      AssignmentGrouping.examKey(assignment) ??
-      assignment.courseTaskKey ??
-      assignment.id;
-
-  static String pinKeyOf(Assignment assignment) => _pinKey(assignment);
+  static String pinKeyOf(Assignment assignment) =>
+      AssignmentPersonalStateCoordinator.pinKeyOf(assignment);
 
   static String manualPinKeyOf(ManualEntry entry) => entry.pinKey;
 
@@ -665,7 +663,6 @@ class AssignmentStore extends ChangeNotifier {
 
   Future<bool> archivePastCourses() => _archivePastCourses();
 
-  List<Assignment> get formalAssignments => _formalAssignments;
   List<CourseworkGroup>? _courseworkGroupsCache;
   List<CourseworkGroup>? _localRecordGroupsCache;
   List<Assignment>? _courseworkSourcesCache;
@@ -761,8 +758,6 @@ class AssignmentStore extends ChangeNotifier {
 
   Future<void> followCourse(String key, bool followed) =>
       _followCourse(key, followed);
-
-  Map<String, dynamic>? get syncStatus => _syncStatus;
 
   Assignment? findAssignment(String assignmentId) =>
       _findAssignment(assignmentId);
@@ -862,9 +857,6 @@ class AssignmentStore extends ChangeNotifier {
           scope: scope,
           targetedCourseKeys: targetedCourseKeys);
 
-  Future<void> importAssignmentsFromHtml(String html) =>
-      _importAssignmentsFromHtml(html);
-
   Future<void> refreshAssignments() => _run(_reloadJournal);
 
   Future<bool> restoreLocalBackup(BackupSnapshot snapshot) =>
@@ -893,9 +885,6 @@ class AssignmentStore extends ChangeNotifier {
 
   Future<bool> saveReminderRule(List<int> offsetsMinutes) =>
       _saveReminderRule(offsetsMinutes);
-
-  Future<bool> saveAutoSyncIntervalMinutes(int minutes) =>
-      _saveAutoSyncIntervalMinutes(minutes);
 
   Future<bool> saveBackgroundCheckEnabled(bool enabled) =>
       _saveBackgroundCheckEnabled(enabled);
@@ -954,8 +943,6 @@ class AssignmentStore extends ChangeNotifier {
   void replaceAssignmentsForTest(List<Assignment> assignments) =>
       _replaceAssignmentsForTest(assignments);
 
-  bool get reminderHistoryAvailable => _reminderHistoryReady;
-
   Future<ReminderHistoryPage> loadReminderHistory({
     int? snapshotMaxId,
     int? beforeId,
@@ -983,9 +970,6 @@ class AssignmentStore extends ChangeNotifier {
   Future<void> retryReminderRecovery() => _retryReminderRecovery();
 
   bool _needsProfileRecovery = false;
-
-  static int normalizeAutoSyncIntervalMinutes(int minutes) =>
-      minutes <= 0 ? 0 : DaytimeCheckPolicy.normalizeIntervalMinutes(minutes);
 
   Future<void>? _operations;
   _SessionSnapshot? _activeSyncSession;
@@ -1073,7 +1057,7 @@ class AssignmentStore extends ChangeNotifier {
           // poison the serial operation queue.
         }
         await _recordBackgroundAttempt(
-          attemptedAt: syncReport.attemptedAt ?? DateTime.now(),
+          attemptedAt: syncReport.attemptedAt ?? _clock(),
           dataSucceeded: syncReport.lastDataSuccessAt?.isAfter(
                 syncReport.attemptedAt ??
                     DateTime.fromMillisecondsSinceEpoch(0),

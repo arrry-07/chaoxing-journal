@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
+import '../models/app_deep_links.dart';
 import '../models/assignment.dart';
 import '../models/course.dart';
 import '../models/course_chapter_progress.dart';
@@ -959,7 +960,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               onTap: () {
                 JournalMotion.tap(widget.store.display);
                 GoRouter.maybeOf(context)?.push(
-                  '/assignment/${Uri.encodeComponent(item.id)}',
+                  AppDeepLinks.assignmentLocation(item.id),
                 );
               },
               child: Padding(

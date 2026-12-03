@@ -1225,8 +1225,9 @@ void main() {
             ),
           ),
           GoRoute(
-            path: '/assignment/:id',
+            path: '/assignments/:id',
             builder: (_, state) => Scaffold(
+              appBar: AppBar(),
               body: Text('detail:${state.pathParameters['id']}'),
             ),
           ),
@@ -1272,6 +1273,14 @@ void main() {
     expect(find.text('10班进行中作业'), findsOneWidget);
     expect(find.text('10班已完成旧作业'), findsOneWidget);
     expect(find.text('11班不应混入作业'), findsNothing);
+
+    // Tapping a slice assignment pushes canonical /assignments/:id detail route.
+    await tester.ensureVisible(find.text('10班进行中作业'));
+    await tester.tap(find.text('10班进行中作业'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('detail:'), findsOneWidget);
+    GoRouter.of(tester.element(find.byType(Scaffold))).pop();
+    await tester.pumpAndSettle();
 
     // Logout removes private single-course slice immediately.
     await store.logout();

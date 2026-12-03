@@ -837,8 +837,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           : () async {
                               setState(() => _healthBusy = true);
                               try {
-                                await widget.assignmentStore.notificationService
-                                    .recoverPendingSchedules();
+                                await widget.assignmentStore
+                                    .retryReminderRecovery();
                                 if (mounted) {
                                   setState(
                                       () => _healthMessage = '提醒恢复已执行，请核对状态');

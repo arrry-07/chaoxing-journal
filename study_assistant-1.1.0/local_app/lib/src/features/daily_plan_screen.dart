@@ -25,14 +25,12 @@ class DailyPlanScreen extends StatefulWidget {
 
 class _DailyPlanState extends State<DailyPlanScreen> {
   late String day;
-  late final int epoch;
   bool busy = false;
   String? message;
 
   @override
   void initState() {
     super.initState();
-    epoch = widget.store.accountEpoch;
     day = PersonalWorkspace.dayKey(DateTime.now());
   }
 
@@ -41,11 +39,12 @@ class _DailyPlanState extends State<DailyPlanScreen> {
     bool completing = false,
   }) async {
     if (busy) return;
+    final actionEpoch = widget.store.accountEpoch;
     setState(() => busy = true);
     final ok = await widget.store
-        .savePersonal((w) => w.withPlans(action(w.plans)), epoch);
+        .savePersonal((w) => w.withPlans(action(w.plans)), actionEpoch);
     if (mounted) {
-      if (ok && completing && epoch == widget.store.accountEpoch) {
+      if (ok && completing && actionEpoch == widget.store.accountEpoch) {
         InteractionFeedback.trigger(widget.store.display,
             kind: InteractionSoundKind.complete);
       }
@@ -159,10 +158,6 @@ class _DailyPlanState extends State<DailyPlanScreen> {
 
   Future<void> openPlanner() async {
     if (busy) return;
-    if (widget.store.accountEpoch != epoch) {
-      setState(() => message = '账号已变化，请重新打开每日计划');
-      return;
-    }
     final candidates = widget.store.visibleAssignments;
     if (candidates.isEmpty) {
       setState(() => message = '没有可规划作业，请先同步或查看其他日期。');

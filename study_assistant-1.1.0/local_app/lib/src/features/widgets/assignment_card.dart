@@ -1,4 +1,5 @@
 import '../../models/display_preferences.dart';
+import 'dart:collection';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import '../../app/journal.dart';
@@ -57,15 +58,16 @@ class AssignmentCard extends StatelessWidget {
   final bool compact, countdown;
 
   static final DateFormat _clockFormat = DateFormat('HH:mm');
-  static (
-    TextStyle,
-    TextStyle,
-    TextDirection,
-    TextScaler,
-    bool,
-    bool,
-  )? _cachedRailKey;
-  static double _cachedRailWidth = 0;
+  static final LinkedHashMap<
+      (
+        TextStyle,
+        TextStyle,
+        TextDirection,
+        TextScaler,
+        bool,
+        bool,
+      ),
+      double> _railWidthCache = LinkedHashMap();
 
   static double _measureRailWidth(
     TextStyle style,
@@ -77,7 +79,11 @@ class AssignmentCard extends StatelessWidget {
   }) {
     final key =
         (style, metaStyle, direction, scaler, inPinnedSection, showCountdown);
-    if (_cachedRailKey == key) return _cachedRailWidth;
+    final cached = _railWidthCache.remove(key);
+    if (cached != null) {
+      _railWidthCache[key] = cached;
+      return cached;
+    }
     double widthFor(String text, TextStyle s) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: s),
@@ -99,8 +105,10 @@ class AssignmentCard extends StatelessWidget {
       final remWidth = widthFor('剩23小时', metaStyle.copyWith(fontSize: 11));
       if (remWidth > width) width = remWidth;
     }
-    _cachedRailKey = key;
-    _cachedRailWidth = width;
+    if (_railWidthCache.length >= 8) {
+      _railWidthCache.remove(_railWidthCache.keys.first);
+    }
+    _railWidthCache[key] = width;
     return width;
   }
 

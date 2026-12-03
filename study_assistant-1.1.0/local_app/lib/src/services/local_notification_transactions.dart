@@ -237,7 +237,7 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     return PluginScheduleEvidenceSnapshot(
       items: byId.values.toList(),
       error: error,
-      checkedAt: DateTime.now(),
+      checkedAt: _clock(),
     );
   }
 

@@ -301,8 +301,13 @@ extension _SessionClient on ChaoxingLocalClient {
             : (defaultPath.length > 1
                 ? defaultPath.substring(0, defaultPath.length - 1)
                 : '/');
-        final entry =
-            _SessionCookie(cookie, domain, path, cookie.domain == null);
+        final entry = _SessionCookie(
+          cookie,
+          domain,
+          path,
+          cookie.domain == null,
+          clock: _clock,
+        );
         _cookies.removeWhere((c) =>
             c.cookie.name == cookie.name &&
             c.domain == domain &&
@@ -637,16 +642,23 @@ class _ChaoxingProfile {
 }
 
 class _SessionCookie {
-  _SessionCookie(this.cookie, this.domain, this.path, this.hostOnly)
-      : expires = cookie.maxAge == null
+  _SessionCookie(
+    this.cookie,
+    this.domain,
+    this.path,
+    this.hostOnly, {
+    DateTime Function()? clock,
+  })  : _clock = clock ?? DateTime.now,
+        expires = cookie.maxAge == null
             ? cookie.expires
-            : DateTime.now().add(Duration(seconds: cookie.maxAge!));
+            : (clock ?? DateTime.now)().add(Duration(seconds: cookie.maxAge!));
   final Cookie cookie;
   final String domain;
   final String path;
   final bool hostOnly;
+  final DateTime Function() _clock;
   final DateTime? expires;
-  bool get expired => expires != null && !expires!.isAfter(DateTime.now());
+  bool get expired => expires != null && !expires!.isAfter(_clock());
   bool matches(Uri uri) =>
       !expired &&
       (!cookie.secure || uri.scheme == 'https') &&

@@ -625,7 +625,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     this._notify();
   }
 
-  Future<void> _restoreAccountData() async {
+  void _resetAccountMemoryState() {
     _clearHomePreview();
     homeFilters = const HomeFilters();
     notebook = StudyNotebook();
@@ -634,7 +634,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _courseChapters = CourseChapterCatalog();
     _isChapterSyncing = false;
     _chapterSyncProgressText = null;
-    changes = [];
+    changes = const [];
     _acknowledgedDeadlineChangeIds = <String>{};
     _assignments.clear();
     _hiddenAssignments = [];
@@ -655,6 +655,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _activeVisitTicket = null;
     _visitLeftApp = false;
     _pendingReturnConfirmation = null;
+    returnCheckMessage = null;
     _pinsNeedSave = false;
     _journalRestoreFailed = false;
     _reminderOffsetsMinutes = ReminderRuleStore.defaultOffsetsMinutes;
@@ -667,6 +668,11 @@ extension _AssignmentStoreSession on AssignmentStore {
     _lastSyncAttemptAt = null;
     _serverBackoffUntil = null;
     syncReport = const SyncReport();
+    _invalidateHomeDisplayIndex();
+  }
+
+  Future<void> _restoreAccountData() async {
+    _resetAccountMemoryState();
     var stageNumber = 0;
     Future<void> stage(String name, Future<void> Function() action) async {
       stageNumber++;
@@ -1233,20 +1239,7 @@ extension _AssignmentStoreSession on AssignmentStore {
             _account = null;
             _reminderHistoryReady = false;
             _reminderHistoryGeneration = 0;
-            _assignments.clear();
-            _hiddenAssignments = [];
-            _courses = [];
-            _unfollowed.clear();
-            _pinned = const PinnedAssignments.empty();
-            _courseworkState = const LocalCourseworkState.empty();
-            _courseTermPreferences = const CourseTermPreferences.empty();
-            _historicalSweepState = const HistoricalSweepState.empty();
-            _termCatalogCache = null;
-            _acknowledgedDeadlineChangeIds = <String>{};
-            _pinsNeedSave = false;
-            _courseNotices = CourseNoticeCollection();
-            _courseChapters = CourseChapterCatalog();
-            _invalidateHomeDisplayIndex();
+            _resetAccountMemoryState();
             try {
               await sessionStore.clearAuthentication();
             } catch (_) {/* Already failed closed. */}
@@ -1514,53 +1507,15 @@ extension _AssignmentStoreSession on AssignmentStore {
       if (logoutGen != _generation || _disposed) return;
       _authenticated = false;
       _account = null;
-      homeFilters = const HomeFilters();
-      personal = PersonalWorkspace();
-      notebook = StudyNotebook();
-      _courseNotices = CourseNoticeCollection();
-      _courseChapters = CourseChapterCatalog();
-      _isChapterSyncing = false;
-      _chapterSyncProgressText = null;
       _agreementAccepted = false;
       _needsProfileRecovery = false;
-      _reminderOffsetsMinutes = ReminderRuleStore.defaultOffsetsMinutes;
-      _allowUrgentDeadlineNightBreakthrough = false;
-      _deadlineChannelId = LocalNotificationService.assignmentV3Channel;
-      notificationService.activeDeadlineChannelId =
-          LocalNotificationService.assignmentV3Channel;
       _chaoxingDisplayName = null;
       _chaoxingAvatarUrl = null;
       _error = null;
       _warningBuckets.clearAll();
       _recoveryWarnings.clear();
-      _assignments.clear();
-      _lastSyncAt = null;
-      _lastSyncAttemptAt = null;
-      _serverBackoffUntil = null;
-      _hiddenAssignments = [];
-      _courses = [];
-      _unfollowed.clear();
-      _pinned = const PinnedAssignments.empty();
-      _courseworkState = const LocalCourseworkState.empty();
-      _courseTermPreferences = const CourseTermPreferences.empty();
-      _historicalSweepState = const HistoricalSweepState.empty();
-      _lastRequestedSyncScope = AssignmentSyncScope.current;
-      _lastTargetedCourseKeys = const {};
-      _lastManualSyncWasQuick = false;
-      _lastQuickRefreshDiscovery = null;
-      _lastSyncSourceResults = const [];
-      _termCatalogCache = null;
-      _pinsNeedSave = false;
-      _invalidateHomeDisplayIndex();
-      syncReport = const SyncReport();
-      _visitedAssignment = null;
-      _activeVisitTicket = null;
-      _visitLeftApp = false;
-      _pendingReturnConfirmation = null;
-      returnCheckMessage = null;
-      changes = [];
-      _acknowledgedDeadlineChangeIds = <String>{};
       repository.recoveryWarning = null;
+      _resetAccountMemoryState();
       await _reconcileBackgroundControls();
       if (logoutGen != _generation || _disposed) return;
       await _afterAssignmentsChanged(updateWidget: false);

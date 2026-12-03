@@ -406,8 +406,7 @@ extension _TransportClient on ChaoxingLocalClient {
           status,
           kind,
           retryAfterRaw: raw,
-          retryAfter:
-              ChaoxingRequestPolicy.parseRetryAfter(raw, now: DateTime.now()),
+          retryAfter: ChaoxingRequestPolicy.parseRetryAfter(raw, now: _clock()),
         ));
       }
       if (outcome.authExpired) {
@@ -461,7 +460,7 @@ extension _TransportClient on ChaoxingLocalClient {
       data: response.data,
       location: response.headers.value('location') ?? '',
       retryAfterRaw: response.headers['retry-after']?.singleOrNull,
-      now: DateTime.now(),
+      now: _clock(),
       allowRedirect: allowRedirect,
     );
     final challenge =
@@ -479,8 +478,8 @@ extension _TransportClient on ChaoxingLocalClient {
     if (response != null && response.statusCode != null) {
       final status = response.statusCode!;
       final retryAfterRaw = response.headers['retry-after']?.singleOrNull;
-      final retryAfter = ChaoxingRequestPolicy.parseRetryAfter(retryAfterRaw,
-          now: DateTime.now());
+      final retryAfter =
+          ChaoxingRequestPolicy.parseRetryAfter(retryAfterRaw, now: _clock());
       final issue = ChaoxingRequestPolicy.httpIssueForStatus(status, kind,
           retryAfterRaw: retryAfterRaw, retryAfter: retryAfter);
       return _AttemptFailure(issue,

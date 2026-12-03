@@ -214,4 +214,17 @@ void main() {
     expect(loaded[0].effectiveChangeId, isNot(loaded[1].effectiveChangeId));
     expect(loaded.every((c) => c.isAdvanceDeadlineAlert), isTrue);
   });
+
+  test('corrupted change log JSON recovers cleanly without crashing sync',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      AssignmentChangeLog.key: '{corrupted-json',
+    });
+    final log = AssignmentChangeLog();
+    expect(await log.load(), isEmpty);
+    await log.record([], [row('1')], {'1'});
+    expect(await log.load(), isEmpty);
+    await log.record([row('1')], [row('1'), row('2')], {'1', '2'});
+    expect((await log.load()).single.assignmentId, '2');
+  });
 }

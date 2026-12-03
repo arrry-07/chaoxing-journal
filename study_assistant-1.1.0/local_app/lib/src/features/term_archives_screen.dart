@@ -17,17 +17,11 @@ class TermArchivesScreen extends StatefulWidget {
 }
 
 class _ArchivesState extends State<TermArchivesScreen> {
-  late final int epoch;
-  @override
-  void initState() {
-    super.initState();
-    epoch = widget.store.accountEpoch;
-  }
-
   bool busy = false;
   String? message;
 
   Future<void> create() async {
+    final actionEpoch = widget.store.accountEpoch;
     final name = TextEditingController();
     final label = await showDialog<String>(
       context: context,
@@ -84,7 +78,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
           entries: n.entries,
         ),
       ]),
-      epoch,
+      actionEpoch,
     );
     if (mounted) {
       setState(() {
@@ -95,6 +89,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
   }
 
   Future<void> remove(TermArchive term) async {
+    final actionEpoch = widget.store.accountEpoch;
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) {
@@ -123,7 +118,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
     setState(() => busy = true);
     final ok = await widget.store.saveNotebook(
       (n) => n.withTerms(n.terms.where((v) => v.id != term.id).toList()),
-      epoch,
+      actionEpoch,
     );
     if (mounted) {
       setState(() {
