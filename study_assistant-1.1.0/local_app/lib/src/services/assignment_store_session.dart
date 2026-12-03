@@ -169,12 +169,23 @@ extension _AssignmentStoreSession on AssignmentStore {
       if (!await canCommit()) {
         return _cloudResult(CloudSyncStatus.sessionChanged);
       }
-      return _manualCloudSync.sync(
+      CloudSettingsPull? recoveryPull;
+      final manualResult = await _manualCloudSync.sync(
         notebook: local.notebook,
         metadata: metadata,
         keys: keys,
         ownsSession: () => _ownsCloudSession(session, revision),
         requireExistingVault: requireExistingVault,
+        probeSettingsVault: _settingsCloudSync.transport.isConfigured
+            ? () async {
+                final pulled = await _settingsCloudSync.probe(
+                  keys: keys,
+                  canCommit: canCommit,
+                );
+                recoveryPull = pulled;
+                return pulled.isNotEmpty;
+              }
+            : null,
         commit: (notebook, next) => _commitCloudSnapshot(
           session,
           local,
@@ -184,6 +195,14 @@ extension _AssignmentStoreSession on AssignmentStore {
           replacementKey: replacementKey,
         ),
       );
+      if (manualResult.status == CloudSyncStatus.synced ||
+          manualResult.status == CloudSyncStatus.conflictsPending ||
+          manualResult.status == CloudSyncStatus.recoveredPending) {
+        final status = await _syncCloudSettings(session, keys,
+            canCommit: canCommit, recoveryPull: recoveryPull);
+        if (await canCommit()) _lastCloudSettingsStatus = status;
+      }
+      return manualResult;
     });
     _cloudFlight =
         (accountEpoch: session.generation, revision: revision, result: result);
@@ -197,6 +216,123 @@ extension _AssignmentStoreSession on AssignmentStore {
       },
     ));
     return result;
+  }
+
+  Future<CloudSyncStatus> _syncCloudSettings(
+    _SessionSnapshot session,
+    CloudSyncKeyMaterial keys, {
+    required Future<bool> Function() canCommit,
+    CloudSettingsPull? recoveryPull,
+  }) async {
+    if (!await canCommit()) return CloudSyncStatus.sessionChanged;
+    if (!_settingsCloudSync.transport.isConfigured) {
+      return CloudSyncStatus.notConfigured;
+    }
+    final metadata = _cloudSettings.metadata;
+    final writer = metadata?.localWriterSeed;
+    if (metadata?.enabled != true || writer == null) {
+      return CloudSyncStatus.disabled;
+    }
+    final account = session.account!;
+    try {
+      if (_journalRestoreFailed || repository.recoveryWarning != null) {
+        return CloudSyncStatus.invalidLocalData;
+      }
+      if (_pinsNeedSave) {
+        final persisted = await _savePins(_pinned, account, session.generation,
+            canCommit: canCommit, requireMirror: true);
+        if (!await canCommit()) return CloudSyncStatus.sessionChanged;
+        if (!persisted) return CloudSyncStatus.invalidLocalData;
+        _pinsNeedSave = false;
+      }
+      var snapshot = await repository.loadCloudSettingsSnapshot(
+        account,
+        canCommit: canCommit,
+      );
+      final binding = sha256
+          .convert(utf8.encode(jsonEncode([
+            session.accountHash,
+            keys.vaultId,
+            writer,
+          ])))
+          .toString();
+      final groups = localRecordGroups;
+      final aliases = AssignmentPersonalStateCoordinator.pinAliasMap(groups);
+      final deletions = metadata!.tombstones.keys.toSet();
+      return await _settingsCloudSync.sync(
+        keys: keys,
+        binding: binding,
+        pins: snapshot.pins,
+        courses: snapshot.courses,
+        metadataRaw: snapshot.metadataRaw,
+        aliasToCanonical: aliases,
+        canCommit: canCommit,
+        recoveryPull: recoveryPull,
+        prunePins: (pins) =>
+            AssignmentPersonalStateCoordinator.computePrunedPins(
+          current: pins,
+          localRecordGroups: groups,
+          notebook: notebook,
+          now: _clock(),
+          isLocallyCompleted: this.isLocallyCompleted,
+          knownManualDeletions: deletions,
+          aliasToCanonical: aliases,
+        ),
+        saveProgress: (raw) async {
+          snapshot = await repository.saveCloudSettingsProgress(
+              account, snapshot, raw,
+              canCommit: canCommit);
+        },
+        commit: (pins, courses, raw) async {
+          final coursesChanged = courses != _courseTermPreferences;
+          if (coursesChanged) {
+            if (!await canCommit()) return;
+            await _markReminderMutationPending();
+          }
+          var committed = false;
+          try {
+            await repository.commitCloudSettingsSnapshot(
+              account,
+              snapshot,
+              pins,
+              courses,
+              raw,
+              canCommit: canCommit,
+              didCommit: () => committed = true,
+            );
+          } on LocalStorageLeaseReleaseException catch (_, stack) {
+            if (!committed) rethrow;
+            assignmentStoreLogWarning?.call('storage', 'cloud_settings_lease',
+                'Settings committed; release was not confirmed', stack);
+            if (await canCommit()) {
+              const warning = '云同步设置已保存，本机写入通道释放未确认';
+              if (!_recoveryWarnings.contains(warning)) {
+                _recoveryWarnings.add(warning);
+              }
+            }
+          }
+          if (!await canCommit()) return;
+          _pinned = pins;
+          _pinsNeedSave = false;
+          if (coursesChanged) {
+            _courseTermPreferences = courses;
+            _invalidateHomeDisplayIndex();
+            await _afterAssignmentsChanged(
+                updateSummary: true, updateManual: false, updateWidget: true);
+          }
+        },
+      );
+    } on StaleSessionWriteException {
+      return CloudSyncStatus.sessionChanged;
+    } on Exception catch (_, stack) {
+      assignmentStoreLogWarning?.call('storage', 'cloud_settings',
+          'Local settings synchronization failed', stack);
+      return CloudSyncStatus.invalidLocalData;
+    } on StateError catch (_, stack) {
+      assignmentStoreLogWarning?.call('storage', 'cloud_settings',
+          'Local settings synchronization failed', stack);
+      return CloudSyncStatus.invalidLocalData;
+    }
   }
 
   Future<CloudSyncResult> _enqueueCloudOperation(
@@ -338,6 +474,8 @@ extension _AssignmentStoreSession on AssignmentStore {
             canCommit: canCommit);
       }
       if (forgetKey) {
+        await repository.clearCloudSettingsMetadata(account,
+            canCommit: canCommit);
         await _commitCloudSnapshot(
           session,
           local,
@@ -347,6 +485,7 @@ extension _AssignmentStoreSession on AssignmentStore {
           clearKeys: true,
         );
       }
+      _lastCloudSettingsStatus = null;
       return _cloudResult(CloudSyncStatus.disabled);
     });
     if (!_disposed) this._notify();
@@ -795,6 +934,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       final session = _captureSession();
       if (_cloudSettingsAccountHash != session.accountHash) {
         _lastCloudResult = null;
+        _lastCloudSettingsStatus = null;
       }
       _cloudSettingsAccountHash =
           session.authenticated ? session.accountHash : null;
@@ -1252,6 +1392,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _cloudSettingsAccountHash = null;
     _cloudPauseRequested = false;
     _lastCloudResult = null;
+    _lastCloudSettingsStatus = null;
     this.cancelSynchronization();
     chaoxingClient.clearSession();
     _clearHomePreview(notify: true);

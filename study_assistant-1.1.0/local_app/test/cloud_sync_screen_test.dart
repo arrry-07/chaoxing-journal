@@ -84,6 +84,27 @@ bool _buttonEnabled(WidgetTester tester, String label) {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('old settings endpoint has a separate result from manual sync',
+      (tester) async {
+    final store = _Store()
+      ..set(ManualCloudSyncState(
+        isConfigured: true,
+        enabled: true,
+        hasRecoveryCode: true,
+        isSyncing: false,
+        pendingCount: 0,
+        lastSyncedAt: _on.lastSyncedAt,
+        lastResult:
+            const CloudSyncResult(CloudSyncStatus.synced, pendingCount: 0),
+        hasStorageError: false,
+        settingsStatus: CloudSyncStatus.unavailable,
+      ));
+    addTearDown(store.dispose);
+    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    expect(find.textContaining('本机待办已全部同步'), findsOneWidget);
+    expect(find.text('置顶与课程设置：服务暂不可用'), findsOneWidget);
+  });
+
   testWidgets('unconfigured service degrades without actions', (tester) async {
     final store = _Store()..set(_unconfigured);
     addTearDown(store.dispose);
