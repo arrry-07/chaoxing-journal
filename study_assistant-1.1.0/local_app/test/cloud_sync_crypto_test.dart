@@ -116,6 +116,32 @@ void main() {
       expect(await decrypt(referenceEnvelope), payload);
     });
 
+    test('manual writer still uses the exact v1 payload and AAD bytes',
+        () async {
+      const proof = '0123456789abcdef0123456789abcdef';
+      final actual = await crypto.encryptManualPayload(
+          keys: keys,
+          entryId: entryId,
+          deleted: false,
+          payload: payload,
+          writeProof: proof);
+      final box = await DartAesGcm.with256bits(nonceLength: 12).encrypt(
+        utf8.encode('{"title":"test","done":false,"writeProof":"$proof"}'),
+        secretKey: keys.dataEncKey,
+        nonce: base64Decode(actual['n'] as String),
+        aad: utf8.encode(
+          'cxj-manual-v1|047ffe682dd407cb8bcca21bbd2dda754db88de946a2ad81cecc4bfafff6d76d|m-1|0|1',
+        ),
+      );
+      expect(actual, {
+        'v': 1,
+        'alg': 'AES-256-GCM',
+        'n': base64Encode(box.nonce),
+        'c': base64Encode(box.cipherText),
+        't': base64Encode(box.mac.bytes),
+      });
+    });
+
     test('round-trips a tombstone and uses a fresh nonce for each call',
         () async {
       const tombstone = {
