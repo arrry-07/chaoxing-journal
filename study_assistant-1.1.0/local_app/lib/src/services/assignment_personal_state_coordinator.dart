@@ -94,46 +94,62 @@ class AssignmentPersonalStateCoordinator {
     return aliases;
   }
 
-  /// Computes the migrated and pruned [PinnedAssignments] snapshot given all
-  /// local coursework groups, active manual notebook entries, and [now].
+  static Map<String, String> pinAliasMap(
+      Iterable<CourseworkGroup> localRecordGroups) {
+    final aliases = <String, String>{};
+    for (final group in localRecordGroups) {
+      final canonical = pinKeyOf(group.primary);
+      for (final alias in pinAliases(group.primary)) {
+        aliases[alias] = canonical;
+      }
+      for (final source in group.sources) {
+        for (final alias in pinAliases(source)) {
+          aliases[alias] = canonical;
+        }
+      }
+    }
+    return aliases;
+  }
+
+  /// Computes the migrated and pruned pins. When cloud sync supplies known
+  /// deletions, a pin can arrive one pull before its manual entry.
   static PinnedAssignments computePrunedPins({
     required PinnedAssignments current,
     required Iterable<CourseworkGroup> localRecordGroups,
     required StudyNotebook notebook,
     required DateTime now,
     required bool Function(Assignment assignment) isLocallyCompleted,
+    Set<String>? knownManualDeletions,
+    Map<String, String>? aliasToCanonical,
   }) {
-    final aliasToCanonical = <String, String>{};
     final explicitlyCompletedOrHiddenKeys = <String>{};
     for (final group in localRecordGroups) {
-      final canonical = pinKeyOf(group.primary);
-      for (final alias in pinAliases(group.primary)) {
-        aliasToCanonical[alias] = canonical;
-      }
-      for (final source in group.sources) {
-        for (final alias in pinAliases(source)) {
-          aliasToCanonical[alias] = canonical;
-        }
-      }
       if (group.hidden ||
           group.primary.isCompleted ||
           isLocallyCompleted(group.primary) ||
           AssignmentQuery.isExamEnded(group.primary, now)) {
-        explicitlyCompletedOrHiddenKeys.add(canonical);
         explicitlyCompletedOrHiddenKeys.addAll(pinAliases(group.primary));
         for (final source in group.sources) {
           explicitlyCompletedOrHiddenKeys.addAll(pinAliases(source));
         }
       }
     }
+    final complete = {
+      if (knownManualDeletions != null)
+        for (final entry in notebook.entries)
+          if (entry.done) entry.id,
+    };
     for (final key in current.keys.where(ManualEntry.isManualKey)) {
       final id = key.substring(ManualEntry.pinPrefix.length);
-      if (!notebook.hasActiveEntry(id)) {
+      if (!notebook.hasActiveEntry(id) &&
+          (knownManualDeletions == null ||
+              knownManualDeletions.contains(id) ||
+              complete.contains(id))) {
         explicitlyCompletedOrHiddenKeys.add(key);
       }
     }
     return current.migrateAndPrune(
-      aliasToCanonical: aliasToCanonical,
+      aliasToCanonical: aliasToCanonical ?? pinAliasMap(localRecordGroups),
       explicitlyCompletedOrHiddenKeys: explicitlyCompletedOrHiddenKeys,
     );
   }

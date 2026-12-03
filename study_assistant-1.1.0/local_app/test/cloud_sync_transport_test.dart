@@ -51,6 +51,96 @@ void main() {
     );
   });
 
+  test(
+      'settings pull uses its RPC and rejects invalid IDs, deletes and cursors',
+      () async {
+    final row = {..._item, 'entry_id': 'pins-38', 'deleted': false};
+    var reply = <String, Object?>{
+      'items': [row],
+      'next_since_seq': 46,
+      'has_more': false,
+    };
+    final transport = SupabaseCloudSettingsTransport(
+      feedbackConfig: _feedback,
+      adapter: _Adapter((request) {
+        expect(request.uri.path, '/rest/v1/rpc/cloud_sync_settings_pull');
+        return _json(200, reply);
+      }),
+    );
+    addTearDown(transport.dispose);
+    Future<CloudSyncPullPage> pull() =>
+        transport.pull(keys: keys, sinceSeq: 42, limit: 100);
+    expect((await pull()).items.single.entryId, 'pins-38');
+    for (final malformed in [
+      {
+        'items': [
+          {...row, 'entry_id': 'pins-39'}
+        ]
+      },
+      {
+        'items': [
+          {...row, 'entry_id': 'manual-key'}
+        ]
+      },
+      {
+        'items': [
+          {...row, 'deleted': true}
+        ]
+      },
+      {'next_since_seq': 47},
+      {'has_more': true},
+    ]) {
+      reply = {
+        'items': [row],
+        'next_since_seq': 46,
+        'has_more': false,
+        ...malformed
+      };
+      await expectLater(
+          pull(), throwsA(_failure(CloudSyncStatus.invalidRemoteData)));
+    }
+  });
+
+  test('settings push requires comprehensive unique matching ACKs', () async {
+    final id = keys.courseEntryId('1:1');
+    final ack = {'entry_id': id, 'version': 1, 'seq': 46};
+    var applied = [ack];
+    final transport = SupabaseCloudSettingsTransport(
+      feedbackConfig: _feedback,
+      adapter: _Adapter((request) {
+        expect(request.uri.path, '/rest/v1/rpc/cloud_sync_settings_push');
+        return _json(200, {'applied': applied, 'conflicts': []});
+      }),
+    );
+    addTearDown(transport.dispose);
+    Future<CloudSyncPushResult> push() => transport.push(
+          keys: keys,
+          operations: [
+            CloudSyncPushOperation(
+              entryId: id,
+              expectedVersion: 0,
+              deleted: false,
+              envelope: _envelope,
+            )
+          ],
+        );
+    expect((await push()).applied.single.entryId, id);
+    for (final invalid in [
+      <Map<String, Object>>[],
+      [ack, ack],
+      [
+        {...ack, 'version': 2}
+      ],
+      [
+        {...ack, 'entry_id': keys.courseEntryId('1:2')}
+      ],
+    ]) {
+      applied = invalid;
+      await expectLater(
+          push(), throwsA(_failure(CloudSyncStatus.invalidRemoteData)));
+    }
+  });
+
   test('pull posts the M4 parameters with only the two auth headers', () async {
     final transport = SupabaseCloudSyncTransport(
       feedbackConfig: _feedback,

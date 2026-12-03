@@ -301,3 +301,132 @@ class SupabaseCloudSyncTransport implements CloudSyncTransport {
 
   void dispose() => _dio.close(force: true);
 }
+
+const cloudSettingsPinShardCount = 39;
+String cloudSettingsPinId(int slot) => slot == 0 ? 'pins' : 'pins-$slot';
+
+final _settingsId =
+    RegExp(r'^(?:pins(?:-[1-9]|-[12][0-9]|-3[0-8])?|c-[0-9a-f]{40})$');
+bool isCloudSettingsEntryId(String id) => _settingsId.hasMatch(id);
+
+/// Uses the same request settings and status mapping as the manual endpoint.
+/// Settings rows and receipts use a separate, stricter wire contract.
+class SupabaseCloudSettingsTransport extends SupabaseCloudSyncTransport {
+  SupabaseCloudSettingsTransport({
+    super.feedbackConfig,
+    super.baseUrl,
+    super.publishableKey,
+    super.adapter,
+  });
+
+  static CloudSyncRemoteItem _readRow(Object? value) {
+    if (value
+        case {
+          'entry_id': final String id,
+          'version': final int version,
+          'seq': final int seq,
+          'deleted': false,
+          'envelope': final Map<String, Object?> envelope,
+        } when isCloudSettingsEntryId(id) && version > 0 && seq > 0) {
+      return CloudSyncRemoteItem(
+        entryId: id,
+        version: version,
+        seq: seq,
+        deleted: false,
+        envelope: envelope,
+      );
+    }
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<CloudSyncPullPage> pull({
+    required CloudSyncKeyMaterial keys,
+    required int sinceSeq,
+    required int limit,
+  }) async {
+    final (_, body) = await _post('cloud_sync_settings_pull', keys, {
+      'p_since_seq': sinceSeq,
+      'p_limit': limit,
+    });
+    if (body
+        case {
+          'items': final List<Object?> items,
+          'next_since_seq': final int next,
+          'has_more': final bool hasMore,
+        } when items.length <= limit && (!hasMore || items.length == limit)) {
+      var cursor = sinceSeq;
+      final ids = <String>{};
+      final rows = <CloudSyncRemoteItem>[];
+      for (final item in items) {
+        final row = _readRow(item);
+        if (row.seq <= cursor || !ids.add(row.entryId)) throw _invalidResponse;
+        cursor = row.seq;
+        rows.add(row);
+      }
+      if (next == cursor) {
+        return CloudSyncPullPage(
+            items: rows, nextSinceSeq: next, hasMore: hasMore);
+      }
+    }
+    throw _invalidResponse;
+  }
+
+  @override
+  Future<CloudSyncPushResult> push({
+    required CloudSyncKeyMaterial keys,
+    required List<CloudSyncPushOperation> operations,
+  }) async {
+    final (status, body) = await _post(
+      'cloud_sync_settings_push',
+      keys,
+      {'p_ops': operations.map((op) => op.toJson()).toList()},
+      allowsConflict: true,
+    );
+    if (body
+        case {
+          'applied': final List<Object?> applied,
+          'conflicts': final List<Object?> conflicts,
+        } when conflicts.isNotEmpty == (status == 409)) {
+      final remaining = {
+        for (final op in operations) op.entryId: op.expectedVersion
+      };
+      final acks = <CloudSyncPushAck>[];
+      final rejected = <CloudSyncPushConflict>[];
+      final sequences = <int>{};
+      for (final ack in applied) {
+        if (ack
+            case {
+              'entry_id': final String id,
+              'version': final int version,
+              'seq': final int seq,
+            }
+            when version > 0 &&
+                remaining.remove(id) == version - 1 &&
+                seq > 0 &&
+                sequences.add(seq)) {
+          acks.add(CloudSyncPushAck(entryId: id, version: version, seq: seq));
+        } else {
+          throw _invalidResponse;
+        }
+      }
+      for (final conflict in conflicts) {
+        if (conflict
+            case {'entry_id': final String id, 'current': final Object? raw}
+            when remaining.remove(id) != null) {
+          final current = raw == null ? null : _readRow(raw);
+          if (current != null && current.entryId != id) throw _invalidResponse;
+          rejected.add(CloudSyncPushConflict(entryId: id, current: current));
+        } else {
+          throw _invalidResponse;
+        }
+      }
+      final pinBatch = operations.any((op) => !op.entryId.startsWith('c-'));
+      if (remaining.isEmpty &&
+          !(pinBatch && acks.isNotEmpty && rejected.isNotEmpty)) {
+        return CloudSyncPushResult(applied: acks, conflicts: rejected);
+      }
+    }
+    throw _invalidResponse;
+  }
+}

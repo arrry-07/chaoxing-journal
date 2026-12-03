@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -172,6 +173,16 @@ class CloudSyncLocalSnapshot {
   final String? _settingsRaw;
 }
 
+class CloudSettingsLocalSnapshot {
+  const CloudSettingsLocalSnapshot._(this.pins, this.courses, this._values);
+
+  final PinnedAssignments pins;
+  final CourseTermPreferences courses;
+  final Map<String, Object?> _values;
+  String? get metadataRaw =>
+      _values[LocalAssignmentRepository._cloudSettingsMetaKey] as String?;
+}
+
 class LocalAssignmentRepository {
   LocalAssignmentRepository({
     BackgroundReminderGateway backgroundReminderGateway =
@@ -197,6 +208,7 @@ class LocalAssignmentRepository {
   static const _personalKey = 'personal_workspace_v1';
   static const _notebookKey = 'notebook_v1';
   static const _cloudSyncMetaKey = 'cloud_sync_meta_v1';
+  static const _cloudSettingsMetaKey = 'cloud_sync_settings_meta_v1';
   static const _notebookRecoveryWarning =
       '部分个人待办与学期归档无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。';
   static const _homeFiltersKey = 'home_filters_v1';
@@ -261,6 +273,7 @@ class LocalAssignmentRepository {
     _personalKey,
     _notebookKey,
     _cloudSyncMetaKey,
+    _cloudSettingsMetaKey,
     _homeFiltersKey,
     _pinnedKey,
     _pinnedV2Key,
@@ -372,11 +385,7 @@ class LocalAssignmentRepository {
   }
 
   Future<PinnedAssignments> loadPinnedAssignments(String account) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        _checkOwner(prefs, account);
-        return _readPinnedAssignments(prefs);
-      });
+      runScopedWrite(_readPinnedAssignments, account: account);
 
   Future<void> savePinnedAssignments(
     PinnedAssignments pins,
@@ -396,11 +405,8 @@ class LocalAssignmentRepository {
     }
   }
 
-  Future<Set<String>> loadPinnedIds(String account) => _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        _checkOwner(prefs, account);
-        return (await _readPinnedAssignments(prefs)).keys.toSet();
-      });
+  Future<Set<String>> loadPinnedIds(String account) async =>
+      (await loadPinnedAssignments(account)).keys.toSet();
 
   Future<void> savePinnedIds(Set<String> ids, String account) =>
       savePinnedAssignments(PinnedAssignments.fromLegacyV1(ids), account);
@@ -477,11 +483,7 @@ class LocalAssignmentRepository {
   }
 
   Future<CourseTermPreferences> loadCourseTermPreferences(String account) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        _checkOwner(prefs, account);
-        return _readCourseTermPreferences(prefs);
-      });
+      runScopedWrite(_readCourseTermPreferences, account: account);
 
   Future<void> saveCourseTermPreferences(
     CourseTermPreferences value,
@@ -848,6 +850,103 @@ class LocalAssignmentRepository {
         canCommit: canCommit,
       );
 
+  Future<CloudSettingsLocalSnapshot> loadCloudSettingsSnapshot(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) =>
+      runScopedWrite((prefs) async {
+        final pins = await _readPinnedAssignments(prefs);
+        final courses = await _readCourseTermPreferences(prefs);
+        if (recoveryWarning != null) {
+          throw const LocalStorageWriteException('本机记录待恢复，已跳过设置同步');
+        }
+        _readCloudSyncString(prefs, _cloudSettingsMetaKey);
+        return CloudSettingsLocalSnapshot._(pins, courses, {
+          for (final key in _settingsCheckpointKeys)
+            key: key == _pinnedKey ? prefs.getStringList(key) : prefs.get(key),
+        });
+      }, account: account, canCommit: canCommit);
+
+  Future<CloudSettingsLocalSnapshot> saveCloudSettingsProgress(
+    String account,
+    CloudSettingsLocalSnapshot expected,
+    String metadata, {
+    required Future<bool> Function() canCommit,
+  }) =>
+      runScopedWrite((prefs) async {
+        _checkSettingsSnapshot(prefs, expected);
+        await _writeVerified(
+            prefs, _cloudSettingsMetaKey, metadata, '设置同步发件箱保存失败');
+        return CloudSettingsLocalSnapshot._(expected.pins, expected.courses, {
+          ...expected._values,
+          _cloudSettingsMetaKey: metadata,
+        });
+      }, account: account, canCommit: canCommit);
+
+  Future<void> commitCloudSettingsSnapshot(
+    String account,
+    CloudSettingsLocalSnapshot expected,
+    PinnedAssignments pins,
+    CourseTermPreferences courses,
+    String metadata, {
+    required Future<bool> Function() canCommit,
+    void Function()? didCommit,
+  }) =>
+      runScopedWrite((prefs) async {
+        _checkSettingsSnapshot(prefs, expected);
+        final pinRaw = pins.encode();
+        final courseRaw = courses.encode();
+        final mirror = pins.keys.toList()..sort();
+        PinnedAssignments.decode(pinRaw);
+        CourseTermPreferences.decode(courseRaw);
+        final values = {
+          _pinnedV2Key: pinRaw,
+          _pinnedKey: mirror,
+          _courseTermPreferencesKey: courseRaw,
+          _cloudSettingsMetaKey: metadata,
+        };
+        bool changed(String key) =>
+            !_samePreference(expected._values[key], values[key]);
+        if (_settingsCheckpointKeys.any(changed)) {
+          await _writeSyncCheckpoint(prefs, _settingsCheckpointKeys, canCommit,
+              settings: true, (check) async {
+            for (final key in _settingsCheckpointKeys.where(changed)) {
+              await check();
+              final value = values[key]!;
+              if (value is String) {
+                await _writeVerified(prefs, key, value, '设置同步本机记录保存失败');
+              } else if (!await prefs.setStringList(
+                  key, value as List<String>)) {
+                throw const LocalStorageWriteException('设置同步旧版置顶镜像保存失败');
+              }
+            }
+          });
+        }
+        didCommit?.call();
+      }, account: account, canCommit: canCommit);
+
+  Future<void> clearCloudSettingsMetadata(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) =>
+      runScopedWrite(
+        (prefs) => _removeVerified(prefs, _cloudSettingsMetaKey),
+        account: account,
+        canCommit: canCommit,
+      );
+
+  static bool _samePreference(Object? a, Object? b) =>
+      a is List && b is List ? listEquals(a, b) : a == b;
+
+  static void _checkSettingsSnapshot(
+      SharedPreferences prefs, CloudSettingsLocalSnapshot expected) {
+    for (final key in _settingsCheckpointKeys) {
+      if (!_samePreference(prefs.get(key), expected._values[key])) {
+        throw StaleSessionWriteException('设置同步期间本机记录已变化');
+      }
+    }
+  }
+
   static (StudyNotebook, CloudSyncSettings) _trackManualChanges(
     CloudSyncLocalSnapshot current,
     StudyNotebook next,
@@ -918,7 +1017,14 @@ class LocalAssignmentRepository {
   }
 
   static const _notebookCheckpointKeys = [_notebookKey, _cloudSyncMetaKey];
+  static const _settingsCheckpointKeys = [
+    _pinnedV2Key,
+    _pinnedKey,
+    _courseTermPreferencesKey,
+    _cloudSettingsMetaKey,
+  ];
   static const _notebookCheckpointMarker = 'notebookTransaction';
+  static const _settingsCheckpointMarker = 'settingsTransaction';
 
   Future<String> _writeCloudPair(
     SharedPreferences p,
@@ -932,28 +1038,12 @@ class LocalAssignmentRepository {
       _encodeAndVerifyNotebookStatic,
     );
     final settingsRaw = _encodeCloudSyncSettings(settings);
-    Future<void> check() async {
-      if (canCommit != null && !await canCommit()) {
-        throw StaleSessionWriteException('同步或账号会话已变化，旧写入已拒绝提交');
-      }
-    }
-
-    await check();
     if (stageKey != null) {
+      await _checkSyncCommit(canCommit);
       await stageKey();
-      await check();
     }
-    final before = <String, dynamic>{
-      _notebookCheckpointMarker: true,
-      'owner': p.getString(_ownerKey),
-      'values': {
-        for (final key in _notebookCheckpointKeys) key: p.get(key),
-      },
-    };
-    final checkpoint = jsonEncode(before);
-    await _writeVerified(p, _switchKey, checkpoint, '待办同步检查点保存失败');
-    var removingCheckpoint = false;
-    try {
+    await _writeSyncCheckpoint(p, _notebookCheckpointKeys, canCommit,
+        (check) async {
       await check();
       if (notebookRaw != p.getString(_notebookKey)) {
         await _writeVerified(p, _notebookKey, notebookRaw, '个人待办与学期归档保存失败');
@@ -967,6 +1057,42 @@ class LocalAssignmentRepository {
               p, _cloudSyncMetaKey, settingsRaw, '待办同步元数据保存失败');
         }
       }
+    });
+    return notebookRaw;
+  }
+
+  static Future<void> _checkSyncCommit(
+      Future<bool> Function()? canCommit) async {
+    if (canCommit != null && !await canCommit()) {
+      throw StaleSessionWriteException('同步或账号会话已变化，旧写入已拒绝提交');
+    }
+  }
+
+  Future<void> _writeSyncCheckpoint(
+    SharedPreferences p,
+    List<String> keys,
+    Future<bool> Function()? canCommit,
+    Future<void> Function(Future<void> Function() check) write, {
+    bool settings = false,
+  }) async {
+    Future<void> check() => _checkSyncCommit(canCommit);
+    await check();
+    final before = <String, dynamic>{
+      _notebookCheckpointMarker: true,
+      if (settings) _settingsCheckpointMarker: true,
+      'owner': p.getString(_ownerKey),
+      'values': {
+        for (final key in keys) key: p.get(key),
+        // The old app recognizes the notebook marker and restores this pair.
+        if (settings)
+          for (final key in _notebookCheckpointKeys) key: p.get(key),
+      },
+    };
+    final checkpoint = jsonEncode(before);
+    await _writeVerified(p, _switchKey, checkpoint, '同步检查点保存失败');
+    var removingCheckpoint = false;
+    try {
+      await write(check);
       await check();
       removingCheckpoint = true;
       await _removeVerified(p, _switchKey);
@@ -976,18 +1102,17 @@ class LocalAssignmentRepository {
         if (removingCheckpoint) {
           // The removal may have reached disk before reporting a failure.
           // Restore the checkpoint before attempting any writes to the pair.
-          await _writeVerified(p, _switchKey, checkpoint, '待办同步检查点恢复失败');
+          await _writeVerified(p, _switchKey, checkpoint, '同步检查点恢复失败');
         }
         await _restoreScope(p, before);
         await _removeVerified(p, _switchKey);
       } catch (rollbackError) {
         throw LocalStorageWriteException(
-          '待办同步保存结果未确认：${rollbackError.runtimeType}',
+          '同步保存结果未确认：${rollbackError.runtimeType}',
         );
       }
       Error.throwWithStackTrace(error, stack);
     }
-    return notebookRaw;
   }
 
   Future<void> _recoverNotebookCheckpoint(SharedPreferences p) async {
@@ -1551,7 +1676,12 @@ class LocalAssignmentRepository {
     if (notebookOnly && prefs.getString(_ownerKey) != snapshot['owner']) {
       throw StaleSessionWriteException('待办同步检查点账号不匹配');
     }
-    for (final key in notebookOnly ? _notebookCheckpointKeys : _scopedKeys) {
+    final keys = snapshot[_settingsCheckpointMarker] == true
+        ? _settingsCheckpointKeys
+        : notebookOnly
+            ? _notebookCheckpointKeys
+            : _scopedKeys;
+    for (final key in keys) {
       final value = values[key];
       if (value == null) {
         await _require(prefs.remove(key));
