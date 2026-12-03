@@ -4,7 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/backup_snapshot.dart';
-import 'review_core_remediation_test.dart' as f;
+import 'support/core_test_fakes.dart' as f;
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 
 class FailingSummaryNotifications extends f.Notifications {

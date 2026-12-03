@@ -22,8 +22,7 @@ import 'package:study_assistant_mobile/src/services/home_sync_presentation.dart'
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-import 'classroom_client_integration_test.dart' show ClassroomFixture;
-import 'exam_sync_test.dart' show ExamFixture;
+import 'support/chaoxing_sync_fixtures.dart' show ClassroomFixture, ExamFixture;
 
 void main() {
   test('quick refresh discovers new work, classroom quiz and unread notice',

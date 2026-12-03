@@ -20,7 +20,7 @@ import 'package:study_assistant_mobile/src/services/permission_settings_service.
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-import 'reminder_health_test.dart' as lns_fixture;
+import 'support/reminder_health_fixtures.dart' as lns_fixture;
 
 class _TestSession extends SecureSessionStore {
   @override

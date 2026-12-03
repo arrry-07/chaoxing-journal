@@ -4,7 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/personal_work_screen.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'review_core_remediation_test.dart' as f;
+import 'support/core_test_fakes.dart' as f;
 
 Future<AssignmentStore> setup() async {
   SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});

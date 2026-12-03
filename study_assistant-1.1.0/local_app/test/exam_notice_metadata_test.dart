@@ -8,7 +8,7 @@ import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'package:study_assistant_mobile/src/services/exam_wall_time.dart';
-import 'exam_sync_test.dart' show pcRow, course, ExamFixture;
+import 'support/chaoxing_sync_fixtures.dart' show pcRow, course, ExamFixture;
 
 Map<String, dynamic> noticePayload(String body,
         {String uuid = 'opaque:notice',

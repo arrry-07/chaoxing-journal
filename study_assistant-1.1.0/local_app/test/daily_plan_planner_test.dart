@@ -14,7 +14,7 @@ import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 
-import 'review_core_remediation_test.dart' as f;
+import 'support/core_test_fakes.dart' as f;
 
 Assignment _exam(DateTime start, DateTime end, {bool startTrusted = true}) =>
     f.sample('exam').copyWith(

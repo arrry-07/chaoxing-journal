@@ -16,7 +16,7 @@ import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/manual_attachment_service.dart';
 
-import 'review_core_remediation_test.dart' as core;
+import 'support/core_test_fakes.dart' as core;
 
 ManualAttachment _att(
   String id, {

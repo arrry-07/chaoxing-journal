@@ -10,7 +10,7 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/backup_screen.dart';
 import 'package:study_assistant_mobile/src/features/assignment_changes_screen.dart';
 import 'package:study_assistant_mobile/src/models/assignment_change.dart';
-import 'review_core_remediation_test.dart' as f;
+import 'support/core_test_fakes.dart' as f;
 
 void main() {
   testWidgets('backup and changes remain readable on narrow large text screens',
