@@ -419,6 +419,110 @@ void main() {
     expect(afterWait.toJson(), committed.toJson());
   });
 
+  test('foreground lease waiter ignores a journal switched to another account',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final gateway = _FakeGateway()..waitedResult = true;
+    final client = _ClientQueue([[]]);
+    final reader = _store(gateway: gateway, client: client);
+    addTearDown(reader.dispose);
+    await reader.restoreSession();
+
+    final beforeWait = reader.syncReport.toJson();
+    final otherRepository = LocalAssignmentRepository();
+    final otherAssignment = _assignment('other-account', null);
+    final prefs = await SharedPreferences.getInstance();
+    const otherReport = '{"phase":"success","succeededCourses":7}';
+    gateway.onAcquire = () async {
+      await otherRepository.activateAccount('other-student');
+      await otherRepository.mergeAndSave([otherAssignment]);
+      await prefs.setString('sync_report_v1', otherReport);
+    };
+
+    await reader.syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
+
+    expect(client.calls, 0);
+    expect(reader.findAssignment(otherAssignment.id), isNull);
+    expect(reader.syncReport.toJson(), beforeWait);
+    await prefs.reload();
+    expect(prefs.getString('sync_report_v1'), otherReport);
+    expect(gateway.syncReleases, gateway.syncAcquisitions);
+    expect(gateway.syncReleases, hasLength(1));
+  });
+
+  for (final (description, validStaleReport, corruptReport) in [
+    ('missing', false, null),
+    ('corrupt JSON', false, '{broken-json'),
+    ('wrong preference type', false, 42),
+    ('older than the journal', true, null),
+  ]) {
+    test('foreground lease waiter recovers a peer report that is $description',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final gateway = _FakeGateway()..waitedResult = true;
+      final client = _ClientQueue([[]]);
+      final repository = LocalAssignmentRepository(
+        backgroundReminderGateway: gateway,
+      );
+      final reader = _store(
+        gateway: gateway,
+        client: client,
+        repository: repository,
+      );
+      addTearDown(reader.dispose);
+      await reader.restoreSession();
+
+      final assignment = _assignment('peer-journal', null);
+      final prefs = await SharedPreferences.getInstance();
+      final previous = DateTime.now().subtract(const Duration(days: 1));
+      gateway.onAcquire = () async {
+        await repository.mergeAndSave([assignment]);
+        if (validStaleReport) {
+          await prefs.setString(
+            'sync_report_v1',
+            jsonEncode(SyncReport(
+              phase: SyncPhase.success,
+              attemptedAt: previous,
+              lastDataSuccessAt: previous,
+              lastFullSuccessAt: previous,
+              succeededCourses: 3,
+            ).toJson()),
+          );
+        } else if (corruptReport is String) {
+          await prefs.setString('sync_report_v1', corruptReport);
+        } else if (corruptReport is int) {
+          await prefs.setInt('sync_report_v1', corruptReport);
+        }
+      };
+
+      await reader
+          .syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
+
+      final durable = await repository.lastSyncAt();
+      expect(durable, isNotNull);
+      expect(client.calls, 0);
+      expect(reader.findAssignment(assignment.id), isNotNull);
+      final report = reader.syncReport;
+      expect(report.phase, SyncPhase.partial);
+      expect(report.lastDataSuccessAt, durable);
+      expect(report.lastFullSuccessAt, durable);
+      expect(
+        report.issues,
+        contains(isA<SyncIssue>()
+            .having((issue) => issue.kind, 'kind', SyncIssueKind.storage)
+            .having((issue) => issue.stage, 'stage', 'persistence')),
+      );
+      if (validStaleReport) {
+        expect(report.attemptedAt, previous);
+        expect(report.succeededCourses, 3);
+      }
+      await prefs.reload();
+      expect(jsonDecode(prefs.getString('sync_report_v1')!), report.toJson());
+      expect(gateway.syncReleases, gateway.syncAcquisitions);
+      expect(gateway.syncReleases, hasLength(1));
+    });
+  }
+
   test('manual refresh keeps its own read after waiting for another engine',
       () async {
     SharedPreferences.setMockInitialValues({});
