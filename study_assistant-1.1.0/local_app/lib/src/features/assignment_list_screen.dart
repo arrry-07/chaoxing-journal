@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
-import '../local/chaoxing_local_client.dart';
 import '../models/assignment.dart';
 import '../models/assignment_sync_progress.dart';
 import '../models/display_preferences.dart';
@@ -26,6 +25,8 @@ import '../services/external_link_service.dart';
 import '../services/home_sync_presentation.dart';
 import '../services/interaction_feedback_service.dart';
 import '../services/todo_copy_formatter.dart';
+import 'manual_entry_detail_screen.dart';
+import 'manual_entry_editor_screen.dart';
 import 'widgets/appearance_controls.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
@@ -573,6 +574,18 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     onCompletingCommit: _onManualCompletingCommit,
     onCompletingCancel: (id) =>
         _clearCompletingManual(entryId: id, notify: true),
+    fallbackDetailBuilder: (entryId) => ManualEntryDetailScreen(
+      store: store,
+      entryId: entryId,
+    ),
+    fallbackEditorBuilder: ({entry, initialCourse, initialKind}) =>
+        ManualEntryEditor(
+      store: store,
+      entry: entry,
+      initialCourse: initialCourse,
+      initialKind: initialKind,
+      routeScope: '/assignments',
+    ),
   );
 
   Future<void> _toggleTodayPlan(Assignment assignment) async {
@@ -831,7 +844,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       case HomeSyncAction.verify:
         try {
           feedback('请先完成安全验证，完成后将继续刷新');
-          if (await store.chaoxingClient.verifyInBrowser()) {
+          if (await store.verifySessionInBrowser()) {
             await store.syncAssignments();
             return true;
           }

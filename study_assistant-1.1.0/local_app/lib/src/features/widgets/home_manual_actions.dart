@@ -7,8 +7,7 @@ import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import '../../models/study_notebook.dart';
 import '../../services/assignment_store.dart';
-import '../manual_agenda_screen.dart';
-import '../manual_entry_detail_screen.dart';
+
 import 'journal_context_menu.dart';
 import 'journal_swipe_tile.dart';
 import 'manual_home_card.dart';
@@ -33,6 +32,8 @@ class HomeManualActions {
     this.onCompletingStart,
     this.onCompletingCommit,
     this.onCompletingCancel,
+    this.fallbackDetailBuilder,
+    this.fallbackEditorBuilder,
   });
 
   final AssignmentStore store;
@@ -43,6 +44,12 @@ class HomeManualActions {
   final ValueChanged<String>? onCompletingStart;
   final ValueChanged<String>? onCompletingCommit;
   final ValueChanged<String>? onCompletingCancel;
+  final Widget Function(String entryId)? fallbackDetailBuilder;
+  final Widget Function({
+    ManualEntry? entry,
+    String? initialCourse,
+    String? initialKind,
+  })? fallbackEditorBuilder;
 
   Future<void> openDetail(
     BuildContext context,
@@ -54,13 +61,11 @@ class HomeManualActions {
       await router.push('/assignments/manual/${Uri.encodeComponent(entry.id)}');
       return;
     }
-    if (!isMounted()) return;
+    final detailBuilder = fallbackDetailBuilder;
+    if (!isMounted() || detailBuilder == null) return;
     await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
-        builder: (_) => ManualEntryDetailScreen(
-          store: store,
-          entryId: entry.id,
-        ),
+        builder: (_) => detailBuilder(entry.id),
       ),
     );
   }
@@ -96,15 +101,14 @@ class HomeManualActions {
       );
       return;
     }
-    if (!isMounted()) return;
+    final editorBuilder = fallbackEditorBuilder;
+    if (!isMounted() || editorBuilder == null) return;
     await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
-        builder: (_) => ManualEntryEditor(
-          store: store,
+        builder: (_) => editorBuilder(
           entry: entry,
           initialCourse: initialCourse,
           initialKind: initialKind,
-          routeScope: '/assignments',
         ),
       ),
     );

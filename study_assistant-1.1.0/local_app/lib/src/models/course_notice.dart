@@ -1,5 +1,7 @@
 import 'dart:convert';
-import 'personal_workspace.dart';
+import 'json_field_reader.dart';
+
+const _noticeJson = JsonFieldReader('课程通知格式无效或超出上限');
 
 class CourseNotice {
   const CourseNotice({
@@ -110,29 +112,29 @@ class CourseNotice {
 
   static String? _nullableIdentity(dynamic value) {
     if (value == null) return null;
-    final text = PersonalWorkspace.text(value, 120);
-    if (_identityTokenBad.hasMatch(text)) PersonalWorkspace.bad();
+    final text = _noticeJson.text(value, 120);
+    if (_identityTokenBad.hasMatch(text)) _noticeJson.bad();
     return text;
   }
 
   static DateTime? _nullableUtcDate(dynamic value) {
     if (value == null) return null;
-    final raw = PersonalWorkspace.text(value, 40);
+    final raw = _noticeJson.text(value, 40);
     if (!RegExp(r'(?:[zZ]|[+-]\d{2}:?\d{2})$').hasMatch(raw)) {
-      PersonalWorkspace.bad();
+      _noticeJson.bad();
     }
     final parsed = DateTime.tryParse(raw);
     if (parsed == null ||
         parsed.year < 1970 ||
         parsed.year > 2200 ||
         parsed.toUtc().toIso8601String() != raw) {
-      PersonalWorkspace.bad();
+      _noticeJson.bad();
     }
     return parsed.toLocal();
   }
 
   factory CourseNotice.fromJson(dynamic value) {
-    final j = PersonalWorkspace.map(value, {
+    final j = _noticeJson.map(value, {
       'id',
       'courseId',
       'clazzId',
@@ -149,42 +151,42 @@ class CourseNotice {
       'linkedManualEntryId',
       'lastSyncedAt',
     });
-    final id = PersonalWorkspace.text(j['id'], 100);
-    if (!_idPattern.hasMatch(id)) PersonalWorkspace.bad();
+    final id = _noticeJson.text(j['id'], 100);
+    if (!_idPattern.hasMatch(id)) _noticeJson.bad();
     final courseId = _nullableIdentity(j['courseId']);
     final clazzId = _nullableIdentity(j['clazzId']);
-    if ((courseId == null) != (clazzId == null)) PersonalWorkspace.bad();
+    if ((courseId == null) != (clazzId == null)) _noticeJson.bad();
 
     final publishedAt = _nullableUtcDate(j['publishedAt']);
     final extractedEventAt = _nullableUtcDate(j['extractedEventAt']);
     final lastSyncedAt = _nullableUtcDate(j['lastSyncedAt']);
-    if (lastSyncedAt == null) PersonalWorkspace.bad();
+    if (lastSyncedAt == null) _noticeJson.bad();
 
     if (j['publishedTrusted'] is! bool ||
         j['extractedEventTrusted'] is! bool ||
         j['platformUnread'] is! bool ||
         j['localRead'] is! bool) {
-      PersonalWorkspace.bad();
+      _noticeJson.bad();
     }
     final publishedTrusted = j['publishedTrusted'] as bool;
     final extractedEventTrusted = j['extractedEventTrusted'] as bool;
     if ((publishedTrusted && publishedAt == null) ||
         (extractedEventTrusted && extractedEventAt == null)) {
-      PersonalWorkspace.bad();
+      _noticeJson.bad();
     }
 
     final rawEntryId = j['linkedManualEntryId'];
     final linkedManualEntryId =
-        rawEntryId == null ? null : PersonalWorkspace.text(rawEntryId, 100);
+        rawEntryId == null ? null : _noticeJson.text(rawEntryId, 100);
 
     return CourseNotice(
       id: id,
       courseId: courseId,
       clazzId: clazzId,
-      courseName: PersonalWorkspace.text(j['courseName'], 200),
-      senderName: PersonalWorkspace.text(j['senderName'], 120, empty: true),
-      title: PersonalWorkspace.text(j['title'], 500),
-      summary: PersonalWorkspace.text(j['summary'], 4000, empty: true),
+      courseName: _noticeJson.text(j['courseName'], 200),
+      senderName: _noticeJson.text(j['senderName'], 120, empty: true),
+      title: _noticeJson.text(j['title'], 500),
+      summary: _noticeJson.text(j['summary'], 4000, empty: true),
       publishedAt: publishedAt,
       publishedTrusted: publishedTrusted,
       extractedEventAt: extractedEventAt,
@@ -303,19 +305,20 @@ class CourseNoticeCollection {
 
   factory CourseNoticeCollection.decode(String raw) {
     if (raw.length > maxBytes || utf8.encode(raw).length > maxBytes) {
-      PersonalWorkspace.bad();
+      _noticeJson.bad();
     }
     return CourseNoticeCollection.fromJson(jsonDecode(raw));
   }
 
   factory CourseNoticeCollection.fromJson(dynamic value) {
-    final j = PersonalWorkspace.map(value, {'version', 'items'});
-    if (j['version'] is! int || j['version'] != 1) PersonalWorkspace.bad();
-    final parsed = PersonalWorkspace.list(j['items'], maxItems)
+    final j = _noticeJson.map(value, {'version', 'items'});
+    if (j['version'] is! int || j['version'] != 1) _noticeJson.bad();
+    final parsed = _noticeJson
+        .list(j['items'], maxItems)
         .map(CourseNotice.fromJson)
         .toList();
     if (parsed.map((e) => e.id).toSet().length != parsed.length) {
-      PersonalWorkspace.bad();
+      _noticeJson.bad();
     }
     return CourseNoticeCollection(items: parsed);
   }

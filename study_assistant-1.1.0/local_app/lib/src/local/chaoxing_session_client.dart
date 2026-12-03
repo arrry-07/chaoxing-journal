@@ -625,15 +625,8 @@ extension _SessionClient on ChaoxingLocalClient {
     return html.replaceAll(RegExp(r'<[^>]+>'), ' ');
   }
 
-  String _decodeHtmlEntities(String value) {
-    return value
-        .replaceAll('&nbsp;', ' ')
-        .replaceAll('&amp;', '&')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#39;', "'");
-  }
+  String _decodeHtmlEntities(String value) =>
+      ChaoxingHtmlText.decodeEntities(value);
 }
 
 class _ChaoxingProfile {

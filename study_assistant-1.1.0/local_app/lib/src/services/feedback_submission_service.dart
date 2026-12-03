@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-import '../models/feedback_report.dart';
+import 'feedback_report.dart';
 import 'app_log_recorder.dart';
 
 class FeedbackEndpointConfig {

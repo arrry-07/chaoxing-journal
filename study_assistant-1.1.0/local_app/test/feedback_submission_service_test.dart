@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/models/feedback_report.dart';
+import 'package:study_assistant_mobile/src/services/feedback_report.dart';
 import 'package:study_assistant_mobile/src/services/feedback_submission_service.dart';
 
 class _Adapter implements HttpClientAdapter {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import '../models/assignment.dart';
+import 'chaoxing_html_text.dart';
 
 const int _kWorkHtmlIsolateThreshold = 32 * 1024;
 
@@ -199,8 +200,6 @@ class ChaoxingAssignmentParser {
   );
 
   static final RegExp _htmlTagRegex = RegExp(r'<[^>]+>');
-  static final RegExp _hexEntityRegex = RegExp(r'&#x([0-9a-fA-F]+);');
-  static final RegExp _decEntityRegex = RegExp(r'&#(\d+);');
 
   static const int _maxAttrRegexCache = 64;
   static final Map<String, RegExp> _attrRegexCache = {};
@@ -749,33 +748,8 @@ class ChaoxingAssignmentParser {
   static String _stripTags(String value) =>
       value.replaceAll(_htmlTagRegex, ' ');
 
-  static String _decodeEntities(String value) {
-    String decodeCodePoint(Match match, int radix) {
-      final codePoint = int.tryParse(match.group(1)!, radix: radix);
-      if (codePoint == null ||
-          codePoint <= 0 ||
-          codePoint > 0x10ffff ||
-          (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
-        return match.group(0)!;
-      }
-      return String.fromCharCode(codePoint);
-    }
-
-    return value
-        .replaceAll('&nbsp;', ' ')
-        .replaceAll('&amp;', '&')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"')
-        .replaceAllMapped(
-          _hexEntityRegex,
-          (match) => decodeCodePoint(match, 16),
-        )
-        .replaceAllMapped(
-          _decEntityRegex,
-          (match) => decodeCodePoint(match, 10),
-        );
-  }
+  static String _decodeEntities(String value) =>
+      ChaoxingHtmlText.decodeEntities(value);
 }
 
 class _ParsedDeadline {

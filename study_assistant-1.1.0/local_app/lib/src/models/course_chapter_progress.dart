@@ -1,5 +1,7 @@
 import 'dart:convert';
-import 'personal_workspace.dart';
+import 'json_field_reader.dart';
+
+const _chapterJson = JsonFieldReader('课程章节格式无效或超出上限');
 
 enum ChapterTaskState {
   completed,
@@ -62,7 +64,7 @@ class ChapterNode {
       };
 
   factory ChapterNode.fromJson(dynamic value) {
-    final j = PersonalWorkspace.map(value, {
+    final j = _chapterJson.map(value, {
       'sectionId',
       'level',
       'code',
@@ -72,7 +74,7 @@ class ChapterNode {
       'linkedManualEntryId',
     });
     final level = j['level'];
-    if (level is! int || (level != 0 && level != 1)) PersonalWorkspace.bad();
+    if (level is! int || (level != 0 && level != 1)) _chapterJson.bad();
     final state =
         ChapterTaskState.values.where((v) => v.name == j['state']).firstOrNull;
     final pendingPoints = j['pendingPoints'];
@@ -82,21 +84,20 @@ class ChapterNode {
         pendingPoints > maxPendingPoints ||
         (state == ChapterTaskState.pendingPoints && pendingPoints < 1) ||
         (state != ChapterTaskState.pendingPoints && pendingPoints != 0)) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
-    final sectionId =
-        PersonalWorkspace.text(j['sectionId'], maxSectionIdLength);
-    if (!sectionId.startsWith('cx:chapter:')) PersonalWorkspace.bad();
+    final sectionId = _chapterJson.text(j['sectionId'], maxSectionIdLength);
+    if (!sectionId.startsWith('cx:chapter:')) _chapterJson.bad();
     final rawEntryId = j['linkedManualEntryId'];
     return ChapterNode(
       sectionId: sectionId,
       level: level,
-      code: PersonalWorkspace.text(j['code'], maxCodeLength),
-      title: PersonalWorkspace.text(j['title'], maxTitleLength),
+      code: _chapterJson.text(j['code'], maxCodeLength),
+      title: _chapterJson.text(j['title'], maxTitleLength),
       state: state,
       pendingPoints: pendingPoints,
       linkedManualEntryId:
-          rawEntryId == null ? null : PersonalWorkspace.text(rawEntryId, 100),
+          rawEntryId == null ? null : _chapterJson.text(rawEntryId, 100),
     );
   }
 }
@@ -173,7 +174,7 @@ class CourseChapterSnapshot {
       !_identityTokenBad.hasMatch(value);
 
   factory CourseChapterSnapshot.fromJson(dynamic value) {
-    final j = PersonalWorkspace.map(value, {
+    final j = _chapterJson.map(value, {
       'courseId',
       'clazzId',
       'courseName',
@@ -189,46 +190,47 @@ class CourseChapterSnapshot {
         clazzId is! String ||
         !isValidIdentityToken(courseId) ||
         !isValidIdentityToken(clazzId)) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
     final completed = j['completedPoints'];
     final total = j['totalPoints'];
     final trusted = j['progressTrusted'];
-    if (trusted is! bool) PersonalWorkspace.bad();
+    if (trusted is! bool) _chapterJson.bad();
     if (completed != null && (completed is! int || completed < 0)) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
     if (total != null && (total is! int || total < 0)) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
-    if ((completed == null) != (total == null)) PersonalWorkspace.bad();
+    if ((completed == null) != (total == null)) _chapterJson.bad();
     if (completed != null && total != null && completed > total) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
     if (trusted && (completed == null || total == null)) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
-    final lastRaw = PersonalWorkspace.text(j['lastSyncedAt'], 40);
+    final lastRaw = _chapterJson.text(j['lastSyncedAt'], 40);
     if (!RegExp(r'(?:[zZ]|[+-]\d{2}:?\d{2})$').hasMatch(lastRaw)) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
     final lastSyncedAt = DateTime.tryParse(lastRaw);
     if (lastSyncedAt == null ||
         lastSyncedAt.year < 1970 ||
         lastSyncedAt.year > 2200 ||
         lastSyncedAt.toUtc().toIso8601String() != lastRaw) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
-    final nodes = PersonalWorkspace.list(j['nodes'], maxNodes)
+    final nodes = _chapterJson
+        .list(j['nodes'], maxNodes)
         .map(ChapterNode.fromJson)
         .toList();
     if (nodes.map((n) => n.sectionId).toSet().length != nodes.length) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
     return CourseChapterSnapshot(
       courseId: courseId,
       clazzId: clazzId,
-      courseName: PersonalWorkspace.text(j['courseName'], maxCourseNameLength),
+      courseName: _chapterJson.text(j['courseName'], maxCourseNameLength),
       completedPoints: completed as int?,
       totalPoints: total as int?,
       progressTrusted: trusted,
@@ -326,20 +328,21 @@ class CourseChapterCatalog {
 
   factory CourseChapterCatalog.decode(String raw) {
     if (raw.length > maxBytes || utf8.encode(raw).length > maxBytes) {
-      PersonalWorkspace.bad();
+      _chapterJson.bad();
     }
     return CourseChapterCatalog.fromJson(jsonDecode(raw));
   }
 
   factory CourseChapterCatalog.fromJson(dynamic value) {
-    final j = PersonalWorkspace.map(value, {'version', 'courses'});
-    if (j['version'] is! int || j['version'] != 1) PersonalWorkspace.bad();
-    final snapshots = PersonalWorkspace.list(j['courses'], maxCourses)
+    final j = _chapterJson.map(value, {'version', 'courses'});
+    if (j['version'] is! int || j['version'] != 1) _chapterJson.bad();
+    final snapshots = _chapterJson
+        .list(j['courses'], maxCourses)
         .map(CourseChapterSnapshot.fromJson)
         .toList();
     final map = <String, CourseChapterSnapshot>{};
     for (final s in snapshots) {
-      if (map.containsKey(s.courseKey)) PersonalWorkspace.bad();
+      if (map.containsKey(s.courseKey)) _chapterJson.bad();
       map[s.courseKey] = s;
     }
     return CourseChapterCatalog(byCourse: map);

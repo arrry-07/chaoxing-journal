@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import '../app/app_version.dart';
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
-import '../models/feedback_report.dart';
+import '../services/feedback_report.dart';
 import '../services/app_log_recorder.dart';
 import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';

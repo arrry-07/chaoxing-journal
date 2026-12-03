@@ -20,18 +20,17 @@ import 'chaoxing_assignment_parser.dart';
 import 'chaoxing_chapter_parser.dart';
 import 'chaoxing_classroom_parser.dart';
 import 'chaoxing_exam_parser.dart';
+import 'chaoxing_html_text.dart';
 import 'chaoxing_param_helper.dart';
 
 import 'chaoxing_request_policy.dart';
+
+export '../models/sync_report.dart' show VerificationTargetUnavailable;
 
 part 'chaoxing_coursework_client.dart';
 part 'chaoxing_exam_client.dart';
 part 'chaoxing_session_client.dart';
 part 'chaoxing_transport_client.dart';
-
-class VerificationTargetUnavailable implements Exception {
-  const VerificationTargetUnavailable();
-}
 
 class ChaoxingAuthenticationException implements Exception {
   const ChaoxingAuthenticationException([this.httpStatus]);

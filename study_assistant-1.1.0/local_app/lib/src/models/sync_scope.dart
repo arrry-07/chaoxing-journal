@@ -1,8 +1,6 @@
 import 'dart:convert';
 
-import '../local/chaoxing_api_parser.dart';
-import '../services/course_term_catalog.dart';
-import 'course_term_preferences.dart';
+import 'course.dart';
 
 enum AssignmentSyncScope {
   current('本学期优先'),
@@ -22,6 +20,13 @@ enum AssignmentSyncScope {
     }
     return null;
   }
+}
+
+abstract interface class CourseTermScopeLookup {
+  bool isBlocked(String courseKey);
+  bool isRecalled(String courseKey);
+  bool isRestoredOverride(String courseKey);
+  bool isActiveOrRecalled(String courseKey);
 }
 
 typedef SyncCourseSelector = SyncScopeSelection Function(
@@ -62,7 +67,7 @@ class SyncScopeSelection {
   static SyncScopeSelection select({
     required List<ChaoxingCourseRef> catalog,
     required AssignmentSyncScope scope,
-    required CourseTermCatalog termCatalog,
+    required CourseTermScopeLookup termCatalog,
     Set<String> targetedCourseKeys = const {},
     DateTime? quickRefreshAt,
     Set<String> unfinishedCourseKeys = const {},
@@ -76,8 +81,7 @@ class SyncScopeSelection {
           scope == AssignmentSyncScope.current &&
           !termCatalog.isBlocked(key) &&
           !termCatalog.isRecalled(key) &&
-          termCatalog.entryFor(key)?.override.archiveMode !=
-              CourseArchiveMode.restored &&
+          !termCatalog.isRestoredOverride(key) &&
           !unfinishedCourseKeys.contains(key) &&
           (ref.courseEndAt?.isBefore(quickRefreshAt) ?? false);
       if (ended) skippedEndedCourses++;

@@ -1,30 +1,10 @@
 import '../models/assignment.dart';
+import '../models/course.dart';
 import 'chaoxing_classroom_parser.dart';
+import 'chaoxing_html_text.dart';
 import 'chaoxing_param_helper.dart';
 
-class ChaoxingCourseRef {
-  const ChaoxingCourseRef({
-    required this.courseId,
-    required this.clazzId,
-    required this.courseName,
-    this.cpi,
-    this.teacherNames = const [],
-    this.folderName,
-    this.clazzName,
-    this.courseStartAt,
-    this.courseEndAt,
-  });
-
-  final String courseId;
-  final String clazzId;
-  final String courseName;
-  final String? cpi;
-  final List<String> teacherNames;
-  final String? folderName;
-  final String? clazzName;
-  final DateTime? courseStartAt;
-  final DateTime? courseEndAt;
-}
+export '../models/course.dart' show ChaoxingCourseRef;
 
 class ChaoxingApiParser {
   static List<ChaoxingCourseRef> parseCourseRefs(dynamic payload) {
@@ -316,9 +296,7 @@ class ChaoxingApiParser {
       final String? rawClazzName =
           (rawClazzCandidate == null || rawClazzCandidate == courseName)
               ? null
-              : (rawClazzCandidate.length > 120
-                  ? rawClazzCandidate.substring(0, 120)
-                  : rawClazzCandidate);
+              : ChaoxingHtmlText.limitUtf16(rawClazzCandidate, 120);
       final courseStartAt = _firstCourseBoundaryUtc([
         clazzData?['begindate'],
         clazzData?['startTime'],
@@ -578,38 +556,7 @@ class ChaoxingApiParser {
     if (raw == null || raw.isEmpty || raw == '0') {
       return null;
     }
-
-    final iso = DateTime.tryParse(raw);
-    if (iso != null) {
-      return iso.toLocal();
-    }
-
-    final millis = int.tryParse(raw);
-    if (millis != null) {
-      final value = millis > 100000000000 ? millis : millis * 1000;
-      return DateTime.fromMillisecondsSinceEpoch(value);
-    }
-
-    final normalized = raw
-        .replaceAll('年', '-')
-        .replaceAll('月', '-')
-        .replaceAll('日', '')
-        .replaceAll('/', '-')
-        .trim();
-    final match = RegExp(
-      r'(20\d{2})-(\d{1,2})-(\d{1,2})(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2}))?',
-    ).firstMatch(normalized);
-    if (match == null) {
-      return null;
-    }
-    return DateTime(
-      int.parse(match.group(1)!),
-      int.parse(match.group(2)!),
-      int.parse(match.group(3)!),
-      int.parse(match.group(4)!),
-      int.parse(match.group(5)!),
-      int.parse(match.group(6) ?? '0'),
-    );
+    return _parseDateTime(raw);
   }
 
   static DateTime? _examTimeFrom(Map<String, dynamic> activity) {

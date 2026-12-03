@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/agreement_screen.dart';
 import 'package:study_assistant_mobile/src/features/help_feedback_screen.dart';
-import 'package:study_assistant_mobile/src/models/feedback_report.dart';
+import 'package:study_assistant_mobile/src/services/feedback_report.dart';
 import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/services/feedback_submission_service.dart';

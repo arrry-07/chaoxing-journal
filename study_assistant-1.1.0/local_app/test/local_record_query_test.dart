@@ -1,3 +1,4 @@
+import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';

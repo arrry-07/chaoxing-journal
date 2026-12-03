@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_version.dart';
-import 'package:study_assistant_mobile/src/models/feedback_report.dart';
+import 'package:study_assistant_mobile/src/services/feedback_report.dart';
 
 FeedbackContent content({
   String problem = '合成问题',

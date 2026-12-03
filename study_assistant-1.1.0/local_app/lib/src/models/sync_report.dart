@@ -562,3 +562,7 @@ class SyncDiagnostics {
         },
       };
 }
+
+class VerificationTargetUnavailable implements Exception {
+  const VerificationTargetUnavailable();
+}

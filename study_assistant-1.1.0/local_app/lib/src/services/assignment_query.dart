@@ -4,6 +4,8 @@ import 'package:lpinyin/lpinyin.dart';
 
 import '../local/chaoxing_exam_parser.dart';
 import '../models/assignment.dart';
+import '../models/beijing_time.dart';
+import '../models/display_preferences.dart';
 import '../models/home_filters.dart';
 import '../models/local_coursework_state.dart';
 import 'assignment_grouping.dart';
@@ -325,8 +327,7 @@ class AssignmentQuery {
     return ExamNoticeRange.read(raw);
   }
 
-  static DateTime beijing(DateTime instant) =>
-      instant.toUtc().add(const Duration(hours: 8));
+  static DateTime beijing(DateTime instant) => BeijingTime.wallClock(instant);
   static DateTime dayKey(DateTime instant) {
     final d = beijing(instant);
     return DateTime(d.year, d.month, d.day);
@@ -1130,4 +1131,43 @@ class AssignmentQuery {
         return dayKey(at) == DateTime(day.year, day.month, day.day);
       }).toList()
         ..sort((a, b) => _compareCalendarItems(a, b, coursework: coursework));
+}
+
+extension DisplayPreferencesWidgetFilter on DisplayPreferences {
+  List<Assignment> forWidget(
+    List<Assignment> items,
+    DateTime now, {
+    LocalCourseworkState coursework = const LocalCourseworkState.empty(),
+  }) {
+    final display =
+        AssignmentQuery.currentDisplay(items, now, coursework: coursework);
+    if (widgetRange == WidgetRange.all) return display;
+    final today = AssignmentQuery.dayKey(now);
+    final days = widgetRange == WidgetRange.today ? 1 : 7;
+    final end = DateTime(today.year, today.month, today.day + days);
+    return display.where((a) {
+      final timelineAt = a.isExam
+          ? a.timelineAt
+          : AssignmentQuery.effectiveDeadline(a, coursework: coursework)?.at;
+      if (AssignmentQuery.timelineBucketAt(a, now, coursework: coursework) !=
+              AssignmentDeadlineBucket.notExpiredWithDeadline ||
+          timelineAt == null) {
+        return false;
+      }
+      final startDay = AssignmentQuery.dayKey(timelineAt);
+      if (!startDay.isBefore(end)) return false;
+      if (!startDay.isBefore(today)) return true;
+      if (!a.isExam) return false;
+
+      // currentDisplay excludes ended and cancelled exams before range filtering.
+      final exam = a.exam!;
+      final endAt = exam.endAt;
+      if (exam.endTrusted && endAt != null) return endAt.isAfter(now);
+      if (exam.lifecycle == 'inProgress') return true;
+      final duration = exam.durationMinutes;
+      return duration != null &&
+          duration > 0 &&
+          timelineAt.add(Duration(minutes: duration)).isAfter(now);
+    }).toList();
+  }
 }

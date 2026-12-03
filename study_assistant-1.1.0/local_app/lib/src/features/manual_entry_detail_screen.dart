@@ -12,7 +12,7 @@ import '../services/assignment_query.dart';
 import '../services/assignment_store.dart';
 import '../services/home_manual_timeline.dart';
 import '../services/local_notification_service.dart';
-import 'manual_agenda_screen.dart';
+import 'manual_entry_editor_screen.dart';
 import 'reminder_status_screen.dart';
 import 'widgets/coursework_status_pill.dart';
 import 'widgets/journal_buttons.dart';

@@ -1,5 +1,5 @@
 import 'package:intl/intl.dart';
-import '../services/assignment_query.dart';
+import 'beijing_time.dart';
 
 class WidgetSnapshotItem {
   WidgetSnapshotItem({
@@ -51,7 +51,7 @@ class WidgetSnapshotItem {
         'deadlineAt': deadlineAt?.toUtc().toIso8601String(),
         if (deadlineAt != null)
           'deadlineText': DateFormat('M月d日 HH:mm')
-              .format(AssignmentQuery.beijing(deadlineAt!)),
+              .format(BeijingTime.wallClock(deadlineAt!)),
         'remainingText': remainingText,
         'urgencyLevel': urgencyLevel,
         'deepLinkUrl': deepLinkUrl,

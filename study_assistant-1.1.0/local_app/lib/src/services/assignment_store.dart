@@ -10,7 +10,6 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/app_version.dart';
-import '../local/chaoxing_api_parser.dart';
 import '../local/chaoxing_assignment_parser.dart';
 import '../local/chaoxing_local_client.dart';
 import '../local/chaoxing_sync_diagnostics_exporter.dart';
@@ -833,6 +832,22 @@ class AssignmentStore extends ChangeNotifier {
         scope: _lastRequestedSyncScope,
         targetedCourseKeys: _lastTargetedCourseKeys,
       );
+
+  Future<bool> verifySessionInBrowser({bool courseInspection = false}) =>
+      chaoxingClient.verifyInBrowser(courseInspection: courseInspection);
+
+  SyncDiagnostics get syncDiagnostics => chaoxingClient.diagnostics;
+
+  Map<String, ({int count, int elapsedMs, int httpFailures})>
+      get syncRequestTimings => chaoxingClient.requestTimings;
+
+  Map<String, String> get knownCourseNamesByKey => {
+        for (final course in chaoxingClient.courses)
+          '${course.courseId}:${course.clazzId}': course.courseName,
+        for (final course in courses) course.key: course.name,
+        for (final assignment in courseAssignments)
+          if (assignment.courseKey case final key?) key: assignment.courseName,
+      };
 
   Future<void> syncAssignmentsForTrigger(
     BackgroundSyncTrigger trigger, {

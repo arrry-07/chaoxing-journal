@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/journal.dart';
 import '../models/study_notebook.dart';
 import '../services/assignment_store.dart';
-import 'manual_agenda_screen.dart';
+import 'manual_entry_editor_screen.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_expansion_tile.dart';
 import 'widgets/journal_grouped_card.dart';

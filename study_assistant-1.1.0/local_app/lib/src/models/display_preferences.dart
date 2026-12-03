@@ -1,7 +1,6 @@
 import 'dart:convert';
-import '../services/assignment_query.dart';
-import 'assignment.dart';
-import 'local_coursework_state.dart';
+
+import 'beijing_time.dart';
 
 enum WidgetRange { all, today, week }
 
@@ -131,50 +130,8 @@ class DisplayPreferences {
     }
   }
 
-  List<Assignment> forWidget(
-    List<Assignment> items,
-    DateTime now, {
-    LocalCourseworkState coursework = const LocalCourseworkState.empty(),
-  }) {
-    final display =
-        AssignmentQuery.currentDisplay(items, now, coursework: coursework);
-    if (widgetRange == WidgetRange.all) return display;
-    final today = AssignmentQuery.dayKey(now);
-    final days = widgetRange == WidgetRange.today ? 1 : 7;
-    final end = DateTime(today.year, today.month, today.day + days);
-    return display.where((a) {
-      final timelineAt = a.isExam
-          ? a.timelineAt
-          : AssignmentQuery.effectiveDeadline(a, coursework: coursework)?.at;
-      if (AssignmentQuery.timelineBucketAt(a, now, coursework: coursework) !=
-              AssignmentDeadlineBucket.notExpiredWithDeadline ||
-          timelineAt == null) {
-        return false;
-      }
-      final startDay = AssignmentQuery.dayKey(timelineAt);
-      if (!startDay.isBefore(end)) return false;
-      if (!startDay.isBefore(today)) return true;
-      if (!a.isExam) return false;
-
-      // currentDisplay excludes ended and cancelled exams before range filtering.
-      final exam = a.exam!;
-      final endAt = exam.endAt;
-      if (exam.endTrusted && endAt != null) return endAt.isAfter(now);
-      if (exam.lifecycle == 'inProgress') return true;
-      final duration = exam.durationMinutes;
-      return duration != null &&
-          duration > 0 &&
-          timelineAt.add(Duration(minutes: duration)).isAfter(now);
-    }).toList();
-  }
-
-  static int beijingDayDiff(DateTime deadline, DateTime now) {
-    final today = AssignmentQuery.beijing(now);
-    final due = AssignmentQuery.beijing(deadline);
-    return DateTime.utc(due.year, due.month, due.day)
-        .difference(DateTime.utc(today.year, today.month, today.day))
-        .inDays;
-  }
+  static int beijingDayDiff(DateTime deadline, DateTime now) =>
+      BeijingTime.dayDiff(deadline, now);
 
   static String remaining(DateTime deadline, DateTime now) {
     final diff = deadline.difference(now);

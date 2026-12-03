@@ -1,6 +1,7 @@
 import '../models/course_chapter_progress.dart';
 import 'chaoxing_api_parser.dart';
 import 'chaoxing_exam_parser.dart';
+import 'chaoxing_html_text.dart';
 
 class ChaoxingChapterParser {
   const ChaoxingChapterParser._();
@@ -178,5 +179,5 @@ class ChaoxingChapterParser {
   }
 
   static String _truncate(String value, int maxLength) =>
-      value.length > maxLength ? value.substring(0, maxLength) : value;
+      ChaoxingHtmlText.limitUtf16(value, maxLength);
 }

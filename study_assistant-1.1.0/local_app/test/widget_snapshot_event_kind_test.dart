@@ -1,3 +1,4 @@
+import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,5 @@
+import 'chaoxing_html_text.dart';
+
 /// Reads Chaoxing identity parameters without choosing between conflicts.
 class ChaoxingParamHelper {
   const ChaoxingParamHelper._();
@@ -57,9 +59,6 @@ class ChaoxingParamHelper {
   static final _attribute = RegExp(
     r'''\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')''',
   );
-  static final _entity = RegExp(
-      r'&(?:#(x[0-9a-f]+|\d+)|nbsp|amp|lt|gt|quot|apos);',
-      caseSensitive: false);
 
   static String? hiddenInputValue(String html, Set<String> lowerKeys) {
     String? value;
@@ -92,27 +91,5 @@ class ChaoxingParamHelper {
   }
 
   static String _decodeAttribute(String raw) =>
-      raw.replaceAllMapped(_entity, (match) {
-        final number = match[1]?.toLowerCase();
-        if (number != null) {
-          final hex = number.startsWith('x');
-          final point = int.tryParse(hex ? number.substring(1) : number,
-              radix: hex ? 16 : 10);
-          if (point != null &&
-              point > 0 &&
-              point <= 0x10ffff &&
-              (point < 0xd800 || point > 0xdfff)) {
-            return String.fromCharCode(point);
-          }
-        }
-        return const {
-              '&nbsp;': ' ',
-              '&amp;': '&',
-              '&lt;': '<',
-              '&gt;': '>',
-              '&quot;': '"',
-              '&apos;': "'",
-            }[match[0]!.toLowerCase()] ??
-            match[0]!;
-      });
+      ChaoxingHtmlText.decodeEntities(raw);
 }
