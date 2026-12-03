@@ -42,6 +42,11 @@ Record what was reused and why it remains valid.
 - A new Git node alone is not a mismatch. Compare relevant bytes/dependencies;
   revision-sensitive commands must also match their Git range. Old CI cannot
   establish the required status of a new commit.
+- When `origin/main` is already an ancestor of a reviewed `dev` candidate and
+  Stage 2 freeze proceeds directly into a single `dev -> main` freeze PR, a
+  diff from the reviewed `dev` SHA to `HEAD` touching only version metadata and
+  formal release docs reuses the Stage 1 full audit and isolated dual-device
+  behavior evidence without an intermediate unfrozen integration PR.
 - Any mismatch: rerun only the affected checks, not the full historical matrix.
 - Final integrated acceptance newly runs core checks per `AGENTS.md` once for
   that scope; later Git nodes check validity rather than re-enter acceptance.

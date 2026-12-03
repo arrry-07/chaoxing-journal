@@ -19,6 +19,12 @@ repository files and scripts before copying a command or version.
   `main`.
 - Create the release ledger from `SKILL.md`. Update it at phase boundaries, not
   after every shell command.
+- **Stage 2 pre-flight checklist**: before editing version files, verify remote
+  Tag/Release and device `versionCode` occupancy, confirm local `GITEE_TOKEN`
+  availability (never echo secrets) and website backup workflow authorization,
+  check whether `origin/main` is already an ancestor of reviewed `dev` (if so,
+  freeze directly into a single `dev -> main` PR rather than two back-to-back PRs),
+  and verify T3 devices are free.
 
 ## 2. Freeze the candidate
 
@@ -88,7 +94,7 @@ hints, not identity. Confirm the role before every install.
 | --- | --- | --- | --- |
 | MuMu `学习通` instance (primary acceptance) | MuMu Manager instance named `学习通`; installed app `firstInstallTime` = `2026-11-04 19:05:10`. On 2026-12-02 it showed as `emulator-5558` (T3 mislabeled it `physical` / `Samsung SM-S9280`) and also via `adb connect 127.0.0.1:16448`; both serials are the same instance. | Daily previews, Stage 1/2 original-signature data-preserving acceptance, screenshots, the single concentrated live-account refresh. | Uninstall, clear data, instrumentation, `--allow-wipe-physical`. |
 | Huawei CDY-AN00 (physical) | adb serial `MKB4C20605047402`, Android 10; installed app `firstInstallTime` = `2026-11-11 22:53:16`. | Maintainer standing authorization (2026-12-02): use proactively when connected, without asking each time, for data-preserving `install -r` acceptance, OEM notification/background/permission behavior, and real-device visual checks. | Same as MuMu; repeated live-account refreshes (`9010`). |
-| Isolated emulator `cx-journal-iso35` | AVD name in T3 `device_list` (not booted by default). | Instrumentation, destructive tests, fresh-install and from-scratch migration paths. | Data that must persist. |
+| Isolated emulators `cx-journal-iso35` + `cx-journal-fb015-peer35` | Paired Android 35 AVD names in T3 `device_list` (host-pipe controlled, not booted by default). | Dual-device sync and ALL dual-device offline / airplane-mode / Wi-Fi-off scenarios use the paired AVDs; single-device instrumentation, destructive resets, or fresh-install/migration paths may use a single isolated AVD (such as `cx-journal-iso35`). Never disconnect network on MuMu TCP instances. | Data that must persist. |
 
 1. Run `device_list` and `adb devices -l`. Do not select a device by a
    historical serial or by T3's `physical`/model label.
@@ -107,12 +113,18 @@ hints, not identity. Confirm the role before every install.
 
 - Before install, record `dumpsys package` `versionCode`, `versionName`,
   `firstInstallTime`, and `lastUpdateTime`.
+- Pre-claim devices via `device_list` / `device_open` while final `main` CI is
+  running (and prompt screen unlock if Huawei is locked) so session locks are
+  resolved before the APK build finishes.
 - Install with `adb install -r`; never uninstall or clear app data.
 - Verify preserved `firstInstallTime`, login state, course/assignment data,
   MainActivity launch, changed behavior, and the relevant failure path.
 - Pull or inspect the installed `base.apk` and compare its SHA-256 with the
   tested artifact.
 - Capture only the screenshots needed to prove untestable or visual behavior.
+- Release T3 device session locks immediately once acceptance finishes or before
+  switching threads: call `device_close(shutdown=false)` on data-preserving MuMu
+  and Huawei devices, and `device_close(shutdown=true)` on temporary isolated AVDs.
 - MuMu alone satisfies ordinary acceptance. When the Huawei device is
   connected, prefer adding it for login/Cookie, notification, background,
   Kotlin/Manifest, or layout changes; it is stronger evidence. Disclose a
@@ -142,10 +154,16 @@ hints, not identity. Confirm the role before every install.
   signature before publication.
 - Publish without overwriting older Releases. Verify `releases/latest` and the
   applicable update path and anonymous full asset download after publication.
-  Follow the published-release workflow through the Gitee index and automatic
-  APK mirror steps. Check the public manual index and the mirror's anonymous
-  full-download size and SHA-256 against the final APK. Cite matching run
-  evidence when available. Record failures or pending steps separately from
+  Follow the published-release workflow through the Gitee index and bounded
+  single-attempt automatic APK mirror (`--upload-retries 0 --upload-timeout 240`
+  plus low-speed abort). If that first automatic Step B attempt stalls or times
+  out, check remote release/asset state and immediately switch to local
+  `--mode latest --local-apk <verified-apk> --upload-missing` (which disables Windows GCM
+  credential prompts via `-c credential.helper=` and `GCM_INTERACTIVE=never`)
+  or web upload + `workflow_dispatch(mode=latest)` instead of waiting through
+  multiple remote timeout retries. Check the public manual index and the mirror's
+  anonymous full-download size and SHA-256 against the final APK. Cite matching
+  run evidence when available. Record failures or pending steps separately from
   GitHub publication. Check remote state and authorization before manual repair.
 
 ## 7. Close the record
@@ -168,19 +186,28 @@ hints, not identity. Confirm the role before every install.
 
 See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.98.0-发布复盘与防再犯清单.md).
 
-- Test the T3 device claim while final-main CI runs. When a prior session
-  holds the device after the documented wait, obtain authorization to close
-  that specific session. Match its device, close it without shutdown, and
-  open the app through the new bound command before the data-preserving install.
+- Test the T3 device claim while final-main CI runs, and always call
+  `device_close(shutdown=false)` on data-preserving MuMu and Huawei devices
+  after verification (`shutdown=true` on isolated AVDs) so locks never leak
+  across turns or threads. When a prior session holds the device after the
+  documented wait, obtain authorization to close that specific session. Match
+  its device, close it without shutdown, and open the app through the new bound
+  command before the data-preserving install.
+- Use the paired Android SDK AVDs (`cx-journal-iso35` + `cx-journal-fb015-peer35`)
+  for all dual-device offline / airplane-mode / Wi-Fi-off scenarios; never cut
+  network on MuMu TCP instances.
 - When a draft APK transfer stalls, read the asset state. A `starter` asset
   without a digest can be removed from the draft after stopping its uploader
   and rechecking the asset ID and state. Keep the draft and checksum asset.
   Retry the same APK through a verified network path and require GitHub's
   digest plus an authenticated full download before publication.
-- When a local Gitee upload and anonymous download succeed but manifest push
-  stalls in Windows Git credentials, confirm the attachment and public index
-  first. Use the authorized `mode=latest` workflow to verify the existing
-  asset and switch the manual index.
+- Automatic `release: published` Step B now executes one bounded upload attempt
+  (`--upload-retries 0 --upload-timeout 240` plus low-speed abort) before
+  handing off to local `--mode latest --local-apk` fallback. `publish_manifests` also clears
+  `credential.helper` and sets `GCM_INTERACTIVE=never` to prevent Windows Git
+  Credential Manager hangs; if a manifest push still stalls externally, confirm
+  the attachment and public index first and run `workflow_dispatch(mode=latest)`
+  to verify the existing asset and switch the manual index.
 
 ## Lessons from v1.97.0
 

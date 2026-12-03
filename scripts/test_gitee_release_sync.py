@@ -7,8 +7,11 @@ import base64
 from dataclasses import replace
 import hashlib
 import io
+import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -1526,6 +1529,251 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(fetched_tags, ["v1.7.4", "v1.8.0"])
         self.assertEqual(published["stable_manifest"]["versionName"], "1.8.0")
+
+    def test_gitee_upload_zero_retries_checks_attachment_once_on_timeout_and_stops(
+        self,
+    ) -> None:
+        apk = None
+        for exc_or_res in (
+            subprocess.TimeoutExpired("curl", 240),
+            subprocess.CompletedProcess([], 28, "\n000 0 0", "slow operation"),
+        ):
+            for already_present in (True, False):
+                with self.subTest(
+                    outcome=type(exc_or_res).__name__,
+                    already_present=already_present,
+                ):
+                    client = sync.HttpClient(
+                        github_token="",
+                        gitee_token="mock-token",
+                        upload_timeout=240,
+                        upload_retries=0,
+                    )
+                    with tempfile.TemporaryDirectory() as directory:
+                        apk = Path(directory) / "app.apk"
+                        apk.write_bytes(b"apk")
+                        check = mock.Mock(return_value=already_present)
+                        side_effect = (
+                            exc_or_res
+                            if isinstance(exc_or_res, Exception)
+                            else None
+                        )
+                        return_value = (
+                            None
+                            if isinstance(exc_or_res, Exception)
+                            else exc_or_res
+                        )
+                        with mock.patch.object(
+                            sync.shutil, "which", return_value="/usr/bin/curl"
+                        ), mock.patch.object(
+                            sync.subprocess,
+                            "run",
+                            side_effect=side_effect,
+                            return_value=return_value,
+                        ) as run:
+                            endpoint = "/repos/owner/repo/releases/1/attach_files"
+                            if already_present:
+                                self.assertIsNone(
+                                    client.gitee_upload(
+                                        endpoint,
+                                        file_path=apk,
+                                        already_uploaded=check,
+                                    )
+                                )
+                            else:
+                                with self.assertRaises(sync.SyncError):
+                                    client.gitee_upload(
+                                        endpoint,
+                                        file_path=apk,
+                                        already_uploaded=check,
+                                    )
+                        run.assert_called_once()
+                        check.assert_called_once_with()
+
+    def test_gitee_upload_applies_low_speed_abort_and_custom_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "test.apk"
+            apk.write_bytes(b"apk")
+            for speed_limit, expect_speed_flags in ((32768, True), (0, False)):
+                with self.subTest(speed_limit=speed_limit):
+                    client = sync.HttpClient(
+                        github_token="",
+                        gitee_token="token",
+                        upload_timeout=240,
+                        upload_speed_limit=speed_limit,
+                        upload_speed_time=45,
+                    )
+                    with mock.patch.object(
+                        sync.shutil, "which", return_value="/usr/bin/curl"
+                    ), mock.patch.object(
+                        sync.subprocess,
+                        "run",
+                        return_value=subprocess.CompletedProcess(
+                            [], 0, '{"id": 1}\n201 3 100', ""
+                        ),
+                    ) as run:
+                        client.gitee_upload(
+                            "/repos/owner/repo/releases/1/attach_files",
+                            file_path=apk,
+                        )
+                    command = run.call_args.args[0]
+                    self.assertEqual(
+                        command[command.index("--max-time") + 1], "240"
+                    )
+                    self.assertEqual(run.call_args.kwargs["timeout"], 270)
+                    if expect_speed_flags:
+                        self.assertEqual(
+                            command[command.index("--speed-time") + 1], "45"
+                        )
+                        self.assertEqual(
+                            command[command.index("--speed-limit") + 1], "32768"
+                        )
+                    else:
+                        self.assertNotIn("--speed-limit", command)
+                        self.assertNotIn("--speed-time", command)
+
+    def test_publish_manifests_disables_credential_helper_and_gcm_interactive(
+        self,
+    ) -> None:
+        release = artifact("1.98.0", 161)
+        stable = sync.build_manifest(
+            release,
+            gitee_repository="arrry-07/chaoxing-journal-updates",
+            github_repository="arrry-07/chaoxing-journal",
+        )
+        manual = dict(stable)
+        secret_token = "super-secret-gitee-token"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for os_name, expected_name in (
+                ("nt", "gitee-askpass.cmd"),
+                ("posix", "gitee-askpass.sh"),
+            ):
+                sub = root / os_name
+                sub.mkdir()
+                with mock.patch.object(sync.os, "name", os_name), mock.patch.object(
+                    sync.Path, "chmod"
+                ):
+                    askpass = sync._askpass_script(sub)
+                self.assertEqual(askpass.name, expected_name)
+                self.assertTrue(askpass.is_file())
+                self.assertTrue((sub / "gitee-askpass-helper.py").is_file())
+                self.assertNotIn(
+                    secret_token, askpass.read_text(encoding="utf-8")
+                )
+
+            live_dir = root / "live"
+            live_dir.mkdir()
+            live_askpass = sync._askpass_script(live_dir)
+            askpass_env = os.environ.copy()
+            askpass_env.update(
+                {
+                    "GITEE_PYTHON": sys.executable,
+                    "GITEE_USERNAME": sync.GITEE_OWNER,
+                    "GITEE_TOKEN": secret_token,
+                }
+            )
+            askpass_commands: list[tuple[str, list[str]]] = [
+                (live_askpass.name, [str(live_askpass)])
+            ]
+            git_bash_sh = Path("C:/Program Files/Git/bin/sh.exe")
+            sh_exe = (
+                str(git_bash_sh)
+                if git_bash_sh.is_file()
+                else shutil.which("sh")
+            )
+            posix_askpass = root / "posix" / "gitee-askpass.sh"
+            if sh_exe and live_askpass.name != "gitee-askpass.sh":
+                askpass_commands.append(
+                    ("gitee-askpass.sh", [sh_exe, posix_askpass.as_posix()])
+                )
+            for runner_label, base_cmd in askpass_commands:
+                for prompt, expected_rc, expected_out in (
+                    ("Username for 'https://gitee.com': ", 0, sync.GITEE_OWNER),
+                    ("Password for 'https://arrry-07@gitee.com': ", 0, secret_token),
+                    ("Password for 'http://proxy@127.0.0.1:7898': ", 1, ""),
+                    ("Password for 'http://gitee.com': ", 1, ""),
+                    ("Password for 'https://gitee.com.evil.org': ", 1, ""),
+                    ("Enter passphrase: ", 1, ""),
+                ):
+                    with self.subTest(runner=runner_label, prompt=prompt):
+                        proc = subprocess.run(
+                            [*base_cmd, prompt],
+                            env=askpass_env,
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            timeout=15,
+                            check=False,
+                        )
+                        self.assertEqual(proc.returncode, expected_rc, proc.stderr)
+                        self.assertEqual(proc.stdout.strip(), expected_out)
+
+            work_dir = root / "publish"
+            work_dir.mkdir()
+            recorded_git: list[tuple[list[str], dict[str, str] | None]] = []
+
+            def fake_git(
+                arguments: list[str],
+                *,
+                cwd: Path,
+                env: dict[str, str] | None = None,
+            ) -> subprocess.CompletedProcess[str]:
+                recorded_git.append((arguments, env))
+                if "clone" in arguments:
+                    Path(arguments[-1]).mkdir(parents=True, exist_ok=True)
+                return subprocess.CompletedProcess(arguments, 0, "", "")
+
+            diff_proc = subprocess.CompletedProcess([], 1, "", "")
+            with mock.patch.object(
+                sync, "_git", side_effect=fake_git
+            ), mock.patch.object(
+                sync.subprocess, "run", return_value=diff_proc
+            ):
+                changed = sync.publish_manifests(
+                    work_dir=work_dir,
+                    stable_manifest=stable,
+                    manual_manifest=manual,
+                    repository="arrry-07/chaoxing-journal-updates",
+                    token=secret_token,
+                )
+
+        self.assertTrue(changed)
+        clone_args, clone_env = recorded_git[0]
+        push_args, push_env = recorded_git[-1]
+        for args, env in ((clone_args, clone_env), (push_args, push_env)):
+            self.assertEqual(args[:2], ["-c", "credential.helper="])
+            self.assertNotIn(secret_token, " ".join(args))
+            assert env is not None
+            self.assertEqual(env.get("GIT_TERMINAL_PROMPT"), "0")
+            self.assertEqual(env.get("GCM_INTERACTIVE"), "never")
+        assert push_env is not None
+        self.assertNotIn("GIT_ASKPASS_REQUIRE", push_env)
+        self.assertNotIn("SSH_ASKPASS", push_env)
+        self.assertEqual(push_env.get("GITEE_TOKEN"), secret_token)
+        self.assertEqual(
+            sync._git_subcommand(["-c", "credential.helper=", "push", "origin"]),
+            "push",
+        )
+
+    def test_index_mode_rejects_local_apk_and_upload_missing(self) -> None:
+        for extra in (["--local-apk", "app.apk"], ["--upload-missing"]):
+            with self.subTest(extra=extra):
+                with (
+                    mock.patch.dict("os.environ", {"GITEE_TOKEN": "token"}),
+                    mock.patch.object(
+                        sync, "read_public_manifests", return_value=(None, None)
+                    ),
+                    mock.patch.object(
+                        sync.GiteeReleaseClient,
+                        "verify_access",
+                        return_value="arrry-07",
+                    ),
+                    mock.patch.object(sync, "synchronize_index") as idx,
+                ):
+                    rc = sync.main(["--mode", "index", *extra])
+                self.assertEqual(rc, 1)
+                idx.assert_not_called()
 
 
 if __name__ == "__main__":

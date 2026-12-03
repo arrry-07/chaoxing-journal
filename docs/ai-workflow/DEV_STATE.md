@@ -4,6 +4,12 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
+## 2026-12-03 · 发布提速三项改造与跨宿主/T3 工作流优化
+
+- 已完成改动。① 门 1 开工约定默认顺延边界（P0/本轮承诺及新引入无争议 P1 必修，既有问题与 P2 默认记账顺延）；② 双端断网固定走成对隔离 AVD（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性可用单台隔离 AVD，验收后主动 `device_close(shutdown=false)` 释放锁；③ `gitee-release-sync.yml` Step B 改单次有界上传（`--upload-retries 0 --upload-timeout 240` + 低速熔断），`gitee_release_sync.py` 禁用 Windows GCM 阻塞、限定 askpass 仅响应 `https://gitee.com` 并拒绝 `--mode index` 混传补传参数，`flutter-checks.yml` 补纯文档 `--no-renames` fail-closed 快速通道与 Stage 2 直进单冻结 PR，同步跨宿主（Claude/Codex/Antigravity 全 9 实例/Magpie）规则及 `wait_t3_tasks.py` 百分号 ID 兼容修复。
+- 当前提交与状态。首轮双审（Opus 5.5 `high` + GPT-6.2 Sol `xhigh`）拦截与 GPT-6.2 Sol (`high`) 增量复审的跨目录重命名、`--mode index` 防呆、askpass 主机校验（含 `.cmd`/`.sh` 双分支子进程实跑）、worktree 清理顺序及单/双端 AVD 口径对齐均已修复核销；本地门禁、清单 70 项与 T3 调度 68 项全绿并推送 `origin/dev`。
+- 下一步。下次 PR/发版时在 GitHub Actions 线上核验 `full_ci=false` 快速通道与真实 Gitee 跨境单次熔断表现。
+
 ## 2026-12-03 · v1.98.0+161 正式发布
 
 - 已完成改动。交付首页置顶与课程设置加密同步、首页整理和同步报告误报修复。主 MuMu 与华为正式包保数据覆装通过。
@@ -27,18 +33,6 @@
 - 已完成改动。按效果优先收敛全局规则（`CLAUDE.md`、`.codex/AGENTS.md`、`GEMINI.md`）与 `staged-release-gate`（UI 优先 Gemini 4 禁派 DeepSeek、1 次异构旗舰审查、非阻断返工交维护者勾选、取消执行中途自动裂变顶层窗）；解绑 `billion-context` 切回 Claude 官方原生压缩；补齐全部 9 个 T3 反重力实例配置与压缩恢复钩子；修复 Magpie 聚合池额度误判并将 Gitleaks 集成进 `scripts/check_repo_safety.py`。
 - 当前提交与状态。学习通仓内修正版本示例、技能路由回退与 `release-runbook.md` 脚本引用，安全单测与 67 项 T3 路由单测全绿，双轮 `claude -p` 直连校验通过；全量改前备份见 `C:/Users/Administrator/.claude/backups/2026-12-02-workflow-overhaul`。
 - 下一步。学习通应用代码维持 `v1.97.2+158`（`65b81eb`）不动，待维护者决定是否处理 R1b 勾选缺陷或推进下一正式版。
-
-## 2026-12-01 · v1.97.2+158 1.97.0 基线 UI 精修（暂停保存）
-
-- 已完成改动。按[精修方案](../archive/plans/2026-12-01-v1.97.2-1.97.0基线UI精修与首页交互方案.md) P1–P7 全部落地：四 Tab 标题统一 26sp（上限 1.15×）、逾期改石墨灰、首页每卡左边条按紧急度分档、操作行单行与单筛选并入胶囊、逾期折叠到底、下拉刷新、可选系统字体、设置值下沉与同步/日历大字号修正。被否的 1.97.1 改版未合入。
-- 当前提交与状态。应用代码 `65b81eb`，全量 2537 通过、2 条既有失败（`exam_backup_reminder_test`、`reminder_health_test`）。原签名预览包 `D:/campus-tools/build-work/cx-v1972-ui/preview-65b81eb/chaoxing-journal-1.97.2.apk` 已保数据装 MuMu，维护者认可现状；华为仍为正式 1.97.0+155。R1b（GPT-6.2-Sol）判不通过，F1/F2 返工已取消，缺陷只记录在方案文档末节。
-- 下一步。维护者先整改工作流。之后再决定是否处理 R1b 缺陷、是否进入正式版（须 ≥ `1.98.0+158`）；在此之前不改代码。
-
-## 2026-12-01 · v1.97.0+155 正式发布
-
-- 已完成改动。待办与自建考试支持同账号端到端加密云同步。
-- 当前提交与状态。冻结提交合入 `9a215ad`，收口 PR #83 合入 main `c53e714` 且 CI 成功。正式包 SHA-256 为 `c487391a198534e6446bec46f46eb43441c0767657680a2c34fc6b90c365e922`。GitHub 草稿认证回下载与 GitHub/Gitee 匿名完整下载均通过，另一窗口独立复验一致。[验收与发布记录](../reviews/2026-12-01-v1.97.0-待办加密云同步正式发布验收记录.md) · [发布复盘](../reviews/2026-12-01-v1.97.0-发布复盘与防再犯清单.md)
-- 下一步。后续云同步范围见反馈台账，稳定通道维持 1.95.0+150。
 
 <a id="工作流成效观察"></a>
 

@@ -56,6 +56,12 @@ class GiteeWorkflowTests(unittest.TestCase):
         self.assertLess(sdk_pos, mirror_pos)
         self.assertIn("--mode latest", self.text)
         self.assertIn("--upload-missing", self.text)
+        self.assertIn("--upload-retries 0", self.text)
+        self.assertIn("--upload-timeout 240", self.text)
+        manual_section = self.text[
+            self.text.index("Synchronize Gitee distribution (manual dispatch)") :
+        ]
+        self.assertNotIn("--upload-retries 0", manual_section)
 
     def test_android_apk_tools_installed_for_release_and_non_index_dispatch(
         self,

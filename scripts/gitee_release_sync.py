@@ -55,6 +55,8 @@ MAX_JSON_BYTES = 2 * 1024 * 1024
 GITEE_UPLOAD_TIMEOUT_SECONDS = 600
 GITEE_UPLOAD_RETRIES = 2
 GITEE_UPLOAD_RETRY_BACKOFF_SECONDS = 3.0
+GITEE_UPLOAD_SPEED_TIME_SECONDS = 60
+GITEE_UPLOAD_SPEED_LIMIT_BYTES = 32768
 USER_AGENT = "chaoxing-journal-gitee-sync/1.0"
 VERSION_FILE_PATH = "study_assistant-1.1.0/local_app/pubspec.yaml"
 # Project patch labels include 01-09. Preserve that spelling in Tags/URLs,
@@ -335,9 +337,22 @@ def safe_io_error(url: str, status: int | None = None) -> SyncError:
 
 
 class HttpClient:
-    def __init__(self, *, github_token: str, gitee_token: str) -> None:
+    def __init__(
+        self,
+        *,
+        github_token: str,
+        gitee_token: str,
+        upload_timeout: int = GITEE_UPLOAD_TIMEOUT_SECONDS,
+        upload_retries: int = GITEE_UPLOAD_RETRIES,
+        upload_speed_limit: int = GITEE_UPLOAD_SPEED_LIMIT_BYTES,
+        upload_speed_time: int = GITEE_UPLOAD_SPEED_TIME_SECONDS,
+    ) -> None:
         self._github_token = github_token
         self._gitee_token = gitee_token
+        self._upload_timeout = upload_timeout
+        self._upload_retries = upload_retries
+        self._upload_speed_limit = upload_speed_limit
+        self._upload_speed_time = upload_speed_time
 
     def _headers(self, token: str, extra: dict[str, str] | None = None) -> dict[str, str]:
         headers = {
@@ -473,16 +488,29 @@ class HttpClient:
             "--connect-timeout",
             "30",
             "--max-time",
-            str(GITEE_UPLOAD_TIMEOUT_SECONDS),
-            "--config",
-            "-",
-            "--form",
-            f"file=@{file_path};type=application/vnd.android.package-archive",
-            "--write-out",
-            "\n%{http_code} %{size_upload} %{speed_upload}",
-            url,
+            str(self._upload_timeout),
         ]
-        for attempt in range(GITEE_UPLOAD_RETRIES + 1):
+        if self._upload_speed_limit > 0 and self._upload_speed_time > 0:
+            command.extend(
+                [
+                    "--speed-time",
+                    str(self._upload_speed_time),
+                    "--speed-limit",
+                    str(self._upload_speed_limit),
+                ]
+            )
+        command.extend(
+            [
+                "--config",
+                "-",
+                "--form",
+                f"file=@{file_path};type=application/vnd.android.package-archive",
+                "--write-out",
+                "\n%{http_code} %{size_upload} %{speed_upload}",
+                url,
+            ]
+        )
+        for attempt in range(self._upload_retries + 1):
             if (
                 attempt > 0
                 and already_uploaded is not None
@@ -497,13 +525,15 @@ class HttpClient:
                     text=True,
                     encoding="utf-8",
                     errors="replace",
-                    timeout=GITEE_UPLOAD_TIMEOUT_SECONDS + 30,
+                    timeout=self._upload_timeout + 30,
                     check=False,
                 )
             except subprocess.TimeoutExpired:
-                if attempt < GITEE_UPLOAD_RETRIES:
+                if attempt < self._upload_retries:
                     time.sleep(GITEE_UPLOAD_RETRY_BACKOFF_SECONDS * (attempt + 1))
                     continue
+                if already_uploaded is not None and already_uploaded():
+                    return None
                 raise safe_io_error(url) from None
             response_text, separator, metrics_text = result.stdout.rstrip().rpartition(
                 "\n"
@@ -548,9 +578,15 @@ class HttpClient:
                 if already_uploaded():
                     return None
             transient = status is None or status == 0 or status == 429 or status >= 500
-            if transient and attempt < GITEE_UPLOAD_RETRIES:
+            if transient and attempt < self._upload_retries:
                 time.sleep(GITEE_UPLOAD_RETRY_BACKOFF_SECONDS * (attempt + 1))
                 continue
+            if (
+                (status is None or status == 0 or status >= 500)
+                and already_uploaded is not None
+                and already_uploaded()
+            ):
+                return None
             parsed = urllib.parse.urlsplit(url)
             safe_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
             detail = f"HTTP {status}" if status is not None else "no HTTP status"
@@ -1285,17 +1321,52 @@ def build_index_manifest(
 
 
 def _askpass_script(directory: Path) -> Path:
+    helper = directory / "gitee-askpass-helper.py"
+    helper.write_text(
+        "import os\n"
+        "import re\n"
+        "import sys\n\n"
+        'prompt = sys.argv[1] if len(sys.argv) > 1 else ""\n'
+        'pattern = r"^(Username|Password)\\s+for\\s+\'https://(?:[^\'@/\\s]+@)?gitee\\.com(?:/[^\']*)?\'"\n'
+        "match = re.search(pattern, prompt, flags=re.IGNORECASE)\n"
+        "if match is None:\n"
+        "    sys.exit(1)\n"
+        'key = "GITEE_USERNAME" if match.group(1).lower() == "username" else "GITEE_TOKEN"\n'
+        'sys.stdout.write(os.environ.get(key, "") + "\\n")\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    if os.name == "nt":
+        path = directory / "gitee-askpass.cmd"
+        path.write_text(
+            '@"%GITEE_PYTHON%" "%~dp0gitee-askpass-helper.py" %*\r\n',
+            encoding="utf-8",
+            newline="",
+        )
+        return path
     path = directory / "gitee-askpass.sh"
     path.write_text(
         "#!/bin/sh\n"
-        'case "$1" in\n'
-        '  *Username*) printf "%s\\n" "$GITEE_USERNAME" ;;\n'
-        '  *) printf "%s\\n" "$GITEE_TOKEN" ;;\n'
-        "esac\n",
+        'exec "${GITEE_PYTHON:-python3}" "$(dirname "$0")/gitee-askpass-helper.py" "$@"\n',
         encoding="utf-8",
+        newline="\n",
     )
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
     return path
+
+
+def _git_subcommand(arguments: list[str]) -> str:
+    skip_next = False
+    for arg in arguments:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg == "-c":
+            skip_next = True
+            continue
+        if not arg.startswith("-"):
+            return arg
+    return arguments[0] if arguments else "git"
 
 
 def _git(
@@ -1316,7 +1387,7 @@ def _git(
         check=False,
     )
     if result.returncode != 0:
-        raise SyncError(f"Git command failed: git {arguments[0]}.")
+        raise SyncError(f"Git command failed: git {_git_subcommand(arguments)}.")
     return result
 
 
@@ -1332,7 +1403,18 @@ def publish_manifests(
     if checkout.exists():
         raise SyncError("Gitee checkout directory already exists.")
     repo_url = f"https://gitee.com/{repository}.git"
-    _git(["clone", "--depth", "1", repo_url, str(checkout)], cwd=work_dir)
+    non_interactive_env = os.environ.copy()
+    non_interactive_env.update(
+        {
+            "GIT_TERMINAL_PROMPT": "0",
+            "GCM_INTERACTIVE": "never",
+        }
+    )
+    _git(
+        ["-c", "credential.helper=", "clone", "--depth", "1", repo_url, str(checkout)],
+        cwd=work_dir,
+        env=non_interactive_env,
+    )
     stable_text = json.dumps(stable_manifest, ensure_ascii=False, separators=(",", ":"))
     manual_text = json.dumps(manual_manifest, ensure_ascii=False, separators=(",", ":"))
     (checkout / "update-stable.json").write_text(stable_text, encoding="utf-8")
@@ -1369,16 +1451,20 @@ def publish_manifests(
         raise SyncError("Could not inspect pending Gitee manifest changes.")
     _git(["commit", "-m", "chore: sync update manifests"], cwd=checkout)
     askpass = _askpass_script(work_dir)
-    env = os.environ.copy()
+    env = non_interactive_env.copy()
     env.update(
         {
             "GIT_ASKPASS": str(askpass),
-            "GIT_TERMINAL_PROMPT": "0",
+            "GITEE_PYTHON": sys.executable,
             "GITEE_USERNAME": GITEE_OWNER,
             "GITEE_TOKEN": token,
         }
     )
-    _git(["push", "origin", "HEAD:master"], cwd=checkout, env=env)
+    _git(
+        ["-c", "credential.helper=", "push", "origin", "HEAD:master"],
+        cwd=checkout,
+        env=env,
+    )
     return True
 
 
@@ -1749,6 +1835,22 @@ def synchronize_index(
 def synchronize(args: argparse.Namespace) -> int:
     if args.retention < 3 or args.retention > 5:
         raise SyncError("Retention must be between 3 and 5.")
+    upload_timeout = getattr(args, "upload_timeout", GITEE_UPLOAD_TIMEOUT_SECONDS)
+    upload_retries = getattr(args, "upload_retries", GITEE_UPLOAD_RETRIES)
+    upload_speed_limit = getattr(
+        args, "upload_speed_limit", GITEE_UPLOAD_SPEED_LIMIT_BYTES
+    )
+    upload_speed_time = getattr(
+        args, "upload_speed_time", GITEE_UPLOAD_SPEED_TIME_SECONDS
+    )
+    if upload_timeout < 30:
+        raise SyncError("Upload timeout must be at least 30 seconds.")
+    if upload_retries < 0 or upload_retries > 5:
+        raise SyncError("Upload retries must be between 0 and 5.")
+    if upload_speed_limit < 0:
+        raise SyncError("Upload speed limit must be non-negative.")
+    if upload_speed_time < 10:
+        raise SyncError("Upload speed time must be at least 10 seconds.")
     github_token = os.environ.get("GITHUB_TOKEN", "")
     gitee_token = os.environ.get("GITEE_TOKEN", "")
     if not gitee_token and not args.dry_run:
@@ -1760,6 +1862,10 @@ def synchronize(args: argparse.Namespace) -> int:
     client = HttpClient(
         github_token=github_token,
         gitee_token=gitee_token,
+        upload_timeout=upload_timeout,
+        upload_retries=upload_retries,
+        upload_speed_limit=upload_speed_limit,
+        upload_speed_time=upload_speed_time,
     )
     github = GitHubReleaseSource(
         client,
@@ -1781,6 +1887,10 @@ def synchronize(args: argparse.Namespace) -> int:
     else:
         tags = [None]
     if args.mode == "index":
+        if getattr(args, "local_apk", "") or getattr(args, "upload_missing", False):
+            raise SyncError(
+                "--local-apk and --upload-missing require --mode latest or --mode seed."
+            )
         return synchronize_index(
             args,
             client=client,
@@ -2042,6 +2152,26 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--promote-stable", action="store_true")
     parser.add_argument("--upload-missing", action="store_true")
     parser.add_argument("--local-apk", default="")
+    parser.add_argument(
+        "--upload-timeout",
+        type=int,
+        default=GITEE_UPLOAD_TIMEOUT_SECONDS,
+    )
+    parser.add_argument(
+        "--upload-retries",
+        type=int,
+        default=GITEE_UPLOAD_RETRIES,
+    )
+    parser.add_argument(
+        "--upload-speed-limit",
+        type=int,
+        default=GITEE_UPLOAD_SPEED_LIMIT_BYTES,
+    )
+    parser.add_argument(
+        "--upload-speed-time",
+        type=int,
+        default=GITEE_UPLOAD_SPEED_TIME_SECONDS,
+    )
     return parser
 
 

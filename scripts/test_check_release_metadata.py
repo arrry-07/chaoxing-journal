@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
+from unittest import mock
 
 
 REAL_METADATA = (
@@ -206,6 +209,235 @@ class ReleaseMetadataTests(unittest.TestCase):
             'GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/dev',
             workflow,
         )
+
+    def _run_scope_detector(
+        self,
+        workflow: str,
+        repo: Path,
+        env: dict[str, str],
+        *,
+        subprocess_side_effect=None,
+    ) -> tuple[str, str]:
+        marker = "          python3 - <<'PY'\n"
+        start = workflow.index(marker) + len(marker)
+        end = workflow.index("\n          PY", start)
+        code = textwrap.dedent(workflow[start:end])
+        with tempfile.NamedTemporaryFile(
+            "w+", encoding="utf-8", delete=False
+        ) as gh_out:
+            out_path = Path(gh_out.name)
+        try:
+            merged_env = {
+                key: os.environ[key]
+                for key in ("PATH", "SYSTEMROOT", "COMSPEC", "PATHEXT")
+                if key in os.environ
+            }
+            merged_env.update({"GITHUB_OUTPUT": str(out_path), **env})
+            old_cwd = Path.cwd()
+            os.chdir(repo)
+            try:
+                with mock.patch.dict(os.environ, merged_env, clear=True):
+                    if subprocess_side_effect is not None:
+                        with mock.patch(
+                            "subprocess.run", side_effect=subprocess_side_effect
+                        ):
+                            try:
+                                exec(compile(code, "ci-scope.py", "exec"), {})
+                            except SystemExit as exit_exc:
+                                self.assertIn(exit_exc.code, (0, None))
+                    else:
+                        try:
+                            exec(compile(code, "ci-scope.py", "exec"), {})
+                        except SystemExit as exit_exc:
+                            self.assertIn(exit_exc.code, (0, None))
+            finally:
+                os.chdir(old_cwd)
+            lines = out_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1, lines)
+            key, val = lines[0].split("=", 1)
+            return key, val
+        finally:
+            out_path.unlink(missing_ok=True)
+
+    def test_flutter_checks_docs_fast_path_is_fail_closed(self) -> None:
+        workflow_path = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "flutter-checks.yml"
+        )
+        workflow = workflow_path.read_text(encoding="utf-8")
+        for gated_step in (
+            "actions/setup-java@v5",
+            "subosito/flutter-action@v2",
+            "Configure CI Maven Central mirror",
+            "Install locked dependencies",
+            "Run synthetic JVM checks",
+            "Use official Gradle distribution on CI",
+            "Run application native unit tests and lint",
+            "Analyze Dart code",
+            "Run all tests in UTC",
+            "Check deadline tests in other time zones",
+            "Build Android debug APK",
+            "Verify packaged Android ABIs",
+        ):
+            self.assertIn(gated_step, workflow)
+        self.assertEqual(
+            workflow.count("if: ${{ steps.scope.outputs.full_ci == 'true' }}"),
+            12,
+        )
+        # Ensure metadata, format, safety, python tests & L0 budget run unconditionally
+        meta_idx = workflow.index("Check release metadata and changed Dart formatting")
+        safety_idx = workflow.index("Check repo safety, scripts and L0 doc budget")
+        jvm_idx = workflow.index("Run synthetic JVM checks")
+        self.assertLess(meta_idx, safety_idx)
+        self.assertLess(safety_idx, jvm_idx)
+        self.assertNotIn(
+            "full_ci", workflow[meta_idx:jvm_idx]
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.temp_dirs.append(repo)
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(
+                    ["git", "-c", "commit.gpgsign=false", *args],
+                    cwd=repo,
+                    text=True,
+                ).strip()
+
+            git("init", "-b", "main", "--template=")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            (repo / "README.md").write_text("init\n", encoding="utf-8")
+            git("add", "README.md")
+            git("commit", "-m", "base")
+
+            # 1. Tag and workflow_dispatch always force full CI
+            for env in (
+                {
+                    "EVENT_NAME": "push",
+                    "REF_TYPE": "tag",
+                    "REF_NAME_FULL": "refs/tags/v1.98.0",
+                },
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "REF_TYPE": "branch",
+                    "REF_NAME_FULL": "refs/heads/dev",
+                },
+            ):
+                k, v = self._run_scope_detector(workflow, repo, env)
+                self.assertEqual((k, v), ("full_ci", "true"))
+
+            # 2. Pure docs & skills commit -> fast path (full_ci=false)
+            (repo / "docs" / "reviews").mkdir(parents=True, exist_ok=True)
+            (repo / ".agents" / "skills" / "release-chaoxing-journal").mkdir(
+                parents=True, exist_ok=True
+            )
+            (repo / "docs" / "reviews" / "note.md").write_text(
+                "review\n", encoding="utf-8"
+            )
+            (
+                repo
+                / ".agents"
+                / "skills"
+                / "release-chaoxing-journal"
+                / "SKILL.md"
+            ).write_text("skill\n", encoding="utf-8")
+            (repo / "AGENTS.md").write_text("agents\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "docs only")
+            k, v = self._run_scope_detector(
+                workflow,
+                repo,
+                {
+                    "EVENT_NAME": "pull_request",
+                    "REF_TYPE": "branch",
+                    "REF_NAME_FULL": "refs/pull/99/merge",
+                },
+            )
+            self.assertEqual((k, v), ("full_ci", "false"))
+
+            # 3. Formal freeze touching pubspec.yaml + docs -> full CI
+            (repo / "study_assistant-1.1.0" / "local_app").mkdir(
+                parents=True, exist_ok=True
+            )
+            (
+                repo / "study_assistant-1.1.0" / "local_app" / "pubspec.yaml"
+            ).write_text("version: 1.99.0+162\n", encoding="utf-8")
+            (repo / "CHANGELOG.md").write_text("## 1.99.0\n", encoding="utf-8")
+            (repo / "README.md").write_text("1.99.0\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "freeze")
+            k, v = self._run_scope_detector(
+                workflow,
+                repo,
+                {
+                    "EVENT_NAME": "pull_request",
+                    "REF_TYPE": "branch",
+                    "REF_NAME_FULL": "refs/pull/100/merge",
+                },
+            )
+            self.assertEqual((k, v), ("full_ci", "true"))
+
+            # 4. Cross-directory rename from code into docs -> full CI
+            (repo / "study_assistant-1.1.0" / "local_app" / "lib").mkdir(
+                parents=True, exist_ok=True
+            )
+            (
+                repo / "study_assistant-1.1.0" / "local_app" / "lib" / "core.dart"
+            ).write_text("void core() {}\n", encoding="utf-8")
+            git("add", "study_assistant-1.1.0/local_app/lib/core.dart")
+            git("commit", "-m", "add dart file")
+            git("mv", "study_assistant-1.1.0/local_app/lib/core.dart", "docs/core.dart")
+            git("commit", "-m", "rename dart file into docs")
+            k, v = self._run_scope_detector(
+                workflow,
+                repo,
+                {
+                    "EVENT_NAME": "pull_request",
+                    "REF_TYPE": "branch",
+                    "REF_NAME_FULL": "refs/pull/101/merge",
+                },
+            )
+            self.assertEqual((k, v), ("full_ci", "true"))
+
+            # 5. Script or workflow change -> full CI
+            for rel_path in (
+                "scripts/gitee_release_sync.py",
+                ".github/workflows/flutter-checks.yml",
+            ):
+                target = repo / rel_path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("# changed\n", encoding="utf-8")
+                git("add", rel_path)
+                git("commit", "-m", f"change {rel_path}")
+                k, v = self._run_scope_detector(
+                    workflow,
+                    repo,
+                    {
+                        "EVENT_NAME": "pull_request",
+                        "REF_TYPE": "branch",
+                        "REF_NAME_FULL": "refs/pull/101/merge",
+                    },
+                )
+                self.assertEqual((k, v), ("full_ci", "true"))
+
+            # 5. Empty diff or git diff failure -> fail-closed full_ci=true
+            for rc, out in ((0, b""), (128, b"docs/a.md\x00")):
+                failed_proc = subprocess.CompletedProcess([], rc, out, b"")
+                k, v = self._run_scope_detector(
+                    workflow,
+                    repo,
+                    {
+                        "EVENT_NAME": "pull_request",
+                        "REF_TYPE": "branch",
+                        "REF_NAME_FULL": "refs/pull/102/merge",
+                    },
+                    subprocess_side_effect=lambda *a, **kw: failed_proc,
+                )
+                self.assertEqual((k, v), ("full_ci", "true"))
 
 
 if __name__ == "__main__":

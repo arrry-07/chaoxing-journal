@@ -20,17 +20,20 @@ batch synchronization, manifest failures, or client fallback behavior.
   and authorization.
 - The workflow subscribes only to `release: published` and `workflow_dispatch`
   (never `schedule`). `release: published` runs Step A (`mode=index`) followed
-  by Step B (`mode=latest --upload-missing`); `workflow_dispatch` supports
-  `index`, `latest`, and `seed` (with `--upload-missing` enabled for non-index
-  modes).
+  by Step B (`mode=latest --upload-missing --upload-retries 0 --upload-timeout 240`
+  with low-speed abort so cross-border stalls fail fast in 1 attempt instead of
+  looping 3x10 min); `workflow_dispatch` supports `index`, `latest`, and `seed`
+  (with `--upload-missing` enabled for non-index modes).
 - Index mode reads Release metadata, `SHA256SUMS.txt`, and the Tag's pubspec
   version without downloading/uploading APK bytes.
 - `--upload-missing` creates the Gitee Release and uploads the verified APK
   only when absent, skips idempotently when the exact matching APK already
   exists, and aborts on mismatched or duplicate APK attachments. If GitHub
-  Actions hits a cross-border upload stall, Step A keeps the GitHub-backed
-  index live while the publisher can upload the identical verified APK locally
-  (or via `--local-apk <path> --upload-missing`) and rerun `workflow_dispatch(mode=latest)`.
+  Actions hits a cross-border upload stall on that first Step B attempt, Step A
+  keeps the GitHub-backed index live while the publisher immediately switches
+  to uploading the identical verified APK locally (`--mode latest --local-apk <path> --upload-missing`,
+  which runs with `-c credential.helper=` and `GCM_INTERACTIVE=never` to avoid
+  Windows GCM blocks) or via Gitee web backend + `workflow_dispatch(mode=latest)`.
 - In batch mode, historical releases are checked for existence and matching
   attachment name. Do not redownload every historical APK. The latest manual
   APK gets one anonymous full download and SHA-256 verification before

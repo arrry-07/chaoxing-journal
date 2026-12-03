@@ -25,6 +25,7 @@
 - 保留已有修改和未跟踪的 `docs/feedback/`、`scripts/demo-video/` 及个人材料。凭据、Cookie、账号响应或敏感日志不得进入提交。保持 Flutter、脚本、参考实现与 CI 约定的目录路径。
 - **研发风险分档**读全局 `staged-release-gate`，项目执行与验证看 [VALIDATION.md](docs/ai-workflow/VALIDATION.md)。按功能模块就地维护契约测试，阶段收口更新 `DEV_STATE.md`。
 - **视觉改动**在首个可运行的代表性页面先做 [MuMu 保数据预览](docs/guides/开发与贡献.md#mumu-自测包)，及时确认方向。
+- **设备与会话锁**：双端断网固定用成对隔离模拟器（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性测试可用单台隔离模拟器，严禁对 MuMu 断网；T3 设备验完或换窗前主动 `device_close(shutdown=false)` 释放锁。
 - **日常集成与正式发布**的版本号、紧急 Hotfix、原签名与分发要求见[验证规则](docs/ai-workflow/VALIDATION.md#版本号与迭代分级规则)。
 - 每个正式包均发布到 GitHub。公开后触发 Gitee 索引与适用的 APK 镜像，失败时按需补传，见[分发指南](docs/guides/更新渠道与国内分发.md)。
 - 并行任务先划定文件与资源归属。派独立审查前，按[协作与发布审读](docs/ai-workflow/VALIDATION.md#协作与发布审读)核对执行方能读取候选仓库和必要证据。
