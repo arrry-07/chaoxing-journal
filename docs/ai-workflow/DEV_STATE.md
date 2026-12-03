@@ -4,11 +4,11 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
-## 2026-12-03 · v1.98.1 系统性架构降熵与模块归一治理（隔离 worktree 收口）
+## 2026-12-03 · v1.98.1 系统性架构降熵与模块归一治理
 
 - 已完成改动。在隔离工作树 `D:/campus-tools/build-work/cx-arch-governance`（分支 `refactor/v1.98.1-arch-governance`）完成 7 轮架构降熵闭环：清零全 `lib/` 4 组文件级循环依赖、`models/` 向上依赖与 35 处 `*_test.dart` 测试互引；统一超星 HTML 实体解码/UTF-16 截断、会话内存重置 SSOT、跨语言 `PlatformChannels`/`DeadlineChannelIds` 与独立 `SupabaseEndpointConfig`；修复课程中心 `/assignments/:id` 路由错误、云同步页同号冻结、每日计划/会话恢复跨账号 `accountEpoch` 隔离、变更日志损坏崩溃、脱敏规则漂移及原生 APK 主线程 I/O 与提醒桥线程归属；落地严格 Lint 与毫秒级 `test/architecture_guard_test.dart` 防回归守卫。
-- 当前提交与状态。分支基于 `dev` (`fc8a8c0`) 分批独立提交并经独立只读审查首轮拦截修复与增量复核通过；`TZ=UTC python scripts/verify_local_gate.py --mode full`（自动发现 12 个 Python 套件 + 2,636 个 Flutter 用例 + `dart analyze lib test tool` 零告警 + L0 行数预算 62/80）与 `python scripts/run_android_tests.py --local-fast`（含新增 `JavaPoliciesTest.kt`）全部实测通过，方案与决策见 [治理方案](../plans/2026-12-03-v1.98.1-系统性架构降熵与模块归一治理方案.md)、[ADR-0001](../adr/0001-layered-module-dag-and-cross-language-ssot.md)、[ADR-0002](../adr/0002-enforceable-architecture-and-test-seam-hygiene.md)。
-- 下一步。待维护者审阅确认隔离分支 `refactor/v1.98.1-arch-governance` 后快进合入 `dev` 并做 MuMu 保数据覆盖实测；Supabase 服务端云同步密钥辅助函数与未挂载路由去留按方案第五节待确认清单单独决策。
+- 当前提交与状态。`dev` 快进至 `7bb5d011d8a45198a968e499a6017657731ced77`，GPT-6.2 Sol 跨厂商抽检未发现新增阻断，合流后定向测试 72 项通过；核对并复用 `68c148d` 同代码的 UTC 全量（Flutter 2,636 通过、1 项容量基准按配置跳过，Python 12 套通过、静态分析零告警）和 Android 本地快检。原签名双 ABI 预览 [1.98.1+162](<D:/campus-tools/build-work/cx-v1981-preview/chaoxing-journal-1.98.1.apk>) 仅在独立构建目录覆盖版本元数据，SHA-256 `0cc94d6fce88dcbdb06ceee7d13af7f0ca73921cbf2d7d5238a704723dc17499`；两端保数据覆盖和包哈希核对通过，MuMu 五页及一次真实刷新通过，华为首页和四条通知渠道体检通过，设备会话均已释放，原图和安装核验记录位于同目录 `evidence/`。
+- 下一步。Supabase 生产脱敏迁移、预留功能与兼容 Receiver 按已确认边界顺延，见[治理方案](../plans/2026-12-03-v1.98.1-系统性架构降熵与模块归一治理方案.md)。本轮设备验证覆盖云同步页渲染与通知渠道状态，云同步写入和自然后台投递留待后续验证。
 
 ## 2026-12-03 · 发布提速三项改造与跨宿主/T3 工作流优化
 
