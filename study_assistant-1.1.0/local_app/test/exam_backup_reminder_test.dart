@@ -23,13 +23,14 @@ Assignment _exam({
   bool entry = true,
   String? relatedExamId,
   DateTime? start,
+  DateTime? end,
 }) =>
     Assignment(
       id: notice ? 'cx:examNotice:inbox:notice1' : 'cx:exam:1:2:exam1',
       source: AssignmentSource.exam,
       courseName: '合成课程',
       title: notice ? '合成考试通知' : '合成考试',
-      deadlineAt: _end,
+      deadlineAt: end ?? _end,
       deadlineTrusted: endTrusted,
       requirementsText: '历史说明 https://example.test/?enc=private-body',
       status: status,
@@ -43,7 +44,7 @@ Assignment _exam({
         courseId: '1',
         clazzId: '2',
         startAt: start ?? _start,
-        endAt: _end,
+        endAt: end ?? _end,
         startTrusted: trusted,
         endTrusted: endTrusted,
         durationMinutes: 120,
@@ -370,7 +371,8 @@ void main() {
     // expectation holds in every host time zone.
     final now = DateTime.utc(2026, 11, 16, 1); // 09:00 Beijing
     final start = DateTime.utc(2026, 11, 17, 2); // 10:00 Beijing
-    final exam = _exam(start: start);
+    final end = DateTime.utc(2026, 11, 17, 4); // 12:00 Beijing
+    final exam = _exam(start: start, end: end);
     final summaries = DailySummary.build(
         [exam],
         PersonalWorkspace(

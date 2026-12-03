@@ -1243,6 +1243,7 @@ void main() {
         ),
         JournalPalette.light.urgencySoonBar,
       );
+      expect(find.text('日历已逾期'), findsOneWidget);
       expect(
         find.byKey(
             const ValueKey('assignment-urgency-bar-cx:work:1:2:cal-overdue')),
