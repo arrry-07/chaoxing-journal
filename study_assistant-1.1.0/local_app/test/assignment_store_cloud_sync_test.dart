@@ -1629,6 +1629,36 @@ void main() {
     });
   }
 
+  for (final action in ['pause', 'reset']) {
+    test('settings memory follows disk when $action lands in the commit tail',
+        () async {
+      final settings = SettingsServer();
+      final store = await openStore(settings: settings);
+      await store.enableCloudSyncWithNewKey();
+      final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+      await seedSettings(
+          settings, keys, PinnedAssignments(keys: ['cx:work:9:9:9']));
+      final original = SharedPreferencesStorePlatform.instance;
+      final backend = _CommitTailPrefs(await original.getAll());
+      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+      SharedPreferencesStorePlatform.instance = backend;
+      Future<CloudSyncResult>? changed;
+      backend.onSettingsCheckpointCleared = () {
+        changed ??= store.disableCloudSync(forgetKey: action == 'reset');
+      };
+      await store.syncManualEntriesNow();
+      expect(changed, isNotNull);
+      await changed;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final disk = PinnedAssignments.decode(prefs.getString(_pinV2)!);
+      expect(disk.keys, ['cx:work:9:9:9']);
+      expect(store.pinnedAssignments, disk);
+      expect(store.courseTermPreferences,
+          CourseTermPreferences.decode(prefs.getString(_courses)!));
+    });
+  }
+
   for (final failing in _settingsKeys) {
     test('settings rolls back all four values if $failing fails', () async {
       final repo = LocalAssignmentRepository();
@@ -1795,6 +1825,34 @@ void main() {
         store.cloudSyncState.settingsStatus, CloudSyncStatus.invalidLocalData);
     expect(settings.batches.length, before);
   });
+}
+
+/// Fires once the settings checkpoint is removed, i.e. right after the
+/// settings commit is durable but before the store publishes it in memory.
+class _CommitTailPrefs extends InMemorySharedPreferencesStore {
+  _CommitTailPrefs(super.data) : super.withData();
+  void Function()? onSettingsCheckpointCleared;
+  bool _settingsCheckpointOpen = false;
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (key == 'flutter.$_checkpoint' &&
+        value is String &&
+        value.contains('"settingsTransaction":true')) {
+      _settingsCheckpointOpen = true;
+    }
+    return super.setValue(type, key, value);
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    final removed = await super.remove(key);
+    if (key == 'flutter.$_checkpoint' && _settingsCheckpointOpen) {
+      _settingsCheckpointOpen = false;
+      onSettingsCheckpointCleared?.call();
+    }
+    return removed;
+  }
 }
 
 class _SettingsPrefs extends InMemorySharedPreferencesStore {

@@ -290,6 +290,7 @@ extension _AssignmentStoreSession on AssignmentStore {
             await _markReminderMutationPending();
           }
           var committed = false;
+          var published = false;
           try {
             await repository.commitCloudSettingsSnapshot(
               account,
@@ -298,7 +299,24 @@ extension _AssignmentStoreSession on AssignmentStore {
               courses,
               raw,
               canCommit: canCommit,
-              didCommit: () => committed = true,
+              didCommit: () {
+                committed = true;
+                // Disk already holds the merged values and their ancestors.
+                // A pause or reset that bumped the cloud revision meanwhile
+                // must not leave memory behind, or the next local write would
+                // overwrite disk with stale values and sync them as deletions.
+                if (!_isSessionCurrent(session) ||
+                    _accountHash != session.accountHash) {
+                  return;
+                }
+                _pinned = pins;
+                _pinsNeedSave = false;
+                if (coursesChanged) {
+                  _courseTermPreferences = courses;
+                  _invalidateHomeDisplayIndex();
+                }
+                published = true;
+              },
             );
           } on LocalStorageLeaseReleaseException catch (_, stack) {
             if (!committed) rethrow;
@@ -311,12 +329,7 @@ extension _AssignmentStoreSession on AssignmentStore {
               }
             }
           }
-          if (!await canCommit()) return;
-          _pinned = pins;
-          _pinsNeedSave = false;
-          if (coursesChanged) {
-            _courseTermPreferences = courses;
-            _invalidateHomeDisplayIndex();
+          if (published && coursesChanged && _isSessionCurrent(session)) {
             await _afterAssignmentsChanged(
                 updateSummary: true, updateManual: false, updateWidget: true);
           }
