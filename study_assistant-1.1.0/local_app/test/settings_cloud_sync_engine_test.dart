@@ -206,6 +206,45 @@ void main() {
         _restored.copyWith(blockMode: CourseBlockMode.allowed));
   });
 
+  test(
+      'restart replays all 39 pin envelopes byte for byte after a lost receipt',
+      () async {
+    a.pins = PinnedAssignments(keys: ['base', 'peer']);
+    await a.sync();
+    await b.sync();
+    a.pins = PinnedAssignments(
+        keys: ['peer', 'base', 'local'], manuallyOrdered: true);
+    final lostBatchIndex = server.batches.length;
+    server.afterPush = () {
+      expect(jsonDecode(a.raw!)['outbox']['items'], hasLength(39));
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    expect(await a.sync(), CloudSyncStatus.unavailable);
+    final versionAfterWrite = server.rows['pins']!.version;
+    final lostBatch = utf8.encode(jsonEncode(
+        server.batches[lostBatchIndex].map((op) => op.toJson()).toList()));
+
+    server.afterPush = null;
+    final restarted = _Device(server, keys)
+      ..raw = a.raw
+      ..pins = a.pins;
+    final beforeRestart = server.events.length;
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(server.events[beforeRestart], 'push');
+    expect(server.batches, hasLength(lostBatchIndex + 2));
+    expect(
+        utf8.encode(
+            jsonEncode(server.batches.last.map((op) => op.toJson()).toList())),
+        lostBatch);
+    expect(server.rows, hasLength(39));
+    expect(server.rows.values.map((row) => row.version).toSet(),
+        {versionAfterWrite});
+    expect(restarted.pins.keys, ['peer', 'base', 'local']);
+    expect(restarted.pins.manuallyOrdered, isTrue);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(b.pins, restarted.pins);
+  });
+
   test('mixed 409 preserves ACKs and reapplies the newest actual local intent',
       () async {
     final rejected = keys.courseEntryId('2:2');
@@ -410,6 +449,7 @@ class SettingsServer implements CloudSyncTransport {
   Future<void> Function()? beforePull;
   Future<void> Function()? beforePush;
   void Function()? afterPush;
+  CloudSyncPushResult Function(CloudSyncPushResult)? mapPushResult;
   CloudSyncStatus? pullFailure;
   var _seq = 0;
 
@@ -519,6 +559,7 @@ class SettingsServer implements CloudSyncTransport {
           entryId: op.entryId, version: updated.version, seq: updated.seq));
     }
     afterPush?.call();
-    return CloudSyncPushResult(applied: acks, conflicts: conflicts);
+    final receipt = CloudSyncPushResult(applied: acks, conflicts: conflicts);
+    return mapPushResult?.call(receipt) ?? receipt;
   }
 }

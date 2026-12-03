@@ -1600,6 +1600,97 @@ void main() {
     expect(restarted.pinnedAssignments.isEmpty, isTrue);
   });
 
+  Future<void> changeSettingsSession(
+      AssignmentStore store, String action) async {
+    await switch (action) {
+      'pause' => store.disableCloudSync(),
+      'reset' => store.disableCloudSync(forgetKey: true),
+      'switch' => store.loginChaoxing(
+          account: 'B', password: 'fixture', agreementAccepted: true),
+      'logout' => store.logout(),
+      _ => throw ArgumentError.value(action),
+    };
+  }
+
+  const peerPin = 'cx:work:9:9:9';
+  final localEntry = _entry('local-pin');
+
+  for (final action in ['pause', 'reset', 'switch', 'logout']) {
+    for (final atCommitTail in [false, true]) {
+      final phase = atCommitTail ? 'commit tail' : 'push receipt';
+      test('settings $phase tolerates $action and preserves the peer pin',
+          () async {
+        final settings = SettingsServer();
+        final store = await openStore(settings: settings);
+        await save(store, [localEntry]);
+        await store.enableCloudSyncWithNewKey();
+        expect(await store.toggleManualPin(localEntry), isTrue);
+        final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+        await seedSettings(settings, keys, PinnedAssignments(keys: [peerPin]));
+
+        final original = SharedPreferencesStorePlatform.instance;
+        final backend = _CommitTailPrefs(await original.getAll());
+        addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+        SharedPreferencesStorePlatform.instance = backend;
+        var commits = 0;
+        Future<void>? changed;
+        backend.onSettingsCheckpointCleared = () {
+          commits++;
+          if (atCommitTail) changed ??= changeSettingsSession(store, action);
+        };
+        if (!atCommitTail) {
+          settings.mapPushResult = (receipt) => _SettingsReceipt(receipt, () {
+                changed ??= changeSettingsSession(store, action);
+              });
+        }
+        final result = await store.syncManualEntriesNow();
+        expect(changed, isNotNull);
+        await changed;
+        expect(result.status, CloudSyncStatus.sessionChanged);
+        expect(commits, atCommitTail ? 1 : 0);
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.reload();
+        final diskPins = PinnedAssignments.decode(prefs.getString(_pinV2));
+        final diskCourses = prefs.getString(_courses);
+        final retainedAccount = action == 'pause' || action == 'reset';
+        expect(diskPins.keys, [
+          if (retainedAccount && atCommitTail) peerPin,
+          if (retainedAccount) localEntry.pinKey,
+        ]);
+        expect(store.pinnedAssignments, diskPins);
+        expect(
+            store.courseTermPreferences,
+            diskCourses == null
+                ? const CourseTermPreferences.empty()
+                : CourseTermPreferences.decode(diskCourses));
+        expect(store.courseTermPreferences.entryFor('1:1'),
+            retainedAccount && atCommitTail ? _archived : null);
+        if (action == 'switch') expect(store.account, 'B');
+        if (action == 'logout') expect(store.account, isNull);
+
+        settings.mapPushResult = null;
+        final pushes = settings.batches.length;
+        PinnedAssignments? peer;
+        expect(
+            await SettingsCloudSyncEngine(settings).sync(
+              keys: keys,
+              binding: 'b' * 64,
+              pins: const PinnedAssignments.empty(),
+              courses: const CourseTermPreferences.empty(),
+              metadataRaw: null,
+              aliasToCanonical: const {},
+              canCommit: () async => true,
+              saveProgress: (_) async {},
+              commit: (pins, _, __) async => peer = pins,
+            ),
+            CloudSyncStatus.synced);
+        expect(peer?.keys, [peerPin, localEntry.pinKey]);
+        expect(settings.batches, hasLength(pushes));
+      });
+    }
+  }
+
   for (final action in ['pause', 'reset', 'switch', 'logout']) {
     test('settings rejects a response arriving after $action', () async {
       final settings = SettingsServer();
@@ -1852,6 +1943,20 @@ class _CommitTailPrefs extends InMemorySharedPreferencesStore {
       onSettingsCheckpointCleared?.call();
     }
     return removed;
+  }
+}
+
+/// Invalidates the session as the client reads the already returned ACKs.
+class _SettingsReceipt extends CloudSyncPushResult {
+  _SettingsReceipt(CloudSyncPushResult result, this.onRead)
+      : super(applied: result.applied, conflicts: result.conflicts);
+
+  final void Function() onRead;
+
+  @override
+  List<CloudSyncPushAck> get applied {
+    onRead();
+    return super.applied;
   }
 }
 
