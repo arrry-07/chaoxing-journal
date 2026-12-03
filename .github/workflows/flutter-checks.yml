@@ -251,18 +251,13 @@ jobs:
         run: |
           python3 scripts/check_repo_safety.py --worktree
           python3 -m py_compile scripts/*.py study_assistant-1.1.0/local_app/tool/*.py
-          python3 scripts/test_check_repo_safety.py
-          python3 scripts/test_verify_local_gate.py
-          python3 scripts/test_verify_apk_and_report.py
-          python3 scripts/test_gitee_release_sync.py
-          python3 scripts/test_gitee_workflow.py
-          python3 scripts/test_run_android_tests.py
+          shopt -s nullglob
+          py_tests=(scripts/test_*.py)
+          (( ${#py_tests[@]} > 0 )) || { echo "No Python test scripts found under scripts/" >&2; exit 1; }
+          for test_script in "${py_tests[@]}"; do
+            python3 "$test_script"
+          done
           python3 scripts/run_android_tests.py --verify-manifest-only
-          python3 scripts/test_check_release_metadata.py
-          python3 scripts/test_freeze_release.py
-          python3 scripts/test_site_dispatch_workflow.py
-          python3 scripts/test_supabase_keepalive_workflow.py
-          python3 scripts/test_read_feedback_reports.py
           python3 -c 'from pathlib import Path; a = len(Path("AGENTS.md").read_text(encoding="utf-8").splitlines()); s = len(Path("docs/ai-workflow/PROJECT_STATE.md").read_text(encoding="utf-8").splitlines()); assert a + s <= 80, f"L0 doc line budget exceeded: {a} + {s} = {a + s} > 80"; print(f"[PASS] L0 doc line budget: {a} + {s} = {a + s} <= 80")'
       - name: Run synthetic JVM checks
         if: ${{ steps.scope.outputs.full_ci == 'true' }}

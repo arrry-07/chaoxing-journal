@@ -229,7 +229,17 @@ class ReleaseMetadataTests(unittest.TestCase):
         try:
             merged_env = {
                 key: os.environ[key]
-                for key in ("PATH", "SYSTEMROOT", "COMSPEC", "PATHEXT")
+                for key in (
+                    "PATH",
+                    "SYSTEMROOT",
+                    "SYSTEMDRIVE",
+                    "COMSPEC",
+                    "PATHEXT",
+                    "TEMP",
+                    "TMP",
+                    "USERPROFILE",
+                    "ALLUSERSPROFILE",
+                )
                 if key in os.environ
             }
             merged_env.update({"GITHUB_OUTPUT": str(out_path), **env})
@@ -253,6 +263,10 @@ class ReleaseMetadataTests(unittest.TestCase):
             finally:
                 os.chdir(old_cwd)
             lines = out_path.read_text(encoding="utf-8").splitlines()
+            self.assertFalse(
+                (repo / "%SystemDrive%").exists(),
+                "Scope detector must preserve SYSTEMDRIVE and never pollute repo root",
+            )
             self.assertEqual(len(lines), 1, lines)
             key, val = lines[0].split("=", 1)
             return key, val

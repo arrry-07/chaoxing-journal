@@ -37,3 +37,10 @@
 # Local Archify receipts and GoogleDriveFS temporary hardlink staging.
 /.archify/
 /.tmp.driveupload/
+
+# Local AI/MCP scratch state and accidental Windows env-var directory.
+/.ai/
+/.deja/
+/.mcp-code-mode/
+/supabase/.temp/
+/%SystemDrive%/

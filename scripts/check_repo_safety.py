@@ -31,6 +31,11 @@ BLOCKED_PREFIXES = (
     "docs/feedback/",
     "scripts/demo-video/",
     "docs/Gemini的迭代优化方案/",
+    ".ai/",
+    ".deja/",
+    ".mcp-code-mode/",
+    "supabase/.temp/",
+    "%systemdrive%/",
 )
 BLOCKED_PREFIXES_LOWER = tuple(prefix.lower() for prefix in BLOCKED_PREFIXES)
 BLOCKED_XML_RE = re.compile(

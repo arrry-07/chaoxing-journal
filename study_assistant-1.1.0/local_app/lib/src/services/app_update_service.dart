@@ -135,7 +135,7 @@ class AppUpdateService {
   Future<UpdateCheckResult> checkConfigured(
           {required int currentVersionCode, CancelToken? cancelToken}) =>
       checkForManualUpdate(
-          currentVersionName: AppVersion.releaseName,
+          currentVersionName: AppVersion.name,
           currentVersionCode: currentVersionCode,
           cancelToken: cancelToken);
 
@@ -182,7 +182,7 @@ class AppUpdateService {
     if (stableManifestUrl.isNotEmpty) {
       return _checkManifestWithFallback(
         manifestUrl: stableManifestUrl,
-        currentVersionName: AppVersion.releaseName,
+        currentVersionName: AppVersion.name,
         currentVersionCode: currentVersionCode,
         startupOnly: false,
         githubListReleases: false,
@@ -192,7 +192,7 @@ class AppUpdateService {
     if (manifestUrl.isNotEmpty) {
       return _checkManifestWithFallback(
         manifestUrl: manifestUrl,
-        currentVersionName: AppVersion.releaseName,
+        currentVersionName: AppVersion.name,
         currentVersionCode: currentVersionCode,
         startupOnly: false,
         githubListReleases: false,
@@ -200,7 +200,7 @@ class AppUpdateService {
       );
     }
     return _checkGitHub(
-      currentVersionName: AppVersion.releaseName,
+      currentVersionName: AppVersion.name,
       currentVersionCode: currentVersionCode,
       cancelToken: cancelToken,
       listReleases: false,

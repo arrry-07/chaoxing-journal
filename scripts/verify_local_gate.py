@@ -19,6 +19,7 @@ import time
 DEFAULT_TEST_CASE_TIMEOUT = "30s"
 DEFAULT_QUICK_FLUTTER_TIMEOUT_SECONDS = 300
 DEFAULT_FULL_FLUTTER_TIMEOUT_SECONDS = 900
+FORMAT_BATCH_SIZE = 40
 _FLUTTER_PROGRESS_RE = re.compile(r"^\d+:\d{2}(?::\d{2})?\s+[+\-~]")
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -253,6 +254,34 @@ def _should_allow_dev_metadata(repo: Path, release_flag: bool) -> bool:
     return not release_flag
 
 
+def _chunk_dart_format_batches(
+    dart_cmd: str,
+    files: Sequence[str],
+    *,
+    batch_size: int = FORMAT_BATCH_SIZE,
+) -> list[list[str]]:
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive")
+    return [
+        [
+            dart_cmd,
+            "format",
+            "--output=none",
+            "--set-exit-if-changed",
+            *files[i : i + batch_size],
+        ]
+        for i in range(0, len(files), batch_size)
+    ]
+
+
+def _discover_python_test_scripts(repo: Path) -> list[Path]:
+    scripts_dir = repo / "scripts"
+    discovered = sorted(p for p in scripts_dir.glob("test_*.py") if p.is_file())
+    if not discovered:
+        raise RuntimeError(f"[FAIL] No Python test scripts found under {scripts_dir}")
+    return discovered
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -359,21 +388,31 @@ def main(argv: list[str] | None = None) -> int:
             meta_cmd.append("--allow-dev")
         _run_step("Release metadata check", meta_cmd, app_dir)
 
-        # 4. Changed Dart formatting
+        # 4. Changed Dart formatting (chunked to avoid Windows cmd.exe 8191-char limit)
         changed_dart = _changed_dart_files(repo, app_dir, args.format_base)
         if changed_dart:
-            _run_step(
-                f"Changed Dart format ({len(changed_dart)} files)",
-                [dart_cmd, "format", "--output=none", "--set-exit-if-changed", *changed_dart],
-                app_dir,
-            )
+            batches = _chunk_dart_format_batches(dart_cmd, changed_dart)
+            for idx, fmt_cmd in enumerate(batches, 1):
+                suffix = f" [batch {idx}/{len(batches)}]" if len(batches) > 1 else ""
+                _run_step(
+                    f"Changed Dart format ({len(changed_dart)} files){suffix}",
+                    fmt_cmd,
+                    app_dir,
+                )
         else:
             print("[SKIP] Changed Dart format (no changed .dart files)")
 
         # 5. Dart static analysis (never run flutter analyze in Chinese path)
-        _run_step("Dart static analysis (lib, test)", [dart_cmd, "analyze", "lib", "test"], app_dir)
+        analyze_targets = ["lib", "test"]
+        if any((app_dir / "tool").rglob("*.dart")):
+            analyze_targets.append("tool")
+        _run_step(
+            f"Dart static analysis ({', '.join(analyze_targets)})",
+            [dart_cmd, "analyze", *analyze_targets],
+            app_dir,
+        )
 
-        # 6. Python scripts compile + unit tests
+        # 6. Python scripts compile + auto-discovered unit tests
         py_files = sorted(
             str(p)
             for p in [
@@ -382,20 +421,8 @@ def main(argv: list[str] | None = None) -> int:
             ]
         )
         _run_step("Python syntax compile", [py, "-m", "py_compile", *py_files], repo)
-        for test_name in (
-            "test_gitee_release_sync.py",
-            "test_gitee_workflow.py",
-            "test_verify_apk_and_report.py",
-            "test_check_repo_safety.py",
-            "test_verify_local_gate.py",
-            "test_run_android_tests.py",
-            "test_check_release_metadata.py",
-            "test_freeze_release.py",
-            "test_site_dispatch_workflow.py",
-            "test_supabase_keepalive_workflow.py",
-            "test_read_feedback_reports.py",
-        ):
-            _run_step(f"Python tests ({test_name})", [py, str(repo / "scripts" / test_name)], repo)
+        for test_script in _discover_python_test_scripts(repo):
+            _run_step(f"Python tests ({test_script.name})", [py, str(test_script)], repo)
 
         # 7. Flutter tests
         if args.skip_flutter_tests:
