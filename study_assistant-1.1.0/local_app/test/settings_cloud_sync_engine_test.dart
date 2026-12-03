@@ -206,6 +206,45 @@ void main() {
         _restored.copyWith(blockMode: CourseBlockMode.allowed));
   });
 
+  test(
+      'restart replays all 39 pin envelopes byte for byte after a lost receipt',
+      () async {
+    a.pins = PinnedAssignments(keys: ['base', 'peer']);
+    await a.sync();
+    await b.sync();
+    a.pins = PinnedAssignments(
+        keys: ['peer', 'base', 'local'], manuallyOrdered: true);
+    final lostBatchIndex = server.batches.length;
+    server.afterPush = () {
+      expect(jsonDecode(a.raw!)['outbox']['items'], hasLength(39));
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    expect(await a.sync(), CloudSyncStatus.unavailable);
+    final versionAfterWrite = server.rows['pins']!.version;
+    final lostBatch = utf8.encode(jsonEncode(
+        server.batches[lostBatchIndex].map((op) => op.toJson()).toList()));
+
+    server.afterPush = null;
+    final restarted = _Device(server, keys)
+      ..raw = a.raw
+      ..pins = a.pins;
+    final beforeRestart = server.events.length;
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(server.events[beforeRestart], 'push');
+    expect(server.batches, hasLength(lostBatchIndex + 2));
+    expect(
+        utf8.encode(
+            jsonEncode(server.batches.last.map((op) => op.toJson()).toList())),
+        lostBatch);
+    expect(server.rows, hasLength(39));
+    expect(server.rows.values.map((row) => row.version).toSet(),
+        {versionAfterWrite});
+    expect(restarted.pins.keys, ['peer', 'base', 'local']);
+    expect(restarted.pins.manuallyOrdered, isTrue);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(b.pins, restarted.pins);
+  });
+
   test('mixed 409 preserves ACKs and reapplies the newest actual local intent',
       () async {
     final rejected = keys.courseEntryId('2:2');
@@ -318,6 +357,100 @@ void main() {
         _archived.copyWith(blockMode: CourseBlockMode.allowed));
   });
 
+  for (final corruption in [
+    'malformed JSON',
+    'non-object JSON',
+    'applied shape',
+    'superseded shape',
+    'applied foreign account ID',
+    'superseded foreign key ID',
+  ]) {
+    test('damaged lineage ($corruption) falls back to a first-join union',
+        () async {
+      a.pins = PinnedAssignments(keys: ['remote']);
+      a.setCourse('1:1', _archived);
+      await a.sync();
+      await b.sync();
+      await b.sync();
+      final raw = jsonDecode(b.raw!) as Map<String, dynamic>;
+      expect(raw['cursor'], greaterThan(0));
+      final field = corruption.split(' ').first;
+      if (corruption.endsWith('shape')) raw[field] = ['wrong type'];
+      if (corruption.endsWith('ID')) {
+        final foreign = await CloudSyncKeyMaterial.derive(
+          masterKey: corruption.contains('account')
+              ? Uint8List(32)
+              : Uint8List.fromList(List.filled(32, 1)),
+          accountHash: (corruption.contains('account') ? 'b' : 'a') * 64,
+        );
+        final oldId = foreign.courseEntryId('1:1');
+        final current = raw['ancestors'][keys.courseEntryId('1:1')] as Map;
+        expect(oldId, isNot(keys.courseEntryId('1:1')));
+        raw[field] = {
+          oldId: {'record': current, 'source': current['payload']},
+        };
+      }
+      b.raw = switch (corruption) {
+        'malformed JSON' => '{"ances',
+        'non-object JSON' => '[]',
+        _ => jsonEncode(raw),
+      };
+      b.pins = PinnedAssignments(keys: ['local']);
+      b.setCourse('1:1', _allowed);
+      expect(await b.sync(), CloudSyncStatus.synced);
+      expect(b.pins.keys, ['remote', 'local']);
+      expect(b.courses.entryFor('1:1'),
+          _archived.copyWith(blockMode: CourseBlockMode.allowed));
+      expect(await a.sync(), CloudSyncStatus.synced);
+      expect(a.pins, b.pins);
+      expect(a.courses, b.courses);
+    });
+  }
+
+  for (final corruption in ['shape', 'envelope']) {
+    test('damaged outbox ($corruption) stops sync and keeps its evidence',
+        () async {
+      a.setCourse('1:1', _archived);
+      server.afterPush = () {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+      expect(await a.sync(), CloudSyncStatus.unavailable);
+      final raw = jsonDecode(a.raw!) as Map<String, dynamic>;
+      raw['applied'] = 'also damaged';
+      if (corruption == 'shape') {
+        raw['outbox'] = 'damaged';
+      } else {
+        raw['outbox']['items'][0]['envelope']['c'] = 'AAAA';
+      }
+      final damaged = jsonEncode(raw);
+      a.raw = damaged;
+      server.afterPush = null;
+      server.events.clear();
+      expect(await a.sync(), CloudSyncStatus.settingsOutboxDamaged);
+      expect(server.events, isEmpty);
+      expect(a.raw, damaged);
+      expect(a.commits, 0);
+    });
+  }
+
+  test('damaged lineage still replays a validated pending outbox', () async {
+    a.setCourse('1:1', _archived);
+    server.afterPush = () {
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    expect(await a.sync(), CloudSyncStatus.unavailable);
+    final raw = jsonDecode(a.raw!) as Map<String, dynamic>;
+    raw['superseded'] = 'damaged';
+    final restarted = _Device(server, keys)..raw = jsonEncode(raw);
+    server.afterPush = null;
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(jsonEncode(server.batches[1].single.toJson()),
+        jsonEncode(server.batches.first.single.toJson()));
+    expect(server.rows.values.single.version, 2);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(b.courses.isEmpty, isTrue);
+  });
+
   test('same-version altered contents and a lower authenticated version fail',
       () async {
     await server.seedCourse(keys, '1:1', _archived);
@@ -410,6 +543,7 @@ class SettingsServer implements CloudSyncTransport {
   Future<void> Function()? beforePull;
   Future<void> Function()? beforePush;
   void Function()? afterPush;
+  CloudSyncPushResult Function(CloudSyncPushResult)? mapPushResult;
   CloudSyncStatus? pullFailure;
   var _seq = 0;
 
@@ -519,6 +653,7 @@ class SettingsServer implements CloudSyncTransport {
           entryId: op.entryId, version: updated.version, seq: updated.seq));
     }
     afterPush?.call();
-    return CloudSyncPushResult(applied: acks, conflicts: conflicts);
+    final receipt = CloudSyncPushResult(applied: acks, conflicts: conflicts);
+    return mapPushResult?.call(receipt) ?? receipt;
   }
 }

@@ -39,6 +39,8 @@ class SettingsCloudSyncEngine {
       CloudSyncTransportException(CloudSyncStatus.invalidRemoteData);
   static const _capacity =
       CloudSyncTransportException(CloudSyncStatus.capacityExceeded);
+  static const _invalidOutbox =
+      CloudSyncTransportException(CloudSyncStatus.settingsOutboxDamaged);
 
   /// Recovery only treats an authenticated, completely validated pull as proof.
   Future<CloudSettingsPull> probe({
@@ -575,9 +577,15 @@ class SettingsCloudSyncEngine {
       CloudSyncKeyMaterial keys, String binding, String? raw) async {
     final metadata = _SettingsMetadata(binding);
     if (raw == null) return metadata;
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, Object?>) PersonalWorkspace.bad();
-    if (decoded['binding'] != binding) return metadata;
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      return metadata;
+    }
+    if (decoded is! Map<String, Object?> || decoded['binding'] != binding) {
+      return metadata;
+    }
     _Record readRecord(String id, Object? raw) {
       final item = PersonalWorkspace.map(raw, {'version', 'payload'});
       final version = item['version'];
@@ -621,13 +629,22 @@ class SettingsCloudSyncEngine {
       // Re-pull every row and use first-join semantics for the damaged ancestor.
       // The separately validated outbox remains replayable.
     }
-    metadata.applied.addAll(readEdits(decoded['applied']));
-    if (decoded['superseded'] case final attempts?) {
-      metadata.superseded.addAll(readEdits(attempts));
+    try {
+      final applied = readEdits(decoded['applied']);
+      final superseded = decoded.containsKey('superseded')
+          ? readEdits(decoded['superseded'])
+          : const <String, _Edit>{};
+      metadata.applied.addAll(applied);
+      metadata.superseded.addAll(superseded);
+    } on FormatException {
+      // An invalid write history cannot establish a trusted ancestor.
+      metadata.cursor = 0;
+      metadata.ancestors.clear();
     }
-    if (decoded['outbox'] case final rawOutbox?) {
+    if (!decoded.containsKey('outbox')) return metadata;
+    try {
       final outbox =
-          PersonalWorkspace.map(rawOutbox, {'opId', 'items', 'edits'});
+          PersonalWorkspace.map(decoded['outbox'], {'opId', 'items', 'edits'});
       final opId = outbox['opId'];
       final items = outbox['items'];
       if (opId is! String ||
@@ -686,6 +703,10 @@ class SettingsCloudSyncEngine {
         PersonalWorkspace.bad();
       }
       metadata.outbox = (opId: opId, operations: operations, edits: edits);
+    } on FormatException {
+      throw _invalidOutbox;
+    } on CloudSyncCryptoException {
+      throw _invalidOutbox;
     }
     return metadata;
   }
