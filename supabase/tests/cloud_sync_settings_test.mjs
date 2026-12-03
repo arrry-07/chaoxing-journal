@@ -23,6 +23,10 @@ const envelope = { v: 1, alg: "AES-256-GCM", n: "A".repeat(16), c: "eA==", t: "A
 const op = (entry_id, expected_version = 0, deleted = false, encrypted = envelope) =>
   ({ entry_id, expected_version, deleted, envelope: encrypted });
 
+const pins = (version = 0, device = "a") => Array.from({ length: 39 }, (_, i) =>
+  op(i === 0 ? "pins" : `pins-${i}`, version, false,
+    { ...envelope, c: Buffer.from(`${device}-${version}-${i}`).toString("base64") }));
+
 before(async () => {
   const { rows: [state] } = await pool.query(
     "select to_regnamespace('cloud_sync_private') as sync, to_regclass('public.feedback_reports') as feedback",
@@ -86,21 +90,21 @@ const push = (vault, ops, options) =>
 test("validation and conflict-only batches leave a missing vault unclaimed", async () => {
   const vault = id("1");
   assert.deepEqual((await pull(vault)).body, { items: [], next_since_seq: 0, has_more: false });
-  const badIds = ["", "pins-1", "PINS", "c-" + "a".repeat(39), "c-" + "0".repeat(41),
+  const badIds = ["", "pins-39", "PINS", "c-" + "a".repeat(39), "c-" + "0".repeat(41),
     "c-" + "B".repeat(40), "c-" + "g".repeat(40), course(0) + "\n", 123];
-  const badBatches = [[], ...badIds.map((entry) => [op("pins"), op(entry)]),
-    [op("pins", 0, true)], [op("pins", 0, "false")], [op("pins", 0, null)],
-    [op("pins"), op("pins")], [op("pins", -1)], [op("pins", 0, false, { ...envelope, v: 2 })],
+  const badBatches = [[], ...badIds.map((entry) => [op(course(9)), op(entry)]),
+    [op(course(9), 0, true)], [op(course(9), 0, "false")], [op(course(9), 0, null)],
+    [op(course(9)), op(course(9))], [op(course(9), -1)], [op(course(9), 0, false, { ...envelope, v: 2 })],
     Array.from({ length: 51 }, (_, i) => op(course(i)))];
   for (const batch of badBatches) {
     const rejected = await push(vault, batch);
     assert.equal(rejected.status, 422);
     assert.deepEqual(rejected.body, { error: "cloud_sync_invalid_request" });
   }
-  assert.equal((await push(vault, [op("pins")], { auth: null })).status, 401);
-  assert.equal((await push(vault, [op("pins", 1)])).status, 409);
+  assert.equal((await push(vault, [op(course(9))], { auth: null })).status, 401);
+  assert.equal((await push(vault, [op(course(9), 1)])).status, 409);
   const auth = id("b");
-  const saved = await push(vault, [op("pins")], { auth });
+  const saved = await push(vault, [op(course(9))], { auth });
   assert.equal(saved.status, 200);
   for (const res of [await pull(vault), await push(vault, [op(course(0))])]) {
     assert.equal(res.status, 401);
@@ -114,26 +118,26 @@ test("envelope size uses compact bytes and rejects the entire oversized batch", 
   const vault = id("2");
   const bytes = Buffer.byteLength(JSON.stringify({ ...envelope, c: "" }));
   const fit = { ...envelope, c: "A".repeat(4 * Math.floor((32768 - bytes) / 4)) };
-  assert.equal((await push(vault, [op("pins", 0, false, fit)])).status, 200);
-  const rejected = await push(vault, [op(course(0)), op("pins", 1, false, { ...fit, c: fit.c + "AAAA" })]);
+  assert.equal((await push(vault, [op(course(9), 0, false, fit)])).status, 200);
+  const rejected = await push(vault, [op(course(0)), op(course(9), 1, false, { ...fit, c: fit.c + "AAAA" })]);
   assert.equal(rejected.status, 413);
   assert.deepEqual(rejected.body, { error: "cloud_sync_envelope_too_large" });
-  assert.deepEqual((await pull(vault)).body.items.map((item) => item.entry_id), ["pins"]);
+  assert.deepEqual((await pull(vault)).body.items.map((item) => item.entry_id), [course(9)]);
 });
 
 test("exact retries preserve version and seq; mixed conflicts commit independent edits", async () => {
   const vault = id("3");
-  const initial = await push(vault, [op("pins")]);
-  const next = op("pins", 1, false, { ...envelope, c: "eQ==" });
+  const initial = await push(vault, [op(course(9))]);
+  const next = op(course(9), 1, false, { ...envelope, c: "eQ==" });
   const updated = await push(vault, [next]);
   const ack = updated.body.applied[0];
   assert.equal(ack.version, 2);
   assert.ok(ack.seq > initial.body.applied[0].seq);
   assert.deepEqual(await push(vault, [next]), updated);
-  const mixed = await push(vault, [op("pins", 1), op(course(0)), op(course(1), 7)]);
+  const mixed = await push(vault, [op(course(9), 1), op(course(0)), op(course(1), 7)]);
   assert.equal(mixed.status, 409);
   assert.deepEqual(mixed.body.conflicts, [
-    { entry_id: "pins", current: { ...ack, deleted: false, envelope: next.envelope } },
+    { entry_id: course(9), current: { ...ack, deleted: false, envelope: next.envelope } },
     { entry_id: course(1), current: null },
   ]);
   const applied = mixed.body.applied;
@@ -147,18 +151,18 @@ test("exact retries preserve version and seq; mixed conflicts commit independent
   assert.deepEqual((await pull(vault, 0, 100, { manual: true })).body.items, []);
 });
 
-test("2000 historical course IDs and one pins slot are independent", async () => {
+test("2000 historical course IDs and 39 pins slots are independent", async () => {
   const vault = id("4");
   // The server cannot distinguish an encrypted empty override from any other payload.
   for (let first = 0; first < 2000; first += 50) {
     assert.equal((await push(vault, Array.from({ length: 50 }, (_, i) => op(course(first + i))))).status, 200);
   }
-  assert.equal((await push(vault, [op("pins")])).status, 200);
+  assert.equal((await push(vault, pins())).body.applied.length, 39);
   const blocked = await push(vault, [op(course(0), 1), op(course(2000))]);
   assert.equal(blocked.status, 422);
   assert.deepEqual(blocked.body, { error: "cloud_sync_vault_capacity" });
-  const update = await push(vault, [op("pins", 1), op(course(0), 1, false, { ...envelope, c: "eg==" })]);
-  assert.deepEqual(update.body.applied.map(({ version }) => version), [2, 2]);
+  const update = await push(vault, [op(course(0), 1, false, { ...envelope, c: "eg==" })]);
+  assert.deepEqual(update.body.applied.map(({ version }) => version), [2]);
   assert.equal((await push(vault, [op(course(2000))])).status, 422);
 });
 
@@ -217,7 +221,7 @@ test("concurrent settings and manual first writes serialize registration and cas
     await setAnon(first, { "x-sync-auth": proof, "cf-connecting-ip": "192.0.2.8" });
     await setAnon(second, { "x-sync-auth": proof, "cf-connecting-ip": "192.0.2.9" });
     const statement = "select public.cloud_sync_push($1, $2::jsonb) as body";
-    const started = await first.query("select public.cloud_sync_settings_push($1, $2::jsonb) as body", [vault, JSON.stringify([op("pins")])]);
+    const started = await first.query("select public.cloud_sync_settings_push($1, $2::jsonb) as body", [vault, JSON.stringify(pins())]);
     pending = second.query(statement, [vault, JSON.stringify([op("second")])]);
     // Observe an actual lock wait with the first transaction still open.
     let waiting;
@@ -236,7 +240,7 @@ test("concurrent settings and manual first writes serialize registration and cas
     await second.query("commit");
     assert.equal(started.rows[0].body.applied[0].entry_id, "pins");
     assert.equal(finished.rows[0].body.applied[0].entry_id, "second");
-    assert.deepEqual((await pull(vault)).body.items.map((row) => row.entry_id), ["pins"]);
+    assert.deepEqual((await pull(vault)).body.items.map((row) => row.entry_id), pins().map((op) => op.entry_id));
     assert.deepEqual((await pull(vault, 0, 100, { manual: true })).body.items.map((row) => row.entry_id), ["second"]);
     assert.equal((await pool.query("delete from cloud_sync_private.vaults where vault_id=$1", [vault])).rowCount, 1);
     assert.deepEqual((await pull(vault)).body.items, []);
@@ -248,4 +252,83 @@ test("concurrent settings and manual first writes serialize registration and cas
     first.release();
     second.release();
   }
+});
+
+test("pin batches require all canonical IDs, no courses and one expected version", async () => {
+  const vault = id("9");
+  const group = pins();
+  for (const invalid of [
+    group.slice(1), [...group, op(course(0))], [...group.slice(1), op(course(0))],
+    [...group.slice(1), group[1]], [...group.slice(1), op("pins", 1)],
+    ...["pins-0", "pins-01", "pins-39", "pins-38x"].map((key) => [...group.slice(1), op(key)]),
+  ]) {
+    const response = await push(vault, invalid);
+    assert.equal(response.status, 422);
+    assert.deepEqual(response.body, { error: "cloud_sync_invalid_request" });
+  }
+  assert.deepEqual((await pull(vault)).body.items, []);
+});
+
+function assertGroupConflict(response, group, rows) {
+  const current = new Map(rows.map((row) => [row.entry_id, row]));
+  assert.equal(response.status, 409);
+  assert.deepEqual(response.body.applied, []);
+  assert.deepEqual(response.body.conflicts.length, 39);
+  const expected = new Map(group.map(({ entry_id }) => [entry_id, current.get(entry_id) ?? null]));
+  assert.deepEqual(new Map(response.body.conflicts.map((item) => [item.entry_id, item.current])), expected);
+}
+
+test("all pins advance together and only an exact group replay keeps every seq", async () => {
+  const vault = id("a");
+  const group = pins().reverse();
+  assertGroupConflict(await push(vault, pins(1)), group, []);
+  const initial = await push(vault, group);
+  assert.equal(initial.status, 200);
+  assert.deepEqual(initial.body.conflicts, []);
+  assert.deepEqual(initial.body.applied.map((ack) => [ack.entry_id, ack.version]),
+    group.map((item) => [item.entry_id, 1]));
+  assert.deepEqual(await push(vault, group), initial);
+  const rows = (await pull(vault)).body.items;
+  const changed = group.with(19, { ...group[19], envelope });
+  assertGroupConflict(await push(vault, changed), group, rows);
+  assert.deepEqual((await pull(vault)).body.items, rows);
+  const next = pins(1);
+  const update = await push(vault, next);
+  assert.equal(update.status, 200);
+  assert.deepEqual(update.body.applied.map((ack) => [ack.entry_id, ack.version]),
+    next.map((item) => [item.entry_id, 2]));
+  assert.deepEqual(await push(vault, next), update);
+});
+
+test("partial or inconsistent stored groups conflict on all 39 without repair writes", async () => {
+  const vault = id("b");
+  assert.equal((await push(vault, pins())).status, 200);
+  const before = (await pull(vault)).body.items;
+  await pool.query("update cloud_sync_private.setting_items set version=2 where vault_id=$1 and entry_id='pins-18'", [vault]);
+  const inconsistent = before.map((row) => row.entry_id === "pins-18" ? { ...row, version: 2 } : row);
+  assertGroupConflict(await push(vault, pins(1)), pins(1), inconsistent);
+  assert.deepEqual((await pull(vault)).body.items, inconsistent);
+  await pool.query("delete from cloud_sync_private.setting_items where vault_id=$1 and entry_id='pins-18'", [vault]);
+  const partial = before.filter((row) => row.entry_id !== "pins-18");
+  for (const version of [0, 1]) {
+    const group = pins(version);
+    assertGroupConflict(await push(vault, group), group, partial);
+    assert.deepEqual((await pull(vault)).body.items, partial);
+  }
+});
+
+test("two devices racing on one pin revision produce one complete winner", async () => {
+  const vault = id("c");
+  assert.equal((await push(vault, pins())).status, 200);
+  const groups = [pins(1, "left"), pins(1, "right")];
+  const results = await Promise.all(groups.map((group, i) =>
+    push(vault, group, { ip: "198.51.100." + (10 + i) })));
+  assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+  const winner = results.findIndex((result) => result.status === 200);
+  const receipts = results[winner].body.applied;
+  assert.deepEqual(receipts.map(({ entry_id, version }) => [entry_id, version]),
+    groups[winner].map(({ entry_id }) => [entry_id, 2]));
+  const rows = receipts.map((ack, i) => ({ ...ack, deleted: false, envelope: groups[winner][i].envelope }));
+  assert.deepEqual((await pull(vault)).body.items, rows);
+  assertGroupConflict(results[1 - winner], groups[1 - winner], rows);
 });

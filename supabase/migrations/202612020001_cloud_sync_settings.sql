@@ -2,7 +2,7 @@ begin;
 
 create table if not exists cloud_sync_private.setting_items (
   vault_id text not null references cloud_sync_private.vaults (vault_id) on delete cascade,
-  entry_id text not null check (entry_id = 'pins' or entry_id collate "C" ~ '^c-[0-9a-f]{40}$'),
+  entry_id text not null check (entry_id collate "C" ~ '^(pins(-([1-9]|[12][0-9]|3[0-8]))?|c-[0-9a-f]{40})$'),
   version integer not null check (version > 0),
   seq bigint generated always as identity (cache 1),
   deleted boolean not null check (not deleted),
@@ -62,7 +62,10 @@ declare
   seq_now bigint;
   existing_count integer;
   new_count integer;
-  new_course_count integer;
+  pin_count integer := 0;
+  pin_version integer;
+  group_writable boolean;
+  group_replay boolean;
   applied jsonb := '[]';
   conflicts jsonb := '[]';
   current_item jsonb;
@@ -86,7 +89,7 @@ begin
     enc := raw_op->'envelope';
     if raw_op - array['entry_id', 'expected_version', 'deleted', 'envelope'] <> '{}'::jsonb
        or jsonb_typeof(raw_op->'entry_id') is distinct from 'string'
-       or (entry <> 'pins' and entry collate "C" !~ '^c-[0-9a-f]{40}$')
+       or entry collate "C" !~ '^(pins(-([1-9]|[12][0-9]|3[0-8]))?|c-[0-9a-f]{40})$'
        or entry = any(entry_ids)
        or jsonb_typeof(raw_op->'expected_version') is distinct from 'number'
        or expected collate "C" !~ '^(0|[1-9][0-9]{0,9})$'
@@ -114,21 +117,53 @@ begin
        or (enc->>'c') collate "C" !~ '^[A-Za-z0-9+/]+={0,2}$' then
       return cloud_sync_private.reject_request(422, 'cloud_sync_invalid_request');
     end if;
+    if starts_with(entry, 'pins') then
+      if pin_version is not null and pin_version <> expected::integer then
+        return cloud_sync_private.reject_request(422, 'cloud_sync_invalid_request');
+      end if;
+      pin_version := expected::integer;
+      pin_count := pin_count + 1;
+    end if;
     entry_ids := array_append(entry_ids, entry);
   end loop;
 
-  -- Even an encrypted empty override retains its course slot. The shared vault
-  -- lock covers this count, first registration and allocation of item sequences.
-  select count(*) into existing_count from cloud_sync_private.setting_items
-    where vault_id = p_vault_id and entry_id <> 'pins';
-  select count(*) filter (where op.entry_id <> 'pins'), count(*)
-    into new_course_count, new_count
-    from jsonb_to_recordset(p_ops) as op(entry_id text, expected_version integer)
-    where op.expected_version = 0 and not exists (
-      select from cloud_sync_private.setting_items m where m.vault_id = p_vault_id and m.entry_id = op.entry_id
-    );
-  if existing_count + new_course_count > 2000 then
-    return cloud_sync_private.reject_request(422, 'cloud_sync_vault_capacity');
+  if pin_count > 0 then
+    -- IDs are already distinct and canonical, so 39 pin IDs cover every slot.
+    if pin_count <> 39 or cardinality(entry_ids) <> 39 then
+      return cloud_sync_private.reject_request(422, 'cloud_sync_invalid_request');
+    end if;
+
+    -- request_context holds the vault lock through commit. Check the whole
+    -- revision before using the shared per-row write/replay path below.
+    select bool_and(coalesce(m.version, 0) = pin_version),
+           bool_and(coalesce(m.version = pin_version + 1 and m.envelope = op.envelope, false))
+      into group_writable, group_replay
+      from jsonb_to_recordset(p_ops) as op(entry_id text, envelope jsonb)
+      left join cloud_sync_private.setting_items m on m.vault_id = p_vault_id and m.entry_id = op.entry_id;
+    if not group_writable and not group_replay then
+      select jsonb_agg(jsonb_build_object('entry_id', op.entry_id, 'current',
+        case when m.version is not null then jsonb_build_object(
+          'entry_id', m.entry_id, 'version', m.version, 'seq', m.seq,
+          'deleted', m.deleted, 'envelope', m.envelope
+        ) end) order by op.position)
+        into conflicts from unnest(entry_ids) with ordinality as op(entry_id, position)
+        left join cloud_sync_private.setting_items m on m.vault_id = p_vault_id and m.entry_id = op.entry_id;
+      perform set_config('response.status', '409', true);
+      return jsonb_build_object('applied', applied, 'conflicts', conflicts);
+    end if;
+    new_count := case when group_writable and pin_version = 0 then 39 else 0 end;
+  else
+    -- Even an encrypted empty override retains its course slot.
+    select count(*) into existing_count from cloud_sync_private.setting_items
+      where vault_id = p_vault_id and starts_with(entry_id, 'c-');
+    select count(*) into new_count
+      from jsonb_to_recordset(p_ops) as op(entry_id text, expected_version integer)
+      where op.expected_version = 0 and not exists (
+        select from cloud_sync_private.setting_items m where m.vault_id = p_vault_id and m.entry_id = op.entry_id
+      );
+    if existing_count + new_count > 2000 then
+      return cloud_sync_private.reject_request(422, 'cloud_sync_vault_capacity');
+    end if;
   end if;
   if not ctx.vault_exists and new_count > 0 then
     insert into cloud_sync_private.vaults (vault_id, auth_hash) values (p_vault_id, ctx.proof_hash);
