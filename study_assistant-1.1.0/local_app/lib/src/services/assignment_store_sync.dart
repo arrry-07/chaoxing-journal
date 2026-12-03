@@ -659,6 +659,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     final account = _account;
     final accountHash = _accountHash;
     final sessionEpoch = _nativeSessionEpoch;
+    final session = _captureSession(syncOperation: operation);
     String? leaseRequest;
     DateTime? leaseRequestedAt;
     SyncLeaseResult? lease;
@@ -704,7 +705,14 @@ extension _AssignmentStoreSync on AssignmentStore {
           leaseRequestedAt != null &&
           (lease.lastAttemptAt?.isAfter(leaseRequestedAt) ?? false)) {
         if (lease.lastFullSuccessAt?.isAfter(leaseRequestedAt) ?? false) {
-          await _run(_reloadJournal);
+          await _run(() async {
+            if (!await _scopedWriteGateFor(session)()) return;
+            // Check for an interrupted report only after loading the peer's
+            // persisted result for this journal.
+            if (!await _reloadPersistedSyncReport(session)) return;
+            if (!_isSessionCurrent(session)) return;
+            await _reloadJournal();
+          });
           return null;
         }
         _error = '另一轮作业检查未成功，本次合并到现有节奏，不立即重试';
@@ -898,8 +906,8 @@ extension _AssignmentStoreSync on AssignmentStore {
   }
 
   Future<bool> _reconcileExternalSyncState() async {
-    final account = _account;
-    final generation = _generation;
+    final session = _captureSession();
+    final account = session.account;
     if (!_authenticated ||
         account == null ||
         _loading ||
@@ -909,12 +917,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    if (!_isSessionStateCurrent(
-          epoch: generation,
-          account: account,
-          checkAccount: true,
-        ) ||
-        _loading) {
+    if (!_isSessionCurrent(session) || _loading) {
       return false;
     }
     if (prefs.containsKey('journal_account_switch')) return false;
@@ -936,55 +939,55 @@ extension _AssignmentStoreSync on AssignmentStore {
 
     var reconciled = false;
     await _run(() async {
-      if (!_isSessionStateCurrent(
-        epoch: generation,
-        account: account,
-        checkAccount: true,
-      )) {
-        return;
-      }
-      final refreshed = await SharedPreferences.getInstance();
-      await refreshed.reload();
-      if (refreshed.containsKey('journal_account_switch')) return;
-      final currentOwner = refreshed.getString('journal_account_owner');
-      if (currentOwner != null &&
-          currentOwner != AccountIdentity.hash(account)) {
-        return;
-      }
-      final nextAttempt =
-          DateTime.tryParse(refreshed.getString('sync_attempt_at') ?? '')
-              ?.toLocal();
-      if (nextAttempt != null &&
-          (_lastSyncAttemptAt == null ||
-              nextAttempt.isAfter(_lastSyncAttemptAt!))) {
-        _lastSyncAttemptAt = nextAttempt;
-      }
-      _serverBackoffUntil = DateTime.tryParse(
-              refreshed.getString(AssignmentStore._serverBackoffKey) ?? '')
-          ?.toLocal();
-      final rawReport = refreshed.getString('sync_report_v1');
-      if (rawReport != null) {
-        try {
-          final decoded = jsonDecode(rawReport);
-          if (decoded is Map<String, dynamic>) {
-            syncReport = SyncReport.fromJson(decoded);
-          }
-        } on FormatException catch (error) {
-          debugPrint(
-              '[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
-        } on TypeError catch (error) {
-          debugPrint(
-              '[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
-        } on ArgumentError catch (error) {
-          debugPrint(
-              '[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
-        }
-      }
-      _courseworkState = await repository.loadCourseworkState(account);
+      if (!await _reloadPersistedSyncReport(session)) return;
+      if (!_isSessionCurrent(session)) return;
+      final courseworkState = await repository.loadCourseworkState(account);
+      if (!_isSessionCurrent(session)) return;
+      _courseworkState = courseworkState;
       await _reloadJournal();
-      reconciled = true;
+      reconciled = _isSessionCurrent(session);
     });
     return reconciled;
+  }
+
+  Future<bool> _reloadPersistedSyncReport(_SessionSnapshot session) async {
+    final account = session.account;
+    if (account == null || !_isSessionCurrent(session)) return false;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (!_isSessionCurrent(session) ||
+        prefs.containsKey('journal_account_switch')) {
+      return false;
+    }
+    final owner = prefs.getString('journal_account_owner');
+    if (owner != null && owner != AccountIdentity.hash(account)) return false;
+
+    final nextAttempt =
+        DateTime.tryParse(prefs.getString('sync_attempt_at') ?? '')?.toLocal();
+    if (nextAttempt != null &&
+        (_lastSyncAttemptAt == null ||
+            nextAttempt.isAfter(_lastSyncAttemptAt!))) {
+      _lastSyncAttemptAt = nextAttempt;
+    }
+    _serverBackoffUntil = DateTime.tryParse(
+            prefs.getString(AssignmentStore._serverBackoffKey) ?? '')
+        ?.toLocal();
+    try {
+      final rawReport = prefs.getString('sync_report_v1');
+      if (rawReport != null) {
+        final decoded = jsonDecode(rawReport);
+        if (decoded is Map<String, dynamic>) {
+          syncReport = SyncReport.fromJson(decoded);
+        }
+      }
+    } on FormatException catch (error) {
+      debugPrint('[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
+    } on TypeError catch (error) {
+      debugPrint('[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
+    } on ArgumentError catch (error) {
+      debugPrint('[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
+    }
+    return true;
   }
 
   Future<bool> _runDueAutoSync({DateTime? now}) async {
