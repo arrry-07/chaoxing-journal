@@ -831,7 +831,8 @@ extension _AssignmentStoreSync on AssignmentStore {
       final dataTimestampMissingOrStale =
           syncReport.lastDataSuccessAt == null ||
               durableSyncAt.isAfter(syncReport.lastDataSuccessAt!);
-      final interruptedAfterFullSave = fullTimestampMissingOrStale &&
+      final interruptedAfterFullSave = !syncCompleted &&
+          fullTimestampMissingOrStale &&
           (syncReport.attemptedAt == null ||
               durableSyncAt.isAfter(syncReport.attemptedAt!));
       final reportMissingForDurableData = syncReport.phase == SyncPhase.idle;
@@ -1450,7 +1451,12 @@ extension _AssignmentStoreSync on AssignmentStore {
       _lastSyncSourceResults = capturedSourceResults;
       chaoxingClient.sourceResults = capturedSourceResults;
     }
-    final dataSuccessAt = _clock();
+    final clockNow = _clock();
+    final durableAt =
+        cleanSuccess && isFullCoverage ? await repository.lastSyncAt() : null;
+    if (generation != _generation || _disposed) return;
+    final dataSuccessAt =
+        durableAt != null && durableAt.isAfter(clockNow) ? durableAt : clockNow;
     final bool dataMirrorSaved;
     try {
       dataMirrorSaved = await _writeScopedPreferenceAndVerify(

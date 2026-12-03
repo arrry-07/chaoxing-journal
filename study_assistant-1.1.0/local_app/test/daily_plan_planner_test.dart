@@ -819,4 +819,31 @@ void main() {
     expect(find.textContaining('加入当天计划失败'), findsOneWidget);
     expect(store.personal.plans, isEmpty);
   });
+
+  testWidgets('manual add rejects save after account changes while dialog open',
+      (tester) async {
+    final session = f.Session();
+    final store = await _setup(session);
+    addTearDown(store.dispose);
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
+    await tester.tap(find.text('添加作业到计划'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('shared'));
+    await tester.pumpAndSettle();
+
+    session.account = 'B';
+    await store.restoreSession();
+    await tester.pump();
+
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(store.personal.plans, isEmpty);
+    expect(find.textContaining('保存失败'), findsOneWidget);
+  });
 }

@@ -37,9 +37,10 @@ class _DailyPlanState extends State<DailyPlanScreen> {
   Future<void> update(
     List<DailyPlanItem> Function(List<DailyPlanItem>) action, {
     bool completing = false,
+    int? expectedEpoch,
   }) async {
     if (busy) return;
-    final actionEpoch = widget.store.accountEpoch;
+    final actionEpoch = expectedEpoch ?? widget.store.accountEpoch;
     setState(() => busy = true);
     final ok = await widget.store
         .savePersonal((w) => w.withPlans(action(w.plans)), actionEpoch);
@@ -60,6 +61,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
   }
 
   Future<void> add() async {
+    final actionEpoch = widget.store.accountEpoch;
     final candidates = AssignmentQuery.currentDisplay(
       widget.store.courseAssignments,
       DateTime.now(),
@@ -116,10 +118,19 @@ class _DailyPlanState extends State<DailyPlanScreen> {
       ],
     );
     if (!mounted || id == null) return;
-    await minutes(id);
+    if (widget.store.accountEpoch != actionEpoch) {
+      setState(() => message = '账号已变化，请重新选择作业');
+      return;
+    }
+    await minutes(id, expectedEpoch: actionEpoch);
   }
 
-  Future<void> minutes(String id, {DailyPlanItem? existing}) async {
+  Future<void> minutes(
+    String id, {
+    DailyPlanItem? existing,
+    int? expectedEpoch,
+  }) async {
+    final actionEpoch = expectedEpoch ?? widget.store.accountEpoch;
     final controller =
         TextEditingController(text: '${existing?.minutes ?? 30}');
     String? error;
@@ -150,10 +161,13 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                     ])));
     Future<void>.delayed(const Duration(milliseconds: 350), controller.dispose);
     if (!mounted || value == null) return;
-    await update((plans) => [
-          ...plans.where((p) => p.day != day || p.assignmentId != id),
-          DailyPlanItem(id, day, value, done: existing?.done ?? false)
-        ]);
+    await update(
+      (plans) => [
+        ...plans.where((p) => p.day != day || p.assignmentId != id),
+        DailyPlanItem(id, day, value, done: existing?.done ?? false)
+      ],
+      expectedEpoch: actionEpoch,
+    );
   }
 
   Future<void> openPlanner() async {

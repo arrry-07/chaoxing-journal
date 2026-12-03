@@ -177,6 +177,15 @@ void main() {
             dst != 'src/app/app_version.dart') {
           violations.add('services forbidden edge: $src -> $dst');
         }
+        if (src.startsWith('src/app/')) {
+          if (dst.startsWith('src/local/')) {
+            violations.add('app -> local bypass: $src -> $dst');
+          }
+          if (dst.startsWith('src/features/') &&
+              !dst.startsWith('src/features/widgets/')) {
+            violations.add('app -> screen forbidden edge: $src -> $dst');
+          }
+        }
         if (src.startsWith('src/features/') && dst.startsWith('src/local/')) {
           violations.add('features -> local bypass: $src -> $dst');
         }
@@ -339,6 +348,7 @@ void main() {
       'src/local/chaoxing_exam_client.dart',
       'src/local/chaoxing_session_client.dart',
       'src/local/chaoxing_transport_client.dart',
+      'src/local/local_assignment_repository.dart',
     ]) {
       final text = File('${libDir.path}/$rel').readAsStringSync();
       if (clockBypassPattern.hasMatch(text)) {

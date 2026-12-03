@@ -189,13 +189,19 @@ class LocalAssignmentRepository {
     BackgroundReminderGateway backgroundReminderGateway =
         const BackgroundReminderGateway(),
     String? writeLeaseOwner,
+    DateTime Function()? clock,
   })  : _backgroundReminderGateway = backgroundReminderGateway,
+        _clock = clock ?? DateTime.now,
         _writeOwner = writeLeaseOwner ??
-            'repository-${DateTime.now().microsecondsSinceEpoch}-'
+            'repository-${(clock ?? DateTime.now)().microsecondsSinceEpoch}-'
                 '${Random().nextInt(1 << 31)}';
 
   final BackgroundReminderGateway _backgroundReminderGateway;
+  final DateTime Function() _clock;
   final String _writeOwner;
+
+  DateTime _now() => _clock();
+
   bool crossEngineLockEnabled = false;
   int _identityConflictCount = 0;
   Set<String> _identityConflictSources = {};
@@ -716,8 +722,7 @@ class LocalAssignmentRepository {
         _checkOwner(p, account);
         if (p.containsKey(_cloudSyncMetaKey)) {
           final current = _readCloudSyncSnapshot(p);
-          final (next, settings) =
-              _trackManualChanges(current, value, DateTime.now());
+          final (next, settings) = _trackManualChanges(current, value, _now());
           await _writeCloudPair(p, next, settings);
           return;
         }
@@ -1322,7 +1327,7 @@ class LocalAssignmentRepository {
             await const BackgroundCheckSettingsStore().loadAndMigrate();
         final snapshot = BackupSnapshot.create(
             owner: _owner(account),
-            createdAt: DateTime.now(),
+            createdAt: _now(),
             records: state.byId.values.toList(),
             courseTaskKeys: state.courseTaskKeys,
             hidden: state.hidden.intersection(state.byId.keys.toSet()),
@@ -1478,7 +1483,7 @@ class LocalAssignmentRepository {
               rawSettings,
             ),
             previousNotebook.mergeMissing(validated.notebook),
-            DateTime.now(),
+            _now(),
           );
           final notebookRaw = notebook.encode();
           StudyNotebook.decode(notebookRaw);
@@ -1844,7 +1849,7 @@ class LocalAssignmentRepository {
         final state = await _read();
         state.merge(incoming);
         if (completeSync && state.identityConflictCount == 0) {
-          state.lastSync = DateTime.now();
+          state.lastSync = _now();
         }
         await _save(
           state,

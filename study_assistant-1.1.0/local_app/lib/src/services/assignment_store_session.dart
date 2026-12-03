@@ -547,6 +547,8 @@ extension _AssignmentStoreSession on AssignmentStore {
   }
 
   Future<void> _restoreSession() async {
+    final previousAccount = _account;
+    final previousAuthenticated = _authenticated;
     _warningBuckets.clearAll();
     _recoveryWarnings.clear();
     _nativeReminderAvailable = nativeReminderDeliveryEnabled &&
@@ -556,6 +558,11 @@ extension _AssignmentStoreSession on AssignmentStore {
       _account = await sessionStore.readChaoxingAccount();
       _authenticated = _account?.trim().isNotEmpty == true;
       _accountHash = _authenticated ? AccountIdentity.hash(_account!) : null;
+      if ((previousAccount != null || previousAuthenticated) &&
+          (previousAccount != _account ||
+              previousAuthenticated != _authenticated)) {
+        _generation++;
+      }
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       final notificationClickMessage =

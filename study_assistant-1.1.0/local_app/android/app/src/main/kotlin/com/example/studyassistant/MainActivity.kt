@@ -130,6 +130,10 @@ class MainActivity : FlutterActivity() {
             }
             if(call.method == "inspectApk") {
                 val filePath = call.argument<String>("filePath")
+                if (apkIoExecutor.isShutdown) {
+                    result.success(emptyMap<String, Any>())
+                    return@setMethodCallHandler
+                }
                 apkIoExecutor.execute {
                     val info = inspectApk(filePath)
                     runOnUiThread {
@@ -140,6 +144,10 @@ class MainActivity : FlutterActivity() {
             }
             if (call.method == "installApk") {
                 val filePath = call.argument<String>("filePath")
+                if (apkIoExecutor.isShutdown) {
+                    result.success(false)
+                    return@setMethodCallHandler
+                }
                 apkIoExecutor.execute {
                     val compatible = !filePath.isNullOrBlank() &&
                         inspectApk(filePath)["compatible"] == true &&

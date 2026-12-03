@@ -119,10 +119,7 @@ abstract final class ChaoxingHtmlText {
   /// Strips `<script>`/`<style>` and HTML tags, decodes named/numeric entities,
   /// and collapses whitespace into a single line.
   static String plainText(String raw) => decodeEntities(
-        raw
-            .replaceAll(_scriptOrStyleRegex, '')
-            .replaceAll(_htmlTagRegex, ' ')
-            .replaceAll('&#39;', "'"),
+        raw.replaceAll(_scriptOrStyleRegex, '').replaceAll(_htmlTagRegex, ' '),
       ).replaceAll(_whitespaceRegex, ' ').trim();
 
   static String withoutNoticeLinks(String value) =>

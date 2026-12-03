@@ -657,12 +657,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Future<void> _checkForUpdates(BuildContext context) {
-    final controller = AppUpdateScope.maybeOf(context);
+    final controller = AppUpdateScope.readOf(context);
     if (controller != null) return showUpdateDialog(context, controller);
     return showDialog<void>(
         context: context,
         builder: (_) => UpdateDialog(
-            controller: AppUpdateScope.maybeOf(context),
+            controller: controller,
             service: updateService ?? AppUpdateService(),
             links: externalLinkService));
   }

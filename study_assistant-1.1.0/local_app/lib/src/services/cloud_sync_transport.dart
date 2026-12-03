@@ -239,8 +239,7 @@ class SupabaseCloudSyncTransport implements CloudSyncTransport {
     if (!isConfigured) {
       throw const CloudSyncTransportException(CloudSyncStatus.notConfigured);
     }
-    final endpoint =
-        Uri.parse(_config.baseUrl).replace(path: '/rest/v1/rpc/$rpc');
+    final endpoint = _config.resolveEndpoint('/rest/v1/rpc/$rpc')!;
     final Response<String> response;
     try {
       response = await _dio.postUri<String>(

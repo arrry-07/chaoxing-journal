@@ -179,6 +179,7 @@ class AssignmentStore extends ChangeNotifier {
             LocalAssignmentRepository(
               backgroundReminderGateway: backgroundReminderGateway,
               writeLeaseOwner: nativeLeaseOwner,
+              clock: clock,
             ),
         chaoxingClient = chaoxingClient ?? ChaoxingLocalClient(clock: clock),
         reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
