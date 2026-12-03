@@ -70,7 +70,7 @@ class ManualHomeCard extends StatelessWidget {
       journal,
       tier: urgencyTier,
       active: !entry.done,
-      overdue: overdue,
+      overdue: overdue && !inPinnedSection,
     );
     final largeText = JournalLayout.isLargeText(context);
     final compactLayout = compact && !largeText;
