@@ -67,8 +67,7 @@ class Journal {
   /// Replaces only the family of [style], keeping every other property.
   /// [TextStyle.copyWith] keeps the old family when passed `null`, so the
   /// style is rebuilt field by field to let `system` really drop WenKai.
-  static TextStyle withFamily(TextStyle style, FontChoice choice) =>
-      TextStyle(
+  static TextStyle withFamily(TextStyle style, FontChoice choice) => TextStyle(
         inherit: style.inherit,
         color: style.color,
         backgroundColor: style.backgroundColor,

@@ -217,7 +217,8 @@ void main() {
       (tester) async {
     await initializeDateFormatting('zh_CN');
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    tester.binding.platformDispatcher.defaultRouteNameTestValue = '/assignments';
+    tester.binding.platformDispatcher.defaultRouteNameTestValue =
+        '/assignments';
     addTearDown(
         tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
     tester.view.physicalSize = const Size(420, 900);
@@ -233,8 +234,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    TextStyle rendered(String text) =>
-        _renderedStyle(tester, find.text(text));
+    TextStyle rendered(String text) => _renderedStyle(tester, find.text(text));
     TextStyle sizeWeightHeight(TextStyle style) => TextStyle(
           fontSize: style.fontSize,
           fontWeight: style.fontWeight,
@@ -327,24 +327,24 @@ void main() {
     expect(palette.display, Journal.display.copyWith(color: palette.ink));
     expect(palette.tabTitle, Journal.tabTitle.copyWith(color: palette.ink));
     expect(palette.pageTitle, Journal.pageTitle.copyWith(color: palette.ink));
-    expect(palette.dayHeading,
-        Journal.dayHeading.copyWith(color: palette.muted));
+    expect(
+        palette.dayHeading, Journal.dayHeading.copyWith(color: palette.muted));
     expect(palette.section, Journal.section.copyWith(color: palette.ink));
-    expect(palette.entryTitle,
-        Journal.entryTitle.copyWith(color: palette.ink));
-    expect(palette.metadata,
-        Journal.metadata.copyWith(color: palette.muted));
+    expect(palette.entryTitle, Journal.entryTitle.copyWith(color: palette.ink));
+    expect(palette.metadata, Journal.metadata.copyWith(color: palette.muted));
     expect(palette.time, Journal.time.copyWith(color: palette.ink));
-    expect(palette.statHero,
-        Journal.statHero.copyWith(color: palette.ink));
-    expect(palette.pillLabel,
-        Journal.pillLabel.copyWith(color: palette.ink));
-    expect(JournalPalette.dark.tabTitle, Journal.tabTitle.copyWith(color: JournalPalette.dark.ink));
+    expect(palette.statHero, Journal.statHero.copyWith(color: palette.ink));
+    expect(palette.pillLabel, Journal.pillLabel.copyWith(color: palette.ink));
+    expect(JournalPalette.dark.tabTitle,
+        Journal.tabTitle.copyWith(color: JournalPalette.dark.ink));
 
     // The default theme is the same instance the shell built before.
-    expect(StudyAssistantTheme.light, same(StudyAssistantTheme.forFont(FontChoice.wenkai, Brightness.light)));
-    expect(StudyAssistantTheme.light.textTheme.bodyMedium?.fontFamily, Journal.bodyFamily);
-    expect(StudyAssistantTheme.dark.textTheme.bodyMedium?.fontFamily, Journal.bodyFamily);
+    expect(StudyAssistantTheme.light,
+        same(StudyAssistantTheme.forFont(FontChoice.wenkai, Brightness.light)));
+    expect(StudyAssistantTheme.light.textTheme.bodyMedium?.fontFamily,
+        Journal.bodyFamily);
+    expect(StudyAssistantTheme.dark.textTheme.bodyMedium?.fontFamily,
+        Journal.bodyFamily);
   });
 
   testWidgets('system font choice swaps only the family of home text roles',
