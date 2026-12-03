@@ -366,22 +366,26 @@ void main() {
   });
 
   test('daily summary counts exam start instead of exam end as a deadline', () {
-    final exam = _exam();
+    // Summaries group by Beijing day; anchor both instants there so the
+    // expectation holds in every host time zone.
+    final now = DateTime.utc(2026, 11, 16, 1); // 09:00 Beijing
+    final start = DateTime.utc(2026, 11, 17, 2); // 10:00 Beijing
+    final exam = _exam(start: start);
     final summaries = DailySummary.build(
         [exam],
         PersonalWorkspace(
             summaryEnabled: true, summaryHour: 8, summaryMinute: 0),
-        _now,
-        _now);
+        now,
+        now);
     final examDay = summaries.singleWhere((s) =>
-        PersonalWorkspace.dayKey(s.at) == PersonalWorkspace.dayKey(_start));
+        PersonalWorkspace.dayKey(s.at) == PersonalWorkspace.dayKey(start));
     expect(examDay.body, contains('今日截止 0 项 · 今日开考 1 项'));
     final restored = DailySummary.build(
         _backup([exam]).records,
         PersonalWorkspace(
             summaryEnabled: true, summaryHour: 8, summaryMinute: 0),
-        _now,
-        _now);
+        now,
+        now);
     expect(restored.every((s) => !s.body.contains('今日开考')), isTrue);
   });
 
