@@ -11,6 +11,7 @@ import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/display_preferences.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/services/assignment_query.dart';
@@ -373,7 +374,11 @@ void main() {
       ..replaceAssignmentsForTest([
         _task('home-work'),
         _exam('home-notice', notice: true),
-      ]);
+      ])
+      // The pinned clock is local midnight under UTC, so Clawd's night
+      // bubble would sit over the filter pill; this test covers filters only.
+      ..display =
+          const DisplayPreferences(clawdVisibility: ClawdVisibilityMode.off);
     addTearDown(store.dispose);
     expect(store.visibleAssignments.map((a) => a.id),
         contains('cx:examNotice:inbox:home-notice'));

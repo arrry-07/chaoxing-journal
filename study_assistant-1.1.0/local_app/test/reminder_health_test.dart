@@ -1579,7 +1579,8 @@ void main() {
           id: 'm1800000000086842',
           title: 'personal',
           kind: 'todo',
-          at: DateTime.utc(2030, 1, 1, 12),
+          // Local noon keeps the 30-minute lead outside local quiet hours.
+          at: DateTime(2030, 1, 1, 12),
           remind: true)
     ]);
     final manualId = (calls

@@ -855,7 +855,8 @@ void main() {
     expect(t.getSize(complete).height, greaterThanOrEqualTo(48));
   });
 
-  testWidgets('font choice previews each family, saves and persists', (t) async {
+  testWidgets('font choice previews each family, saves and persists',
+      (t) async {
     SharedPreferences.setMockInitialValues({});
     t.view
       ..devicePixelRatio = 1
@@ -881,7 +882,8 @@ void main() {
 
     // Each option previews in its own family regardless of the active choice.
     expect(renderedPreview(FontChoice.wenkai).fontFamily, Journal.titleFamily);
-    expect(renderedPreview(FontChoice.system).fontFamily, isNot(Journal.titleFamily));
+    expect(renderedPreview(FontChoice.system).fontFamily,
+        isNot(Journal.titleFamily));
     expect(
       renderedPreview(FontChoice.system).fontSize,
       renderedPreview(FontChoice.wenkai).fontSize,

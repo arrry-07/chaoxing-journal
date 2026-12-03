@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
@@ -7,6 +9,7 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_manual_sections.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
@@ -31,12 +34,37 @@ Assignment _work(String id, {required String title, required DateTime due}) =>
       lastSyncedAt: DateTime.utc(2026, 11, 20, 4),
     );
 
+class _SwitchSession extends f.Session {
+  @override
+  Future<void> clearWebSession() async {}
+}
+
+class _SwitchClient extends f.Client {
+  _SwitchClient(this.assignmentsByAccount);
+
+  final Map<String, List<Assignment>> assignmentsByAccount;
+
+  @override
+  bool get needsSessionInitialization => false;
+
+  @override
+  bool get canHydrateProfile => false;
+
+  @override
+  Future<List<Assignment>> fetchAssignments() async =>
+      assignmentsByAccount[cookieOwner] ?? const [];
+}
+
 class _Store extends AssignmentStore {
-  _Store({required super.sessionStore, required super.clock})
-      : super(
+  _Store({
+    required super.sessionStore,
+    required super.clock,
+    super.repository,
+    super.chaoxingClient,
+  }) : super(
           notificationService: f.Notifications(),
           widgetSnapshotService: f.WidgetService(),
-          chaoxingClient: f.Client(),
+          manageBackgroundSchedule: false,
         );
 
   @override
@@ -135,6 +163,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     resetHomeOverdueGroupExpandedForTesting();
   });
 
@@ -527,4 +556,209 @@ void main() {
       }
     });
   }
+
+  testWidgets(
+      'expanded state resets to collapsed when switching to another account',
+      (tester) async {
+    final aFuture = _work(
+      'a-future',
+      title: 'A未来作业',
+      due: now.add(const Duration(days: 1)),
+    );
+    final aOverdue = _work(
+      'a-over',
+      title: 'A逾期作业',
+      due: now.subtract(const Duration(days: 1)),
+    );
+    final bOverdue = _work(
+      'b-over',
+      title: 'B逾期作业',
+      due: now.subtract(const Duration(days: 2)),
+    );
+
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('account-b');
+    await repo.mergeAndSave([bOverdue]);
+    await repo.activateAccount('account-a');
+    await repo.mergeAndSave([aFuture, aOverdue]);
+
+    final session = _SwitchSession()..account = 'account-a';
+    final client = _SwitchClient({
+      'account-a': [aFuture, aOverdue],
+      'account-b': [bOverdue],
+    })
+      ..cookieOwner = 'account-a';
+    final store = _Store(
+      sessionStore: session,
+      repository: repo,
+      chaoxingClient: client,
+      clock: () => now,
+    );
+    addTearDown(store.dispose);
+
+    await store.restoreSession();
+    final epochA = store.accountEpoch;
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 1400);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: Scaffold(
+          body: AssignmentListScreen(store: store, clock: () => now),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('A逾期作业'), findsNothing);
+    await tester.tap(find.byKey(_groupHeaderKey));
+    await tester.pumpAndSettle();
+    expect(find.text('A逾期作业'), findsOneWidget);
+    expect(find.bySemanticsLabel('已逾期 1 项，收起'), findsOneWidget);
+
+    await store.loginChaoxing(
+      account: 'account-b',
+      password: 'pw',
+      agreementAccepted: true,
+    );
+    await tester.pumpAndSettle();
+
+    expect(store.accountEpoch, greaterThan(epochA));
+    expect(find.byKey(_groupHeaderKey), findsOneWidget);
+    expect(find.bySemanticsLabel('已逾期 1 项，展开'), findsOneWidget);
+    expect(find.text('B逾期作业'), findsNothing);
+  });
+
+  testWidgets(
+      'expanded state survives scrolling off-screen and switching tabs within same account',
+      (tester) async {
+    final session = f.Session()..account = 'account-same';
+    final store = _Store(sessionStore: session, clock: () => now);
+    addTearDown(store.dispose);
+
+    final futureItems = [
+      for (var i = 0; i < 12; i++)
+        _work(
+          'future-$i',
+          title: '未来作业 $i',
+          due: now.add(Duration(days: i + 1, hours: 1)),
+        ),
+    ];
+    final overdueItem = _work(
+      'same-over',
+      title: '同账号逾期作业',
+      due: now.subtract(const Duration(days: 1)),
+    );
+
+    await store.restoreSession();
+    await store.repository.activateAccount('account-same');
+    await store.repository.mergeAndSave([...futureItems, overdueItem]);
+    await store.restoreSession();
+
+    final router = GoRouter(
+      initialLocation: '/assignments',
+      routes: [
+        ShellRoute(
+          builder: (_, __, child) => AppShell(
+            assignmentStore: store,
+            clock: () => now,
+            child: child,
+          ),
+          routes: [
+            GoRoute(
+              path: '/assignments',
+              builder: (_, __) =>
+                  AssignmentListScreen(store: store, clock: () => now),
+            ),
+            GoRoute(
+              path: '/calendar',
+              builder: (_, __) => const SizedBox(),
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 560);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: StudyAssistantTheme.light,
+        routerConfig: router,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Off-screen at first, then scroll down to reveal and expand.
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.byKey(_groupHeaderKey),
+      260,
+      scrollable: scrollable,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(_groupHeaderKey));
+    await tester.pumpAndSettle();
+    expect(find.text('同账号逾期作业'), findsOneWidget);
+
+    // Scroll back to the very top so the lazy overdue item is disposed.
+    await tester.scrollUntilVisible(
+      find.text('未来作业 0'),
+      -300,
+      scrollable: scrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(_groupHeaderKey), findsNothing);
+
+    // Scroll back down: still expanded.
+    await tester.scrollUntilVisible(
+      find.text('同账号逾期作业'),
+      260,
+      scrollable: scrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('已逾期 1 项，收起'), findsOneWidget);
+    expect(find.text('同账号逾期作业'), findsOneWidget);
+
+    // Switch to calendar tab (unmounts home) and back: still expanded.
+    await tester.tap(find.text('日历'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('首页'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('同账号逾期作业'),
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('已逾期 1 项，收起'), findsOneWidget);
+    expect(find.text('同账号逾期作业'), findsOneWidget);
+  });
+
+  testWidgets('expanded state is not persisted across a fresh store instance',
+      (tester) async {
+    final overdueItem = _work(
+      'restart-over',
+      title: '重启后逾期作业',
+      due: now.subtract(const Duration(days: 1)),
+    );
+    await mountHome(tester, assignments: [overdueItem]);
+
+    await tester.tap(find.byKey(_groupHeaderKey));
+    await tester.pumpAndSettle();
+    expect(find.text('重启后逾期作业'), findsOneWidget);
+
+    // Mount a fresh store without calling resetHomeOverdueGroupExpandedForTesting.
+    await mountHome(tester, assignments: [overdueItem]);
+    expect(find.bySemanticsLabel('已逾期 1 项，展开'), findsOneWidget);
+    expect(find.text('重启后逾期作业'), findsNothing);
+  });
 }
