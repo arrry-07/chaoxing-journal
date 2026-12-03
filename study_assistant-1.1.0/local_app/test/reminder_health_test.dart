@@ -1374,7 +1374,7 @@ void main() {
   });
   test('summary stages a new seven-ID batch before retiring the old batch',
       () async {
-    final active = <int, Map>{};
+    final active = <int, Map<Object?, Object?>>{};
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
@@ -1769,7 +1769,7 @@ void main() {
   test(
       'privacy cancellation also clears delivered IDs from the active manifest',
       () async {
-    final active = <int, Map>{};
+    final active = <int, Map<Object?, Object?>>{};
     final visible = <Map<String, Object?>>[];
     final cancelled = <int>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -2491,7 +2491,7 @@ void main() {
   });
   test('the Nth assignment schedule failure compensates staged IDs only',
       () async {
-    final active = <int, Map>{
+    final active = <int, Map<Object?, Object?>>{
       701: {'id': 701, 'title': 'old', 'body': '', 'payload': 'a:old'},
     };
     final cancelled = <int>[];
@@ -2552,7 +2552,7 @@ void main() {
   });
   test('compensation cancellation failure persists and startup retries it',
       () async {
-    final active = <int, Map>{
+    final active = <int, Map<Object?, Object?>>{
       702: {'id': 702, 'title': 'old', 'body': '', 'payload': 'a:old'},
     };
     int? failedId;
@@ -2621,7 +2621,7 @@ void main() {
   });
   test('old-batch cancellation failure keeps committed journal for retry',
       () async {
-    final active = <int, Map>{
+    final active = <int, Map<Object?, Object?>>{
       703: {'id': 703, 'title': 'old', 'body': '', 'payload': 'a:old'},
     };
     var failOldCancellation = true;
@@ -2676,7 +2676,7 @@ void main() {
       () async {
     final store = _NotificationJournalStore()..throwAfterCommitWrite = true;
     SharedPreferencesStorePlatform.instance = store;
-    final active = <int, Map>{
+    final active = <int, Map<Object?, Object?>>{
       804: {'id': 804, 'title': 'old', 'body': '', 'payload': 'a:old'},
     };
     final cancelled = <int>[];
@@ -2726,7 +2726,7 @@ void main() {
       () async {
     final store = _NotificationJournalStore()..rejectCommitWrite = true;
     SharedPreferencesStorePlatform.instance = store;
-    final active = <int, Map>{
+    final active = <int, Map<Object?, Object?>>{
       805: {'id': 805, 'title': 'old', 'body': '', 'payload': 'a:old'},
     };
     final cancelled = <int>[];
@@ -2779,7 +2779,7 @@ void main() {
     await store.setValue('StringList',
         'flutter.notification_schedule_v2_active_assignments', ['808']);
     SharedPreferencesStorePlatform.instance = store;
-    final active = <int, Map>{
+    final active = <int, Map<Object?, Object?>>{
       808: {'id': 808, 'title': 'old', 'body': '', 'payload': 'a:old'},
     };
     final cancelled = <int>[];
@@ -2839,7 +2839,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'notification_schedule_v2_journal_assignments': '{broken-json',
     });
-    final active = <int, Map>{
+    final active = <int, Map<Object?, Object?>>{
       806: {'id': 806, 'title': 'old', 'body': '', 'payload': 'a:old'},
     };
     final cancelled = <int>[];
@@ -2898,7 +2898,7 @@ void main() {
         'newIds': [stagedId],
       }),
     });
-    final active = <int, Map>{
+    final active = <int, Map<Object?, Object?>>{
       oldId: {'id': oldId, 'title': 'old', 'body': '', 'payload': 'a:old'},
       stagedId: {
         'id': stagedId,
@@ -2949,7 +2949,7 @@ void main() {
 
   test('concurrent assignment reschedules serialize into one active batch',
       () async {
-    final active = <int, Map>{};
+    final active = <int, Map<Object?, Object?>>{};
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       calls.add(call);

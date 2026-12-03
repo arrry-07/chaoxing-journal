@@ -62,7 +62,8 @@ class ExternalLinkService {
 
   Future<Map<String, dynamic>> inspectApk(String filePath) async =>
       Map<String, dynamic>.from(await _channel
-              .invokeMethod<Map>('inspectApk', {'filePath': filePath}) ??
+              .invokeMethod<Map<Object?, Object?>>(
+                  'inspectApk', {'filePath': filePath}) ??
           {});
 
   Future<bool> installApk(String filePath) async {

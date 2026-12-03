@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -323,12 +324,12 @@ void main() {
 
     // Verify DatePicker in zh_CN + WenKai
     final ctx = tester.element(find.byType(ProfileScreen));
-    showDatePicker(
+    unawaited(showDatePicker(
       context: ctx,
       initialDate: DateTime(2026, 11, 25),
       firstDate: DateTime(2020),
       lastDate: DateTime(2030),
-    );
+    ));
     await tester.pumpAndSettle();
     expect(find.text('确定'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);

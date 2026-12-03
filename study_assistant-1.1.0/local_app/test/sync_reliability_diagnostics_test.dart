@@ -486,7 +486,8 @@ void main() {
       );
       final decoded = jsonDecode(encoded) as Map;
       expect(decoded['verificationRequiredStage'], blockedStage);
-      final groups = (decoded['issueGroups'] as List).cast<Map>();
+      final groups = (decoded['issueGroups'] as List<Object?>)
+          .cast<Map<Object?, Object?>>();
       final exam = groups.singleWhere((g) => g['stage'] == 'exam');
       expect(exam['circuitOpen'], isTrue);
       expect(exam['maxRetryAfterSeconds'], 3);

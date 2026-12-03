@@ -239,20 +239,20 @@ class AppLogRecorder {
       if (decoded is! Map<String, dynamic>) return '';
       // Project the export onto the structural fields before serialization.
       final summary = _projectFields(decoded, _summaryFields);
-      if (decoded['courseListShape'] case final Map shape) {
+      if (decoded['courseListShape'] case final Map<Object?, Object?> shape) {
         summary['courseListShape'] = CourseListShape.fromJson(shape).toJson();
       }
-      if (decoded['phaseElapsedMs'] case final Map phases) {
+      if (decoded['phaseElapsedMs'] case final Map<Object?, Object?> phases) {
         summary['phaseElapsedMs'] = _projectFields(phases, _phaseNames);
       }
-      if (decoded['requestTimings'] case final Map timings) {
+      if (decoded['requestTimings'] case final Map<Object?, Object?> timings) {
         summary['requestTimings'] = {
           for (final entry in timings.entries)
             if (entry.key case final String kind
                 when kind == '其他' ||
                     kind == '课程列表' ||
                     ChaoxingRequestPolicy.stageForKind(kind) != 'courses')
-              if (entry.value case final Map timing)
+              if (entry.value case final Map<Object?, Object?> timing)
                 kind: _projectFields(timing, _timingFields),
         };
       }
@@ -260,9 +260,9 @@ class AppLogRecorder {
         ('sources', _sourceFields),
         ('issueGroups', _issueFields),
       ]) {
-        if (decoded[key] case final List rows) {
+        if (decoded[key] case final List<Object?> rows) {
           summary[key] = [
-            for (final row in rows.whereType<Map>())
+            for (final row in rows.whereType<Map<Object?, Object?>>())
               _projectFields(row, fields),
           ];
         }
@@ -273,9 +273,11 @@ class AppLogRecorder {
     }
   }
 
-  static Map<String, Object> _projectFields(Map raw, Set<String> fields) => {
+  static Map<String, Object> _projectFields(
+          Map<Object?, Object?> raw, Set<String> fields) =>
+      {
         for (final field in fields)
-          if (raw[field] case final List values
+          if (raw[field] case final List<Object?> values
               when field == 'reasonCodes' || field == 'httpStatuses')
             field: values.map(_diagnosticScalar).whereType<Object>().toList()
           else if (_diagnosticScalar(raw[field]) case final Object value)

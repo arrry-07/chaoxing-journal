@@ -100,7 +100,7 @@ void main() {
       }
     }
 
-    router.push('/courses');
+    unawaited(router.push('/courses'));
     await tester.pumpAndSettle();
     expect(find.text('我的课程二级页'), findsOneWidget);
     expect(find.byType(JournalFloatingNavBar), findsNothing);
@@ -163,7 +163,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(JournalFloatingNavBar), findsOneWidget);
 
-    router.push('/courses');
+    unawaited(router.push('/courses'));
     await tester.pumpAndSettle();
     expect(find.text('我的课程二级页'), findsOneWidget);
     expect(find.byType(JournalFloatingNavBar), findsNothing);

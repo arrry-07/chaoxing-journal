@@ -1997,7 +1997,7 @@ class LocalAssignmentRepository {
   }
 
   Future<List<Assignment>> _readRecords(
-      List records, SharedPreferences prefs, String raw,
+      List<Object?> records, SharedPreferences prefs, String raw,
       {Map<String, String>? courseTaskKeys}) async {
     final valid = <Assignment>[];
     for (final record in records) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -680,7 +681,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    router.push('/assignments/manual/m-del');
+    unawaited(router.push('/assignments/manual/m-del'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField).first, '改过标题');

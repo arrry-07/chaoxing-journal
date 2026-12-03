@@ -740,9 +740,12 @@ class AppUpdateService {
     final transfer = CancelToken();
     var active = true;
     if (cancelToken?.isCancelled == true) transfer.cancel('下载已取消');
-    cancelToken?.whenCancel.then((error) {
-      if (active) transfer.cancel(error.message);
-    });
+    final onCancel = cancelToken?.whenCancel;
+    if (onCancel != null) {
+      unawaited(onCancel.then((error) {
+        if (active) transfer.cancel(error.message);
+      }));
+    }
     final deadline = Timer(transferTimeout, () {
       transfer.cancel('下载总时限已到，请重试');
     });

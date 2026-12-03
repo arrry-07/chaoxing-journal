@@ -637,8 +637,12 @@ void main() {
     final notifications = _CapturingNotifications();
     final store =
         await _launchApp(tester, '/agenda', notifications: notifications);
-    Navigator.of(tester.element(find.byType(ManualAgendaScreen))).push(
-      MaterialPageRoute<void>(builder: (_) => ManualEntryEditor(store: store)),
+    unawaited(
+      Navigator.of(tester.element(find.byType(ManualAgendaScreen))).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ManualEntryEditor(store: store),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, '同址草稿');

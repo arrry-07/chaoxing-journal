@@ -314,7 +314,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _returnTimer?.cancel();
       _returnTimer = Timer(const Duration(milliseconds: 600), () async {
         await widget.assignmentStore.checkReturnedAssignment();
-        if (mounted) widget.assignmentStore.runDueAutoSync();
+        if (mounted) unawaited(widget.assignmentStore.runDueAutoSync());
       });
     } else {
       _returnTimer?.cancel();

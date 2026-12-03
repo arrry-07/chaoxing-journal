@@ -113,7 +113,7 @@ abstract final class ChaoxingRequestPolicy {
         _ => 'courses',
       };
 
-  static bool isNegativeResult(Map payload) =>
+  static bool isNegativeResult(Map<Object?, Object?> payload) =>
       payload['result'] == false ||
       payload['status'] == false ||
       payload['result'] == 0 ||
@@ -121,7 +121,7 @@ abstract final class ChaoxingRequestPolicy {
 
   /// Some course-directory responses use numeric zero for a readable result.
   /// Boolean false and explicit error text still invalidate the directory.
-  static bool isNegativeCourseDirectoryResult(Map payload) {
+  static bool isNegativeCourseDirectoryResult(Map<Object?, Object?> payload) {
     if (payload['result'] == false || payload['status'] == false) return true;
     if (!isNegativeResult(payload)) return false;
     return [
@@ -324,7 +324,7 @@ abstract final class ChaoxingRequestPolicy {
   static List<({Uri uri, String? userAgent, String cookies})> verificationRows(
       Iterable<dynamic> rows) {
     final ordered = <({Uri uri, String? userAgent, String cookies})>[];
-    for (final row in rows.whereType<Map>()) {
+    for (final row in rows.whereType<Map<Object?, Object?>>()) {
       final uri = trustedVerificationUri(row['url']?.toString());
       if (uri == null) continue;
       final agent = row['userAgent'];

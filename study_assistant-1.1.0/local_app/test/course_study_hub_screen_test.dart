@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -1265,7 +1266,7 @@ void main() {
 
     // Navigate to single-course slice for 1:10 and verify strict class isolation.
     final ctx = tester.element(find.byType(CourseStudyHubScreen));
-    GoRouter.of(ctx).push('/course-hub?courseKey=1:10');
+    unawaited(GoRouter.of(ctx).push('/course-hub?courseKey=1:10'));
     await tester.pumpAndSettle();
     expect(
         find.byKey(const ValueKey('course-hub-course-slice')), findsOneWidget);

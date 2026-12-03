@@ -164,7 +164,7 @@ class CourseListShape {
         parsedCount = _count(json['parsedCount']) ?? 0,
         rejectedCount = _count(json['rejectedCount']) ?? 0,
         rejectReasons = Map.unmodifiable({
-          if (json['rejectReasons'] case final Map reasons)
+          if (json['rejectReasons'] case final Map<Object?, Object?> reasons)
             for (final key in _knownReasons)
               if (_count(reasons[key]) case final int count when count > 0)
                 key: count,

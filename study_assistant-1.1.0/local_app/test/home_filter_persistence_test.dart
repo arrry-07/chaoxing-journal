@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -405,7 +406,7 @@ void main() {
       expect(s.homeFilters.query, '数学');
       expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
     }
-    router.push('/assignments/test');
+    unawaited(router.push('/assignments/test'));
     await t.pumpAndSettle();
     await t.tap(find.text('返回列表'));
     await t.pumpAndSettle();
