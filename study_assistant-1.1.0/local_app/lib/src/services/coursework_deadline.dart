@@ -26,16 +26,13 @@ class CourseworkDeadline {
 
   static Set<String> aliasesFor(Assignment assignment) => {
         keyFor(assignment),
-        if (assignment.isExam || !_examAlias(assignment.id)) assignment.id,
+        if (assignment.isExam ||
+            !LocalCourseworkState.isExamAlias(assignment.id))
+          assignment.id,
         if (assignment.courseTaskKey case final key?
-            when assignment.isExam || !_examAlias(key))
+            when assignment.isExam || !LocalCourseworkState.isExamAlias(key))
           key,
       };
-
-  static bool _examAlias(String key) =>
-      key.startsWith('exam:') ||
-      key.startsWith('cx:exam:') ||
-      key.startsWith('cx:examNotice:');
 
   static bool sameUtcMinute(DateTime left, DateTime right) {
     final a = left.toUtc();
@@ -196,7 +193,7 @@ class CourseworkDeadline {
         for (final key in aliasesFor(assignment))
           if (key != canonicalKey &&
               !canonicalKeys.contains(key) &&
-              !LocalCourseworkState.isSyncedKey(key) &&
+              LocalCourseworkState.canMergeAlias(canonicalKey, key) &&
               (!syncedKey || syncedCanonicalKeys != null))
             key,
       };

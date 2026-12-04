@@ -158,15 +158,24 @@ class LocalCourseworkState {
       RegExp(r'(?:https?:|[\x00-\x1f])', caseSensitive: false);
   static const int maxEntries = 5000;
   static const int _maxKeyLength = 300;
-  static final _courseworkKey = RegExp(
-    r'^(?:cx:(?:work|activity):[^:]+:[^:]+:[^:]+|exam:[0-9]+:[0-9]+:[0-9]+)$',
-  );
+  static final _courseworkKey =
+      RegExp(r'^cx:(?:work|activity):[^:]+:[^:]+:[^:]+$');
 
   static bool isSyncedKey(String key) =>
       key.length <= _maxKeyLength &&
       key.trim() == key &&
       !_forbiddenKeyPattern.hasMatch(key) &&
       _courseworkKey.hasMatch(key);
+
+  static bool isExamAlias(String key) =>
+      key.startsWith('exam:') ||
+      key.startsWith('cx:exam:') ||
+      key.startsWith('cx:examNotice:');
+
+  static bool canMergeAlias(String canonicalKey, String alias) =>
+      !isSyncedKey(alias) &&
+      !alias.startsWith('exam:') &&
+      (!isExamAlias(alias) || isExamAlias(canonicalKey));
 
   final Map<String, LocalCourseworkEntry> entries;
 
@@ -175,12 +184,11 @@ class LocalCourseworkState {
 
   LocalCourseworkEntry? entryForAliases(Iterable<String> aliases) {
     if (entries.isEmpty) return null;
-    final canonicalKey = aliases.firstOrNull?.trim();
-    final canonicalSyncs = canonicalKey != null && isSyncedKey(canonicalKey);
+    final canonicalKey = aliases.firstOrNull?.trim() ?? '';
     for (final raw in aliases) {
       final key = raw.trim();
       if (key.isEmpty ||
-          (canonicalSyncs && key != canonicalKey && isSyncedKey(key))) {
+          (key != canonicalKey && !canMergeAlias(canonicalKey, key))) {
         continue;
       }
       final found = entries[key];
@@ -199,7 +207,8 @@ class LocalCourseworkState {
     final aliasSet = <String>{
       cleanKey,
       for (final raw in aliases)
-        if (raw.trim().isNotEmpty && !isSyncedKey(raw.trim())) raw.trim(),
+        if (raw.trim().isNotEmpty && canMergeAlias(cleanKey, raw.trim()))
+          raw.trim(),
     };
     final next = <String, LocalCourseworkEntry>{
       for (final item in entries.entries)

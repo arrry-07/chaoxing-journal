@@ -332,7 +332,7 @@ void main() {
   });
 
   test(
-      'a new peer gets explicit completion and deadline clears without pulling local aliases',
+      'a new peer gets homework clears while exams and notice aliases stay local',
       () async {
     const work = 'cx:work:1:2:3';
     const exam = 'exam:1:2:4';
@@ -343,23 +343,22 @@ void main() {
         .withLocallyCompleted(exam, const [], true)
         .withLocallyCompleted('cx:examNotice:inbox:unrelated', const [], true);
     expect(await a.sync(), CloudSyncStatus.synced);
-    expect(server.rows.keys, {keys.workEntryId(work), keys.workEntryId(exam)});
+    expect(server.rows.keys, {keys.workEntryId(work)});
+    expect(a.coursework.entries[exam]!.locallyCompleted, isTrue);
     expect(await b.sync(), CloudSyncStatus.synced);
     expect(b.coursework.entries[work]!.manualDeadlineAt!.toUtc(), want);
-    expect(b.coursework.entries[exam]!.locallyCompleted, isTrue);
-    expect(b.coursework.entries, hasLength(2));
+    expect(b.coursework.entries.keys, {work});
 
     a.coursework = a.coursework
         .withManualDeadline(work, const [], null)
-        .withLocallyCompleted(work, const [], false)
-        .withLocallyCompleted(exam, const [], false);
+        .withLocallyCompleted(work, const [], false);
     expect(await a.sync(), CloudSyncStatus.synced);
     final fresh = _Device(server, keys)..coursework = b.coursework;
     expect(await fresh.sync(), CloudSyncStatus.synced);
     expect(fresh.coursework.entries[work]!.locallyCompleted, isFalse);
     expect(fresh.coursework.entries[work]!.manualDeadlineCleared, isTrue);
-    expect(fresh.coursework.entries[exam]!.completionCleared, isTrue);
-    expect(fresh.coursework.entries[exam]!.manualDeadlineCleared, isFalse);
+    expect(fresh.coursework.entries.keys, {work});
+    expect(a.coursework.entries[exam]!.locallyCompleted, isTrue);
   });
 
   test(

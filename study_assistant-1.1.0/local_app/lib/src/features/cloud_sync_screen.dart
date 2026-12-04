@@ -618,7 +618,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  '· 同步自建待办与考试（含完成状态）、置顶顺序和课程学期设置。两台设备需登录同一学习通账号。\n'
+                  '· 同步自建待办与自建考试（含完成状态）、置顶顺序、课程学期设置，以及学习通作业和课堂活动的本机完成与手动截止。两台设备需登录同一学习通账号。\n'
                   '· 端到端加密后上传，不上传学习通账号、密码或 Cookie。\n'
                   '· 图片与文件附件只留在本机，不同步。\n'
                   '· 恢复码用于解密，遗失后无法找回。',

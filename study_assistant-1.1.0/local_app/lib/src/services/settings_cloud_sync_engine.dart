@@ -282,7 +282,7 @@ class SettingsCloudSyncEngine {
           );
           final aliases = (courseworkAliases[value.key] ?? const <String>{})
               .where((key) =>
-                  !LocalCourseworkState.isSyncedKey(key) &&
+                  LocalCourseworkState.canMergeAlias(value.key, key) &&
                   workEntries.containsKey(key))
               .toList();
           final count = workEntries.length -
@@ -640,8 +640,7 @@ class SettingsCloudSyncEngine {
             : value.completionCleared
                 ? false
                 : null,
-        deadline: !key.startsWith('exam:') &&
-                (value.manualDeadlineAt != null || value.manualDeadlineCleared)
+        deadline: value.manualDeadlineAt != null || value.manualDeadlineCleared
             ? (at: value.manualDeadlineAt?.toUtc())
             : null,
       );
@@ -669,7 +668,6 @@ class SettingsCloudSyncEngine {
       final hasDeadline = raw.containsKey('manualDeadlineAt');
       if (!LocalCourseworkState.isSyncedKey(key) ||
           keys.workEntryId(key) != id ||
-          (hasDeadline && key.startsWith('exam:')) ||
           (raw.containsKey('locallyCompleted') &&
               raw['locallyCompleted'] is! bool)) {
         PersonalWorkspace.bad();

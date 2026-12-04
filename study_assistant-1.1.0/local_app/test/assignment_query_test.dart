@@ -58,6 +58,41 @@ void main() {
         state.entries[work]);
   });
 
+  test('exam aliases stay independent of homework and activity state changes',
+      () {
+    const activity = 'cx:activity:1:2:3';
+    const examAliases = [
+      'exam:1:2:4',
+      'cx:exam:1:2:4',
+      'cx:examNotice:inbox:4',
+    ];
+    final state = LocalCourseworkState(entries: {
+      for (final alias in examAliases)
+        alias: const LocalCourseworkEntry(locallyCompleted: true),
+    });
+    expect(state.entryForAliases([activity, ...examAliases]), isNull);
+    final edited = state.withLocallyCompleted(activity, examAliases, true);
+    expect(edited.entries.keys, unorderedEquals([activity, ...examAliases]));
+    for (final alias in examAliases) {
+      final item = Assignment(
+        id: alias,
+        courseName: 'Fixture',
+        title: 'Activity with an unrelated cached key',
+        deadlineAt: null,
+        deadlineTrusted: false,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.utc(2026),
+        source: AssignmentSource.classroomActivity,
+        persistedCourseTaskKey: activity,
+        activityType: 42,
+      );
+      expect(CourseworkDeadline.entryFor(item, state), isNull);
+      expect(CourseworkDeadline.reconcileWithAssignments(state, [item]), state);
+      expect(edited.entries[alias], state.entries[alias]);
+    }
+  });
+
   test(
       'a synced canonical key discards later aliases while unknown lineage preserves them',
       () {

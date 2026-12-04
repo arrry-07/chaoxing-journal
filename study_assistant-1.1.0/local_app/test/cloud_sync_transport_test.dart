@@ -71,7 +71,7 @@ void main() {
     Future<CloudSyncPullPage> pull() =>
         transport.pull(keys: keys, sinceSeq: 42, limit: 100);
     expect((await pull()).items.single.entryId, 'pins-38');
-    final coursework = keys.workEntryId('exam:1:2:3');
+    final coursework = keys.workEntryId('cx:work:1:2:3');
     reply['items'] = [
       {...row, 'entry_id': coursework}
     ];
@@ -184,7 +184,7 @@ void main() {
   test('coursework partial 409 and capacity remain distinct from pins',
       () async {
     final accepted = keys.workEntryId('cx:work:1:2:3');
-    final rejected = keys.workEntryId('exam:1:2:4');
+    final rejected = keys.workEntryId('cx:activity:1:2:4');
     var capacity = false;
     final transport = SupabaseCloudSettingsTransport(
       feedbackConfig: _feedback,
