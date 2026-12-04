@@ -1,0 +1,248 @@
+[
+  [
+    "compact synthetic",
+    "000G40R40M30E209185GR38E1W8124GK2GAHC5RR34D1P70X3RFP69",
+    true,
+    true
+  ],
+  [
+    "mixed separators and ASCII lowercase",
+    "test: [000g-\u00a0\t\u200540r4-\u00a0\t\u20050m30-\u00a0\t\u2005e209-\u00a0\t\u2005185g-\u00a0\t\u2005r38e-\u00a0\t\u20051w81-\u00a0\t\u200524gk-\u00a0\t\u20052gah-\u00a0\t\u2005c5rr-\u00a0\t\u200534d1-\u00a0\t\u2005p70x-\u00a0\t\u20053rfp-\u00a0\t\u200569]",
+    true,
+    true
+  ],
+  [
+    "overlap with short preceding words",
+    "test safe 000G 40R4 0M30 E209 185G R38E 1W81 24GK 2GAH C5RR 34D1 P70X 3RFP 69",
+    true,
+    true
+  ],
+  [
+    "preceding ASCII word",
+    "A000G40R40M30E209185GR38E1W8124GK2GAHC5RR34D1P70X3RFP69",
+    false,
+    false
+  ],
+  [
+    "following ASCII word",
+    "000G40R40M30E209185GR38E1W8124GK2GAHC5RR34D1P70X3RFP69O",
+    false,
+    false
+  ],
+  [
+    "punctuation and CJK boundary",
+    "\u6837\u4f8b\uff08000G40R40M30E209185GR38E1W8124GK2GAHC5RR34D1P70X3RFP69\uff09\u7ed3\u675f",
+    true,
+    true
+  ],
+  [
+    "checksum mismatch with congruent parity",
+    "000G40R40M30E209185GR38E1W8124GK2GAHC5RR34D1P70X3RFP4B",
+    false,
+    false
+  ],
+  [
+    "parity mismatch",
+    "000G40R40M30E209185GR38E1W8124GK2GAHC5RR34D1P70X3RFP6A",
+    false,
+    false
+  ],
+  [
+    "ordinary number",
+    "000000000000000000000000000000000000000000000000001234",
+    false,
+    false
+  ],
+  [
+    "54 digits in date-shaped segments",
+    "2026112900-2026120100-2026120200-2026120300-2026120400-0026",
+    false,
+    false
+  ],
+  [
+    "nonseparator narrow zero width",
+    "000G40R40M30E209185GR38E\u200b1W8124GK2GAHC5RR34D1P70X3RFP69",
+    false,
+    true
+  ],
+  [
+    "N EL is not ECMAScript whitespace",
+    "000G40R40M30E209185GR38E\u00851W8124GK2GAHC5RR34D1P70X3RFP69",
+    false,
+    true
+  ],
+  [
+    "x-sync-auth name",
+    "x-sync-auth: synthetic-example",
+    false,
+    true
+  ],
+  [
+    "credential field with quotes",
+    "\"cloudSyncMasterKey\":\"synthetic-example\"",
+    false,
+    true
+  ],
+  [
+    "zero width in narrative",
+    "\u666e\u901a\u200b\u53cd\u9988",
+    false,
+    true
+  ],
+  [
+    "bidi in narrative",
+    "\u666e\u901a\u202e\u53cd\u9988",
+    false,
+    true
+  ],
+  [
+    "space U+0009",
+    "000G\t40R4\t0M30\tE209\t185G\tR38E\t1W81\t24GK\t2GAH\tC5RR\t34D1\tP70X\t3RFP\t69",
+    true,
+    true
+  ],
+  [
+    "space U+000A",
+    "000G\n40R4\n0M30\nE209\n185G\nR38E\n1W81\n24GK\n2GAH\nC5RR\n34D1\nP70X\n3RFP\n69",
+    true,
+    true
+  ],
+  [
+    "space U+000B",
+    "000G\u000b40R4\u000b0M30\u000bE209\u000b185G\u000bR38E\u000b1W81\u000b24GK\u000b2GAH\u000bC5RR\u000b34D1\u000bP70X\u000b3RFP\u000b69",
+    true,
+    true
+  ],
+  [
+    "space U+000C",
+    "000G\f40R4\f0M30\fE209\f185G\fR38E\f1W81\f24GK\f2GAH\fC5RR\f34D1\fP70X\f3RFP\f69",
+    true,
+    true
+  ],
+  [
+    "space U+000D",
+    "000G\r40R4\r0M30\rE209\r185G\rR38E\r1W81\r24GK\r2GAH\rC5RR\r34D1\rP70X\r3RFP\r69",
+    true,
+    true
+  ],
+  [
+    "space U+0020",
+    "000G 40R4 0M30 E209 185G R38E 1W81 24GK 2GAH C5RR 34D1 P70X 3RFP 69",
+    true,
+    true
+  ],
+  [
+    "space U+00A0",
+    "000G\u00a040R4\u00a00M30\u00a0E209\u00a0185G\u00a0R38E\u00a01W81\u00a024GK\u00a02GAH\u00a0C5RR\u00a034D1\u00a0P70X\u00a03RFP\u00a069",
+    true,
+    true
+  ],
+  [
+    "space U+1680",
+    "000G\u168040R4\u16800M30\u1680E209\u1680185G\u1680R38E\u16801W81\u168024GK\u16802GAH\u1680C5RR\u168034D1\u1680P70X\u16803RFP\u168069",
+    true,
+    true
+  ],
+  [
+    "space U+2000",
+    "000G\u200040R4\u20000M30\u2000E209\u2000185G\u2000R38E\u20001W81\u200024GK\u20002GAH\u2000C5RR\u200034D1\u2000P70X\u20003RFP\u200069",
+    true,
+    true
+  ],
+  [
+    "space U+2001",
+    "000G\u200140R4\u20010M30\u2001E209\u2001185G\u2001R38E\u20011W81\u200124GK\u20012GAH\u2001C5RR\u200134D1\u2001P70X\u20013RFP\u200169",
+    true,
+    true
+  ],
+  [
+    "space U+2002",
+    "000G\u200240R4\u20020M30\u2002E209\u2002185G\u2002R38E\u20021W81\u200224GK\u20022GAH\u2002C5RR\u200234D1\u2002P70X\u20023RFP\u200269",
+    true,
+    true
+  ],
+  [
+    "space U+2003",
+    "000G\u200340R4\u20030M30\u2003E209\u2003185G\u2003R38E\u20031W81\u200324GK\u20032GAH\u2003C5RR\u200334D1\u2003P70X\u20033RFP\u200369",
+    true,
+    true
+  ],
+  [
+    "space U+2004",
+    "000G\u200440R4\u20040M30\u2004E209\u2004185G\u2004R38E\u20041W81\u200424GK\u20042GAH\u2004C5RR\u200434D1\u2004P70X\u20043RFP\u200469",
+    true,
+    true
+  ],
+  [
+    "space U+2005",
+    "000G\u200540R4\u20050M30\u2005E209\u2005185G\u2005R38E\u20051W81\u200524GK\u20052GAH\u2005C5RR\u200534D1\u2005P70X\u20053RFP\u200569",
+    true,
+    true
+  ],
+  [
+    "space U+2006",
+    "000G\u200640R4\u20060M30\u2006E209\u2006185G\u2006R38E\u20061W81\u200624GK\u20062GAH\u2006C5RR\u200634D1\u2006P70X\u20063RFP\u200669",
+    true,
+    true
+  ],
+  [
+    "space U+2007",
+    "000G\u200740R4\u20070M30\u2007E209\u2007185G\u2007R38E\u20071W81\u200724GK\u20072GAH\u2007C5RR\u200734D1\u2007P70X\u20073RFP\u200769",
+    true,
+    true
+  ],
+  [
+    "space U+2008",
+    "000G\u200840R4\u20080M30\u2008E209\u2008185G\u2008R38E\u20081W81\u200824GK\u20082GAH\u2008C5RR\u200834D1\u2008P70X\u20083RFP\u200869",
+    true,
+    true
+  ],
+  [
+    "space U+2009",
+    "000G\u200940R4\u20090M30\u2009E209\u2009185G\u2009R38E\u20091W81\u200924GK\u20092GAH\u2009C5RR\u200934D1\u2009P70X\u20093RFP\u200969",
+    true,
+    true
+  ],
+  [
+    "space U+200A",
+    "000G\u200a40R4\u200a0M30\u200aE209\u200a185G\u200aR38E\u200a1W81\u200a24GK\u200a2GAH\u200aC5RR\u200a34D1\u200aP70X\u200a3RFP\u200a69",
+    true,
+    true
+  ],
+  [
+    "space U+2028",
+    "000G\u202840R4\u20280M30\u2028E209\u2028185G\u2028R38E\u20281W81\u202824GK\u20282GAH\u2028C5RR\u202834D1\u2028P70X\u20283RFP\u202869",
+    true,
+    true
+  ],
+  [
+    "space U+2029",
+    "000G\u202940R4\u20290M30\u2029E209\u2029185G\u2029R38E\u20291W81\u202924GK\u20292GAH\u2029C5RR\u202934D1\u2029P70X\u20293RFP\u202969",
+    true,
+    true
+  ],
+  [
+    "space U+202F",
+    "000G\u202f40R4\u202f0M30\u202fE209\u202f185G\u202fR38E\u202f1W81\u202f24GK\u202f2GAH\u202fC5RR\u202f34D1\u202fP70X\u202f3RFP\u202f69",
+    true,
+    true
+  ],
+  [
+    "space U+205F",
+    "000G\u205f40R4\u205f0M30\u205fE209\u205f185G\u205fR38E\u205f1W81\u205f24GK\u205f2GAH\u205fC5RR\u205f34D1\u205fP70X\u205f3RFP\u205f69",
+    true,
+    true
+  ],
+  [
+    "space U+3000",
+    "000G\u300040R4\u30000M30\u3000E209\u3000185G\u3000R38E\u30001W81\u300024GK\u30002GAH\u3000C5RR\u300034D1\u3000P70X\u30003RFP\u300069",
+    true,
+    true
+  ],
+  [
+    "space U+FEFF",
+    "000G\ufeff40R4\ufeff0M30\ufeffE209\ufeff185G\ufeffR38E\ufeff1W81\ufeff24GK\ufeff2GAH\ufeffC5RR\ufeff34D1\ufeffP70X\ufeff3RFP\ufeff69",
+    true,
+    true
+  ]
+]
