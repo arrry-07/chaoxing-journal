@@ -358,7 +358,7 @@ extension _TransportClient on ChaoxingLocalClient {
         _recordHttp(kind, httpElapsedMs, failed: true);
         readOptions?.stopOnRestriction(failure.issue);
         final opened = _registerTransientFailure(breakerKind, failure);
-        if (opened && readOptions?.quickManual == true) {
+        if (opened && readOptions?.strictParallelRead == true) {
           readOptions!.stopOnRestriction(
               _pausedRequestIssue(breakerKind, failure.issue));
         }
@@ -469,7 +469,7 @@ extension _TransportClient on ChaoxingLocalClient {
           retryAfter: outcome.retryAfter,
         );
         final opened = _registerTransientFailure(breakerKind, failure);
-        if (opened && readOptions?.quickManual == true) {
+        if (opened && readOptions?.strictParallelRead == true) {
           readOptions!.stopOnRestriction(
               _pausedRequestIssue(breakerKind, failure.issue));
         }

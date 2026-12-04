@@ -43,7 +43,7 @@ void main() {
               '2:a': CourseTermOverride(blockMode: CourseBlockMode.blocked),
             }),
           ),
-        )(refs);
+        )([refs[1], refs[2], refs[0]]);
 
     final current = select(AssignmentSyncScope.current);
     expect(current.targetCourses, [same(refs.first)]);

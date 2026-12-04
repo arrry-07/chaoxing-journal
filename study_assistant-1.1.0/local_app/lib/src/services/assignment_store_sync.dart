@@ -1410,6 +1410,9 @@ extension _AssignmentStoreSync on AssignmentStore {
           collectCourseNotices:
               manualSync && requestedScope != AssignmentSyncScope.targeted,
           quickManual: quickManual,
+          initialAllTerms: timing?.mode == SyncTimingMode.postLoginAll &&
+              requestedScope == AssignmentSyncScope.all &&
+              request.forceDetailRevalidation,
           requiredCourseKeys: targetedKeys,
           knownNoticeIds:
               quickManual && requestedScope != AssignmentSyncScope.targeted

@@ -56,6 +56,71 @@ void omitFirstExamCredential(ExamFixture f) {
 }
 
 void main() {
+  for (final (status, kind) in [
+    (429, SyncIssueKind.rateLimited),
+    (200, SyncIssueKind.verificationRequired),
+  ]) {
+    test('initial all-terms read caps at three and stops on $kind', () async {
+      final dio = Dio();
+      final threeStarted = Completer<void>();
+      final release = Completer<void>();
+      final paths = <String>[];
+      var active = 0;
+      var peak = 0;
+      dio.interceptors
+          .add(InterceptorsWrapper(onRequest: (request, handler) async {
+        final path = request.uri.path;
+        paths.add(path);
+        if (path == '/mycourse/backclazzdata') {
+          handler.resolve(
+              Response(requestOptions: request, statusCode: 200, data: {
+            'courses': [
+              for (var i = 1; i <= 8; i++)
+                {'courseId': '$i', 'clazzId': '1', 'courseName': 'Fixture $i'},
+            ],
+          }));
+          return;
+        }
+        active++;
+        if (active > peak) peak = active;
+        if (active == 3 && !threeStarted.isCompleted) threeStarted.complete();
+        await release.future;
+        active--;
+        handler.resolve(Response(
+          requestOptions: request,
+          statusCode: status,
+          data: status == 429 ? '' : {'code': 9010},
+        ));
+      }));
+      final client = ChaoxingLocalClient(dio: dio);
+      final sync = client.fetchAssignmentsForSync(
+        automatic: false,
+        forceDetailRevalidation: true,
+        initialAllTerms: true,
+        collectCourseNotices: true,
+        enableTaskEngineProbe: false,
+        preferIncrementalDetails: false,
+        watermarks: const SyncWatermarkState.empty(),
+      );
+      final stopped = expectLater(
+          sync,
+          throwsA(
+            isA<SyncReadException>()
+                .having((error) => error.issue.kind, 'kind', kind),
+          ));
+      try {
+        await threeStarted.future.timeout(const Duration(seconds: 2));
+      } finally {
+        release.complete();
+      }
+      await stopped;
+      expect(peak, 3);
+      expect(paths.skip(1), List.filled(3, '/visit/stucoursemiddle'));
+      expect(client.lastSyncScope, AssignmentSyncScope.all);
+      expect(client.syncReadWasRestricted, isTrue);
+    });
+  }
+
   test(
       'exam profiling counts each dispatched subchain without changing requests',
       () async {

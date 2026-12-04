@@ -24,6 +24,7 @@ abstract interface class CourseTermScopeLookup {
   bool isBlocked(String courseKey);
   bool isRecalled(String courseKey);
   bool isRestoredOverride(String courseKey);
+  bool isActive(String courseKey);
   bool isActiveOrRecalled(String courseKey);
 }
 
@@ -71,6 +72,7 @@ class SyncScopeSelection {
     Set<String> unfinishedCourseKeys = const {},
   }) {
     final targets = <ChaoxingCourseRef>[];
+    final pastTargets = <ChaoxingCourseRef>[];
     final skipped = <String>{};
     var skippedEndedCourses = 0;
     for (final ref in catalog) {
@@ -94,7 +96,9 @@ class SyncScopeSelection {
             AssignmentSyncScope.targeted => targetedCourseKeys.contains(key),
           };
       if (include) {
-        targets.add(ref);
+        final prioritized =
+            scope != AssignmentSyncScope.all || termCatalog.isActive(key);
+        (prioritized ? targets : pastTargets).add(ref);
       } else {
         skipped.add(key);
       }
@@ -102,7 +106,7 @@ class SyncScopeSelection {
 
     return SyncScopeSelection(
       scope: scope,
-      targetCourses: targets,
+      targetCourses: [...targets, ...pastTargets],
       skippedCourseKeys: skipped,
       skippedEndedCourses: skippedEndedCourses,
       includeAccountExams: scope == AssignmentSyncScope.current ||

@@ -1485,14 +1485,32 @@ extension _AssignmentStoreSession on AssignmentStore {
         loginTiming.mode = SyncTimingMode.postLoginQuick;
       }
       loginTiming.milestone(SyncTimingMilestone.loginAuthMs);
-      unawaited(_syncAssignmentsForTrigger(
+      final sync = _syncAssignmentsForTrigger(
         BackgroundSyncTrigger.manual,
         skipTaskEngineProbe: true,
         scope: plan.scope,
         preferIncrementalDetails: plan.preferIncrementalDetails,
         loginTiming: loginTiming,
-      ));
-      unawaited(_hydrateProfile(generation));
+      );
+      if (plan.scope == AssignmentSyncScope.all &&
+          !plan.preferIncrementalDetails) {
+        // Profile/avatar I/O is outside the coursework read slots.
+        unawaited(sync.then((_) async {
+          if (!_isSessionStateCurrent(epoch: generation) ||
+              chaoxingClient.syncReadWasRestricted ||
+              syncReport.phase == SyncPhase.cancelled ||
+              syncReport.issues.any((issue) =>
+                  issue.kind == SyncIssueKind.verificationRequired ||
+                  issue.kind == SyncIssueKind.rateLimited ||
+                  issue.circuitOpen)) {
+            return;
+          }
+          await _hydrateProfile(generation);
+        }));
+      } else {
+        unawaited(sync);
+        unawaited(_hydrateProfile(generation));
+      }
     }
   }
 

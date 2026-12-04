@@ -11,6 +11,7 @@ extension ChaoxingScopedSync on ChaoxingLocalClient {
     required bool preferIncrementalDetails,
     required SyncWatermarkState watermarks,
     bool quickManual = false,
+    bool initialAllTerms = false,
     Set<String> requiredCourseKeys = const {},
     Set<String>? knownNoticeIds,
   }) async {
@@ -20,6 +21,7 @@ extension ChaoxingScopedSync on ChaoxingLocalClient {
       automatic: automatic,
       forceDetailRevalidation: forceDetailRevalidation,
       quickManual: quickManual,
+      initialAllTerms: initialAllTerms,
       requiredCourseKeys: requiredCourseKeys,
       knownNoticeIds: knownNoticeIds,
     );
@@ -36,7 +38,8 @@ extension ChaoxingScopedSync on ChaoxingLocalClient {
     } finally {
       if (identical(_syncReadOptions[this], options)) {
         if (generation == _sessionGeneration) {
-          syncReadWasRestricted = quickManual && options.restriction != null;
+          syncReadWasRestricted =
+              options.strictParallelRead && options.restriction != null;
           if (syncReadWasRestricted) invalidateCourseDirectoryCache();
         }
         _syncReadOptions[this] = null;
@@ -52,6 +55,7 @@ class _SyncReadOptions {
     required this.automatic,
     required this.forceDetailRevalidation,
     required this.quickManual,
+    required this.initialAllTerms,
     required this.requiredCourseKeys,
     required this.knownNoticeIds,
   });
@@ -59,25 +63,28 @@ class _SyncReadOptions {
   final bool automatic;
   final bool forceDetailRevalidation;
   final bool quickManual;
+  final bool initialAllTerms;
   final Set<String> requiredCourseKeys;
   final Set<String>? knownNoticeIds;
   Object? restriction;
 
-  bool get stopOnThrottling => automatic || quickManual;
+  bool get strictParallelRead => quickManual || initialAllTerms;
+
+  bool get stopOnThrottling => automatic || strictParallelRead;
 
   void throwIfRestricted() {
     if (restriction case final error?) throw error;
   }
 
   void stopOnAuth(ChaoxingAuthenticationException error) {
-    if (quickManual) restriction ??= error;
+    if (strictParallelRead) restriction ??= error;
   }
 
   void stopOnRestriction(SyncIssue issue) {
     if ((stopOnThrottling &&
             (issue.kind == SyncIssueKind.rateLimited ||
                 issue.kind == SyncIssueKind.verificationRequired)) ||
-        (quickManual && issue.circuitOpen)) {
+        (strictParallelRead && issue.circuitOpen)) {
       throw (restriction ??= SyncReadException(issue));
     }
   }
@@ -541,7 +548,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
       var recognized =
           courses.isEmpty || (targetCourses.isEmpty && invalidCourseCount == 0);
       final quickReads =
-          quickManual && selection.scope != AssignmentSyncScope.targeted
+          ((quickManual && selection.scope != AssignmentSyncScope.targeted) ||
+                  (readOptions?.initialAllTerms == true &&
+                      selection.scope == AssignmentSyncScope.all))
               ? _QuickRefreshReads(readOptions!)
               : null;
       final formalTail = quickReads == null ? null : Completer<void>();
@@ -683,7 +692,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
       }
 
       Future<void> readFormal() async {
-        if (quickManual) {
+        if (quickReads != null || quickManual) {
           Future<void> readWorker() async {
             await readFormalCourses();
             if (formalTail?.isCompleted == false) formalTail!.complete();
