@@ -23,7 +23,7 @@
 - 源码联动架构漫游（39 秒，5 节拍串联前后台入口、时间信任、`mutationVersion` 与静音窗投递）：
   - Stage 交互式播放器：[打开架构漫游 Stage 播放器](./architecture-tour.stage.html)（分镜编排：[`architecture-tour.story.json`](./architecture-tour.story.json)）
   - 双主题动态 SVG：[浅色动态](./architecture-tour-light.svg) · [深色动态](./architecture-tour-dark.svg) ｜ 双主题静态首帧：[浅色静态](./architecture-tour-still-1-light.svg) · [深色静态](./architecture-tour-still-1-dark.svg)
-  - 本地 1080p 60fps 演示短片：[观看架构漫游短片 (WebM)](../../scripts/demo-video/chaoxing-journal-architecture-tour.webm)（仅本地演示产物，不入库）
+  - 本地 1080p 60fps 演示短片位于 `scripts/demo-video/chaoxing-journal-architecture-tour.webm`。
 
 <details>
 <summary>根 README.md 可直接嵌入的双主题 &lt;picture&gt; 代码片段（不改动现有 README 结构）</summary>

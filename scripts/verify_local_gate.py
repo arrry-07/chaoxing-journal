@@ -366,20 +366,11 @@ def main(argv: list[str] | None = None) -> int:
             repo,
         )
 
-        # 2. L0 document line budget (AGENTS.md + PROJECT_STATE.md <= 80 lines)
-        agents_lines = len((repo / "AGENTS.md").read_text(encoding="utf-8").splitlines())
-        state_lines = len(
-            (repo / "docs" / "ai-workflow" / "PROJECT_STATE.md")
-            .read_text(encoding="utf-8")
-            .splitlines()
-        )
-        total_lines = agents_lines + state_lines
-        if total_lines > 80:
-            raise RuntimeError(
-                f"[FAIL] L0 doc line budget exceeded: AGENTS.md({agents_lines}) + PROJECT_STATE.md({state_lines}) = {total_lines} > 80"
-            )
-        print(
-            f"[PASS] L0 doc line budget: {agents_lines} + {state_lines} = {total_lines} <= 80"
+        # 2. Shared documentation freshness and L0 budget gate.
+        _run_step(
+            "Documentation freshness",
+            [py, str(repo / "scripts" / "check_docs_freshness.py")],
+            repo,
         )
 
         # 3. Release metadata check

@@ -300,12 +300,13 @@ class ReleaseMetadataTests(unittest.TestCase):
             workflow.count("if: ${{ steps.scope.outputs.full_ci == 'true' }}"),
             12,
         )
-        # Ensure metadata, format, safety, python tests & L0 budget run unconditionally
+        # The docs fast path still runs the shared documentation gate.
         meta_idx = workflow.index("Check release metadata and changed Dart formatting")
-        safety_idx = workflow.index("Check repo safety, scripts and L0 doc budget")
+        safety_idx = workflow.index("Check repo safety, scripts and documentation freshness")
         jvm_idx = workflow.index("Run synthetic JVM checks")
         self.assertLess(meta_idx, safety_idx)
         self.assertLess(safety_idx, jvm_idx)
+        self.assertIn("python3 scripts/check_docs_freshness.py", workflow[safety_idx:jvm_idx])
         self.assertNotIn(
             "full_ci", workflow[meta_idx:jvm_idx]
         )

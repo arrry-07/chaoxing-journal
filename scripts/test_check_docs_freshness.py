@@ -1,0 +1,130 @@
+"""The documentation gate runs against the Git index and working tree."""
+
+import os
+from pathlib import Path
+import subprocess
+from sys import executable
+import tempfile
+import unittest
+
+
+CHECK = Path(__file__).with_name("check_docs_freshness.py").resolve()
+STATE = "docs/ai-workflow/PROJECT_STATE.md"
+LEDGER = "docs/待处理体验反馈.md"
+ARCH = "docs/architecture/ARCHITECTURE.md"
+PUBSPEC = "study_assistant-1.1.0/local_app/pubspec.yaml"
+FORMAL = "## 1.99.0（163） — 正式修复\n"
+
+
+class DocsFreshnessTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.git("init", "-q", "-b", "dev")
+        self.write("AGENTS.md", "# 协作规则\n")
+        self.write(STATE, "## 当前迭代进度（正式版 1.99.0+163）\n")
+        self.write(LEDGER, "基线 **1.99.0+163**。\n")
+        self.write("CHANGELOG.md", FORMAL)
+        self.write(PUBSPEC, "version: 1.99.1+164\n")
+        self.git("add", "--", ".")
+        self.commit("baseline")
+        self.write(ARCH, f"- **基线 Commit**　架构总图锚定 `{self.git('rev-parse', 'HEAD')}`。\n")
+        self.git("add", "--", ARCH)
+        self.commit("architecture")
+        self.git("tag", "v1.99.0")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", *args], cwd=self.root, text=True, encoding="utf-8"
+        ).strip()
+
+    def commit(self, message):
+        self.git(
+            "-c", "user.name=Docs Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", message,
+        )
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def check(self, expected):
+        result = subprocess.run(
+            [executable, str(CHECK), "--root", str(self.root)],
+            cwd=self.root,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, expected, output)
+        return output
+
+    def test_unreleased_changelog_and_new_dev_build_do_not_change_formal_baseline(self):
+        self.write("CHANGELOG.md", "## 1.99.2（165） — 未发布候选\n" + FORMAL)
+        output = self.check(0)
+        self.assertIn("1.99.0+163", output)
+
+    def test_frozen_release_draft_can_preserve_current_published_baseline(self):
+        self.write(PUBSPEC, "version: 2.0.0+166\n# formal-release: 2.0.0+166\n")
+        self.write("CHANGELOG.md", "## 2.0.0（166） — 下一版\n" + FORMAL)
+        self.assertIn("1.99.0+163", self.check(0))
+        self.write(LEDGER, "基线 **1.98.0+161**。\n")
+        self.assertIn("1.98.0+161", self.check(1))
+
+    def test_detects_project_and_ledger_baseline_drift(self):
+        self.write(LEDGER, "基线 **1.98.0+161**。\n")
+        self.assertIn(LEDGER, self.check(1))
+        self.write(LEDGER, "基线 **1.99.0+163**。\n")
+        self.write(STATE, "## 当前迭代进度（正式版 1.98.0+161）\n")
+        self.assertIn(STATE, self.check(1))
+
+    def test_links_require_tracked_targets_and_markdown_anchors(self):
+        self.write("docs/入口.md", (
+            "[标题](<子 目录/中文.md#正文>)\n"
+            "[本机](<D:/build-work/log with spaces.txt>)\n"
+            "[网页](https://example.invalid/elsewhere)\n"
+            "```markdown\n[例子](sample.md)\n```\n"
+            "`[命令样例](example.md)`\n"
+            "[参考定义]: <子 目录/中文.md#explicit>\n"
+        ))
+        self.write("docs/子 目录/中文.md", "# 正文\n<a id=\"explicit\"></a>\n")
+        self.git("add", "--", "docs")
+        self.assertIn("external absolute", self.check(0))
+
+        self.write("docs/入口.md", "[锚点](<子 目录/中文.md#旧正文>)\n")
+        self.assertIn("旧正文", self.check(1))
+        self.write("docs/入口.md", "[未跟踪文件](scratch.md)\n")
+        self.write("docs/scratch.md", "# 本地草稿\n")
+        self.assertIn("scratch.md", self.check(1))
+
+    def test_archive_links_are_checked_and_vendored_links_are_reported(self):
+        self.write("docs/archive/reviews/旧验收.md", "[失效方案](lost.md)\n")
+        self.write("references/upstream/README.md", "[上游附图](upstream.png)\n")
+        self.git("add", "--", "docs/archive", "references")
+        output = self.check(1)
+        self.assertIn("docs/archive/reviews/旧验收.md:1", output)
+        self.assertIn("vendored", output)
+
+    def test_only_tracked_plans_count_and_the_shared_read_budget_is_enforced(self):
+        for index in range(3):
+            self.write(f"docs/plans/plan-{index}.md", "# Draft\n")
+        self.git("add", "--", "docs/plans/plan-0.md", "docs/plans/plan-1.md")
+        self.check(0)
+        self.git("add", "--", "docs/plans/plan-2.md")
+        self.assertIn("3 > 2", self.check(1))
+        self.git("rm", "-q", "--cached", "--", "docs/plans/plan-2.md")
+        self.write("AGENTS.md", "# 协作规则\n" * 80)
+        self.assertIn("81 > 80", self.check(1))
+
+    def test_older_architecture_commit_is_a_warning(self):
+        output = self.check(0)
+        self.assertIn("[WARN]", output)
+        self.assertIn("v1.99.0", output)
+
+
+if __name__ == "__main__":
+    unittest.main()
