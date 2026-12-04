@@ -1,8 +1,8 @@
 class AppVersion {
   const AppVersion._();
 
-  static const name = '1.99.1';
-  static const code = 164;
+  static const name = '1.99.2';
+  static const code = 165;
 
   static String get display => '$name ($code)';
 }
