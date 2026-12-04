@@ -741,9 +741,9 @@ class AssignmentCard extends StatelessWidget {
       children: [
         if (urgencyBarColor != null)
           Positioned(
-            left: 0.8,
-            top: compact ? 5.0 : 8.0,
-            bottom: compact ? 5.0 : 8.0,
+            left: 2.0,
+            top: compact ? 11.0 : 14.0,
+            bottom: compact ? 11.0 : 14.0,
             width: 3.0,
             child: IgnorePointer(
               child: ExcludeSemantics(

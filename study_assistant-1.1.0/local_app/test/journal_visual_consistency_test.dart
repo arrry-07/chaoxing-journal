@@ -351,5 +351,26 @@ void main() {
       expect(mid.overdueSkyBg,
           Color.lerp(light.overdueSkyBg, dark.overdueSkyBg, 0.5));
     });
+
+    test('dark segmented control tokens elevate thumb clearly over track', () {
+      const light = JournalPalette.light;
+      const dark = JournalPalette.dark;
+
+      expect(dark.segmentTrack, const Color(0xFF1D1C19));
+      expect(dark.segmentThumb, const Color(0xFF35342F));
+      expect(dark.segmentThumb, isNot(dark.sheetElevated));
+      expect(
+        dark.segmentThumbBorder,
+        Border.all(color: const Color(0xFF4A4740), width: 0.8),
+      );
+      expect(
+        contrastRatio(dark.segmentThumb, dark.segmentTrack),
+        greaterThan(1.35),
+      );
+
+      expect(light.segmentTrack, light.parchment);
+      expect(light.segmentThumb, light.sheet);
+      expect(light.segmentThumbBorder, isNull);
+    });
   });
 }

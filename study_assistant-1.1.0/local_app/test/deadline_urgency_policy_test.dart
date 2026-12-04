@@ -1273,5 +1273,81 @@ void main() {
         findsNothing,
       );
     });
+
+    testWidgets(
+        'urgency bar insets clear 16dp card corner radius in standard and compact modes',
+        (tester) async {
+      final now = DateTime.utc(2026, 11, 29, 2, 0);
+      final stdItem = _work(
+        'inset-std',
+        due: now.add(const Duration(days: 2)),
+        syncedAt: now,
+      );
+      final compactItem = _work(
+        'inset-compact',
+        due: now.add(const Duration(days: 2)),
+        syncedAt: now,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: ListView(
+              children: [
+                KeyedSubtree(
+                  key: const ValueKey('card-std'),
+                  child: AssignmentCard(
+                    assignment: stdItem,
+                    now: now,
+                    homeTimelineBar: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    onTap: () {},
+                  ),
+                ),
+                KeyedSubtree(
+                  key: const ValueKey('card-compact'),
+                  child: AssignmentCard(
+                    assignment: compactItem,
+                    now: now,
+                    compact: true,
+                    homeTimelineBar: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    onTap: () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final stdCardRect =
+          tester.getRect(find.byKey(const ValueKey('card-std')));
+      final stdBarRect = tester.getRect(
+        find.byKey(
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-std')),
+      );
+      expect(stdBarRect.width, 3.0);
+      expect(stdBarRect.left - stdCardRect.left, greaterThanOrEqualTo(1.9));
+      expect(stdBarRect.top - stdCardRect.top, greaterThanOrEqualTo(13.5));
+      expect(
+          stdCardRect.bottom - stdBarRect.bottom, greaterThanOrEqualTo(13.5));
+
+      final compactCardRect =
+          tester.getRect(find.byKey(const ValueKey('card-compact')));
+      final compactBarRect = tester.getRect(
+        find.byKey(
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-compact')),
+      );
+      expect(compactBarRect.width, 3.0);
+      expect(compactBarRect.left - compactCardRect.left,
+          greaterThanOrEqualTo(1.9));
+      expect(
+          compactBarRect.top - compactCardRect.top, greaterThanOrEqualTo(10.5));
+      expect(compactCardRect.bottom - compactBarRect.bottom,
+          greaterThanOrEqualTo(10.5));
+    });
   });
 }

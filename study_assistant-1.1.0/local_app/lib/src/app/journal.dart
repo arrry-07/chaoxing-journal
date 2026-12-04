@@ -430,10 +430,12 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
 
   /// Segmented control track/thumb: the thumb must read as raised above the
   /// track in both themes (dark: lighter elevated thumb on a deeper track).
-  Color get segmentTrack => isDark ? const Color(0xFF21201D) : parchment;
-  Color get segmentThumb => isDark ? sheetElevated : sheet;
+  Color get segmentTrack => isDark ? const Color(0xFF1D1C19) : parchment;
+  Color get segmentThumb => isDark ? const Color(0xFF35342F) : sheet;
   Border? get segmentBorder =>
       isDark ? Border.all(color: cardBorder, width: 0.7) : null;
+  Border? get segmentThumbBorder =>
+      isDark ? Border.all(color: const Color(0xFF4A4740), width: 0.8) : null;
 
   Color get sectionHeaderFill => Color.lerp(sheet, parchment, 0.34)!;
 

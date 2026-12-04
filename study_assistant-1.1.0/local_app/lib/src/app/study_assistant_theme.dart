@@ -65,6 +65,15 @@ class StudyAssistantTheme {
           displayColor: journal.ink,
         );
 
+    final disabledBtnBg =
+        journal.parchment.withValues(alpha: journal.isDark ? 0.45 : 0.55);
+    final disabledBtnFg = journal.subtle.withValues(alpha: 0.48);
+    final disabledBtnSide = WidgetStateProperty.resolveWith<BorderSide?>(
+      (states) => states.contains(WidgetState.disabled)
+          ? BorderSide(color: journal.rule, width: 0.8)
+          : BorderSide.none,
+    );
+
     return ThemeData(
       colorScheme: baseScheme,
       extensions: [journal],
@@ -125,23 +134,24 @@ class StudyAssistantTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: journal.ink,
           backgroundColor: journal.parchment,
-          side: BorderSide.none,
+          disabledBackgroundColor: disabledBtnBg,
+          disabledForegroundColor: disabledBtnFg,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-        ),
+        ).copyWith(side: disabledBtnSide),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: journal.primaryFill,
           foregroundColor: journal.onPrimaryFill,
-          disabledBackgroundColor: journal.parchment,
-          disabledForegroundColor: journal.muted,
+          disabledBackgroundColor: disabledBtnBg,
+          disabledForegroundColor: disabledBtnFg,
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-        ),
+        ).copyWith(side: disabledBtnSide),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
