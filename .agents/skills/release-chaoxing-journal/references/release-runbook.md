@@ -182,6 +182,26 @@ hints, not identity. Confirm the role before every install.
 
 ## Known time sinks
 
+## Lessons from v1.99.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.99.0-发布复盘与防再犯清单.md).
+
+- On Windows, set `$env:TZ = 'UTC'` in the calling shell before launching `pwsh`
+  (never nest double quotes inside single-quoted `pwsh -Command '...'`) and echo
+  `$env:TZ` on line 1 of the gate log so a stripped-quote error can never silently
+  run the local timezone instead of UTC.
+- Explicitly pin `JAVA_HOME` to the local JDK 17 installation (e.g.
+  `D:\campus-tools\jdk17.0.21_0`) in formal APK build scripts and log `java -version`;
+  do not assume system `PATH` `java` matches CI's JDK 17.
+- If a `push` CI run on `main` or a newly pushed Tag does not queue within 5–10
+  minutes, check `githubstatus.com` first; during GitHub Actions webhook delays,
+  `gh workflow run flutter-checks.yml --ref <tag>` executes the same strict
+  `--tag` matrix and cleanly yields to the delayed `push` run via the concurrency
+  group.
+- Record pre-flight `GITEE_TOKEN` availability and `chaoxing-journal-site` backup
+  workflow authorization before publishing so Gitee local fallback or website
+  sync gaps are flagged upfront rather than discovered after Step B fast-fail.
+
 ## Lessons from v1.98.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.98.0-发布复盘与防再犯清单.md).
@@ -211,7 +231,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.98.0-发�
 
 ## Lessons from v1.97.0
 
-Read `docs/reviews/2026-12-01-v1.97.0-发布复盘与防再犯清单.md` for the full
+Read `docs/archive/reviews/2026-12-01-v1.97.0-发布复盘与防再犯清单.md` for the full
 record. The items below are the standing gates this skill enforces.
 
 - Update `PROJECT_STATE.md` only after remote objects are verified. Every
