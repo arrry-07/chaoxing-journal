@@ -1,4 +1,5 @@
 import 'sync_scope.dart';
+import 'sync_timing_summary.dart';
 
 enum SyncPhase { idle, running, success, partial, failed, cancelled }
 
@@ -264,6 +265,7 @@ class SyncReport {
       this.reusedWorkDetails = 0,
       this.reusedWorkLists = 0,
       this.courseListShape,
+      this.timingSummary,
       this.succeededCourses = 0,
       this.failedCourses = 0,
       this.issues = const [],
@@ -278,6 +280,7 @@ class SyncReport {
   final int skippedEndedCourses;
   final int reusedWorkDetails, reusedWorkLists;
   final CourseListShape? courseListShape;
+  final SyncTimingSummary? timingSummary;
   final List<SyncIssue> issues;
   final List<SyncSourceResult> sourceResults;
 
@@ -310,6 +313,7 @@ class SyncReport {
     int? reusedWorkLists,
     CourseListShape? courseListShape,
     bool clearCourseListShape = false,
+    SyncTimingSummary? timingSummary,
     int? succeededCourses,
     int? failedCourses,
     List<SyncIssue>? issues,
@@ -330,6 +334,7 @@ class SyncReport {
         courseListShape: clearCourseListShape
             ? null
             : courseListShape ?? this.courseListShape,
+        timingSummary: timingSummary ?? this.timingSummary,
         succeededCourses: succeededCourses ?? this.succeededCourses,
         failedCourses: failedCourses ?? this.failedCourses,
         issues: issues ?? this.issues,
@@ -352,6 +357,7 @@ class SyncReport {
         'reusedWorkLists': reusedWorkLists,
         if (courseListShape != null)
           'courseListShape': courseListShape!.toJson(),
+        if (timingSummary case final timing?) 'timingSummary': timing.toJson(),
         'succeededCourses': succeededCourses,
         'failedCourses': failedCourses,
         'issues': issues.map((i) => i.toJson()).toList(),
@@ -407,6 +413,7 @@ class SyncReport {
         courseListShape: json['courseListShape'] is Map
             ? CourseListShape.fromJson(json['courseListShape'] as Map)
             : null,
+        timingSummary: SyncTimingSummary.fromJson(json['timingSummary']),
         succeededCourses: json['succeededCourses'] as int? ?? 0,
         failedCourses: failedCourses,
         sourceResults: sourceResults,

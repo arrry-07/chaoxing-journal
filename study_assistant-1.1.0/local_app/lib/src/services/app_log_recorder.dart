@@ -3,8 +3,9 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
-import '../local/chaoxing_request_policy.dart';
+import '../models/sync_evidence_probes.dart';
 import '../models/sync_report.dart';
+import '../models/sync_timing_summary.dart';
 import 'privacy_redactor.dart';
 
 class AppLogBundle {
@@ -72,15 +73,8 @@ class AppLogRecorder {
     'maxRetryAfterSeconds',
     'httpStatuses',
   };
-  static const _phaseNames = {
-    'courseList',
-    'formalWork',
-    'classroomTasks',
-    'exams',
-    'taskEnginePlan',
-  };
-  static const _timingFields = {'count', 'elapsedMs', 'httpFailures'};
   static final _structuralLabel = RegExp(r'^[a-zA-Z0-9_.:+-]{1,80}$');
+  static final _appVersionLabel = RegExp(r'^\d+\.\d+\.\d+ \(\d+\)$');
 
   final Directory? _directory;
   final String _engine;
@@ -188,22 +182,15 @@ class AppLogRecorder {
     }
     entries.sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
-    final sync = _compactSyncDiagnostics(syncDiagnosticsJson);
     const syncHeading = '同步结构摘要\n';
     const logHeading = '近 24 小时运行日志\n';
-    const clipped = '\n…（已截断）';
-    final syncBudget = entries.isEmpty
-        ? maxBundleChars - syncHeading.length
-        : maxBundleChars ~/ 2 - syncHeading.length;
-    var truncated = sync.length > syncBudget || entries.length > _maxLogs;
+    final syncBudget =
+        entries.isEmpty ? maxBundleChars - syncHeading.length : 2400;
+    final (sync, syncTruncated) =
+        _compactSyncDiagnostics(syncDiagnosticsJson, syncBudget);
+    var truncated = syncTruncated || entries.length > _maxLogs;
     final sections = <String>[];
-    if (sync.isNotEmpty) {
-      final syncText = sync.length > syncBudget
-          ? PrivacyRedactor.limitText(sync, syncBudget - clipped.length) +
-              clipped
-          : sync;
-      sections.add(syncHeading + syncText);
-    }
+    if (sync.isNotEmpty) sections.add(syncHeading + sync);
 
     var remaining = maxBundleChars - sections.join('\n\n').length;
     if (sections.isNotEmpty) remaining -= 2;
@@ -232,44 +219,68 @@ class AppLogRecorder {
     );
   }
 
-  static String _compactSyncDiagnostics(String? raw) {
-    if (raw == null || raw.isEmpty) return '';
+  static (String, bool) _compactSyncDiagnostics(String? raw, int budget) {
+    if (raw == null || raw.isEmpty) return ('', false);
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return '';
-      // Project the export onto the structural fields before serialization.
+      if (decoded is! Map<String, dynamic>) return ('', false);
       final summary = _projectFields(decoded, _summaryFields);
+      final timing = SyncTimingSummary.projectDiagnostic(decoded['syncTiming']);
+      final top = timing?.remove('top');
+      if (timing != null) summary['syncTiming'] = timing;
+      if (jsonEncode(summary).length > budget) return ('', true);
+      var truncated = false;
+
+      bool include(String key, Object value) {
+        if (jsonEncode({...summary, key: value}).length > budget) {
+          truncated = true;
+          return false;
+        }
+        summary[key] = value;
+        return true;
+      }
+
       if (decoded['courseListShape'] case final Map<Object?, Object?> shape) {
-        summary['courseListShape'] = CourseListShape.fromJson(shape).toJson();
+        include('courseListShape', CourseListShape.fromJson(shape).toJson());
       }
-      if (decoded['phaseElapsedMs'] case final Map<Object?, Object?> phases) {
-        summary['phaseElapsedMs'] = _projectFields(phases, _phaseNames);
+      final probes = SyncEvidenceProbes.fromJson(decoded['probes']).toJson();
+      var includedProbes = <String, Object>{};
+      for (final group in ['verify9010', 'catalog']) {
+        if (probes[group] case final probe?) {
+          final next = {...includedProbes, group: probe};
+          if (include('probes', next)) includedProbes = next;
+        }
       }
-      if (decoded['requestTimings'] case final Map<Object?, Object?> timings) {
-        summary['requestTimings'] = {
-          for (final entry in timings.entries)
-            if (entry.key case final String kind
-                when kind == '其他' ||
-                    kind == '课程列表' ||
-                    ChaoxingRequestPolicy.stageForKind(kind) != 'courses')
-              if (entry.value case final Map<Object?, Object?> timing)
-                kind: _projectFields(timing, _timingFields),
-        };
+      if (timing != null && top != null) {
+        include('syncTiming', {...timing, 'top': top});
+      }
+      for (final group in [
+        'reschedule',
+        'noticeTime',
+        'groupActivity',
+        'publishTime'
+      ]) {
+        if (probes[group] case final probe?) {
+          final next = {...includedProbes, group: probe};
+          if (include('probes', next)) includedProbes = next;
+        }
       }
       for (final (key, fields) in [
         ('sources', _sourceFields),
         ('issueGroups', _issueFields),
       ]) {
         if (decoded[key] case final List<Object?> rows) {
-          summary[key] = [
-            for (final row in rows.whereType<Map<Object?, Object?>>())
-              _projectFields(row, fields),
-          ];
+          final kept = <Map<String, Object>>[];
+          for (final row in rows.whereType<Map<Object?, Object?>>()) {
+            final projected = _projectFields(row, fields);
+            if (!include(key, [...kept, projected])) break;
+            kept.add(projected);
+          }
         }
       }
-      return summary.isEmpty ? '' : jsonEncode(summary);
+      return (summary.isEmpty ? '' : jsonEncode(summary), truncated);
     } on FormatException {
-      return '';
+      return ('', false);
     }
   }
 
@@ -280,6 +291,11 @@ class AppLogRecorder {
           if (raw[field] case final List<Object?> values
               when field == 'reasonCodes' || field == 'httpStatuses')
             field: values.map(_diagnosticScalar).whereType<Object>().toList()
+          else if (raw[field] case final String value
+              when field == 'appVersion' &&
+                  value.length <= 40 &&
+                  _appVersionLabel.hasMatch(value))
+            field: value
           else if (_diagnosticScalar(raw[field]) case final Object value)
             field: value,
       };

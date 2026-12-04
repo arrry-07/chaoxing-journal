@@ -339,6 +339,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       final session = _captureSession();
+      if (!await _republishCloudStateIfPending() ||
+          !_isSessionCurrent(session)) {
+        return;
+      }
       final next = await _saveLocalNotebook(session, update);
       if (!_isSessionStateCurrent(
         epoch: expectedEpoch,
@@ -360,11 +364,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
     StudyNotebook Function(StudyNotebook) update,
   ) async {
     final account = session.account!;
-    if (_cloudSettings.metadata == null) {
-      final next = update(notebook);
-      await repository.saveNotebook(next, account);
-      return StudyNotebook.decode(next.encode());
-    }
     final (next, settings) = await repository.saveTrackedNotebook(
       account,
       update,
@@ -421,16 +420,23 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
-      final previous = personal;
-      final next = update(previous);
-      await repository.savePersonalWorkspace(next, account);
+      final session = _captureSession();
+      if (!await _republishCloudStateIfPending() ||
+          !_isSessionCurrent(session)) {
+        return;
+      }
+      final (:previous, :next) = await repository.updatePersonalWorkspace(
+        account,
+        update,
+        canCommit: _scopedWriteGateFor(session),
+      );
       if (!_isSessionStateCurrent(
         epoch: expectedEpoch,
         requireNotDisposed: false,
       )) {
         return;
       }
-      personal = PersonalWorkspace.decode(next.encode());
+      personal = next;
       saved = true;
       final summarySettingsChanged =
           previous.summaryEnabled != personal.summaryEnabled ||
@@ -537,6 +543,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
+      final session = _captureSession();
+      if (!await _republishCloudStateIfPending() ||
+          !_isSessionCurrent(session)) {
+        return;
+      }
       final currentNotice = _courseNotices.items
           .where((item) => item.id == notice.id)
           .firstOrNull;
@@ -571,7 +582,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
         remind: true,
         updatedAt: _clock(),
       );
-      final session = _captureSession();
       final nextNotebook = await _saveLocalNotebook(session,
           (current) => current.withEntries([...current.entries, entry]));
       if (!_isSessionStateCurrent(
@@ -627,6 +637,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
+      final session = _captureSession();
+      if (!await _republishCloudStateIfPending() ||
+          !_isSessionCurrent(session)) {
+        return;
+      }
       final currentNode = _courseChapters.byCourse[snapshot.courseKey]?.nodes
           .where((item) => item.sectionId == node.sectionId)
           .firstOrNull;
@@ -661,7 +676,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
         minutes: minutes.clamp(0, 1440),
         updatedAt: _clock(),
       );
-      final session = _captureSession();
       final nextNotebook = await _saveLocalNotebook(session,
           (current) => current.withEntries([...current.entries, entry]));
       if (!_isSessionStateCurrent(
@@ -750,23 +764,30 @@ extension _AssignmentStorePersonal on AssignmentStore {
 
   Future<bool> _mutateCourseworkState(
     _SessionSnapshot snap,
-    LocalCourseworkState Function() transform, {
+    LocalCourseworkState? Function(LocalCourseworkState current) transform, {
     required String leaseWarning,
   }) async {
     var saved = false;
     await _run(() async {
-      if (!_isSessionCurrent(snap)) return;
-      final next = transform();
-      if (next == _courseworkState) {
-        saved = true;
+      if (!_isSessionCurrent(snap) || !await _republishCloudStateIfPending()) {
         return;
       }
-      await _markReminderMutationPending();
-      if (!_isSessionCurrent(snap)) return;
+      final gate = _scopedWriteGateFor(snap);
+      late LocalCourseworkState next;
+      var changed = false;
+      var accepted = false;
       try {
-        await _runScopedWrite(
-          snap,
-          (prefs) => repository.writeCourseworkStateInPrefs(prefs, next),
+        next = await repository.mutateCourseworkState(
+          snap.account!,
+          canCommit: gate,
+          transform: (current, _) async {
+            final proposed = transform(current);
+            accepted = proposed != null;
+            next = proposed ?? current;
+            changed = next != current;
+            if (changed && await gate()) await _markReminderMutationPending();
+            return next;
+          },
         );
       } on StaleSessionWriteException {
         return;
@@ -779,9 +800,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       if (!_isSessionCurrent(snap)) return;
+      final memoryChanged = _courseworkState != next;
       _courseworkState = next;
+      saved = accepted;
+      if (!changed && !memoryChanged) return;
       _invalidateHomeDisplayIndex();
-      saved = true;
       await _afterAssignmentsChanged(
         updateSummary: true,
         updateManual: false,
@@ -797,23 +820,15 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (!snap.authenticated || snap.account == null || assignment.isExam) {
       return false;
     }
-    if (at != null &&
-        !CourseworkDeadline.canSetManualDeadline(
-          assignment,
-          entry: this.courseworkEntryFor(assignment),
-        )) {
-      return false;
-    }
     return _mutateCourseworkState(
       snap,
-      () {
+      (state) {
         final current = this.findAnyAssignment(assignment.id) ?? assignment;
         return AssignmentPersonalStateCoordinator.computeManualDeadlineState(
-              currentState: _courseworkState,
-              target: current,
-              at: at,
-            ) ??
-            _courseworkState;
+          currentState: state,
+          target: current,
+          at: at,
+        );
       },
       leaseWarning: '手动截止状态已保存，本机写入通道释放未确认，请稍后重试其他写入',
     );
@@ -827,10 +842,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (!snap.authenticated || snap.account == null) return false;
     return _mutateCourseworkState(
       snap,
-      () {
+      (state) {
         final current = this.findAnyAssignment(assignment.id) ?? assignment;
         return AssignmentPersonalStateCoordinator.computeLocallyCompletedState(
-          currentState: _courseworkState,
+          currentState: state,
           target: current,
           completed: completed,
         );
@@ -845,18 +860,35 @@ extension _AssignmentStorePersonal on AssignmentStore {
         snap.account == null ||
         _journalRestoreFailed ||
         repository.recoveryWarning != null ||
-        _courseworkState.isEmpty) {
+        !await _republishCloudStateIfPending()) {
       return;
     }
-    final reconciled = CourseworkDeadline.reconcileWithAssignments(
-      _courseworkState,
-      [..._assignments, ..._hiddenAssignments],
-    );
-    if (reconciled == _courseworkState) return;
+    late LocalCourseworkState reconciled;
     try {
-      await _runScopedWrite(
-        snap,
-        (prefs) => repository.writeCourseworkStateInPrefs(prefs, reconciled),
+      reconciled = await repository.mutateCourseworkState(
+        snap.account!,
+        canCommit: _scopedWriteGateFor(snap),
+        transform: (current, raw) async {
+          reconciled = current.isEmpty || repository.syncCheckpointNeedsRecovery
+              ? current
+              : CourseworkDeadline.reconcileWithAssignments(
+                  current,
+                  [..._assignments, ..._hiddenAssignments],
+                  syncedCanonicalKeys: await _syncedCourseworkKeys(snap, raw),
+                  onAliasConflict: (key) {
+                    if (_isSessionCurrent(snap) &&
+                        _courseworkAliasConflictsForSession().add(key)) {
+                      assignmentStoreLogWarning?.call(
+                        'sync',
+                        'coursework_alias_conflict',
+                        'Legacy coursework aliases hold conflicting local values',
+                        null,
+                      );
+                    }
+                  },
+                );
+          return reconciled;
+        },
       );
     } on StaleSessionWriteException {
       return;
@@ -874,7 +906,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
       }
       return;
     }
-    if (!_isSessionCurrent(snap)) return;
+    if (!_isSessionCurrent(snap) || reconciled == _courseworkState) return;
     _courseworkState = reconciled;
     _invalidateHomeDisplayIndex();
   }
@@ -962,7 +994,12 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (_error == AssignmentStore._pinSaveError) _error = null;
     final write = _enqueueOperation(() async {
       try {
-        if (!current() || !(canApply?.call() ?? true)) return false;
+        if (!current() ||
+            !await _republishCloudStateIfPending() ||
+            !current() ||
+            !(canApply?.call() ?? true)) {
+          return false;
+        }
         // Apply the intent to the latest committed state. An older failed
         // write cannot leak its changes into this write or undo this edit.
         final next = apply(_pinned);
@@ -1037,6 +1074,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
   }
 
   Future<void> _prunePins({Set<String> knownRemovedManual = const {}}) async {
+    if (!await _republishCloudStateIfPending()) return;
     final account = _account;
     // Only the foreground store manages pins, and never prune after a
     // failed/damaged journal read. Keys absent merely due to unfollowed
@@ -1062,15 +1100,25 @@ extension _AssignmentStorePersonal on AssignmentStore {
           : null,
     );
     if (retained == _pinned && !_pinsNeedSave) return;
+    final beforePrune = _pinned;
+    final previousPending = _pinsNeedSave;
     _pinned = retained;
     _pinsNeedSave = true;
     final session = _captureSession();
     final generation = session.generation;
+    final gate = _scopedWriteGateFor(session);
     try {
       final persisted = await _savePins(_pinned, account, generation,
-          canCommit: _scopedWriteGateFor(session), requireMirror: syncing);
-      if (persisted && _ownsAuthenticatedSession(generation, account)) {
-        _pinsNeedSave = false;
+          canCommit: () async =>
+              await gate() && repository.recoveryWarning == null,
+          requireMirror: syncing);
+      if (_ownsAuthenticatedSession(generation, account)) {
+        if (persisted) {
+          _pinsNeedSave = false;
+        } else if (repository.recoveryWarning != null) {
+          _pinned = beforePrune;
+          _pinsNeedSave = previousPending;
+        }
       }
     } catch (_, stack) {
       assignmentStoreLogWarning?.call('storage', 'pin_prune',
@@ -1085,7 +1133,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
   }) async {
     var saved = false;
     await _run(() async {
-      if (!_isSessionCurrent(snap)) return;
+      if (!_isSessionCurrent(snap) || !await _republishCloudStateIfPending()) {
+        return;
+      }
       final next = transform(_courseTermPreferences);
       if (next == _courseTermPreferences) {
         saved = true;

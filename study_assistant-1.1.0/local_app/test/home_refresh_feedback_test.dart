@@ -23,12 +23,28 @@ class _Store extends AssignmentStore {
   final SyncReport result;
   final bool throws;
   int calls = 0;
+  int verifyCalls = 0;
+  int retryAfterVerificationCalls = 0;
+  bool verificationSucceeds = true;
   @override
   Future<void> syncAssignments() async {
     calls++;
     // Simulate a queued operation: the store has not emitted loading yet.
     await gate.future;
     if (throws) throw StateError('fixture failure');
+    syncReport = result;
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> verifySessionInBrowser({bool courseInspection = false}) async {
+    verifyCalls++;
+    return verificationSucceeds;
+  }
+
+  @override
+  Future<void> retryLastSyncAfterVerification() async {
+    retryAfterVerificationCalls++;
     syncReport = result;
     notifyListeners();
   }
@@ -175,5 +191,23 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
     expect(find.text('作业已更新'), findsNothing);
+  });
+
+  testWidgets(
+      'home verification resume delegates to retryLastSyncAfterVerification instead of syncAssignments',
+      (t) async {
+    final s = _Store()
+      ..syncReport = const SyncReport(
+        phase: SyncPhase.partial,
+        issues: [SyncIssue(SyncIssueKind.verificationRequired, '需要安全验证')],
+      );
+    s.gate.complete();
+    await show(t, s);
+    await t.tap(find.byTooltip('刷新作业'));
+    await t.pumpAndSettle();
+
+    expect(s.verifyCalls, 1);
+    expect(s.retryAfterVerificationCalls, 1);
+    expect(s.calls, 0);
   });
 }

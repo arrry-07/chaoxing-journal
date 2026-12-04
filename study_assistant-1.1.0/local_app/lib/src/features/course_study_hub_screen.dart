@@ -1381,7 +1381,7 @@ class _StudyHubTabBar extends StatelessWidget {
             decoration: BoxDecoration(
               color: active ? journal.segmentThumb : Colors.transparent,
               borderRadius: BorderRadius.circular(11),
-              border: active ? journal.segmentBorder : null,
+              border: active ? journal.segmentThumbBorder : null,
               boxShadow: active
                   ? [
                       BoxShadow(
@@ -1402,7 +1402,7 @@ class _StudyHubTabBar extends StatelessWidget {
               style: journal.pillLabel.copyWith(
                 fontSize: 13.5,
                 fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? journal.ink : journal.muted,
+                color: active ? journal.ink : journal.subtle,
               ),
             ),
           ),

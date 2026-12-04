@@ -16,6 +16,7 @@ assert(
 const { Pool } = createRequire(import.meta.url)("pg");
 const pool = new Pool({ connectionString, statement_timeout: 5000 });
 const course = (i) => "c-" + i.toString(16).padStart(40, "0");
+const coursework = (i) => "w-" + i.toString(16).padStart(40, "0");
 const id = (byte) => byte.repeat(64);
 const proof = id("a");
 const envelope = { v: 1, alg: "AES-256-GCM", n: "A".repeat(16), c: "eA==", t: "A".repeat(22) + "==" };
@@ -48,6 +49,11 @@ before(async () => {
   for (const file of ["202612010001_cloud_sync_manual_entries.sql", "202612020001_cloud_sync_settings.sql"]) {
     await pool.query(await readFile(new URL("../migrations/" + file, import.meta.url), "utf8"));
   }
+  const migration = await readFile(new URL(
+    "../migrations/202612040002_cloud_sync_settings_history_coursework.sql", import.meta.url,
+  ), "utf8");
+  await pool.query(migration);
+  await pool.query(migration);
 });
 after(() => pool.end());
 
@@ -56,7 +62,7 @@ async function setAnon(client, headers) {
   await client.query("select set_config('request.headers', $1, true)", [JSON.stringify(headers)]);
 }
 
-async function call({ vault, args, method, manual = false, auth = proof, ip = "192.0.2.1" }) {
+async function call({ vault, args, method, manual = false, v2 = false, auth = proof, ip = "192.0.2.1" }) {
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -64,7 +70,7 @@ async function call({ vault, args, method, manual = false, auth = proof, ip = "1
     const prefix = manual ? "public.cloud_sync_" : "public.cloud_sync_settings_";
     const { rows: [{ body }] } = await client.query(
       method === "pull"
-        ? `select ${prefix}pull($1, $2, $3) as body`
+        ? `select ${prefix}pull${v2 ? "_v2" : ""}($1, $2, $3) as body`
         : `select ${prefix}push($1, $2::jsonb) as body`,
       [vault, ...args],
     );
@@ -86,6 +92,85 @@ const pull = (vault, since = 0, limit = 100, options) =>
   call({ vault, args: [since, limit], method: "pull", ...options });
 const push = (vault, ops, options) =>
   call({ vault, args: [JSON.stringify(ops)], method: "push", ...options });
+
+test("coursework-only first push registers the vault and old pull filters before pagination", async () => {
+  const vault = "1d".repeat(32);
+  const options = { ip: "192.0.2.20" };
+  const first = await push(vault, [op(coursework(0))], options);
+  assert.equal(first.status, 200);
+  assert.deepEqual((await pull(vault, 0, 100, options)).body, {
+    items: [], next_since_seq: 0, has_more: false,
+  });
+  const mixed = await push(vault, [op(course(10)), op(coursework(1)), op(course(11))], options);
+  assert.equal(mixed.status, 200);
+  const legacy = (await pull(vault, 0, 1, options)).body;
+  assert.deepEqual(legacy.items.map((row) => row.entry_id), [course(10)]);
+  assert.equal(legacy.has_more, true);
+  const last = (await pull(vault, legacy.next_since_seq, 1, options)).body;
+  assert.deepEqual(last.items.map((row) => row.entry_id), [course(11)]);
+  assert.equal(last.has_more, false);
+  const current = (await pull(vault, 0, 100, { ...options, v2: true })).body;
+  assert.deepEqual(current.items.map((row) => row.entry_id),
+    [coursework(0), course(10), coursework(1), course(11)]);
+  assert.deepEqual(Object.keys(current.items[0]).sort(),
+    ["deleted", "entry_id", "envelope", "seq", "version"]);
+  assert.equal((await pull(vault, 0, 100, { ...options, v2: true, auth: null })).status, 401);
+  assert.equal((await push(vault, [op("e-" + "0".repeat(40))], options)).status, 422);
+});
+
+test("coursework CAS identifies overwritten ciphertext, with exactly sixteen prior writes", async () => {
+  const vault = "2d".repeat(32);
+  const options = { ip: "192.0.2.21" };
+  const entry = coursework(0);
+  const first = op(entry, 0, false, { ...envelope, c: "YQ==" });
+  assert.equal((await push(vault, [first], options)).status, 200);
+  for (let version = 1; version <= 16; version++) {
+    const next = op(entry, version, false, {
+      ...envelope, c: Buffer.from("update-" + version).toString("base64"),
+    });
+    const ack = await push(vault, [next], options);
+    assert.equal(ack.status, 200);
+    if (version === 16) assert.deepEqual(await push(vault, [next], options), ack);
+  }
+  const old = await push(vault, [first], options);
+  assert.equal(old.status, 409);
+  assert.equal(old.body.conflicts[0].applied_earlier, true);
+  assert.equal(Object.hasOwn(old.body.conflicts[0].current, "applied_earlier"), false);
+  assert.equal(Object.hasOwn(old.body.conflicts[0].current, "recent_hashes"), false);
+  assert.equal((await push(vault, [op(entry, 17, false, envelope)], options)).status, 200);
+  const expired = await push(vault, [first], options);
+  assert.equal(expired.status, 409);
+  assert.equal(Object.hasOwn(expired.body.conflicts[0], "applied_earlier"), false);
+});
+
+test("pin history reports previous exact shards without writing a conflicted group", async () => {
+  const vault = "3d".repeat(32);
+  const options = { ip: "192.0.2.23" };
+  const group = pins();
+  assert.equal((await push(vault, group, options)).status, 200);
+  assert.equal((await push(vault, pins(1), options)).status, 200);
+  const before = (await pull(vault, 0, 100, options)).body;
+  const replay = await push(vault, group.with(0, { ...group[0], envelope }), options);
+  assertGroupConflict(replay, group, before.items);
+  assert.equal(replay.body.conflicts[0].applied_earlier, undefined);
+  assert.ok(replay.body.conflicts.slice(1).every((row) => row.applied_earlier === true));
+  assert.deepEqual((await pull(vault, 0, 100, options)).body, before);
+});
+
+test("full coursework capacity rejects a mixed batch atomically and leaves old clients usable", async () => {
+  const vault = "4d".repeat(32);
+  const options = { ip: "192.0.2.24" };
+  for (let first = 0; first < 2000; first += 50) {
+    const batch = Array.from({ length: 50 }, (_, i) => op(coursework(first + i)));
+    assert.equal((await push(vault, batch, options)).status, 200);
+  }
+  const rejected = await push(vault, [op(course(0)), op(coursework(2000))], options);
+  assert.equal(rejected.status, 422);
+  assert.deepEqual(rejected.body, { error: "cloud_sync_coursework_capacity" });
+  assert.deepEqual((await pull(vault, 0, 100, options)).body.items, []);
+  assert.equal((await push(vault, [op(course(0))], options)).status, 200);
+  assert.equal((await push(vault, [op(coursework(0), 1)], options)).status, 200);
+});
 
 test("validation and conflict-only batches leave a missing vault unclaimed", async () => {
   const vault = id("1");
@@ -188,12 +273,17 @@ test("settings table, identity sequence and RPC permissions survive broad defaul
   const { rows } = await pool.query(`
     select role, has_function_privilege(role, 'public.cloud_sync_settings_pull(text,bigint,integer)', 'EXECUTE') as pull,
       has_function_privilege(role, 'public.cloud_sync_settings_push(text,jsonb)', 'EXECUTE') as push,
+      has_function_privilege(role, 'public.cloud_sync_settings_pull_v2(text,bigint,integer)', 'EXECUTE') as v2,
+      has_function_privilege(role, 'cloud_sync_private.pull_settings_page(text,bigint,integer,boolean)', 'EXECUTE') as helper,
       has_table_privilege(role, 'cloud_sync_private.setting_items', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as items,
       has_sequence_privilege(role, 'cloud_sync_private.setting_items_seq_seq', 'USAGE,SELECT,UPDATE') as seq
     from unnest(array['anon','authenticated','service_role']) role
   `);
   for (const { role, ...acl } of rows) {
-    assert.deepEqual(acl, { pull: role === "anon", push: role === "anon", items: false, seq: false });
+    assert.deepEqual(acl, {
+      pull: role === "anon", push: role === "anon", v2: role === "anon",
+      helper: false, items: false, seq: false,
+    });
   }
   assert.equal((await pool.query("select relrowsecurity from pg_class where oid='cloud_sync_private.setting_items'::regclass")).rows[0].relrowsecurity, true);
   const client = await pool.connect();

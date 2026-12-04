@@ -19,16 +19,31 @@ class CourseworkDeadline {
   bool get isManual => source == CourseworkDeadlineSource.manual;
   bool get isOfficial => source == CourseworkDeadlineSource.official;
 
-  static String keyFor(Assignment assignment) =>
-      AssignmentGrouping.examKey(assignment) ??
-      assignment.courseTaskKey ??
-      assignment.id;
+  static String keyFor(Assignment assignment) {
+    final canonical =
+        AssignmentGrouping.examKey(assignment) ?? assignment.courseTaskKey;
+    if (canonical != null) return canonical;
+    final id = assignment.id;
+    if (!assignment.isExam &&
+        (LocalCourseworkState.isExamAlias(id) ||
+            LocalCourseworkState.isSyncedKey(id))) {
+      return '';
+    }
+    return id;
+  }
 
-  static Set<String> aliasesFor(Assignment assignment) => {
-        keyFor(assignment),
+  static Set<String> aliasesFor(Assignment assignment) {
+    final canonical = keyFor(assignment);
+    if (canonical.isEmpty) return const {};
+    return {
+      canonical,
+      if (assignment.isExam || !LocalCourseworkState.isExamAlias(assignment.id))
         assignment.id,
-        if (assignment.courseTaskKey != null) assignment.courseTaskKey!,
-      };
+      if (assignment.courseTaskKey case final key?
+          when assignment.isExam || !LocalCourseworkState.isExamAlias(key))
+        key,
+    };
+  }
 
   static bool sameUtcMinute(DateTime left, DateTime right) {
     final a = left.toUtc();
@@ -172,57 +187,85 @@ class CourseworkDeadline {
         : AssignmentDeadlineBucket.overdue;
   }
 
-  /// Reconciles persisted manual deadlines against fresh official records.
-  ///
-  /// - Same UTC minute under a trusted official read -> silently clears manual
-  ///   while preserving any local completion flag.
-  /// - Different trusted official read (or confirmed no-deadline) -> retains old
-  ///   manual value for comparison while marking [officialTakenOver] true so a
-  ///   later transient read failure cannot resurrect it.
+  /// Retains manual values for sync while trusted official observations take
+  /// over locally. An unverified cloud lineage leaves aliases alone.
   static LocalCourseworkState reconcileWithAssignments(
     LocalCourseworkState state,
-    Iterable<Assignment> records,
-  ) {
+    Iterable<Assignment> records, {
+    Set<String>? syncedCanonicalKeys = const {},
+    void Function(String key)? onAliasConflict,
+  }) {
     if (state.isEmpty) return state;
-    var next = state;
+    final byCanonical = <String, List<Assignment>>{};
     for (final assignment in records) {
-      final canonicalKey = keyFor(assignment);
-      final aliases = aliasesFor(assignment);
-      final existing = next.entryForAliases(aliases);
-      if (existing == null || existing.isEmpty) continue;
-      if (assignment.isExam || existing.manualDeadlineAt == null) {
-        if (next.entries[canonicalKey] != existing) {
-          next = next.withEntry(canonicalKey, aliases, existing);
-        }
-        continue;
+      final key = keyFor(assignment);
+      if (key.isNotEmpty) {
+        byCanonical.putIfAbsent(key, () => []).add(assignment);
       }
-      final officialTrusted =
-          assignment.deadlineTrusted && !assignment.deadlineReadFailed;
-      if (officialTrusted) {
-        final officialAt = assignment.deadlineAt;
-        if (officialAt != null &&
-            sameUtcMinute(officialAt, existing.manualDeadlineAt!)) {
-          final cleared = existing.copyWith(
-            clearManualDeadlineAt: true,
-            officialTakenOver: false,
-          );
-          next = next.withEntry(
-            canonicalKey,
-            aliases,
-            cleared.isEmpty ? null : cleared,
-          );
-        } else {
-          next = next.withEntry(
-            canonicalKey,
-            aliases,
-            existing.copyWith(officialTakenOver: true),
-          );
+    }
+    var next = state;
+    for (final group in byCanonical.entries) {
+      final canonicalKey = group.key;
+      final syncedKey = LocalCourseworkState.isSyncedKey(canonicalKey);
+      final aliases = {
+        for (final key in group.value.expand(aliasesFor))
+          if (key != canonicalKey &&
+              !byCanonical.containsKey(key) &&
+              LocalCourseworkState.canMergeAlias(canonicalKey, key) &&
+              (!syncedKey || syncedCanonicalKeys != null))
+            key,
+      };
+      final existing = next.entries[canonicalKey];
+      LocalCourseworkEntry? resolved = existing;
+      if (aliases.isNotEmpty &&
+          !(syncedCanonicalKeys?.contains(canonicalKey) ?? false)) {
+        final completion = <bool>{};
+        final deadlines = <DateTime?>{};
+        var takenOver = false;
+        for (final alias in aliases) {
+          final value = next.entries[alias];
+          if (value == null) continue;
+          if (value.locallyCompleted || value.completionCleared) {
+            completion.add(value.locallyCompleted);
+          }
+          if (value.manualDeadlineAt != null || value.manualDeadlineCleared) {
+            deadlines.add(value.manualDeadlineAt?.toUtc());
+            takenOver |= value.officialTakenOver;
+          }
         }
-      } else {
-        // Normalize key onto canonical key without altering takeover state.
-        if (next.entries[canonicalKey] != existing) {
-          next = next.withEntry(canonicalKey, aliases, existing);
+        if (completion.length > 1 || deadlines.length > 1) {
+          onAliasConflict?.call(canonicalKey);
+          continue;
         }
+        final own = existing ?? const LocalCourseworkEntry();
+        final completed = own.locallyCompleted || own.completionCleared
+            ? own.locallyCompleted
+            : completion.firstOrNull;
+        final hasOwnDeadline =
+            own.manualDeadlineAt != null || own.manualDeadlineCleared;
+        final deadline =
+            hasOwnDeadline ? own.manualDeadlineAt : deadlines.firstOrNull;
+        final combined = LocalCourseworkEntry(
+          locallyCompleted: completed == true,
+          completionCleared: completed == false,
+          manualDeadlineAt: deadline,
+          manualDeadlineCleared: hasOwnDeadline
+              ? own.manualDeadlineCleared
+              : deadlines.contains(null),
+          officialTakenOver: deadline != null &&
+              (hasOwnDeadline ? own.officialTakenOver : takenOver),
+        );
+        resolved = combined.isEmpty ? null : combined;
+      }
+      final replacement = resolved?.manualDeadlineAt != null &&
+              group.value.any((assignment) =>
+                  !assignment.isExam &&
+                  assignment.deadlineTrusted &&
+                  !assignment.deadlineReadFailed)
+          ? resolved!.copyWith(officialTakenOver: true)
+          : resolved;
+      if (replacement != existing || aliases.any(next.entries.containsKey)) {
+        next = next.withEntry(canonicalKey, aliases, replacement);
       }
     }
     return next;

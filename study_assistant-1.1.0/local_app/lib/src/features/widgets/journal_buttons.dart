@@ -71,13 +71,16 @@ class JournalPrimaryButton extends StatelessWidget {
     final bg =
         backgroundColor ?? (destructive ? journal.berry : journal.primaryFill);
     final fg = foregroundColor ?? journal.onPrimaryFill;
+    final disabledBg =
+        journal.parchment.withValues(alpha: journal.isDark ? 0.45 : 0.55);
+    final disabledFg = journal.subtle.withValues(alpha: 0.48);
 
     final labelText = Text(
       label,
       maxLines: singleLineLabel ? 1 : null,
       softWrap: !singleLineLabel,
       style: journal.entryTitle.copyWith(
-        color: enabled ? fg : journal.muted,
+        color: enabled ? fg : disabledFg,
         fontWeight: FontWeight.w600,
         fontSize: 15,
       ),
@@ -100,10 +103,16 @@ class JournalPrimaryButton extends StatelessWidget {
           padding ?? const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       backgroundColor: bg,
       foregroundColor: fg,
-      disabledBackgroundColor: journal.parchment,
-      disabledForegroundColor: journal.muted,
+      disabledBackgroundColor: disabledBg,
+      disabledForegroundColor: disabledFg,
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ).copyWith(
+      side: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.disabled)
+            ? BorderSide(color: journal.rule, width: 0.8)
+            : BorderSide.none,
+      ),
     );
 
     final Widget button = icon != null && !loading
@@ -153,21 +162,32 @@ class JournalSecondaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final disabledBg = outlined
+        ? Colors.transparent
+        : journal.parchment.withValues(alpha: journal.isDark ? 0.45 : 0.55);
+    final disabledFg = journal.subtle.withValues(alpha: 0.48);
     final style = OutlinedButton.styleFrom(
       minimumSize: Size(expanded ? double.infinity : 0, height),
       padding:
           padding ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       backgroundColor: outlined ? Colors.transparent : journal.parchment,
       foregroundColor: journal.ink,
-      disabledForegroundColor: journal.muted,
-      side: outlined
-          ? BorderSide(color: journal.ruleStrong, width: 1.0)
-          : BorderSide.none,
+      disabledBackgroundColor: disabledBg,
+      disabledForegroundColor: disabledFg,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       textStyle: journal.entryTitle.copyWith(
         fontSize: 14.5,
         fontWeight: FontWeight.w500,
       ),
+    ).copyWith(
+      side: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return BorderSide(color: journal.rule, width: 0.8);
+        }
+        return outlined
+            ? BorderSide(color: journal.ruleStrong, width: 1.0)
+            : BorderSide.none;
+      }),
     );
 
     final rawText = Text(

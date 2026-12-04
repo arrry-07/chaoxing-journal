@@ -671,51 +671,58 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                 : null;
 
             return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                CourseMark(primary.courseName, size: 28),
-                const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title, style: journal.entryTitle),
-                      if (courseName.isNotEmpty &&
-                          primary.title.trim().isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          showClass
-                              ? '$courseName · 班级 ${primary.clazzId}'
-                              : courseName,
-                          style: journal.metadata,
-                        ),
-                      ],
-                      const SizedBox(height: 5),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          if (group.hidden)
-                            _pill('已隐藏',
-                                bg: journal.parchment, fg: journal.muted),
-                          _pill(badge.label, bg: badge.bg, fg: badge.fg),
-                          if (localDoneOnly)
-                            _pill('本机标记',
-                                bg: journal.parchment, fg: journal.ink),
-                          if (primary.isExam || group.sources.length > 1)
-                            _pill(
-                              '${primary.isExam ? '考试' : _sourceLabel(primary.source)}${group.sources.length > 1 ? ' · ${group.sources.length} 条来源' : ''}',
-                              bg: journal.parchment,
-                              fg: journal.muted,
+                      CourseMark(primary.courseName, size: 28),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, style: journal.entryTitle),
+                            if (courseName.isNotEmpty &&
+                                primary.title.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                showClass
+                                    ? '$courseName · 班级 ${primary.clazzId}'
+                                    : courseName,
+                                style: journal.metadata,
+                              ),
+                            ],
+                            const SizedBox(height: 5),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                if (group.hidden)
+                                  _pill('已隐藏',
+                                      bg: journal.parchment, fg: journal.muted),
+                                _pill(badge.label, bg: badge.bg, fg: badge.fg),
+                                if (localDoneOnly)
+                                  _pill('本机标记',
+                                      bg: journal.parchment, fg: journal.ink),
+                                if (primary.isExam || group.sources.length > 1)
+                                  _pill(
+                                    '${primary.isExam ? '考试' : _sourceLabel(primary.source)}${group.sources.length > 1 ? ' · ${group.sources.length} 条来源' : ''}',
+                                    bg: journal.parchment,
+                                    fg: journal.muted,
+                                  ),
+                              ],
                             ),
-                        ],
+                            const SizedBox(height: 4),
+                            Text(timeText, style: journal.metadata),
+                            if (stackLocalDone && localDoneAction != null) ...[
+                              const SizedBox(height: 4),
+                              localDoneAction,
+                            ],
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(timeText, style: journal.metadata),
-                      if (stackLocalDone && localDoneAction != null) ...[
-                        const SizedBox(height: 4),
-                        localDoneAction,
-                      ],
                     ],
                   ),
                 ),
@@ -730,9 +737,11 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                   ),
                 ] else ...[
                   if (!stackLocalDone && localDoneAction != null) ...[
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 8),
                     localDoneAction,
                     const SizedBox(width: 6),
+                  ] else ...[
+                    const SizedBox(width: 8),
                   ],
                   Icon(
                     Icons.chevron_right_rounded,

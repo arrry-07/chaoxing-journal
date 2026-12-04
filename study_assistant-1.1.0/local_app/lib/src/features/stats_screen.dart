@@ -792,7 +792,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
 
     final largeText = JournalLayout.isLargeText(context);
     final indicator = _StatusIndicatorDot(
-      color: dotColor,
+      color: index == 3 ? Colors.transparent : dotColor,
       striped: index == 2,
       stripeColor: journal.isDark
           ? journal.paper.withValues(alpha: 0.38)
@@ -801,9 +801,10 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
           ? journal.ink.withValues(alpha: 0.35)
           : index == 3
               ? (journal.isDark
-                  ? journal.subtle.withValues(alpha: 0.45)
-                  : journal.ruleStrong)
+                  ? const Color(0xFF8E8A82)
+                  : const Color(0xFF9A9C9F))
               : null,
+      borderWidth: index == 3 ? 1.5 : 0.8,
     );
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
@@ -1378,7 +1379,8 @@ class _StatsRangeSegmentedBar extends StatelessWidget {
                         ? journal.segmentThumb
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(9.5),
-                    border: selected == range ? journal.segmentBorder : null,
+                    border:
+                        selected == range ? journal.segmentThumbBorder : null,
                     boxShadow: selected == range
                         ? [
                             BoxShadow(
@@ -1400,7 +1402,7 @@ class _StatsRangeSegmentedBar extends StatelessWidget {
                       fontSize: 12.5,
                       fontWeight:
                           selected == range ? FontWeight.w600 : FontWeight.w500,
-                      color: selected == range ? journal.ink : journal.muted,
+                      color: selected == range ? journal.ink : journal.subtle,
                     ),
                   ),
                 ),
@@ -1553,12 +1555,14 @@ class _StatusIndicatorDot extends StatelessWidget {
     this.striped = false,
     this.stripeColor,
     this.borderColor,
+    this.borderWidth = 0.8,
   });
 
   final Color color;
   final bool striped;
   final Color? stripeColor;
   final Color? borderColor;
+  final double borderWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -1570,7 +1574,7 @@ class _StatusIndicatorDot extends StatelessWidget {
         shape: BoxShape.circle,
         border: borderColor == null
             ? null
-            : Border.all(color: borderColor!, width: 0.8),
+            : Border.all(color: borderColor!, width: borderWidth),
       ),
       child: striped && stripeColor != null
           ? ClipOval(

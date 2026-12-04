@@ -1131,14 +1131,16 @@ class _CalendarScreenState extends State<CalendarScreen>
                             borderRadius: BorderRadius.circular(12),
                             onTap: () => _toggleWeekCollapse(),
                             child: SizedBox(
-                              height: 28,
+                              height: 44,
                               width: double.infinity,
                               child: Center(
                                 child: Container(
-                                  width: 28,
-                                  height: 3.5,
+                                  width: 34,
+                                  height: 4.0,
                                   decoration: BoxDecoration(
-                                    color: journal.ruleStrong,
+                                    color: journal.isDark
+                                        ? journal.subtle.withValues(alpha: 0.58)
+                                        : journal.ruleStrong,
                                     borderRadius: BorderRadius.circular(2),
                                   ),
                                 ),

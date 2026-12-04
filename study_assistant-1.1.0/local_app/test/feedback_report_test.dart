@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_version.dart';
 import 'package:study_assistant_mobile/src/services/feedback_report.dart';
+import 'package:study_assistant_mobile/src/services/privacy_redactor.dart';
 
 FeedbackContent content({
   String problem = '合成问题',
@@ -25,6 +26,13 @@ FeedbackContent content({
     );
 
 void main() {
+  test('feedback accepts the full shared probe and timing fixture', () {
+    final diagnostic = jsonEncode(jsonDecode(
+      File('test/fixtures/sync_diagnostics_w8.json').readAsStringSync(),
+    ));
+    expect(content(diagnostics: diagnostic).diagnostics, diagnostic);
+  });
+
   test(
       'optional diagnostics are normalized, validated, and included in both exports',
       () {
@@ -84,6 +92,16 @@ void main() {
           expect(create, returnsNormally, reason: name);
         }
       }
+    }
+  });
+
+  test('feedback redactor shares recovery-code boundaries with PostgreSQL', () {
+    final cases = jsonDecode(
+      File('test/fixtures/recovery_code_cases.json').readAsStringSync(),
+    ) as List<dynamic>;
+    for (final row in cases.cast<List<dynamic>>()) {
+      final [name as String, text as String, _, blocked as bool] = row;
+      expect(PrivacyRedactor.hasSensitiveText(text), blocked, reason: name);
     }
   });
 

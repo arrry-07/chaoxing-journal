@@ -50,12 +50,18 @@ class _StaleSaveRepo extends LocalAssignmentRepository {
   bool failNextNotebookSave = false;
 
   @override
-  Future<void> saveNotebook(StudyNotebook value, String account) async {
+  Future<(StudyNotebook, CloudSyncSettings)> saveTrackedNotebook(
+    String account,
+    StudyNotebook Function(StudyNotebook) update, {
+    required DateTime now,
+    required Future<bool> Function() canCommit,
+  }) async {
     if (failNextNotebookSave) {
       failNextNotebookSave = false;
       throw StaleSessionWriteException('simulated stale write');
     }
-    await super.saveNotebook(value, account);
+    return super
+        .saveTrackedNotebook(account, update, now: now, canCommit: canCommit);
   }
 }
 

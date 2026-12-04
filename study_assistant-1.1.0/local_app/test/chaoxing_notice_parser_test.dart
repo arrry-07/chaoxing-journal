@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_api_parser.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_exam_parser.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_notice_parser.dart';
+import 'package:study_assistant_mobile/src/local/sync_evidence_accumulator.dart';
 import 'package:study_assistant_mobile/src/models/course_notice.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 
@@ -20,6 +21,40 @@ void main() {
           'list': [examNotice, courseNotice],
         },
       };
+
+  test('notice evidence records time shapes, relations and known wrapper keys',
+      () {
+    final evidence = SyncEvidenceAccumulator();
+    final notice = {
+      'uuid': 'anonymous-notice',
+      'title': '示例课程名称',
+      'content': '截止时间：2026-12-21 09:00',
+      'sendTime': '2026-12-21 08:00',
+      'completeTime': '2026-12-21 09:00',
+      'attachment': [
+        {'att_work': {}, 'private_wrapper_key': 'private body'},
+      ],
+    };
+    final page = ChaoxingNoticeParser.parsePage(
+      noticePage(notice),
+      now: DateTime.utc(2026, 12, 21),
+      evidence: evidence,
+    );
+    expect(page?.rows, hasLength(2));
+    final probes = evidence.snapshot.toJson();
+    expect(probes['noticeTime'], {
+      'total': 2,
+      'send': {'dt': 1, 'miss': 1},
+      'comp': {'dt': 1, 'miss': 1},
+      'rel': {'afterSend': 1, 'eqBodyEvt': 1},
+    });
+    expect(probes['groupActivity'], {
+      'attachKinds': {'att_work': 1}
+    });
+    expect(jsonEncode(probes), isNot(contains('示例课程名称')));
+    expect(jsonEncode(probes), isNot(contains('2026-12-21')));
+    expect(jsonEncode(probes), isNot(contains('private_wrapper_key')));
+  });
 
   test('large raw notice page returns both projections and the exam cursor',
       () async {

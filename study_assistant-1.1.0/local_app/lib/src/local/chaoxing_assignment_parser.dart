@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:isolate';
 
 import '../models/assignment.dart';
 import 'chaoxing_html_text.dart';
+import 'sync_timing_recorder.dart';
 
 const int _kWorkHtmlIsolateThreshold = 32 * 1024;
 
@@ -238,7 +238,7 @@ class ChaoxingAssignmentParser {
     }
     final baseUriRaw = baseUri.toString();
     final parsedAtMs = parsedAt.millisecondsSinceEpoch;
-    return Isolate.run(
+    return SyncTimingRecorder.runInIsolate(
       () => _parseWorkHtmlIsolateEntry(
         html,
         fallbackCourseName,
@@ -490,14 +490,15 @@ class ChaoxingAssignmentParser {
         now: parsedAt,
       ));
     }
-    return Isolate.run(() => _parseSignedWorkListIsolateEntry(
-          html,
-          courseId,
-          clazzId,
-          courseName,
-          baseUri,
-          parsedAt,
-        ));
+    return SyncTimingRecorder.runInIsolate(
+        () => _parseSignedWorkListIsolateEntry(
+              html,
+              courseId,
+              clazzId,
+              courseName,
+              baseUri,
+              parsedAt,
+            ));
   }
 
   static List<Assignment>? parseSignedWorkList(String html,

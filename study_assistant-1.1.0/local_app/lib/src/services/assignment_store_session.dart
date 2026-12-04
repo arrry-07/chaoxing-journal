@@ -3,11 +3,41 @@
 
 part of 'assignment_store.dart';
 
+class _PendingCloudPublication {
+  _PendingCloudPublication(this.accountHash);
+
+  final String accountHash;
+  StudyNotebook? previousNotebook;
+  bool refreshAll = false;
+  bool reloadAccount = false;
+  bool retryBackupReload = false;
+}
+
 // The entry point binds this per isolate. Store tests can run without logger IO.
 void Function(String tag, String code, String message, StackTrace? stackTrace)?
     assignmentStoreLogWarning;
 
 extension _AssignmentStoreSession on AssignmentStore {
+  static final _republishZone = Object();
+
+  void _markCloudPublication(
+    String? hash, {
+    bool refreshAll = false,
+    StudyNotebook? previousNotebook,
+    bool reloadAccount = false,
+    bool retryBackupReload = false,
+  }) {
+    if (hash == null || hash != _accountHash) return;
+    if (_cloudPublication?.accountHash != hash) {
+      _cloudPublication = _PendingCloudPublication(hash);
+    }
+    final pending = _cloudPublication!;
+    pending.refreshAll |= refreshAll;
+    pending.previousNotebook ??= previousNotebook;
+    pending.reloadAccount |= reloadAccount;
+    pending.retryBackupReload |= retryBackupReload;
+  }
+
   bool _ownsCloudSession(_SessionSnapshot session, int revision) =>
       _ownsAuthenticatedSession(session.generation, session.account) &&
       !_loginRunning &&
@@ -30,6 +60,28 @@ extension _AssignmentStoreSession on AssignmentStore {
 
   CloudSyncResult _cloudResult(CloudSyncStatus status) =>
       CloudSyncResult(status, pendingCount: cloudSyncState.pendingCount);
+
+  Set<String> _courseworkAliasConflictsForSession() {
+    final previous = _reportedCourseworkAliasConflicts;
+    if (previous != null && previous.$1 == _generation) return previous.$2;
+    final keys = <String>{};
+    _reportedCourseworkAliasConflicts = (_generation, keys);
+    return keys;
+  }
+
+  Future<void> _checkCloudPush(
+      String account, Future<bool> Function() canCommit) async {
+    final bool allowed;
+    try {
+      allowed =
+          await repository.cloudPushIsAllowed(account, canCommit: canCommit);
+    } on StaleSessionWriteException {
+      throw const CloudSyncTransportException(CloudSyncStatus.sessionChanged);
+    }
+    if (!allowed) {
+      throw const CloudSyncTransportException(CloudSyncStatus.invalidLocalData);
+    }
+  }
 
   Future<({Uint8List masterKey, CloudSyncKeyMaterial material})?>
       _readCloudSyncKey(String accountHash, CloudSyncSettings settings) async {
@@ -57,6 +109,10 @@ extension _AssignmentStoreSession on AssignmentStore {
     final session = _captureSession();
     final revision = _cloudRevision;
     final result = _enqueueCloudOperation(session, revision, () async {
+      final requireExistingVault = action == _CloudSyncAction.recovery;
+      if (!requireExistingVault && !await _republishCloudStateIfPending()) {
+        return _cloudResult(CloudSyncStatus.invalidLocalData);
+      }
       _lastCloudSettingsStatus = null;
       if (!_manualCloudSync.transport.isConfigured) {
         return _cloudResult(CloudSyncStatus.notConfigured);
@@ -68,16 +124,18 @@ extension _AssignmentStoreSession on AssignmentStore {
         account,
         canCommit: canCommit,
       );
+      if (repository.syncCheckpointNeedsRecovery) {
+        return _cloudResult(CloudSyncStatus.invalidLocalData);
+      }
       final previous = local.settings.metadata;
       if (action == _CloudSyncAction.sync && previous?.enabled != true) {
         return _cloudResult(CloudSyncStatus.disabled);
       }
-      final localIds = {for (final entry in local.notebook.entries) entry.id};
+      var localIds = {for (final entry in local.notebook.entries) entry.id};
       if (!localIds.every(isCloudSyncEntryId)) {
         return _cloudResult(CloudSyncStatus.invalidLocalData);
       }
       var alternate = local.settings.alternateKey;
-      final requireExistingVault = action == _CloudSyncAction.recovery;
       CloudSyncKeyMaterial? storedKeys;
       if (previous != null) {
         try {
@@ -110,6 +168,38 @@ extension _AssignmentStoreSession on AssignmentStore {
           accountHash: accountHash,
         );
         final knownVault = previous?.vaultId ?? storedKeys?.vaultId;
+        if (_cloudPublication != null) {
+          // Only a code matching the durable vault can repair its key here.
+          if (storedKeys == null && previous?.vaultId == keys.vaultId) {
+            await repository.loadCloudPublication(account,
+                canCommit: canCommit);
+            alternate = !alternate;
+            await _commitCloudSnapshot(
+              session,
+              local,
+              local.notebook,
+              (metadata: previous, alternateKey: alternate),
+              canCommit: canCommit,
+              replacementKey: candidateKey,
+            );
+            local = await repository.loadCloudSyncSnapshot(account,
+                canCommit: canCommit);
+            storedKeys = keys;
+          }
+          if (!await _republishCloudStateIfPending()) {
+            return _cloudResult(CloudSyncStatus.invalidLocalData);
+          }
+          local = await repository.loadCloudSyncSnapshot(account,
+              canCommit: canCommit);
+          if (local.settings.metadata?.vaultId != previous?.vaultId ||
+              local.settings.alternateKey != alternate) {
+            return _cloudResult(CloudSyncStatus.sessionChanged);
+          }
+          localIds = {for (final entry in local.notebook.entries) entry.id};
+          if (!localIds.every(isCloudSyncEntryId)) {
+            return _cloudResult(CloudSyncStatus.invalidLocalData);
+          }
+        }
         if (knownVault == null &&
             previous != null &&
             previous.dirtyEntryIds.any((id) => !localIds.contains(id))) {
@@ -118,7 +208,7 @@ extension _AssignmentStoreSession on AssignmentStore {
           return _cloudResult(CloudSyncStatus.vaultIdentityUnverified);
         }
         metadata = knownVault == keys.vaultId
-            ? previous!.copyWith(
+            ? local.settings.metadata!.copyWith(
                 enabled: true, lastServerSeq: 0, vaultId: keys.vaultId)
             : seedMetadata(keys.vaultId);
         if (storedKeys?.vaultId != keys.vaultId) {
@@ -176,6 +266,7 @@ extension _AssignmentStoreSession on AssignmentStore {
         metadata: metadata,
         keys: keys,
         ownsSession: () => _ownsCloudSession(session, revision),
+        beforePush: () => _checkCloudPush(account, canCommit),
         requireExistingVault: requireExistingVault,
         probeSettingsVault: _settingsCloudSync.transport.isConfigured
             ? () async {
@@ -200,7 +291,9 @@ extension _AssignmentStoreSession on AssignmentStore {
           manualResult.status == CloudSyncStatus.conflictsPending ||
           manualResult.status == CloudSyncStatus.recoveredPending) {
         final status = await _syncCloudSettings(session, keys,
-            canCommit: canCommit, recoveryPull: recoveryPull);
+            canCommit: canCommit,
+            ownsSession: () => _ownsCloudSession(session, revision),
+            recoveryPull: recoveryPull);
         if (await canCommit()) _lastCloudSettingsStatus = status;
       }
       return manualResult;
@@ -223,8 +316,13 @@ extension _AssignmentStoreSession on AssignmentStore {
     _SessionSnapshot session,
     CloudSyncKeyMaterial keys, {
     required Future<bool> Function() canCommit,
+    required bool Function() ownsSession,
     CloudSettingsPull? recoveryPull,
   }) async {
+    if (!await canCommit()) return CloudSyncStatus.sessionChanged;
+    if (!await _republishCloudStateIfPending()) {
+      return CloudSyncStatus.invalidLocalData;
+    }
     if (!await canCommit()) return CloudSyncStatus.sessionChanged;
     if (!_settingsCloudSync.transport.isConfigured) {
       return CloudSyncStatus.notConfigured;
@@ -239,9 +337,13 @@ extension _AssignmentStoreSession on AssignmentStore {
       if (_journalRestoreFailed || repository.recoveryWarning != null) {
         return CloudSyncStatus.invalidLocalData;
       }
+      await _reconcileCourseworkState();
+      if (!await canCommit()) return CloudSyncStatus.sessionChanged;
       if (_pinsNeedSave) {
         final persisted = await _savePins(_pinned, account, session.generation,
-            canCommit: canCommit, requireMirror: true);
+            canCommit: () async =>
+                await canCommit() && !repository.syncCheckpointNeedsRecovery,
+            requireMirror: true);
         if (!await canCommit()) return CloudSyncStatus.sessionChanged;
         if (!persisted) return CloudSyncStatus.invalidLocalData;
         _pinsNeedSave = false;
@@ -250,15 +352,31 @@ extension _AssignmentStoreSession on AssignmentStore {
         account,
         canCommit: canCommit,
       );
-      final binding = sha256
-          .convert(utf8.encode(jsonEncode([
-            session.accountHash,
-            keys.vaultId,
-            writer,
-          ])))
-          .toString();
+      Future<LocalCourseworkState> readVerifiedCoursework() async {
+        final local =
+            await repository.loadCourseworkState(account, canCommit: canCommit);
+        if (repository.recoveryWarning != null) {
+          throw const LocalStorageWriteException('个人课业状态待恢复，已跳过设置同步');
+        }
+        return local;
+      }
+
+      await readVerifiedCoursework();
+      final binding = _cloudSettingsBinding(session.accountHash!, keys, writer);
       final groups = localRecordGroups;
       final aliases = AssignmentPersonalStateCoordinator.pinAliasMap(groups);
+      final assignments = [..._assignments, ..._hiddenAssignments];
+      final canonicalKeys = assignments.map(CourseworkDeadline.keyFor).toSet();
+      final workAliases = <String, Set<String>>{};
+      for (final assignment in assignments) {
+        final key = CourseworkDeadline.keyFor(assignment);
+        if (!LocalCourseworkState.isSyncedKey(key)) continue;
+        workAliases.putIfAbsent(key, () => {}).addAll(
+              CourseworkDeadline.aliasesFor(assignment).where(
+                (alias) => !canonicalKeys.contains(alias),
+              ),
+            );
+      }
       final deletions = metadata!.tombstones.keys.toSet();
       return await _settingsCloudSync.sync(
         keys: keys,
@@ -266,16 +384,33 @@ extension _AssignmentStoreSession on AssignmentStore {
         pins: snapshot.pins,
         courses: snapshot.courses,
         metadataRaw: snapshot.metadataRaw,
+        readCoursework: readVerifiedCoursework,
+        courseworkAliases: workAliases,
+        reportedCourseworkAliasConflicts: _courseworkAliasConflictsForSession(),
+        onConflictingCourseworkAliases: (count) =>
+            assignmentStoreLogWarning?.call(
+          'sync',
+          'coursework_alias_conflict',
+          'Retained conflicting legacy aliases for $count coursework entries',
+          null,
+        ),
+        onCourseworkLimit: (limits) {
+          if (_isSessionCurrent(session)) {
+            _courseworkCloudSyncDropped = limits.cloudDropped;
+            _courseworkCloudSyncUnabsorbed = limits.localUnabsorbed;
+          }
+        },
         aliasToCanonical: aliases,
         canCommit: canCommit,
         recoveryPull: recoveryPull,
-        prunePins: (pins) =>
+        prunePins: (pins, projectedWork) =>
             AssignmentPersonalStateCoordinator.computePrunedPins(
           current: pins,
           localRecordGroups: groups,
           notebook: notebook,
           now: _clock(),
-          isLocallyCompleted: this.isLocallyCompleted,
+          isLocallyCompleted: (assignment) =>
+              CourseworkDeadline.isLocallyCompleted(assignment, projectedWork),
           knownManualDeletions: deletions,
           aliasToCanonical: aliases,
         ),
@@ -284,41 +419,54 @@ extension _AssignmentStoreSession on AssignmentStore {
               account, snapshot, raw,
               canCommit: canCommit);
         },
-        commit: (pins, courses, raw) async {
+        beforePush: () => _checkCloudPush(account, canCommit),
+        ownsSession: ownsSession,
+        commit: (pins, courses, changes, raw) async {
           final coursesChanged = courses != _courseTermPreferences;
-          if (coursesChanged) {
-            if (!await canCommit()) return;
+          if (coursesChanged || changes.isNotEmpty) {
+            if (!await canCommit()) return false;
             await _markReminderMutationPending();
           }
           var committed = false;
           var published = false;
+          var courseworkChanged = false;
           try {
-            await repository.commitCloudSettingsSnapshot(
+            final written = await repository.commitCloudSettingsSnapshot(
               account,
               snapshot,
               pins,
               courses,
               raw,
               canCommit: canCommit,
-              didCommit: () {
+              courseworkChanges: changes,
+              didCommit: (coursework) {
                 committed = true;
+                if (coursesChanged || coursework != _courseworkState) {
+                  _markCloudPublication(session.accountHash, refreshAll: true);
+                }
                 // Disk already holds the merged values and their ancestors.
                 // A pause or reset that bumped the cloud revision meanwhile
                 // must not leave memory behind, or the next local write would
                 // overwrite disk with stale values and sync them as deletions.
                 if (!_isSessionCurrent(session) ||
                     _accountHash != session.accountHash) {
+                  _markCloudPublication(session.accountHash);
                   return;
                 }
                 _pinned = pins;
                 _pinsNeedSave = false;
+                courseworkChanged = coursework != _courseworkState;
+                _courseworkState = coursework;
                 if (coursesChanged) {
                   _courseTermPreferences = courses;
+                }
+                if (coursesChanged || courseworkChanged) {
                   _invalidateHomeDisplayIndex();
                 }
                 published = true;
               },
             );
+            if (!written) return false;
           } on LocalStorageLeaseReleaseException catch (_, stack) {
             if (!committed) rethrow;
             assignmentStoreLogWarning?.call('storage', 'cloud_settings_lease',
@@ -330,10 +478,15 @@ extension _AssignmentStoreSession on AssignmentStore {
               }
             }
           }
-          if (published && coursesChanged && _isSessionCurrent(session)) {
-            await _afterAssignmentsChanged(
-                updateSummary: true, updateManual: false, updateWidget: true);
+          if (published &&
+              (coursesChanged || courseworkChanged) &&
+              _isSessionCurrent(session)) {
+            if (await _republishCloudStateIfPending() &&
+                _isSessionCurrent(session)) {
+              await _reconcileCourseworkState();
+            }
           }
+          return true;
         },
       );
     } on StaleSessionWriteException {
@@ -427,7 +580,14 @@ extension _AssignmentStoreSession on AssignmentStore {
               },
         didCommit: () {
           committed = true;
+          if (changed) {
+            _markCloudPublication(
+              accountHash,
+              previousNotebook: local.notebook,
+            );
+          }
           if (!_isSessionCurrent(session) || _accountHash != accountHash) {
+            _markCloudPublication(accountHash);
             return;
           }
           _cloudSettings = settings;
@@ -441,7 +601,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     } finally {
       try {
         if (committed && changed && await _scopedWriteGateFor(session)()) {
-          await _afterManualNotebookSaved(local.notebook, session);
+          await _republishCloudStateIfPending();
         }
       } finally {
         // An uncertain write can leave either slot selected. Reset and logout
@@ -463,11 +623,155 @@ extension _AssignmentStoreSession on AssignmentStore {
     }
   }
 
+  String _cloudSettingsBinding(
+    String accountHash,
+    CloudSyncKeyMaterial keys,
+    String writer,
+  ) =>
+      sha256
+          .convert(utf8.encode(jsonEncode([
+            accountHash,
+            keys.vaultId,
+            writer,
+          ])))
+          .toString();
+
+  Future<Set<String>?> _syncedCourseworkKeys(
+    _SessionSnapshot session,
+    Object? raw,
+  ) async {
+    if (raw == null) return const {};
+    if (raw is! String) return null;
+    final hash = session.accountHash;
+    final writer = _cloudSettings.metadata?.localWriterSeed;
+    if (hash == null || writer == null || !_isSessionCurrent(session)) {
+      return null;
+    }
+    final ({Uint8List masterKey, CloudSyncKeyMaterial material})? key;
+    try {
+      key = await _readCloudSyncKey(hash, _cloudSettings);
+    } on CloudSyncTransportException {
+      return null;
+    } on FormatException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+    if (key == null || !_isSessionCurrent(session)) return null;
+    return _settingsCloudSync.syncedCourseworkKeys(
+      keys: key.material,
+      binding: _cloudSettingsBinding(hash, key.material, writer),
+      metadataRaw: raw,
+    );
+  }
+
+  /// Runs inside the Store operation queue and before a caller takes a write lease.
+  Future<bool> _republishCloudStateIfPending() {
+    if (identical(Zone.current[_republishZone], this)) {
+      return Future.value(true);
+    }
+    final running = _republishInFlight;
+    if (running != null) return running;
+    final pending = _cloudPublication;
+    if (pending == null) return Future.value(true);
+    final session = _captureSession();
+    if (pending.accountHash != session.accountHash || session.account == null) {
+      _cloudPublication = null;
+      return Future.value(true);
+    }
+    final flight = runZoned(
+      () => _publishCloudState(session, pending),
+      zoneValues: {_republishZone: this},
+    );
+    _republishInFlight = flight;
+    return flight.whenComplete(() {
+      if (identical(_republishInFlight, flight)) _republishInFlight = null;
+    });
+  }
+
+  Future<bool> _publishCloudState(
+      _SessionSnapshot session, _PendingCloudPublication pending) async {
+    final gate = _scopedWriteGateFor(session);
+    try {
+      if (pending.reloadAccount) {
+        if (!await _restoreAccountData(
+              pendingPublication: pending,
+              afterBackupImport: pending.retryBackupReload,
+            ) ||
+            !await gate()) {
+          return false;
+        }
+        pending.reloadAccount = false;
+      }
+      final snapshot = await repository.loadCloudPublication(
+        session.account!,
+        canCommit: gate,
+      );
+      final settings = snapshot.cloud.settings;
+      final key = settings.metadata == null
+          ? null
+          : await _readCloudSyncKey(pending.accountHash, settings);
+      if (!await gate()) return false;
+      if (settings.metadata != null && key == null) {
+        _cloudStorageFailed = true;
+        return false;
+      }
+      _pinned = snapshot.pins;
+      _pinsNeedSave = false;
+      _courseTermPreferences = snapshot.courses;
+      _courseworkState = snapshot.coursework;
+      notebook = snapshot.cloud.notebook;
+      _cloudSettings = settings;
+      _cloudHasKey = key != null;
+      _cloudStorageFailed = settings.metadata != null && key == null;
+      _invalidateHomeDisplayIndex();
+      _invalidatePinnableKeys();
+      if (identical(_cloudPublication, pending)) {
+        _cloudPublication = null;
+      }
+    } on StaleSessionWriteException {
+      return false;
+    } catch (_, stack) {
+      assignmentStoreLogWarning?.call(
+        'storage',
+        'cloud_republish',
+        'Cloud state could not be reloaded',
+        stack,
+      );
+      return false;
+    }
+    if (pending.refreshAll || pending.previousNotebook != null) {
+      _reminderReplanAccountHash = pending.accountHash;
+    }
+    try {
+      if (pending.previousNotebook case final previous?) {
+        await _afterManualNotebookSaved(previous, session,
+            refreshAll: pending.refreshAll);
+      } else if (pending.refreshAll && _isSessionCurrent(session)) {
+        await _afterAssignmentsChanged();
+      }
+    } catch (_, stack) {
+      assignmentStoreLogWarning?.call('reminder', 'cloud_publication_refresh',
+          'Cloud state refresh failed', stack);
+      if (_isSessionCurrent(session)) {
+        _warningBuckets.addServiceWarning('云同步记录已载入，提醒或小组件未能更新');
+      }
+    }
+    if (_isSessionCurrent(session) &&
+        _reminderReplanAccountHash == pending.accountHash) {
+      _reminderReplanAccountHash = null;
+    }
+    return true;
+  }
+
   Future<CloudSyncResult> _disableCloudSync({required bool forgetKey}) {
     final session = _captureSession();
     final revision = ++_cloudRevision;
     _cloudPauseRequested = true;
     final operation = _enqueueCloudOperation(session, revision, () async {
+      if (!await _republishCloudStateIfPending()) {
+        return _cloudResult(CloudSyncStatus.invalidLocalData);
+      }
       final account = session.account!;
       final canCommit = _cloudWriteGate(session, revision);
       var local =
@@ -516,6 +820,10 @@ extension _AssignmentStoreSession on AssignmentStore {
     final revision = _cloudRevision;
     return _enqueueOperation(() async {
       if (!_ownsCloudSession(session, revision)) return null;
+      if (!await _republishCloudStateIfPending() ||
+          !_ownsCloudSession(session, revision)) {
+        return null;
+      }
       final canCommit = _cloudWriteGate(session, revision);
       try {
         return await repository.runScopedWrite(
@@ -544,6 +852,31 @@ extension _AssignmentStoreSession on AssignmentStore {
         Error.throwWithStackTrace(const CloudSyncStorageException(), stack);
       }
     });
+  }
+
+  Future<bool> _clearCloudCheckpointRecoveryBackup(
+      int expectedEpoch, String fingerprint) async {
+    final session = _captureSession();
+    if (session.generation != expectedEpoch ||
+        !session.authenticated ||
+        session.account == null) {
+      return false;
+    }
+    var cleared = false;
+    await _run(() async {
+      final canCommit = _scopedWriteGateFor(session);
+      if (!await canCommit()) return;
+      final removed = await repository.clearCloudCheckpointRecoveryBackup(
+        session.account!,
+        fingerprint: fingerprint,
+        canCommit: canCommit,
+      );
+      if (!removed || !_isSessionCurrent(session)) return;
+      _lastCloudResult = null;
+      _lastCloudSettingsStatus = null;
+      cleared = true;
+    });
+    return cleared;
   }
 
   Future<void> _restoreSession() async {
@@ -632,7 +965,10 @@ extension _AssignmentStoreSession on AssignmentStore {
     this._notify();
   }
 
-  void _resetAccountMemoryState() {
+  void _resetAccountMemoryState({bool preserveQueuedPins = false}) {
+    if (_reminderReplanAccountHash != _accountHash) {
+      _reminderReplanAccountHash = null;
+    }
     _clearHomePreview();
     homeFilters = const HomeFilters();
     notebook = StudyNotebook();
@@ -647,16 +983,17 @@ extension _AssignmentStoreSession on AssignmentStore {
     _hiddenAssignments = [];
     _courses = [];
     _unfollowed.clear();
-    _pendingPinChanges.clear();
+    if (!preserveQueuedPins) _pendingPinChanges.clear();
     _pinned = const PinnedAssignments.empty();
     _courseworkState = const LocalCourseworkState.empty();
     _courseTermPreferences = const CourseTermPreferences.empty();
-    _historicalSweepState = const HistoricalSweepState.empty();
-    _lastRequestedSyncScope = AssignmentSyncScope.current;
-    _lastTargetedCourseKeys = const {};
-    _lastManualSyncWasQuick = false;
+    _verificationRetry = null;
     _lastQuickRefreshDiscovery = null;
     _lastSyncSourceResults = const [];
+    _lastSyncEvidence = const SyncEvidenceProbes.empty();
+    _cloudPublication = null;
+    _courseworkCloudSyncDropped = 0;
+    _courseworkCloudSyncUnabsorbed = 0;
     _termCatalogCache = null;
     _visitedAssignment = null;
     _activeVisitTicket = null;
@@ -678,19 +1015,37 @@ extension _AssignmentStoreSession on AssignmentStore {
     _invalidateHomeDisplayIndex();
   }
 
-  Future<void> _restoreAccountData() async {
-    _resetAccountMemoryState();
+  Future<bool> _restoreAccountData(
+      {_PendingCloudPublication? pendingPublication,
+      bool afterBackupImport = false}) async {
+    _resetAccountMemoryState(
+      preserveQueuedPins: pendingPublication != null &&
+          pendingPublication.accountHash == _accountHash,
+    );
+    _cloudPublication = pendingPublication;
     var stageNumber = 0;
-    Future<void> stage(String name, Future<void> Function() action) async {
+    var allRead = true;
+    Future<void> stage(String name, Future<void> Function() action,
+        {bool critical = false}) async {
       stageNumber++;
+      final recoveryRevision = repository.accountReloadRecoveryRevision;
       try {
         await action();
+        if (critical &&
+            afterBackupImport &&
+            repository.accountReloadRecoveryRevision != recoveryRevision) {
+          allRead = false;
+        }
       } catch (error) {
+        if (critical) allRead = false;
         debugPrint(
             '[AssignmentStore] restoreStage$stageNumber: ${error.runtimeType}');
         _recoveryWarnings.add('$name恢复未完成，请重新同步或保存设置');
       }
     }
+
+    Future<void> requiredStage(String name, Future<void> Function() action) =>
+        stage(name, action, critical: true);
 
     await stage('通知隐私', () async {
       final prefs = await SharedPreferences.getInstance();
@@ -725,30 +1080,23 @@ extension _AssignmentStoreSession on AssignmentStore {
     await stage('首页筛选', () async {
       if (_authenticated) homeFilters = await repository.loadHomeFilters();
     });
-    await stage('置顶课业', () async {
+    await requiredStage('置顶课业', () async {
       final account = _account;
       if (_manageBackgroundSchedule && _authenticated && account != null) {
         _pinned = await repository.loadPinnedAssignments(account);
       }
     });
-    await stage('个人课业状态', () async {
+    await requiredStage('个人课业状态', () async {
       final account = _account;
       if (_authenticated && account != null) {
         _courseworkState = await repository.loadCourseworkState(account);
       }
     });
-    await stage('课程学期设置', () async {
+    await requiredStage('课程学期设置', () async {
       final account = _account;
       if (_authenticated && account != null) {
         _courseTermPreferences =
             await repository.loadCourseTermPreferences(account);
-      }
-    });
-    await stage('往期巡检状态', () async {
-      final account = _account;
-      if (_authenticated && account != null) {
-        _historicalSweepState =
-            await repository.loadHistoricalSweepState(account);
       }
     });
     await stage('提醒设置', () async {
@@ -947,17 +1295,17 @@ extension _AssignmentStoreSession on AssignmentStore {
       final prefs = await SharedPreferences.getInstance();
       _unfollowed.addAll(prefs.getStringList('unfollowed_courses') ?? []);
     });
-    await stage('课程资料', () async {
+    await requiredStage('课程资料', () async {
       _courses = await repository.loadCourses(account: _account);
     });
-    await stage('个人计划与记录', () async {
+    await requiredStage('个人计划与记录', () async {
       personal = await repository.loadPersonalWorkspace();
     });
-    await stage('个人待办与学期归档', () async {
+    await requiredStage('个人待办与学期归档', () async {
       notebook = await repository.loadNotebook();
       _invalidatePinnableKeys();
     });
-    await stage('待办云同步', () async {
+    await requiredStage('待办云同步', () async {
       final session = _captureSession();
       if (_cloudSettingsAccountHash != session.accountHash) {
         _lastCloudResult = null;
@@ -1027,9 +1375,9 @@ extension _AssignmentStoreSession on AssignmentStore {
     await stage('章节进度', () async {
       _courseChapters = await repository.loadCourseChapters();
     });
-    await stage('作业记录', () async {
+    await requiredStage('作业记录', () async {
       try {
-        await _reloadJournal();
+        await _reloadJournal(updateDependents: pendingPublication == null);
         _journalRestoreFailed = false;
       } catch (_) {
         _journalRestoreFailed = true;
@@ -1049,6 +1397,21 @@ extension _AssignmentStoreSession on AssignmentStore {
             await repository.loadAcknowledgedDeadlineChangeIds(account);
       }
     });
+    final account = _account;
+    if (_authenticated && account != null) {
+      try {
+        await repository.purgeLegacyHistoricalSweepKeys(account);
+      } catch (_, stack) {
+        unawaited(_logRecorder.recordWarning(
+          tag: 'session',
+          code: 'purge_legacy_sweep',
+          message: 'Retired sweep preferences could not be purged',
+          stackTrace: stack,
+        ));
+      }
+    }
+    return allRead &&
+        (afterBackupImport || !repository.accountReloadDataNeedsRecovery);
   }
 
   Future<void> _loginChaoxing({
@@ -1062,6 +1425,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       this._notify();
       return;
     }
+    final loginTiming = SyncTimingRecorder(SyncTimingMode.postLoginAll);
     _loginRunning = true;
     final generation = ++_generation;
     this.cancelSynchronization();
@@ -1077,9 +1441,8 @@ extension _AssignmentStoreSession on AssignmentStore {
         if (generation != _generation || _disposed) return;
         final ChaoxingLoginResult result;
         try {
-          result = await chaoxingClient.login(
-            account: account,
-            password: password,
+          result = await loginTiming.run(
+            () => chaoxingClient.login(account: account, password: password),
           );
         } catch (_, stack) {
           if (generation == _generation && !_disposed) {
@@ -1300,7 +1663,12 @@ extension _AssignmentStoreSession on AssignmentStore {
             return;
           }
         }
-        await _restoreAccountData();
+        final pending = _cloudPublication;
+        if (pending?.accountHash == newAccountHash) {
+          pending!.reloadAccount = true;
+        } else {
+          await _restoreAccountData();
+        }
         if (generation != _generation || _disposed) {
           chaoxingClient.clearSession();
           return;
@@ -1322,19 +1690,60 @@ extension _AssignmentStoreSession on AssignmentStore {
       });
     } finally {
       _loginRunning = false;
+      if (_cloudPublication != null) {
+        await _enqueueOperation(_republishCloudStateIfPending);
+      }
+      if (_reminderReplanAccountHash != null) {
+        await _enqueueOperation(() async {
+          if (!_authenticated ||
+              _accountHash != _reminderReplanAccountHash ||
+              _cloudPublication != null ||
+              _loginRunning) {
+            return;
+          }
+          final session = _captureSession();
+          await _afterAssignmentsChanged();
+          if (_isSessionCurrent(session)) _reminderReplanAccountHash = null;
+        });
+      }
     }
     final plan = syncPlan;
     if (plan != null &&
         _authenticated &&
         !_disposed &&
         generation == _generation) {
-      unawaited(this.syncAssignmentsForTrigger(
+      if (plan.preferIncrementalDetails) {
+        loginTiming.mode = SyncTimingMode.postLoginQuick;
+      }
+      loginTiming.milestone(SyncTimingMilestone.loginAuthMs);
+      final sync = _syncAssignmentsForTrigger(
         BackgroundSyncTrigger.manual,
         skipTaskEngineProbe: true,
         scope: plan.scope,
         preferIncrementalDetails: plan.preferIncrementalDetails,
-      ));
-      unawaited(_hydrateProfile(generation));
+        loginTiming: loginTiming,
+        initialAllTerms: plan.scope == AssignmentSyncScope.all &&
+            !plan.preferIncrementalDetails,
+      );
+      if (plan.scope == AssignmentSyncScope.all &&
+          !plan.preferIncrementalDetails) {
+        // Profile/avatar I/O is outside the coursework read slots.
+        unawaited(sync.then((_) async {
+          if (!_isSessionStateCurrent(epoch: generation) ||
+              chaoxingClient.syncReadWasRestricted ||
+              syncReport.phase == SyncPhase.cancelled ||
+              syncReport.issues.any((issue) =>
+                  issue.kind == SyncIssueKind.verificationRequired ||
+                  issue.kind == SyncIssueKind.rateLimited ||
+                  issue.circuitOpen)) {
+            return;
+          }
+          await _hydrateProfile(generation);
+        }));
+      } else {
+        unawaited(sync);
+        unawaited(_hydrateProfile(generation));
+      }
     }
   }
 
@@ -1382,20 +1791,38 @@ extension _AssignmentStoreSession on AssignmentStore {
       )) {
         return;
       }
+      final session = _captureSession();
+      final canCommit = _scopedWriteGateFor(session);
+      if (!await _republishCloudStateIfPending() || !await canCommit()) return;
       await _markReminderMutationPending();
-      restored = await repository.restoreBackupSnapshot(snapshot, account);
+      restored = await repository.restoreBackupSnapshot(
+        snapshot,
+        account,
+        canCommit: canCommit,
+        syncedCourseworkKeys: (raw) => _syncedCourseworkKeys(session, raw),
+      );
+      if (!restored) return;
+      final previousNotebook = notebook;
       if (!_isSessionStateCurrent(
         epoch: generation,
         account: account,
         checkAccount: true,
       )) {
-        restored = false;
+        _markCloudPublication(session.accountHash,
+            refreshAll: true,
+            reloadAccount: true,
+            previousNotebook: previousNotebook);
         return;
       }
-      if (restored) {
-        _visitedAssignment = null;
-        returnCheckMessage = null;
-        await _restoreAccountData();
+      _visitedAssignment = null;
+      returnCheckMessage = null;
+      final reloaded = await _restoreAccountData(afterBackupImport: true);
+      if (!reloaded || !_isSessionCurrent(session)) {
+        _markCloudPublication(session.accountHash,
+            refreshAll: true,
+            reloadAccount: true,
+            retryBackupReload: _isSessionCurrent(session),
+            previousNotebook: previousNotebook);
       }
     });
     return restored;

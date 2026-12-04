@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/services/assignment_query.dart';
+import 'package:study_assistant_mobile/src/services/assignment_personal_state_coordinator.dart';
 import 'package:study_assistant_mobile/src/services/coursework_deadline.dart';
 
 Assignment _sortRecord(
@@ -30,6 +31,198 @@ Assignment _sortRecord(
     );
 
 void main() {
+  test('ASTRA trusted official deadline takeover survives two delayed aliases',
+      () {
+    const key = 'cx:activity:1:2:45',
+        first = 'legacy-first',
+        second = 'legacy-second';
+    final manual = DateTime.utc(2030, 1, 1),
+        official = DateTime.utc(2030, 2, 1);
+    final record = Assignment(
+        id: first,
+        source: AssignmentSource.classroomActivity,
+        activityType: 42,
+        persistedCourseTaskKey: key,
+        courseName: 'fixture',
+        title: 'activity',
+        deadlineAt: official,
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.utc(2029));
+    final local = LocalCourseworkState()
+        .withManualDeadline(key, const [], manual)
+        .withManualDeadline(first, const [], DateTime.utc(2030, 1, 2))
+        .withManualDeadline(second, const [], DateTime.utc(2030, 1, 3));
+    final seen = CourseworkDeadline.reconcileWithAssignments(
+        local, [record, record.copyWith(id: second)],
+        syncedCanonicalKeys: {key});
+    expect(CourseworkDeadline.resolveFor(record, seen)?.at, official);
+    final degraded = record.copyWith(deadlineReadFailed: true);
+    final after = CourseworkDeadline.resolveFor(degraded, seen);
+    expect(after, isNull);
+    expect(seen.entries[key]?.officialTakenOver, isTrue);
+    expect(seen.entries.keys, [key]);
+  });
+  test(
+      'reconcile keeps conflicting alias fields, and preserves canonical clears',
+      () {
+    const work = 'cx:activity:1:2:45';
+    const first = 'legacy-first-45';
+    const second = 'legacy-second-45';
+    final item = Assignment(
+      id: first,
+      source: AssignmentSource.classroomActivity,
+      activityType: 42,
+      persistedCourseTaskKey: work,
+      courseName: 'Fixture',
+      title: 'Activity',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: DateTime.utc(2026),
+    );
+    final deadline = DateTime.utc(2026, 12, 20);
+    final cleared = LocalCourseworkState()
+        .withManualDeadline(work, const [], deadline)
+        .withManualDeadline(work, const [], null);
+    final withAlias = cleared.withManualDeadline(first, const [], deadline);
+    final conflicting = withAlias.withManualDeadline(
+        second, const [], deadline.add(const Duration(days: 1)));
+    var reported = 0;
+    expect(
+      CourseworkDeadline.reconcileWithAssignments(
+        conflicting,
+        [item, item.copyWith(id: second)],
+        onAliasConflict: (_) => reported++,
+      ),
+      conflicting,
+    );
+    expect(reported, 1);
+    expect(CourseworkDeadline.reconcileWithAssignments(withAlias, [item]),
+        cleared);
+  });
+
+  test('a legacy record cannot use an exam key as its primary state key', () {
+    const examKey = 'exam:1:2:3';
+    final legacy = Assignment(
+      id: examKey,
+      source: AssignmentSource.legacyUnknown,
+      courseName: 'Fixture',
+      title: 'Legacy imported record',
+      deadlineAt: null,
+      requirementsText: '',
+      status: 'unknown',
+      lastSyncedAt: DateTime.utc(2026),
+    );
+    final local =
+        LocalCourseworkState().withLocallyCompleted(examKey, const [], true);
+    expect(CourseworkDeadline.entryFor(legacy, local), isNull);
+    expect(
+      AssignmentPersonalStateCoordinator.computeLocallyCompletedState(
+          currentState: local, target: legacy, completed: false),
+      local,
+    );
+  });
+
+  test('an alternate coursework key cannot replace or erase another sync key',
+      () {
+    const activity = 'cx:activity:1:2:3';
+    const work = 'cx:work:1:2:4';
+    final item = Assignment(
+      id: work,
+      courseName: 'Fixture',
+      title: 'Activity with a retained identity',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: DateTime.utc(2026),
+      source: AssignmentSource.classroomActivity,
+      persistedCourseTaskKey: activity,
+      activityType: 42,
+    );
+    expect(CourseworkDeadline.keyFor(item), activity);
+    final state =
+        LocalCourseworkState().withLocallyCompleted(work, const [], true);
+    expect(CourseworkDeadline.entryFor(item, state), isNull);
+    expect(CourseworkDeadline.reconcileWithAssignments(state, [item]), state);
+    final edited = state.withLocallyCompleted(activity, [work], true);
+    expect(edited.entries.keys, unorderedEquals([activity, work]));
+    expect(edited.withLocallyCompleted(activity, [work], false).entries[work],
+        state.entries[work]);
+  });
+
+  test('exam aliases stay independent of homework and activity state changes',
+      () {
+    const activity = 'cx:activity:1:2:3';
+    const examAliases = [
+      'exam:1:2:4',
+      'cx:exam:1:2:4',
+      'cx:examNotice:inbox:4',
+    ];
+    final state = LocalCourseworkState(entries: {
+      for (final alias in examAliases)
+        alias: const LocalCourseworkEntry(locallyCompleted: true),
+    });
+    expect(state.entryForAliases([activity, ...examAliases]), isNull);
+    final edited = state.withLocallyCompleted(activity, examAliases, true);
+    expect(edited.entries.keys, unorderedEquals([activity, ...examAliases]));
+    for (final alias in examAliases) {
+      final item = Assignment(
+        id: alias,
+        courseName: 'Fixture',
+        title: 'Activity with an unrelated cached key',
+        deadlineAt: null,
+        deadlineTrusted: false,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.utc(2026),
+        source: AssignmentSource.classroomActivity,
+        persistedCourseTaskKey: activity,
+        activityType: 42,
+      );
+      expect(CourseworkDeadline.entryFor(item, state), isNull);
+      expect(CourseworkDeadline.reconcileWithAssignments(state, [item]), state);
+      expect(edited.entries[alias], state.entries[alias]);
+    }
+  });
+
+  test(
+      'a synced canonical key discards later aliases while unknown lineage preserves them',
+      () {
+    const alias = 'retained-local-activity';
+    const canonical = 'cx:activity:1:2:5';
+    final item = Assignment(
+      id: alias,
+      courseName: 'Fixture',
+      title: 'Cached activity',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: DateTime.utc(2026),
+      source: AssignmentSource.classroomActivity,
+      persistedCourseTaskKey: canonical,
+      activityType: 42,
+    );
+    expect(CourseworkDeadline.keyFor(item), canonical);
+    final old =
+        LocalCourseworkState().withLocallyCompleted(alias, const [], true);
+    expect(
+        CourseworkDeadline.reconcileWithAssignments(old, [item],
+            syncedCanonicalKeys: null),
+        old);
+    expect(
+        CourseworkDeadline.reconcileWithAssignments(old, [item],
+            syncedCanonicalKeys: {canonical}).entries,
+        isEmpty);
+    final fresh = CourseworkDeadline.reconcileWithAssignments(old, [item]);
+    expect(fresh.entries[canonical]?.locallyCompleted, isTrue);
+    expect(fresh.entries.containsKey(alias), isFalse);
+  });
+
   test(
       'next recommendation selects trusted future pending independently of sorting',
       () {

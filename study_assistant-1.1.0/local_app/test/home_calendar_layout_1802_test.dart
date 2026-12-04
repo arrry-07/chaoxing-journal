@@ -395,4 +395,67 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+      'home header 4 action buttons keep 48dp width and never collide icon with label at 2.0x text scale',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = _Store([]);
+    addTearDown(store.dispose);
+
+    for (final scale in [1.0, 2.0]) {
+      await _home(tester, store, scale: scale);
+      expect(tester.takeException(), isNull, reason: 'scale=$scale');
+
+      final actionSpecs = <(String, Finder, IconData)>[
+        (
+          '待办',
+          find.byKey(const ValueKey('home-agenda-entry')),
+          Icons.checklist_rounded,
+        ),
+        (
+          '刷新',
+          find.byWidgetPredicate(
+            (w) => w is IconButton && w.tooltip == '刷新作业',
+          ),
+          Icons.sync_rounded,
+        ),
+        (
+          '主题',
+          find.byKey(const ValueKey('home-theme-toggle')),
+          Icons.brightness_auto_outlined,
+        ),
+        (
+          '更多',
+          find.byKey(const ValueKey('home-more-menu')),
+          Icons.more_horiz_rounded,
+        ),
+      ];
+
+      for (final (label, finder, iconData) in actionSpecs) {
+        expect(finder, findsOneWidget, reason: '$label @ $scale');
+        final size = tester.getSize(finder);
+        expect(size.width, 48.0, reason: '$label width @ $scale');
+        expect(size.height, greaterThanOrEqualTo(48.0),
+            reason: '$label height @ $scale');
+
+        final iconRect = tester.getRect(find.byIcon(iconData));
+        final labelRect = tester.getRect(find.text(label));
+        expect(
+          labelRect.top,
+          greaterThanOrEqualTo(iconRect.bottom + 2.0),
+          reason: '$label icon/label gap @ $scale',
+        );
+      }
+    }
+
+    await tester.tap(find.byKey(const ValueKey('home-more-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('每日计划'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

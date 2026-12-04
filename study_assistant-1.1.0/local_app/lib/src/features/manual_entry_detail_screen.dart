@@ -119,7 +119,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
             }
           },
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 40),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             child: Center(
               widthFactor: 1,
               heightFactor: 1,

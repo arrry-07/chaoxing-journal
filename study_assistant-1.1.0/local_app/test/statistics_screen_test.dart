@@ -907,4 +907,97 @@ void main() {
       isFalse,
     );
   });
+
+  testWidgets(
+      'pending uses soft cobalt tint, unknown uses hollow ring dot, and dark segmented range uses elevated thumb border',
+      (tester) async {
+    final now = DateTime.utc(2026, 11, 10, 2);
+    final store = AssignmentStore(
+      sessionStore: SecureSessionStore(),
+      notificationService: LocalNotificationService(),
+      widgetSnapshotService: WidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+    store.replaceAssignmentsForTest([
+      work(2, 'submitted'),
+      work(4, 'pending', due: now.add(const Duration(days: 2))),
+      work(6, 'pending', due: now.subtract(const Duration(days: 2))),
+      work(8, 'unknown', due: now.add(const Duration(days: 3))),
+    ]);
+
+    for (final (label, theme) in [
+      ('light', StudyAssistantTheme.light),
+      ('dark', StudyAssistantTheme.dark),
+    ]) {
+      final palette = theme.extension<JournalPalette>()!;
+      final colors = CompletionPieChart.colorsFor(palette);
+      // Pending bucket is soft cobalt blue (blue channel strictly exceeds red) and distinct from unknown.
+      expect(colors[1].b, greaterThan(colors[1].r), reason: label);
+      expect(colors[1], isNot(colors[3]), reason: label);
+      expect(
+        colors[1],
+        palette.isDark ? const Color(0xFF4B67A8) : const Color(0xFF8FA9EE),
+        reason: label,
+      );
+      expect(
+        colors[3],
+        palette.isDark ? const Color(0xFF5A5852) : const Color(0xFFD2D3D6),
+        reason: label,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          themeAnimationDuration: Duration.zero,
+          home: Scaffold(body: StatsScreen(store: store, clock: () => now)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // U5: unknown legend row renders a hollow ring dot with 1.5dp border.
+      final unknownRow = find
+          .ancestor(of: find.text('提交未知'), matching: find.byType(Row))
+          .first;
+      final dotFinder = find.descendant(
+        of: unknownRow,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration! as BoxDecoration).shape == BoxShape.circle,
+        ),
+      );
+      expect(dotFinder, findsOneWidget, reason: label);
+      final dotDecoration =
+          tester.widget<Container>(dotFinder).decoration! as BoxDecoration;
+      expect(dotDecoration.color, Colors.transparent, reason: label);
+      expect(
+        dotDecoration.border,
+        Border.all(
+          color: palette.isDark
+              ? const Color(0xFF8E8A82)
+              : const Color(0xFF9A9C9F),
+          width: 1.5,
+        ),
+        reason: label,
+      );
+
+      // U4: segmented range control uses segmentThumbBorder on active thumb and subtle on inactive text.
+      final activeSegment = tester.widget<AnimatedContainer>(
+        find
+            .ancestor(
+              of: find.text('不限时间'),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      final activeDecoration = activeSegment.decoration! as BoxDecoration;
+      expect(activeDecoration.color, palette.segmentThumb, reason: label);
+      expect(activeDecoration.border, palette.segmentThumbBorder,
+          reason: label);
+
+      final inactiveText = tester.widget<Text>(find.text('未来 30 天'));
+      expect(inactiveText.style?.color, palette.subtle, reason: label);
+    }
+  });
 }

@@ -863,11 +863,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
           hasTrustedFullExamRange: hasTrustedFullExamRange,
         );
         final statusWidgets = <Widget>[
-          if (statusLabel.isNotEmpty &&
-              statusTone == CourseworkPillTone.neutral)
-            Text(statusLabel, style: journal.metadata),
-          if (statusLabel.isNotEmpty &&
-              statusTone != CourseworkPillTone.neutral)
+          if (statusLabel.isNotEmpty)
             CourseworkStatusPill(
               label: statusLabel,
               tone: statusTone,

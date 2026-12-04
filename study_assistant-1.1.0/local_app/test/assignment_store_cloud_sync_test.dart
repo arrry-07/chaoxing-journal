@@ -9,10 +9,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/backup_snapshot.dart';
 import 'package:study_assistant_mobile/src/models/cloud_sync_state.dart';
 import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
+import 'package:study_assistant_mobile/src/models/course_chapter_progress.dart';
+import 'package:study_assistant_mobile/src/models/course_notice.dart';
+import 'package:study_assistant_mobile/src/models/home_filters.dart';
+import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/models/manual_attachment.dart';
+import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/account_identity.dart';
@@ -39,6 +45,9 @@ const _pinV2 = 'pinned_assignments_v2';
 const _pinV1 = 'pinned_assignment_ids_v1';
 const _courses = 'course_term_preferences_v1';
 const _settingsKeys = [_pinV2, _pinV1, _courses, _settingsMeta];
+const _courseworkPrefsKey = 'local_coursework_state_v1';
+const _settingsWithCourseworkKeys = [..._settingsKeys, _courseworkPrefsKey];
+const _checkpointWork = 'cx:work:1:2:301';
 const _archived = CourseTermOverride(archiveMode: CourseArchiveMode.archived);
 
 ManualEntry _entry(String id, {String? title}) =>
@@ -68,15 +77,18 @@ void main() {
     BackgroundReminderGateway? native,
     bool androidKeys = false,
     SettingsServer? settings,
+    core.Client? client,
+    LocalAssignmentRepository? repository,
   }) async {
     final store = AssignmentStore(
+      repository: repository,
       sessionStore: androidKeys
           ? SecureSessionStore.withAndroidCloudKeys()
           : SecureSessionStore(),
       notificationService: notifications,
       widgetSnapshotService: core.WidgetService(),
       manualAttachmentService: attachments,
-      chaoxingClient: core.Client(),
+      chaoxingClient: client ?? core.Client(),
       cloudSyncTransport: server,
       cloudSettingsTransport: settings,
       clock: () => _now,
@@ -96,6 +108,641 @@ void main() {
     );
   }
 
+  const ownerKey = 'journal_account_owner';
+  const archivePrefix = 'journal_account_archive_';
+  const scopes = 'journal_account_switch_recovery_scopes';
+  const recoveryOwner = 'journal_account_switch_recovery_owner';
+  const unverifiedPrefix = 'journal_account_unverified_active_';
+
+  const backupKey = 'journal_account_switch_recovery_backup';
+  const history = 'journal_account_switch_recovery_backups';
+  final a = AccountIdentity.hash('A'), b = AccountIdentity.hash('B');
+  String book(String id) => StudyNotebook(entries: [_entry(id)]).encode();
+  String arc(String hash, String raw) => jsonEncode({
+        'owner': hash,
+        'values': {'notebook_v1': raw}
+      });
+  Map<String, Object> mixed() => {
+        ownerKey: a,
+        '$archivePrefix$a': arc(a, book('only-A')),
+        '$archivePrefix$b': arc(b, book('only-B')),
+        'notebook_v1': book('active-mixed'),
+        _checkpoint: '{interrupted',
+      };
+  Future<void> login(AssignmentStore s, String dest) => s.loginChaoxing(
+      account: dest, password: 'fixture', agreementAccepted: true);
+
+  for (final editAfterReturn in [false, true]) {
+    test(
+        'a failed marker removal preserves the only copy across later switches (edit=$editAfterReturn)',
+        () async {
+      SharedPreferences.setMockInitialValues(mixed());
+      final native = _SwitchingNative();
+      final store = await openStore(native: native);
+      final original = SharedPreferencesStorePlatform.instance;
+      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+      final backend = _ReviewFailure(await original.getAll())
+        ..rejectMarkerRemoval = true;
+      SharedPreferencesStorePlatform.instance = backend;
+      await login(store, 'B');
+      expect(store.account, 'B');
+      final copyKey = 'flutter.$unverifiedPrefix$a';
+      final copy = (await backend.getAll())[copyKey];
+      expect(copy, contains('active-mixed'));
+      backend.rejectMarkerRemoval = false;
+      await login(store, 'A');
+      expect(store.account, 'A');
+      expect(
+          (await store.repository.loadNotebook()).entries.single.id, 'only-A');
+      if (editAfterReturn) {
+        await save(store, [_entry('only-A'), _entry('edited-after-return')]);
+      }
+      await login(store, 'B');
+      final disk = await backend.getAll();
+      expect(store.accountHash, b);
+      expect(native.active, b);
+      expect(disk[copyKey], copy);
+      if (editAfterReturn) {
+        expect(
+            disk['flutter.$archivePrefix$a'], contains('edited-after-return'));
+      }
+    });
+  }
+
+  test('logout clears other local records when the marker deletion fails',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final store = await openStore(native: _SwitchingNative());
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectMarkerRemoval = true;
+    SharedPreferencesStorePlatform.instance = backend;
+    await login(store, 'B');
+    expect(store.account, 'B');
+    expect((await backend.getAll())['flutter.$unverifiedPrefix$a'], isNotNull);
+    await store.logout();
+    final disk = await backend.getAll();
+    expect(await store.sessionStore.readChaoxingAccount(), isNull);
+    expect(disk['flutter.$recoveryOwner'], a);
+    expect(disk['flutter.$ownerKey'], isNull);
+    expect(
+        disk.keys.where((key) =>
+            key.startsWith('flutter.$archivePrefix') ||
+            key.startsWith('flutter.$unverifiedPrefix')),
+        isEmpty);
+    expect((await openStore()).isAuthenticated, isFalse);
+  });
+
+  test('a failed pin decode during import cannot overwrite a peer repair',
+      () async {
+    final repo = _ReviewHooks();
+    final store = await openStore(repository: repo);
+    final x = _entry('pin-x'), y = _entry('pin-y');
+    await save(store, [x, y]);
+    expect(await store.toggleManualPin(x), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    final good = prefs.getString(_pinV2)!;
+    const damaged = '{unreadable';
+    repo.afterImport = () => prefs.setString(_pinV2, damaged);
+    final backup = BackupSnapshot.create(
+        owner: BackupSnapshot.ownerFor(_account),
+        records: const [],
+        hidden: const {},
+        courses: const [],
+        unfollowed: const {},
+        reminderOffsets: const [10],
+        autoSyncIntervalMinutes: 30,
+        createdAt: _now);
+    expect(await store.restoreLocalBackup(backup), isTrue);
+    expect(prefs.getString('${_pinV2}_recovery_backup'), damaged);
+    final peer = LocalAssignmentRepository();
+    await peer.savePinnedAssignments(PinnedAssignments.decode(good), _account);
+    expect((await peer.loadPinnedAssignments(_account)).keys, ['manual:pin-x']);
+    await store.toggleManualPin(y);
+    expect((await peer.loadPinnedAssignments(_account)).keys,
+        contains('manual:pin-x'));
+  });
+
+  for (final repair in [false, true]) {
+    test('RV7 existing damaged pins do not block import edits (repair=$repair)',
+        () async {
+      final prefs = await SharedPreferences.getInstance();
+      final bootstrap = await openStore();
+      final x = _entry('x'), y = _entry('y');
+      await save(bootstrap, [x, y]);
+      expect(await bootstrap.toggleManualPin(x), isTrue);
+      final good = PinnedAssignments.decode(prefs.getString(_pinV2)!);
+      const broken = '{broken';
+      await prefs.setString(_pinV2, broken);
+      final store = await openStore();
+      expect(store.repository.recoveryWarning, isNotNull);
+
+      Future<bool> todo(String id) => store.saveNotebook(
+          (book) => book.withEntries([...book.entries, _entry(id)]),
+          store.accountEpoch);
+      Future<bool> plan(String id) => store.savePersonal(
+          (workspace) => PersonalWorkspace(
+              plans: [...workspace.plans, DailyPlanItem(id, '2026-12-01', 20)]),
+          store.accountEpoch);
+      final before = [await todo('before-import'), await plan('before-import')];
+      final backup = BackupSnapshot.create(
+          owner: BackupSnapshot.ownerFor(_account),
+          records: const [],
+          hidden: const {},
+          courses: const [],
+          unfollowed: const {},
+          reminderOffsets: const [10],
+          autoSyncIntervalMinutes: 30,
+          createdAt: _now);
+      final imported = await store.restoreLocalBackup(backup);
+      expect(prefs.getString(_pinV2), broken);
+      final after = [
+        await todo('after-import'),
+        await plan('after-import'),
+        await store.saveHomeFilters(
+            const HomeFilters(query: 'f'), store.accountEpoch),
+        await todo('retry'),
+      ];
+      final peer = LocalAssignmentRepository();
+      if (repair) await peer.savePinnedAssignments(good, _account);
+      final again = [
+        await plan('after-peer'),
+        await todo('after-peer'),
+        await store.restoreLocalBackup(backup),
+      ];
+      final cold = await openStore();
+      final coldSaved = await cold.saveNotebook(
+          (book) => book.withEntries([...book.entries, _entry('after-cold')]),
+          cold.accountEpoch);
+
+      expect(before, [true, true]);
+      expect(imported, isTrue);
+      expect(after, [true, true, true, true]);
+      expect(again, [true, true, true]);
+      expect(coldSaved, isTrue);
+      expect(
+          (await peer.loadNotebook()).entries.map((entry) => entry.id),
+          containsAll([
+            'before-import',
+            'after-import',
+            'retry',
+            'after-peer',
+            'after-cold'
+          ]));
+      expect(
+          (await peer.loadPersonalWorkspace())
+              .plans
+              .map((item) => item.assignmentId),
+          containsAll(['before-import', 'after-import', 'after-peer']));
+      expect((await peer.loadHomeFilters()).query, 'f');
+      if (repair) {
+        expect((await peer.loadPinnedAssignments(_account)).keys, ['manual:x']);
+      } else {
+        expect(prefs.getString(_pinV2), broken);
+      }
+    });
+  }
+
+  for (final damagedJournal in [true, false]) {
+    test(
+        'an unrelated recovery warning does not reject import edits (journal=$damagedJournal)',
+        () async {
+      final store = await openStore();
+      final entry = _entry('pin-x');
+      await save(store, [entry]);
+      final prefs = await SharedPreferences.getInstance();
+      if (damagedJournal) {
+        await prefs.setString('chaoxing_journal_v2',
+            '{"schemaVersion":2,"records":[false],"hidden":[],"lastSync":null}');
+        await store.repository.loadJournal();
+      } else {
+        await prefs.setString('personal_workspace_v1', '{damaged');
+        await store.repository.loadPersonalWorkspace();
+      }
+      expect(store.repository.recoveryWarning, isNotNull);
+      final backup = BackupSnapshot.create(
+          owner: BackupSnapshot.ownerFor(_account),
+          records: const [],
+          hidden: const {},
+          courses: const [],
+          unfollowed: const {},
+          reminderOffsets: const [10],
+          autoSyncIntervalMinutes: 30,
+          createdAt: _now);
+      expect(await store.restoreLocalBackup(backup), isTrue);
+      for (final id in ['after-import', 'after-retry']) {
+        expect(
+            await store.saveNotebook(
+                (book) => book.withEntries([...book.entries, _entry(id)]),
+                store.accountEpoch),
+            isTrue);
+      }
+      expect(await store.toggleManualPin(entry), isTrue);
+      expect((await store.repository.loadNotebook()).entries.map((e) => e.id),
+          ['pin-x', 'after-import', 'after-retry']);
+      expect((await store.repository.loadPinnedAssignments(_account)).keys,
+          ['manual:pin-x']);
+    });
+  }
+
+  test('saving filters during a cloud push preserves the committed value',
+      () async {
+    final repo = _AfterCloudPushCheck();
+    final store = await openStore(repository: repo);
+    await store.enableCloudSyncWithNewKey();
+    await save(store, [_entry('outbound')]);
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReadWriteRace(await original.getAll());
+    SharedPreferencesStorePlatform.instance = backend;
+    repo.afterCheck = () => backend.capture = true;
+    final entered = Completer<void>(), proceed = Completer<void>();
+    server.beforePush = () async {
+      entered.complete();
+      await proceed.future;
+    };
+    final sync = store.syncManualEntriesNow();
+    await Future.any([backend.gotRead.future, entered.future]);
+    final readWasInFlight = backend.gotRead.isCompleted;
+    if (!readWasInFlight) backend.capture = false;
+    final saved = store.saveHomeFilters(
+        const HomeFilters(query: 'new-filter'), store.accountEpoch);
+    await backend.issuingWrite.future;
+    if (readWasInFlight) {
+      backend.replyRead.complete();
+      await entered.future;
+    }
+    backend.replyWrite.complete();
+    expect(await saved, isTrue);
+    final observed = (await repo.loadHomeFilters()).query;
+    final raw = (await backend.getAll())['flutter.home_filters_v1'] as String;
+    proceed.complete();
+    await sync;
+    expect(observed, HomeFilters.decode(raw).query);
+    expect(observed, 'new-filter');
+  });
+
+  test('queued cloud fuse check cannot roll back a saved notebook', () async {
+    SharedPreferences.setMockInitialValues(
+        {ownerKey: a, 'notebook_v1': book('old')});
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('A');
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReadWriteRace(await original.getAll())
+      ..watched = 'flutter.notebook_v1';
+    SharedPreferencesStorePlatform.instance = backend;
+    late Future<bool> allowed;
+    final write = repo.saveTrackedNotebook('A', (_) {
+      allowed = repo.cloudPushIsAllowed('A', canCommit: () async => true);
+      return StudyNotebook(entries: [_entry('new')]);
+    }, now: _now, canCommit: () async => true);
+    await backend.issuingWrite.future;
+    backend.replyWrite.complete();
+    await write;
+    expect(await allowed, isTrue);
+    await repo.activateAccount('B', previousAccount: 'A');
+    await repo.activateAccount('A', previousAccount: 'B');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    expect((await repo.loadNotebook()).entries.single.id, 'new');
+  });
+
+  test('failed unverified copy rolls back login and retries the durable write',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final native = _SwitchingNative();
+    final store = await openStore(native: native);
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectCopyOnce = 'flutter.$unverifiedPrefix$a';
+    SharedPreferencesStorePlatform.instance = backend;
+    await login(store, 'B');
+    var disk = await backend.getAll();
+    expect(store.accountHash, a);
+    expect(native.active, a);
+    expect(disk['flutter.$ownerKey'], a);
+    expect(disk['flutter.notebook_v1'], book('active-mixed'));
+    expect(disk['flutter.$unverifiedPrefix$a'], isNull);
+    await login(store, 'B');
+    disk = await backend.getAll();
+    expect(store.accountHash, b);
+    expect(native.active, b);
+    expect(disk['flutter.$ownerKey'], b);
+    expect(disk['flutter.notebook_v1'], book('only-B'));
+    expect(disk['flutter.$unverifiedPrefix$a'], contains('active-mixed'));
+  });
+
+  test('a cached failed copy is rewritten when the same repository retries',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('A');
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final key = 'flutter.$unverifiedPrefix$a';
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectCopyOnce = key;
+    SharedPreferencesStorePlatform.instance = backend;
+    await expectLater(
+        repo.activateAccount('B', previousAccount: 'A'), throwsStateError);
+    expect((await backend.getAll())[key], isNull);
+    await repo.activateAccount('B', previousAccount: 'A');
+    final disk = await backend.getAll();
+    expect(disk[key], contains('active-mixed'));
+    expect(disk['flutter.$ownerKey'], b);
+  });
+
+  test('clearing a damaged checkpoint still protects the official archive',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      ...mixed(),
+      scopes: ['prior1', 'prior2', 'prior3'],
+    });
+    final store = await openStore();
+    final firstFingerprint = store.cloudCheckpointRecoveryFingerprint!;
+    expect(
+        await store.clearCloudCheckpointRecoveryBackup(
+            store.accountEpoch, firstFingerprint),
+        isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(recoveryOwner), a);
+    await login(store, 'B');
+    expect(store.account, 'B');
+    expect(prefs.getString('$unverifiedPrefix$a'), contains('active-mixed'));
+    await login(store, 'A');
+    expect(prefs.getString('$archivePrefix$a'), arc(a, book('only-A')));
+    expect((await store.repository.loadNotebook()).entries.single.id, 'only-A');
+  });
+
+  test(
+      'failed marker removal after commit keeps native, Store and disk aligned',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final native = _SwitchingNative();
+    final store = await openStore(native: native);
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectMarkerRemoval = true;
+    SharedPreferencesStorePlatform.instance = backend;
+    await login(store, 'B');
+    final disk = await backend.getAll();
+    expect(backend.markerRemovals, 1);
+    expect(store.accountHash, b);
+    expect(native.active, b);
+    expect(disk['flutter.$ownerKey'], b);
+    expect(disk['flutter.notebook_v1'], book('only-B'));
+    expect(disk['flutter.$recoveryOwner'], a);
+  });
+
+  test('logout clears original history, legacy slot, marker and every copy',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      ...mixed(),
+      scopes: ['prior'],
+      backupKey: '{first',
+      '$unverifiedPrefix$b': book('extra'),
+    });
+    final store = await openStore();
+    await login(store, 'B');
+    expect(store.account, 'B');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('$unverifiedPrefix$a'), isTrue);
+    expect(prefs.containsKey(history), isTrue);
+    await prefs.setString(recoveryOwner, b);
+    await store.logout();
+    await prefs.reload();
+    expect(store.account, isNull);
+    expect(
+        prefs.getKeys().intersection({
+          scopes,
+          backupKey,
+          history,
+          recoveryOwner,
+          '$unverifiedPrefix$a',
+          '$unverifiedPrefix$b',
+        }),
+        isEmpty);
+  });
+
+  test('full original history allows login and confirmed clear', () async {
+    const originals = ['{second', '{third', '{fourth'];
+    SharedPreferences.setMockInitialValues({
+      ...mixed(),
+      backupKey: '{first',
+      history: originals,
+    });
+    final store = await openStore();
+    final prefs = await SharedPreferences.getInstance();
+    expect(store.isAuthenticated, isTrue);
+    expect(prefs.containsKey(_checkpoint), isFalse);
+    expect(prefs.getString(backupKey), '{first');
+    expect(prefs.getStringList(history), originals);
+    expect(
+        await store.clearCloudCheckpointRecoveryBackup(
+            store.accountEpoch, store.cloudCheckpointRecoveryFingerprint!),
+        isTrue);
+    expect(prefs.containsKey(backupKey), isFalse);
+    expect(prefs.containsKey(history), isFalse);
+    await login(store, 'B');
+    expect(store.account, 'B');
+    expect(prefs.getString('$archivePrefix$a'), arc(a, book('only-A')));
+  });
+
+  test('a missing owner claim carries the unverified marker to the account',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed()..remove(ownerKey));
+    final repo = LocalAssignmentRepository();
+    final prefs = await SharedPreferences.getInstance();
+    await repo.activateAccount('A', previousAccount: 'A');
+    expect(prefs.getString(recoveryOwner), a);
+    await repo.activateAccount('B', previousAccount: 'A');
+    await repo.activateAccount('A', previousAccount: 'B');
+    expect((await repo.loadNotebook()).entries.single.id, 'only-A');
+    expect(prefs.getString('$unverifiedPrefix$a'), contains('active-mixed'));
+  });
+
+  test(
+      'a persistent marker write error leaves recovery clear and logout usable',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectMarkerWrite = true;
+    SharedPreferencesStorePlatform.instance = backend;
+    final first = await openStore();
+    final restarted = await openStore();
+    for (final store in [first, restarted]) {
+      expect(store.isAuthenticated, isTrue);
+      expect(store.cloudCheckpointRecoveryFingerprint, isNotNull);
+      expect(store.repository.syncCheckpointNeedsRecovery, isTrue);
+    }
+    expect(
+        await restarted.clearCloudCheckpointRecoveryBackup(
+            restarted.accountEpoch,
+            restarted.cloudCheckpointRecoveryFingerprint!),
+        isFalse);
+    final disk = await backend.getAll();
+    expect(disk['flutter.$backupKey'], isNull);
+    expect(disk['flutter.$_checkpoint'], '{interrupted');
+    expect(restarted.repository.syncCheckpointNeedsRecovery, isTrue);
+    await login(restarted, 'B');
+    expect(restarted.account, 'A');
+    expect(restarted.error, contains('未能保存账号本机记录，原记录已保留'));
+    expect((await backend.getAll())['flutter.$ownerKey'], a);
+    expect((await backend.getAll())['flutter.$archivePrefix$a'],
+        arc(a, book('only-A')));
+    await restarted.logout();
+    expect(restarted.account, isNull);
+    final remaining = await backend.getAll();
+    expect(remaining['flutter.$_checkpoint'], isNull);
+    expect(remaining['flutter.$unverifiedPrefix$a'], isNull);
+  });
+
+  test(
+      'ASTRA normal restore must preserve an existing pin after its reload fails',
+      () async {
+    final repo = _ReviewHooks();
+    final store = await openStore(repository: repo);
+    final x = _entry('pin-x'), y = _entry('pin-y');
+    await save(store, [x, y]);
+    expect(await store.toggleManualPin(x), isTrue);
+    repo.afterImport = () => repo.rejectPinLoad = true;
+    final backup = BackupSnapshot.create(
+        owner: BackupSnapshot.ownerFor(_account),
+        records: const [],
+        hidden: const {},
+        courses: const [],
+        unfollowed: const {},
+        reminderOffsets: const [10],
+        autoSyncIntervalMinutes: 30,
+        createdAt: _now);
+    expect(await store.restoreLocalBackup(backup), isTrue);
+    final observer = LocalAssignmentRepository();
+    expect((await observer.loadPinnedAssignments(_account)).keys,
+        ['manual:pin-x']);
+    final saved = await store.toggleManualPin(y);
+    final keys = (await observer.loadPinnedAssignments(_account)).keys;
+    expect(saved, isFalse);
+    expect(keys, ['manual:pin-x']);
+    repo.rejectPinLoad = false;
+    expect(await store.toggleManualPin(y), isTrue);
+    expect((await observer.loadPinnedAssignments(_account)).keys,
+        unorderedEquals(['manual:pin-x', 'manual:pin-y']));
+  });
+
+  test(
+      'ASTRA partial journal warning must not lock a notebook-only publication',
+      () async {
+    final store = await openStore();
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    await _Remote(server, await _keys(code)).edit(_entry('remote-only'));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'chaoxing_journal_v2',
+        jsonEncode({
+          'schemaVersion': 2,
+          'records': [false],
+          'hidden': [],
+          'lastSync': null
+        }));
+    await store.repository.loadJournal();
+    expect(store.repository.recoveryWarning, isNotNull);
+    final result = await store.syncManualEntriesNow();
+    expect((await store.repository.loadNotebook()).entries.map((e) => e.id),
+        contains('remote-only'));
+    final write = await store.saveNotebook(
+        (book) => book.withEntries([...book.entries, _entry('after')]),
+        store.accountEpoch);
+    await prefs.setString(
+        'chaoxing_journal_v2',
+        jsonEncode({
+          'schemaVersion': 2,
+          'records': [],
+          'hidden': [],
+          'lastSync': null
+        }));
+    await store.repository.loadJournal();
+    final second = await store.saveNotebook(
+        (book) => book.withEntries([...book.entries, _entry('retry')]),
+        store.accountEpoch);
+    expect(result.status, CloudSyncStatus.synced);
+    expect([write, second], [true, true]);
+    expect((await store.repository.loadNotebook()).entries.map((e) => e.id),
+        containsAll(['remote-only', 'after', 'retry']));
+  });
+
+  test(
+      'ASTRA pause at last settings write lease release must prevent outbound batch',
+      () async {
+    final native = _NativeSession();
+    final repo = _ReviewHooks(native);
+    final settings = SettingsServer();
+    final store =
+        await openStore(native: native, settings: settings, repository: repo);
+    await store.enableCloudSyncWithNewKey();
+    await repo.saveCourseTermPreferences(
+        CourseTermPreferences(entries: {'7:8': _archived}), _account);
+    final before = settings.batches.length;
+    Future<CloudSyncResult>? pause;
+    var sentAfterPause = false;
+    settings.beforePush = () async {
+      sentAfterPause = pause != null;
+    };
+    repo.armDuringProgress = () {
+      native.onWriteRelease = () {
+        pause = store.disableCloudSync();
+      };
+    };
+    await store.syncManualEntriesNow();
+    expect(pause, isNotNull);
+    await pause;
+    expect(settings.batches.length, before);
+    expect(sentAfterPause, isFalse);
+  });
+
+  for (final manual in [true, false]) {
+    test(
+        'peer fuse after lease release can leave one outbound batch manual=$manual',
+        () async {
+      final native = _PeerRelease();
+      final repo = _ArmLastCheck(native);
+      final peer = LocalAssignmentRepository(backgroundReminderGateway: native)
+        ..crossEngineLockEnabled = true;
+      final settings = SettingsServer();
+      final store =
+          await openStore(repository: repo, native: native, settings: settings);
+      await store.enableCloudSyncWithNewKey();
+      if (manual) {
+        await save(store, [_entry('unsent')]);
+      } else {
+        await repo.saveCourseTermPreferences(
+            CourseTermPreferences(entries: {'7:8': _archived}), _account);
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final initial = manual ? server.pushCalls : settings.batches.length;
+      var interleaved = false;
+      repo.arm = () {
+        native.afterUnlock = () async {
+          await prefs.setString(_checkpoint, '{damaged');
+          await peer.loadNotebook();
+          expect(peer.syncCheckpointNeedsRecovery, isTrue);
+          interleaved = true;
+        };
+      };
+      await store.syncManualEntriesNow();
+      expect(interleaved, isTrue);
+      expect(prefs.getString('${_checkpoint}_recovery_backup'), '{damaged');
+      final extra =
+          (manual ? server.pushCalls : settings.batches.length) - initial;
+      expect(extra, 1);
+    });
+  }
   test(
     'first push waits for the Android key receipt and a lost acknowledgment can be retried',
     () async {
@@ -1361,6 +2008,204 @@ void main() {
     expect(notifications.reschedules, schedules + 1);
   });
 
+  for (final lateLogin in [false, true]) {
+    test(
+        'damaged notice cache permits edits after backup restore (late login=$lateLogin)',
+        () async {
+      SharedPreferences.setMockInitialValues(
+          {'course_notices_v1': '{damaged notice cache'});
+      final repo = _CloudPublicationFailureRepository();
+      final client = core.Client();
+      final store = await openStore(client: client, repository: repo);
+      final snapshot = BackupSnapshot.create(
+        owner: BackupSnapshot.ownerFor(_account),
+        records: const [],
+        hidden: const {},
+        courses: const [],
+        unfollowed: const {},
+        reminderOffsets: const [10],
+        autoSyncIntervalMinutes: 30,
+        createdAt: _now,
+        notebook: StudyNotebook(entries: [_entry('from-backup')]),
+      );
+      Future<void>? login;
+      if (lateLogin) {
+        repo.afterBackupCommit = () {
+          client.failLogin = true;
+          login = store.loginChaoxing(
+              account: _account, password: 'fixture', agreementAccepted: true);
+        };
+      }
+      expect(await store.restoreLocalBackup(snapshot), isTrue);
+      await login;
+      expect(
+          await store.saveNotebook(
+            (book) =>
+                book.withEntries([...book.entries, _entry('after-restore')]),
+            store.accountEpoch,
+          ),
+          isTrue);
+      expect(
+          await store.savePersonal(
+            (_) => PersonalWorkspace(
+                plans: [const DailyPlanItem('plan-new', '2026-12-01', 25)]),
+            store.accountEpoch,
+          ),
+          isTrue);
+      expect((await repo.loadNotebook()).entries.map((item) => item.id),
+          ['from-backup', 'after-restore']);
+      expect((await repo.loadPersonalWorkspace()).plans.single.assignmentId,
+          'plan-new');
+      expect(repo.recoveryWarning, isNotNull);
+    });
+  }
+  test(
+      'a failed personal read after backup commit cannot erase an existing plan',
+      () async {
+    const x = DailyPlanItem('plan-x', '2026-12-01', 25);
+    const y = DailyPlanItem('plan-y', '2026-12-01', 30);
+    final repo = _CloudPublicationFailureRepository();
+    final client = core.Client();
+    final store = await openStore(client: client, repository: repo);
+    expect(
+        await store.savePersonal(
+            (_) => PersonalWorkspace(plans: [x]), store.accountEpoch),
+        isTrue);
+    final backup = BackupSnapshot.create(
+      owner: BackupSnapshot.ownerFor(_account),
+      records: const [],
+      hidden: const {},
+      courses: const [],
+      unfollowed: const {},
+      reminderOffsets: const [10],
+      autoSyncIntervalMinutes: 30,
+      createdAt: _now,
+      notebook: StudyNotebook(entries: [_entry('from-backup')]),
+    );
+    Future<void>? login;
+    repo.afterBackupCommit = () {
+      repo.rejectPersonalRead = true;
+      client.failLogin = true;
+      login = store.loginChaoxing(
+          account: _account, password: 'fixture', agreementAccepted: true);
+    };
+    expect(await store.restoreLocalBackup(backup), isTrue);
+    expect(login, isNotNull);
+    await login;
+    PersonalWorkspace addPlan(PersonalWorkspace book) =>
+        PersonalWorkspace(plans: [...book.plans, y]);
+    expect(await store.savePersonal(addPlan, store.accountEpoch), isFalse);
+    expect(
+        (await LocalAssignmentRepository().loadPersonalWorkspace())
+            .plans
+            .map((item) => item.assignmentId),
+        ['plan-x']);
+    repo.rejectPersonalRead = false;
+    expect(await store.savePersonal(addPlan, store.accountEpoch), isTrue);
+    expect(store.personal.plans.map((item) => item.assignmentId),
+        ['plan-x', 'plan-y']);
+  });
+
+  test(
+      'before first settings sync, reconcile keeps canonical completion and alias deadline',
+      () async {
+    const key = 'cx:activity:7:8:55';
+    const alias = 'cached-activity-55';
+    final deadline = _now.add(const Duration(days: 2));
+    final item = Assignment(
+      id: alias,
+      source: AssignmentSource.classroomActivity,
+      activityType: 42,
+      persistedCourseTaskKey: key,
+      courseName: 'Fixture',
+      title: 'Legacy activity',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: _now,
+    );
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(_account);
+    await repo.mergeAndSave([item]);
+    await repo.saveCourseworkState(
+      LocalCourseworkState()
+          .withLocallyCompleted(key, const [], true)
+          .withManualDeadline(alias, const [], deadline),
+      _account,
+    );
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings, repository: repo);
+    await store.enableCloudSyncWithNewKey();
+    final current = store.findAssignment(alias) ?? item;
+    expect(store.isLocallyCompleted(current), isTrue);
+    expect(store.manualDeadlineFor(current)?.toUtc(), deadline);
+    final written = await repo.loadCourseworkState(_account);
+    expect(written.entries.keys, [key]);
+    expect(written.entries[key]?.manualDeadlineAt?.toUtc(), deadline);
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final keys = await _keys(code);
+    LocalCourseworkEntry? peerEntry;
+    final received = await SettingsCloudSyncEngine(settings).sync(
+      keys: keys,
+      binding: 'a' * 64,
+      pins: const PinnedAssignments.empty(),
+      courses: const CourseTermPreferences.empty(),
+      metadataRaw: null,
+      aliasToCanonical: const {},
+      canCommit: () async => true,
+      saveProgress: (_) async {},
+      readCoursework: () async => const LocalCourseworkState.empty(),
+      commit: (_, __, changes, ___) async {
+        peerEntry = changes[key]?.after;
+        return true;
+      },
+    );
+    expect(received, CloudSyncStatus.synced);
+    expect(peerEntry?.locallyCompleted, isTrue);
+    expect(peerEntry?.manualDeadlineAt?.toUtc(), deadline);
+  });
+
+  test('backup import rolls back when the account session changes mid-write',
+      () async {
+    final client = core.Client();
+    final store = await openStore(client: client);
+    await save(store, [_entry('existing')]);
+    final imported = BackupSnapshot.create(
+      owner: BackupSnapshot.ownerFor(_account),
+      records: const [],
+      hidden: const {},
+      courses: const [],
+      unfollowed: const {},
+      reminderOffsets: const [10],
+      autoSyncIntervalMinutes: 30,
+      createdAt: _now,
+      notebook: StudyNotebook(entries: [_entry('from-backup')]),
+    );
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    Future<void>? login;
+    SharedPreferencesStorePlatform.instance = _PreferencesFailure(
+      await original.getAll(),
+      afterNotebookWrite: () async {
+        client.failLogin = true;
+        login = store.loginChaoxing(
+          account: _account,
+          password: 'fixture',
+          agreementAccepted: true,
+        );
+      },
+    );
+    expect(await store.restoreLocalBackup(imported), isFalse);
+    expect(login, isNotNull);
+    await login;
+    expect(
+        (await LocalAssignmentRepository().loadNotebook())
+            .entries
+            .map((e) => e.id),
+        ['existing']);
+  });
+
   test(
       'repository checksum guard rejects a late commit after an external write',
       () async {
@@ -1374,9 +2219,12 @@ void main() {
     final syncing = store.syncManualEntriesNow();
     await pull.entered.future;
     final writer = LocalAssignmentRepository();
-    await writer.saveNotebook(
-        StudyNotebook(entries: [_entry('base'), _entry('other-engine')]),
-        _account);
+    await writer.saveTrackedNotebook(
+      _account,
+      (book) => book.withEntries([...book.entries, _entry('other-engine')]),
+      now: _now,
+      canCommit: () async => true,
+    );
     pull.release.complete();
     expect((await syncing).status, CloudSyncStatus.sessionChanged);
     expect((await writer.loadNotebook()).entries.map((e) => e.id),
@@ -1479,10 +2327,55 @@ void main() {
           aliasToCanonical: const {},
           canCommit: () async => true,
           saveProgress: (_) async {},
-          commit: (_, __, ___) async {},
+          readCoursework: () async => const LocalCourseworkState.empty(),
+          commit: (_, __, ___, ____) async => true,
         ),
         CloudSyncStatus.synced);
   }
+
+  test('a peer pin survives when the same pull cancels local completion',
+      () async {
+    const work = 'cx:work:7:8:9';
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(_account);
+    final item = Assignment(
+      id: work,
+      courseName: 'Fixture',
+      title: 'Peer pin',
+      deadlineAt: _now.add(const Duration(days: 1)),
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: _now,
+    );
+    await repo.mergeAndSave([item]);
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings, repository: repo);
+    await store.enableCloudSyncWithNewKey();
+    expect(await store.setLocallyCompleted(item, true), isTrue);
+    await store.syncManualEntriesNow();
+    final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+    final id = keys.workEntryId(work);
+    final old = settings.rows[id]!;
+    final envelope = await const CloudSyncCrypto().encryptSettingsPayload(
+      keys: keys,
+      entryId: id,
+      recordVersion: old.version + 1,
+      payload: {'key': work, 'locallyCompleted': false},
+    );
+    await settings.push(keys: keys, operations: [
+      CloudSyncPushOperation(
+          entryId: id,
+          expectedVersion: old.version,
+          deleted: false,
+          envelope: envelope),
+    ]);
+    await seedSettings(settings, keys, PinnedAssignments(keys: [work]));
+    final version = settings.rows['pins']!.version;
+    await store.syncManualEntriesNow();
+    expect(store.isLocallyCompleted(item), isFalse);
+    expect(store.pinnedAssignments.keys, [work]);
+    expect(settings.rows['pins']!.version, version);
+  });
 
   test('settings-only recovery works, including after the old logout cleanup',
       () async {
@@ -1708,7 +2601,11 @@ void main() {
               aliasToCanonical: const {},
               canCommit: () async => true,
               saveProgress: (_) async {},
-              commit: (pins, _, __) async => peer = pins,
+              readCoursework: () async => const LocalCourseworkState.empty(),
+              commit: (pins, _, __, ___) async {
+                peer = pins;
+                return true;
+              },
             ),
             CloudSyncStatus.synced);
         expect(peer?.keys, [peerPin, localEntry.pinKey]);
@@ -1776,8 +2673,366 @@ void main() {
     });
   }
 
-  for (final failing in _settingsKeys) {
-    test('settings rolls back all four values if $failing fails', () async {
+  test(
+      'failed same-account login republishes durable settings after the commit tail',
+      () async {
+    final settings = SettingsServer();
+    final client = core.Client();
+    final store = await openStore(settings: settings, client: client);
+    await store.enableCloudSyncWithNewKey();
+    final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+    await settings.seedCourse(keys, '1:1', _archived);
+    final original = SharedPreferencesStorePlatform.instance;
+    final backend = _CommitTailPrefs(await original.getAll());
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    SharedPreferencesStorePlatform.instance = backend;
+    Future<void>? login;
+    backend.onSettingsCheckpointCleared = () {
+      client.failLogin = true;
+      login ??= store.loginChaoxing(
+        account: _account,
+        password: 'fixture',
+        agreementAccepted: true,
+      );
+    };
+    await store.syncManualEntriesNow();
+    expect(login, isNotNull);
+    await login;
+    expect(store.account, _account);
+    expect(store.courseTermPreferences.entryFor('1:1'), _archived);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    expect(CourseTermPreferences.decode(prefs.getString(_courses)!),
+        store.courseTermPreferences);
+  });
+
+  test(
+      'failed same-account login republishes the durable notebook and reminders',
+      () async {
+    final client = core.Client();
+    final store = await openStore(client: client);
+    await store.enableCloudSyncWithNewKey();
+    final remote = _Remote(
+        server, await _keys((await store.exportCloudSyncRecoveryCode())!));
+    final reminder = _entry('peer-note').copyWith(
+      at: _now.add(const Duration(days: 1)),
+      remind: true,
+    );
+    await remote.edit(reminder);
+    final original = SharedPreferencesStorePlatform.instance;
+    final backend = _CommitTailPrefs(await original.getAll());
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    SharedPreferencesStorePlatform.instance = backend;
+    Future<void>? login;
+    backend.onNotebookCheckpointCleared = () {
+      client.failLogin = true;
+      login ??= store.loginChaoxing(
+        account: _account,
+        password: 'fixture',
+        agreementAccepted: true,
+      );
+    };
+    await store.syncManualEntriesNow();
+    expect(login, isNotNull);
+    await login;
+    expect(store.notebook.entries.map((entry) => entry.id), [reminder.id]);
+    expect(notifications.lastManual, contains(reminder.id));
+    final repository = LocalAssignmentRepository();
+    expect((await repository.loadNotebook()).encode(), store.notebook.encode());
+  });
+
+  test('login during lease release still schedules the committed notebook',
+      () async {
+    final diagnostics = <String>[];
+    final priorLogger = assignmentStoreLogWarning;
+    addTearDown(() => assignmentStoreLogWarning = priorLogger);
+    assignmentStoreLogWarning = (tag, code, message, stack) {
+      diagnostics.add('$tag/$code $message ${stack ?? ''}');
+    };
+    final native = _NativeSession();
+    final client = core.Client();
+    final store = await openStore(client: client, native: native);
+    await store.enableCloudSyncWithNewKey();
+    final remote = _Remote(
+        server, await _keys((await store.exportCloudSyncRecoveryCode())!));
+    final reminder = _entry('during-release').copyWith(
+      at: _now.add(const Duration(days: 1)),
+      remind: true,
+    );
+    await remote.edit(reminder);
+    final original = SharedPreferencesStorePlatform.instance;
+    final backend = _CommitTailPrefs(await original.getAll());
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    SharedPreferencesStorePlatform.instance = backend;
+    Future<void>? login;
+    backend.onNotebookCheckpointCleared = () {
+      native.onWriteRelease = () {
+        client.failLogin = true;
+        login = store.loginChaoxing(
+          account: _account,
+          password: 'fixture',
+          agreementAccepted: true,
+        );
+      };
+    };
+    await store.syncManualEntriesNow();
+    expect(login, isNotNull);
+    await login;
+    expect(store.notebook.entries.map((entry) => entry.id), [reminder.id]);
+    expect(notifications.lastManual, contains(reminder.id),
+        reason: '${store.serviceWarnings}; $diagnostics');
+  });
+
+  for (final approximate in [true, false]) {
+    test(
+        'reminder health warning does not block editing, export or pause (approximate=$approximate)',
+        () async {
+      final settings = SettingsServer();
+      final client = core.Client();
+      final store = await openStore(settings: settings, client: client);
+      await store.enableCloudSyncWithNewKey();
+      final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+      await settings.seedCourse(keys, '1:1', _archived);
+      final original = SharedPreferencesStorePlatform.instance;
+      final backend = _CommitTailPrefs(await original.getAll());
+      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+      SharedPreferencesStorePlatform.instance = backend;
+      Future<void>? login;
+      backend.onSettingsCheckpointCleared = () {
+        if (login != null) return;
+        notifications.failAssignments = !approximate;
+        notifications.approximateAssignments = approximate;
+        client.failLogin = true;
+        login = store.loginChaoxing(
+          account: _account,
+          password: 'fixture',
+          agreementAccepted: true,
+        );
+      };
+      await store.syncManualEntriesNow();
+      await login;
+      expect(store.courseTermPreferences.entryFor('1:1'), _archived);
+      StudyNotebook edit(StudyNotebook book) =>
+          book.withEntries([...book.entries, _entry('after-reminder-failure')]);
+      expect(store.serviceWarnings.any((warning) => warning.contains('提醒')),
+          isTrue);
+      expect(await store.saveNotebook(edit, store.accountEpoch), isTrue);
+      final exported = await store.exportCloudSyncRecoveryCode();
+      final paused = await store.disableCloudSync();
+      expect(exported != null, isTrue);
+      expect(paused.status, CloudSyncStatus.disabled);
+    });
+  }
+
+  test(
+      'settings cannot push after manual data committed but publication failed',
+      () async {
+    final repo = _CloudPublicationFailureRepository();
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings, repository: repo);
+    await store.enableCloudSyncWithNewKey();
+    final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+    await _Remote(server, keys).edit(_entry('peer-before-settings'));
+    await repo.saveCourseTermPreferences(
+        CourseTermPreferences(entries: {'8:9': _archived}), _account);
+    repo.rejectPublication = true;
+    final count = settings.batches.length;
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+    expect(
+        store.cloudSyncState.settingsStatus, CloudSyncStatus.invalidLocalData);
+    expect(settings.batches, hasLength(count));
+    expect((await repo.loadNotebook()).entries.map((entry) => entry.id),
+        contains('peer-before-settings'));
+  });
+
+  test(
+      'a matching recovery code repairs the missing key through pending publication',
+      () async {
+    final native = _AndroidKeys();
+    final settings = SettingsServer();
+    final client = core.Client();
+    final store =
+        await openStore(settings: settings, client: client, androidKeys: true);
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final keys = await _keys(code);
+    await settings.seedCourse(keys, '1:1', _archived);
+    final original = SharedPreferencesStorePlatform.instance;
+    final backend = _CommitTailPrefs(await original.getAll());
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    SharedPreferencesStorePlatform.instance = backend;
+    Future<void>? login;
+    backend.onSettingsCheckpointCleared = () {
+      if (login != null) return;
+      native.slots.clear();
+      client.failLogin = true;
+      login = store.loginChaoxing(
+          account: _account, password: 'fixture', agreementAccepted: true);
+    };
+    await store.syncManualEntriesNow();
+    expect(login, isNotNull);
+    await login;
+    expect(
+        await store.saveNotebook((book) => book, store.accountEpoch), isFalse);
+    expect((await store.enableCloudSyncWithRecoveryCode(code)).status,
+        CloudSyncStatus.synced);
+    expect((await store.exportCloudSyncRecoveryCode()) == code, isTrue);
+    expect(
+        await store.saveNotebook(
+            (book) =>
+                book.withEntries([...book.entries, _entry('after-key-repair')]),
+            store.accountEpoch),
+        isTrue);
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+  });
+
+  for (final recovery in ['retry', 'logout', 'switch']) {
+    test(
+        'failed first-recovery publication blocks stale edits before $recovery',
+        () async {
+      final repo = _CloudPublicationFailureRepository();
+      final client = core.Client();
+      final store = await openStore(client: client, repository: repo);
+      final code = CloudSyncRecoveryCode.generate().format();
+      final remote = _Remote(server, await _keys(code));
+      final peer = _entry('recovered-peer');
+      await remote.edit(peer);
+      final original = SharedPreferencesStorePlatform.instance;
+      final backend = _CommitTailPrefs(await original.getAll());
+      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+      SharedPreferencesStorePlatform.instance = backend;
+      Future<void>? login;
+      backend.onNotebookCheckpointCleared = () {
+        if (login != null) return;
+        repo.rejectPublication = true;
+        client.failLogin = true;
+        login = store.loginChaoxing(
+          account: _account,
+          password: 'fixture',
+          agreementAccepted: true,
+        );
+      };
+      await store.enableCloudSyncWithRecoveryCode(code);
+      expect(login, isNotNull);
+      await login;
+      expect(store.notebook.entries, isEmpty);
+      expect((await repo.loadNotebook()).entries.map((entry) => entry.id),
+          [peer.id]);
+
+      var evaluated = false;
+      final wrote = await store.saveNotebook((book) {
+        evaluated = true;
+        return book.withEntries([...book.entries, _entry('added-locally')]);
+      }, store.accountEpoch);
+      expect(wrote, isFalse);
+      expect(evaluated, isFalse);
+      final notice = CourseNotice(
+          id: 'cx:notice:fixture',
+          courseName: 'Fixture',
+          title: 'Notice',
+          lastSyncedAt: _now);
+      const node = ChapterNode(
+          sectionId: 'cx:chapter:fixture',
+          level: 1,
+          code: '1.1',
+          title: 'Chapter',
+          state: ChapterTaskState.pendingPoints,
+          pendingPoints: 1);
+      final chapters = CourseChapterSnapshot(
+          courseId: '1',
+          clazzId: '2',
+          courseName: 'Fixture',
+          nodes: [node],
+          lastSyncedAt: _now);
+      final reminderAt = _now.add(const Duration(days: 1));
+      expect(await store.createReminderFromNotice(notice, remindAt: reminderAt),
+          isNull);
+      expect(await store.createTodoFromChapterNode(chapters, node), isNull);
+      expect((await repo.loadNotebook()).entries.map((entry) => entry.id),
+          [peer.id]);
+
+      final attempts = repo.publicationAttempts;
+      await store.refreshAssignments();
+      expect(repo.publicationAttempts, greaterThan(attempts));
+      expect((await repo.loadNotebook()).entries.map((entry) => entry.id),
+          [peer.id]);
+      if (recovery != 'retry') {
+        if (recovery == 'logout') {
+          await store.logout();
+          expect(store.notebook.entries, isEmpty);
+          FlutterSecureStorage.setMockInitialValues({'chaoxingAccount': 'B'});
+          await store.restoreSession();
+        } else {
+          client.failLogin = false;
+          await store.loginChaoxing(
+            account: 'B',
+            password: 'fixture',
+            agreementAccepted: true,
+          );
+        }
+        expect(store.account, 'B');
+        expect(store.notebook.entries, isEmpty);
+        expect(
+            await store.saveNotebook(
+              (book) => book.withEntries([_entry('new-account-only')]),
+              store.accountEpoch,
+            ),
+            isTrue);
+        expect((await repo.loadNotebook()).entries.map((entry) => entry.id),
+            ['new-account-only']);
+        return;
+      }
+      final block = _Block();
+      repo.beforePublication = block.pause;
+      final attemptsBeforeFlight = repo.publicationAttempts;
+      final remindersBeforeFlight = notifications.reschedules;
+      final refreshing = store.exportCloudSyncRecoveryCode();
+      await block.entered.future.timeout(const Duration(seconds: 2));
+      final outsideQueue = store.syncAssignments();
+      try {
+        await Future<void>.delayed(Duration.zero);
+        expect(repo.publicationAttempts - attemptsBeforeFlight, 1);
+        expect(notifications.reschedules, remindersBeforeFlight);
+        block.release.complete();
+        expect((await refreshing) == null, isTrue);
+        await outsideQueue;
+        expect(repo.publicationAttempts - attemptsBeforeFlight, 1);
+        expect(notifications.reschedules - remindersBeforeFlight, 0);
+      } finally {
+        if (!block.release.isCompleted) block.release.complete();
+      }
+      repo.rejectPublication = false;
+      expect((await store.exportCloudSyncRecoveryCode()) != null, isTrue);
+      expect(repo.publicationAttempts - attemptsBeforeFlight, 2);
+      expect(notifications.reschedules - remindersBeforeFlight, 1);
+      expect(
+          await store.saveNotebook(
+            (book) =>
+                book.withEntries([...book.entries, _entry('added-locally')]),
+            store.accountEpoch,
+          ),
+          isTrue);
+      expect(
+        (await repo.loadNotebook()).entries.map((entry) => entry.id),
+        unorderedEquals([peer.id, 'added-locally']),
+      );
+      final external = LocalAssignmentRepository();
+      for (final entry in ['external-for-notice', 'external-for-chapter']) {
+        await external.saveTrackedNotebook(_account,
+            (book) => book.withEntries([...book.entries, _entry(entry)]),
+            now: _now, canCommit: () async => true);
+        final created = entry.endsWith('notice')
+            ? await store.createReminderFromNotice(notice, remindAt: reminderAt)
+            : await store.createTodoFromChapterNode(chapters, node);
+        expect(created, isNotNull);
+        expect((await external.loadNotebook()).entries.map((item) => item.id),
+            containsAll([peer.id, entry, created!.id]));
+      }
+    });
+  }
+
+  for (final failing in _settingsWithCourseworkKeys) {
+    test('settings rolls back all five values if $failing fails', () async {
       final repo = LocalAssignmentRepository();
       addTearDown(repo.dispose);
       await repo.activateAccount(_account);
@@ -1788,7 +3043,9 @@ void main() {
       await prefs.setString(_settingsMeta, '{"old":true}');
       final snapshot = await repo.loadCloudSettingsSnapshot(_account,
           canCommit: () async => true);
-      final old = [for (final key in _settingsKeys) prefs.get(key)];
+      final old = [
+        for (final key in _settingsWithCourseworkKeys) prefs.get(key)
+      ];
       final original = SharedPreferencesStorePlatform.instance;
       final backend = _SettingsPrefs(await original.getAll(), failing);
       addTearDown(() => SharedPreferencesStorePlatform.instance = original);
@@ -1801,11 +3058,18 @@ void main() {
             CourseTermPreferences(entries: {'1:1': _archived}),
             '{"new":true}',
             canCommit: () async => true,
+            courseworkChanges: {
+              _checkpointWork: (
+                before: null,
+                after: const LocalCourseworkEntry(locallyCompleted: true)
+              ),
+            },
           ),
           throwsA(isA<Exception>()));
       expect(backend.didFail, isTrue);
       await prefs.reload();
-      expect([for (final key in _settingsKeys) prefs.get(key)], old);
+      expect(
+          [for (final key in _settingsWithCourseworkKeys) prefs.get(key)], old);
       expect(prefs.getString(_checkpoint), isNull);
     });
 
@@ -1813,12 +3077,17 @@ void main() {
         () async {
       final first = await openStore();
       final prefs = await SharedPreferences.getInstance();
-      final old = {for (final key in _settingsKeys) key: prefs.get(key)};
+      final old = {
+        for (final key in _settingsWithCourseworkKeys) key: prefs.get(key)
+      };
       final next = {
         _pinV2: PinnedAssignments(keys: ['unfinished']).encode(),
         _pinV1: ['unfinished'],
         _courses: CourseTermPreferences(entries: {'1:1': _archived}).encode(),
         _settingsMeta: '{"unfinished":true}',
+        _courseworkPrefsKey: LocalCourseworkState()
+            .withLocallyCompleted(_checkpointWork, const [], true)
+            .encode(),
       };
       await prefs.setString(
           _checkpoint,
@@ -1826,9 +3095,13 @@ void main() {
             'notebookTransaction': true,
             'settingsTransaction': true,
             'owner': AccountIdentity.hash(_account),
-            'values': old,
+            'values': {
+              'notebook_v1': prefs.get('notebook_v1'),
+              _prefsMeta: prefs.get(_prefsMeta),
+              ...old
+            },
           }));
-      for (final key in _settingsKeys) {
+      for (final key in _settingsWithCourseworkKeys) {
         final value = next[key]!;
         if (value is String) {
           await prefs.setString(key, value);
@@ -1840,7 +3113,9 @@ void main() {
       final restored = await openStore();
       expect(restored.pinnedAssignments, first.pinnedAssignments);
       expect(restored.courseTermPreferences, first.courseTermPreferences);
-      expect({for (final key in _settingsKeys) key: prefs.get(key)}, old);
+      expect(
+          {for (final key in _settingsWithCourseworkKeys) key: prefs.get(key)},
+          old);
       expect(prefs.getString(_checkpoint), isNull);
     });
   }
@@ -1890,7 +3165,7 @@ void main() {
     await expectLater(
       repo.commitCloudSettingsSnapshot(_account, snapshot, next,
           const CourseTermPreferences.empty(), '{"new":true}',
-          canCommit: () async => true, didCommit: () => committed = true),
+          canCommit: () async => true, didCommit: (_) => committed = true),
       throwsA(isA<LocalStorageLeaseReleaseException>()),
     );
     expect(committed, isTrue);
@@ -1921,6 +3196,152 @@ void main() {
     expect(settings.batches.length, before);
   });
 
+  for (final manual in [true, false]) {
+    test('checkpoint fuse raised before push stops new sends (manual=$manual)',
+        () async {
+      final settings = SettingsServer();
+      final repo = _CloudPublicationFailureRepository();
+      final store = await openStore(settings: settings, repository: repo);
+      await store.enableCloudSyncWithNewKey();
+      if (manual) await save(store, [_entry('local-unsent')]);
+      if (!manual) {
+        await LocalAssignmentRepository().saveCourseTermPreferences(
+            CourseTermPreferences(entries: {'7:8': _archived}), _account);
+      }
+      final block = _Block();
+      if (manual) {
+        server.beforePull = block.pause;
+      } else {
+        repo.afterSettingsProgress = block.pause;
+      }
+      final manualSends = server.pushCalls;
+      final settingsSends = settings.batches.length;
+      final syncing = store.syncManualEntriesNow();
+      await block.entered.future;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_checkpoint, '{damaged midway');
+        final peer = LocalAssignmentRepository();
+        await peer.loadNotebook();
+        expect(peer.syncCheckpointNeedsRecovery, isTrue);
+      } finally {
+        block.release.complete();
+      }
+      await syncing;
+      expect(server.pushCalls, manualSends);
+      expect(settings.batches, hasLength(settingsSends));
+    });
+  }
+
+  test(
+      'Store sync keeps conflicting coursework while uploading its other domains',
+      () async {
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(_account);
+    const key = 'cx:activity:7:8:99';
+    const first = 'legacy-first-99';
+    const second = 'legacy-second-99';
+    final item = Assignment(
+      id: first,
+      source: AssignmentSource.classroomActivity,
+      activityType: 42,
+      persistedCourseTaskKey: key,
+      courseName: 'Fixture',
+      title: 'Activity',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: _now,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'chaoxing_journal_v2',
+        jsonEncode({
+          'schemaVersion': 2,
+          'records': [item.toJson(), item.copyWith(id: second).toJson()],
+          'hidden': <String>[],
+          'lastSync': null,
+        }));
+    final conflicting = LocalCourseworkState()
+        .withLocallyCompleted(key, const [], true)
+        .withManualDeadline(first, const [], _now.add(const Duration(days: 2)))
+        .withManualDeadline(
+            second, const [], _now.add(const Duration(days: 3)));
+    await repo.saveCourseworkState(conflicting, _account);
+    await repo.saveCourseTermPreferences(
+        CourseTermPreferences(entries: {'7:8': _archived}), _account);
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings, repository: repo);
+    final todo = _entry('independent-pin');
+    await save(store, [todo]);
+    expect(await store.toggleManualPin(todo), isTrue);
+    await store.enableCloudSyncWithNewKey();
+    expect(store.cloudSyncState.settingsStatus, CloudSyncStatus.synced);
+    expect(await repo.loadCourseworkState(_account), conflicting);
+    final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+    expect(settings.rows, contains(keys.courseEntryId('7:8')));
+    expect(settings.rows, contains('pins'));
+    expect(settings.rows.containsKey(keys.workEntryId(key)), isFalse);
+  });
+
+  test('a checkpoint found under the prune lease preserves the durable pin',
+      () async {
+    final native = _NativeSession();
+    final store = await openStore(native: native);
+    final item = _entry('pinned');
+    await save(store, [item]);
+    expect(await store.toggleManualPin(item), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    native.onWriteRelease = () {
+      native.beforeWriteLease = () async {
+        await prefs.setString(_checkpoint, '{damaged-on-lease');
+      };
+    };
+    await save(store, [item.copyWith(done: true)]);
+    // The notebook save precedes the pruning save, so inject at the latter
+    // by arming the lease hook from the notebook write receipt.
+    expect(store.isManualPinned(item), isTrue);
+    expect(prefs.getStringList(_pinV1), contains('manual:pinned'));
+  });
+
+  test(
+      'same-account relogin before scheduling retries the published reminder plan',
+      () async {
+    final client = core.Client();
+    final store = await openStore(client: client);
+    await store.enableCloudSyncWithNewKey();
+    final local = _entry('removed-with-file').copyWith(attachments: [
+      ManualAttachment(
+          id: 'fixture',
+          kind: ManualAttachment.kindFile,
+          name: 'fixture.pdf',
+          relativePath: 'manual_attachments/fixture.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 10,
+          addedAt: _now),
+    ]);
+    await save(store, [local]);
+    await store.syncManualEntriesNow();
+    final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+    final remote = _Remote(server, keys);
+    await remote.delete(local.id);
+    final reminder = _entry('remote-reminder')
+        .copyWith(at: _now.add(const Duration(days: 1)), remind: true);
+    await remote.edit(reminder);
+    Future<void>? login;
+    attachments.beforeDelete = () {
+      expect(store.notebook.entries.map((entry) => entry.id), [reminder.id]);
+      client.failLogin = true;
+      login = store.loginChaoxing(
+          account: _account, password: 'fixture', agreementAccepted: true);
+    };
+    await store.syncManualEntriesNow();
+    expect(login, isNotNull);
+    await login;
+    expect(notifications.lastManual, [reminder.id]);
+  });
+
   test('a failed prune blocks settings push until the pin drop is durable',
       () async {
     final settings = SettingsServer();
@@ -1946,17 +3367,87 @@ void main() {
 
 /// Fires once the settings checkpoint is removed, i.e. right after the
 /// settings commit is durable but before the store publishes it in memory.
+class _CloudPublicationFailureRepository extends LocalAssignmentRepository {
+  Future<void> Function()? afterSettingsProgress;
+
+  @override
+  Future<CloudSettingsLocalSnapshot> saveCloudSettingsProgress(
+    String account,
+    CloudSettingsLocalSnapshot expected,
+    String metadata, {
+    required Future<bool> Function() canCommit,
+  }) async {
+    final next = await super.saveCloudSettingsProgress(
+        account, expected, metadata,
+        canCommit: canCommit);
+    final after = afterSettingsProgress;
+    afterSettingsProgress = null;
+    await after?.call();
+    return next;
+  }
+
+  bool rejectPublication = false;
+  bool rejectPersonalRead = false;
+  void Function()? afterBackupCommit;
+
+  @override
+  Future<PersonalWorkspace> loadPersonalWorkspace() async {
+    if (rejectPersonalRead) throw StateError('fixture personal read failed');
+    return super.loadPersonalWorkspace();
+  }
+
+  @override
+  Future<bool> restoreBackupSnapshot(
+    BackupSnapshot snapshot,
+    String account, {
+    Future<Set<String>?> Function(Object?)? syncedCourseworkKeys,
+    Future<bool> Function()? canCommit,
+  }) async {
+    final saved = await super.restoreBackupSnapshot(snapshot, account,
+        syncedCourseworkKeys: syncedCourseworkKeys, canCommit: canCommit);
+    if (saved) afterBackupCommit?.call();
+    return saved;
+  }
+
+  int publicationAttempts = 0;
+  Future<void> Function()? beforePublication;
+
+  @override
+  Future<
+      ({
+        CloudSyncLocalSnapshot cloud,
+        PinnedAssignments pins,
+        CourseTermPreferences courses,
+        LocalCourseworkState coursework,
+      })> loadCloudPublication(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) async {
+    publicationAttempts++;
+    final hold = beforePublication;
+    beforePublication = null;
+    await hold?.call();
+    if (rejectPublication) {
+      throw const LocalStorageWriteException('read failed');
+    }
+    return super.loadCloudPublication(account, canCommit: canCommit);
+  }
+}
+
 class _CommitTailPrefs extends InMemorySharedPreferencesStore {
   _CommitTailPrefs(super.data) : super.withData();
   void Function()? onSettingsCheckpointCleared;
+  void Function()? onNotebookCheckpointCleared;
   bool _settingsCheckpointOpen = false;
+  bool _notebookCheckpointOpen = false;
 
   @override
   Future<bool> setValue(String type, String key, Object value) async {
     if (key == 'flutter.$_checkpoint' &&
         value is String &&
-        value.contains('"settingsTransaction":true')) {
-      _settingsCheckpointOpen = true;
+        value.contains('"notebookTransaction":true')) {
+      _settingsCheckpointOpen = value.contains('"settingsTransaction":true');
+      _notebookCheckpointOpen = !_settingsCheckpointOpen;
     }
     return super.setValue(type, key, value);
   }
@@ -1967,6 +3458,9 @@ class _CommitTailPrefs extends InMemorySharedPreferencesStore {
     if (key == 'flutter.$_checkpoint' && _settingsCheckpointOpen) {
       _settingsCheckpointOpen = false;
       onSettingsCheckpointCleared?.call();
+    } else if (key == 'flutter.$_checkpoint' && _notebookCheckpointOpen) {
+      _notebookCheckpointOpen = false;
+      onNotebookCheckpointCleared?.call();
     }
     return removed;
   }
@@ -2142,6 +3636,8 @@ class _NativeSession extends BackgroundReminderGateway {
   var failRelease = false;
   var locked = false;
   var checkedWhileLocked = false;
+  void Function()? onWriteRelease;
+  Future<void> Function()? beforeWriteLease;
 
   @override
   Future<bool> isAvailable() async => true;
@@ -2150,10 +3646,16 @@ class _NativeSession extends BackgroundReminderGateway {
   Future<int> ensureActiveAccount(String accountHash) async => epoch;
 
   @override
+  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {}
+
+  @override
   Future<bool> acquireWriteLease(String owner) async {
     if (denyLease) return false;
     expect(locked, isFalse);
     locked = true;
+    final before = beforeWriteLease;
+    beforeWriteLease = null;
+    await before?.call();
     return true;
   }
 
@@ -2161,6 +3663,9 @@ class _NativeSession extends BackgroundReminderGateway {
   Future<void> releaseWriteLease(String owner) async {
     expect(locked, isTrue);
     locked = false;
+    final onRelease = onWriteRelease;
+    onWriteRelease = null;
+    onRelease?.call();
     if (failRelease) {
       failRelease = false;
       throw StateError('fixture lease release failed');
@@ -2178,6 +3683,16 @@ class _NativeSession extends BackgroundReminderGateway {
 class _Notifications extends core.Notifications {
   var reschedules = 0;
   List<String> lastManual = [];
+  bool failAssignments = false;
+  bool approximateAssignments = false;
+
+  @override
+  Future<void> rescheduleAssignments(List<Assignment> items,
+      {List<int>? offsetsMinutes}) async {
+    if (failAssignments) throw StateError('fixture assignment schedule failed');
+    await super.rescheduleAssignments(items, offsetsMinutes: offsetsMinutes);
+    lastWarning = approximateAssignments ? '未开启精确闹钟，已安排近似提醒' : null;
+  }
 
   @override
   Future<void> rescheduleManual(List<ManualEntry> items) async {
@@ -2188,13 +3703,181 @@ class _Notifications extends core.Notifications {
 
 class _Attachments extends ManualAttachmentService {
   final deleted = <String>[];
+  void Function()? beforeDelete;
 
   @override
   Future<int> deleteFiles(Iterable<String> paths) async {
+    beforeDelete?.call();
     deleted.addAll(paths);
     return paths.length;
   }
 
   @override
   Future<bool> deleteAllAttachments() async => true;
+}
+
+class _ReviewHooks extends LocalAssignmentRepository {
+  _ReviewHooks(
+      [BackgroundReminderGateway native = const BackgroundReminderGateway()])
+      : super(backgroundReminderGateway: native);
+  bool rejectPinLoad = false;
+  void Function()? afterImport;
+  void Function()? armDuringProgress;
+  @override
+  Future<PinnedAssignments> loadPinnedAssignments(String account) async {
+    if (rejectPinLoad) throw StateError('controlled read error');
+    return super.loadPinnedAssignments(account);
+  }
+
+  @override
+  Future<bool> restoreBackupSnapshot(BackupSnapshot snapshot, String account,
+      {Future<Set<String>?> Function(Object?)? syncedCourseworkKeys,
+      Future<bool> Function()? canCommit}) async {
+    final ok = await super.restoreBackupSnapshot(snapshot, account,
+        syncedCourseworkKeys: syncedCourseworkKeys, canCommit: canCommit);
+    if (ok) afterImport?.call();
+    return ok;
+  }
+
+  @override
+  Future<CloudSettingsLocalSnapshot> saveCloudSettingsProgress(
+      String account, CloudSettingsLocalSnapshot expected, String metadata,
+      {required Future<bool> Function() canCommit}) async {
+    final saved = await super.saveCloudSettingsProgress(
+        account, expected, metadata,
+        canCommit: canCommit);
+    armDuringProgress?.call();
+    armDuringProgress = null;
+    return saved;
+  }
+}
+
+class _PeerRelease extends _NativeSession {
+  Future<void> Function()? afterUnlock;
+  @override
+  Future<void> releaseWriteLease(String owner) async {
+    await super.releaseWriteLease(owner);
+    final interleave = afterUnlock;
+    afterUnlock = null;
+    await interleave?.call();
+  }
+}
+
+class _ArmLastCheck extends LocalAssignmentRepository {
+  _ArmLastCheck(_PeerRelease native) : super(backgroundReminderGateway: native);
+  void Function()? arm;
+  @override
+  Future<bool> cloudPushIsAllowed(String account,
+      {required Future<bool> Function() canCommit}) {
+    final next = arm;
+    arm = null;
+    next?.call();
+    return super.cloudPushIsAllowed(account, canCommit: canCommit);
+  }
+}
+
+class _ReviewFailure extends InMemorySharedPreferencesStore {
+  _ReviewFailure(super.data) : super.withData();
+  static const _marker = 'flutter.journal_account_switch_recovery_owner';
+  String? rejectCopyOnce;
+  bool rejectMarkerWrite = false;
+  bool rejectMarkerRemoval = false;
+  int markerRemovals = 0;
+
+  @override
+  Future<bool> setValue(String kind, String key, Object value) async {
+    if (key == rejectCopyOnce) {
+      rejectCopyOnce = null;
+      return false;
+    }
+    if (key == _marker && rejectMarkerWrite) return false;
+    return super.setValue(kind, key, value);
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    if (key == _marker) {
+      markerRemovals++;
+      if (rejectMarkerRemoval) return false;
+    }
+    return super.remove(key);
+  }
+}
+
+class _SwitchingNative extends _NativeSession {
+  String? active;
+  @override
+  Future<int> ensureActiveAccount(String accountHash) async {
+    active = accountHash;
+    return epoch;
+  }
+
+  @override
+  Future<int> switchAccount(
+      {required String? previousAccountHash,
+      required String accountHash}) async {
+    active = accountHash;
+    return ++epoch;
+  }
+
+  @override
+  Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>
+      accountHash == active && sessionEpoch == epoch;
+
+  @override
+  Future<SyncLeaseResult> acquireSyncLease({
+    required String accountHash,
+    required String requestId,
+    required DateTime requestedAt,
+  }) async =>
+      const SyncLeaseResult(
+        acquired: false,
+        waited: false,
+        lastAttemptAt: null,
+        lastFullSuccessAt: null,
+      );
+}
+
+class _ReadWriteRace extends InMemorySharedPreferencesStore {
+  _ReadWriteRace(super.data) : super.withData();
+  bool capture = false;
+  String watched = 'flutter.home_filters_v1';
+  final gotRead = Completer<void>(),
+      replyRead = Completer<void>(),
+      issuingWrite = Completer<void>(),
+      replyWrite = Completer<void>();
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    final snapshot = await super.getAll();
+    if (capture) {
+      capture = false;
+      gotRead.complete();
+      await replyRead.future;
+    }
+    return snapshot;
+  }
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (key == watched && !issuingWrite.isCompleted) {
+      issuingWrite.complete();
+      await replyWrite.future;
+    }
+    return super.setValue(type, key, value);
+  }
+}
+
+class _AfterCloudPushCheck extends LocalAssignmentRepository {
+  void Function()? afterCheck;
+  @override
+  Future<bool> cloudPushIsAllowed(String account,
+      {required Future<bool> Function() canCommit}) async {
+    final allowed =
+        await super.cloudPushIsAllowed(account, canCommit: canCommit);
+    final check = afterCheck;
+    afterCheck = null;
+    check?.call();
+    return allowed;
+  }
 }

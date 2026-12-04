@@ -310,6 +310,31 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
             result.status == CloudSyncStatus.disabled ? '已重置本机同步设置。' : null);
   }
 
+  Future<void> _clearCheckpointBackup() async {
+    final session = _session;
+    final epoch = widget.store.accountEpoch;
+    final fingerprint = widget.store.cloudCheckpointRecoveryFingerprint;
+    if (fingerprint == null) return;
+    final confirmed = await _confirm(
+      title: '清除检查点备份？',
+      message: '核对本机待办、置顶和课程记录后，可以清除损坏的检查点备份并恢复云同步。清除后无法再查看这份备份。',
+      confirmLabel: '清除备份',
+      destructive: true,
+    );
+    if (!confirmed || !mounted || session != _session || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final cleared = await widget.store
+          .clearCloudCheckpointRecoveryBackup(epoch, fingerprint);
+      if (!mounted || session != _session) return;
+      setState(() {
+        _notice = cleared ? '检查点备份已清除，可以重新同步。' : '未能清除检查点备份，请重试。';
+      });
+    } finally {
+      if (mounted && session == _session) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
@@ -374,7 +399,19 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                       ),
                       if (state.enabled)
                         Text(
-                          '置顶与课程设置：${_settingsStatusText(state.settingsStatus)}',
+                          '置顶、课程设置、课业完成与手动截止：${_settingsStatusText(state.settingsStatus)}',
+                          style: inkMetadata,
+                        ),
+                      if (state.enabled &&
+                          widget.store.courseworkCloudSyncDropped > 0)
+                        Text(
+                          '云端课业同步名额已满，新增的课业状态只保存在本机。',
+                          style: inkMetadata,
+                        ),
+                      if (state.enabled &&
+                          widget.store.courseworkCloudSyncUnabsorbed > 0)
+                        Text(
+                          '本机课业状态已达上限，云端新增的课业状态没能存到本机。',
                           style: inkMetadata,
                         ),
                       if (state.lastResult case final result?
@@ -569,6 +606,24 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: LinearProgressIndicator(),
               ),
+            if (widget.store.hasCloudCheckpointRecoveryBackup)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: JournalGroupedCard(
+                  title: '检查点恢复',
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    const Text('检查点损坏，已暂停云同步。请先核对本机记录。'),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: JournalSecondaryButton(
+                        label: '已核对，清除检查点备份',
+                        onPressed: locked ? null : _clearCheckpointBackup,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (failure != null)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
@@ -612,7 +667,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  '· 同步自建待办与考试（含完成状态）、置顶顺序和课程学期设置。两台设备需登录同一学习通账号。\n'
+                  '· 同步自建待办与自建考试（含完成状态）、置顶顺序、课程学期设置，以及学习通作业和课堂活动的本机完成与手动截止。两台设备需登录同一学习通账号。\n'
                   '· 端到端加密后上传，不上传学习通账号、密码或 Cookie。\n'
                   '· 图片与文件附件只留在本机，不同步。\n'
                   '· 恢复码用于解密，遗失后无法找回。',

@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:study_assistant_mobile/src/app/app_shell.dart';
+import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/agreement_screen.dart';
 import 'package:study_assistant_mobile/src/features/help_feedback_screen.dart';
 import 'package:study_assistant_mobile/src/services/feedback_report.dart';
@@ -406,4 +408,58 @@ void main() {
       expect(notice, findsOneWidget);
     });
   }
+
+  testWidgets(
+      'feedback category label sits above standard-height ChoiceChips with inline per-field counters',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final (label, theme) in [
+      ('light', StudyAssistantTheme.light),
+      ('dark', StudyAssistantTheme.dark),
+    ]) {
+      final palette = theme.extension<JournalPalette>()!;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          themeAnimationDuration: Duration.zero,
+          home: FeedbackScreen(
+            links: links,
+            submissionService: submission,
+            clock: () => DateTime.utc(2026, 11, 28),
+            systemInfo: (platform: 'android', osVersion: 'Android 15'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final categoryLabelRect = tester.getRect(find.text('反馈类型'));
+      final firstChip = find.byType(ChoiceChip).first;
+      final firstChipRect = tester.getRect(firstChip);
+      expect(categoryLabelRect.bottom, lessThanOrEqualTo(firstChipRect.top),
+          reason: '$label label sits above ChoiceChips');
+      expect(firstChipRect.height, greaterThanOrEqualTo(44.0),
+          reason: '$label ChoiceChip uses standard touch height');
+
+      final fields =
+          tester.widgetList<TextField>(find.byType(TextField)).toList();
+      expect(fields, hasLength(3), reason: label);
+      for (final field in fields) {
+        expect(field.decoration?.counter, isNotNull, reason: label);
+        if (palette.isDark) {
+          expect(field.decoration?.fillColor, isNotNull, reason: label);
+          expect(field.decoration?.fillColor, isNot(palette.sheet),
+              reason: label);
+        }
+      }
+      expect(find.text('0/2000'), findsNWidgets(2), reason: label);
+      expect(find.text('0/120'), findsOneWidget, reason: label);
+      expect(find.textContaining('问题 0/2000'), findsNothing, reason: label);
+      expect(find.textContaining('步骤 0/2000'), findsNothing, reason: label);
+      expect(find.textContaining('联系 0/120'), findsNothing, reason: label);
+    }
+  });
 }

@@ -99,7 +99,7 @@ class JournalGroupedCard extends StatelessWidget {
                     ),
                   ),
                   padding: compactTrailingHeader
-                      ? const EdgeInsets.fromLTRB(16, 2, 8, 2)
+                      ? const EdgeInsets.fromLTRB(16, 0, 8, 0)
                       : hasInfo
                           ? const EdgeInsetsDirectional.fromSTEB(16, 6, 14, 4)
                           : const EdgeInsets.fromLTRB(16, 12, 12, 10),

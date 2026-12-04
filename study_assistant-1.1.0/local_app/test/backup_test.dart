@@ -459,6 +459,20 @@ void main() {
         };
       expect(() => BackupSnapshot.decode(jsonEncode(badExtra)),
           throwsFormatException);
+
+      const syncedWork = 'cx:work:1:2:9';
+      final cleared = LocalCourseworkState()
+          .withManualDeadline(syncedWork, const [], manualAt)
+          .withManualDeadline(syncedWork, const [], null);
+      await repo.saveCourseworkState(cleared, 'alice');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('cloud_sync_settings_meta_v1', '{damaged settings');
+      await repo.restoreBackupSnapshot(withCoursework, 'alice',
+          syncedCourseworkKeys: (_) async => null);
+      final afterUnknownLineage = await repo.loadCourseworkState('alice');
+      expect(afterUnknownLineage.entries[syncedWork]?.manualDeadlineCleared,
+          isTrue);
+      expect(afterUnknownLineage.entries[syncedWork]?.manualDeadlineAt, isNull);
     });
 
     test(

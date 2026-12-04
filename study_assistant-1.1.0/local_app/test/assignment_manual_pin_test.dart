@@ -80,7 +80,12 @@ class _ControllablePinRepository extends LocalAssignmentRepository {
   int notebookSaveCalls = 0;
 
   @override
-  Future<void> saveNotebook(StudyNotebook value, String account) async {
+  Future<(StudyNotebook, CloudSyncSettings)> saveTrackedNotebook(
+    String account,
+    StudyNotebook Function(StudyNotebook) update, {
+    required DateTime now,
+    required Future<bool> Function() canCommit,
+  }) async {
     notebookSaveCalls++;
     final started = notebookStarted;
     if (started != null && !started.isCompleted) started.complete();
@@ -89,7 +94,8 @@ class _ControllablePinRepository extends LocalAssignmentRepository {
       notebookGate = null;
       await gate.future;
     }
-    await super.saveNotebook(value, account);
+    return super
+        .saveTrackedNotebook(account, update, now: now, canCommit: canCommit);
   }
 
   @override

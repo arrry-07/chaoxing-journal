@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:study_assistant_mobile/src/models/sync_evidence_probes.dart';
 import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/privacy_redactor.dart';
 
@@ -126,10 +127,77 @@ void main() {
     expect(bundle.truncated, isTrue);
     expect(bundle.text, contains('"topLevelKeys":["data"]'));
     expect(bundle.text, contains('"source":"courseWork"'));
-    expect(bundle.text, contains('"课程列表":{"count":1}'));
+    expect(bundle.text, isNot(contains('requestTimings')));
     expect(bundle.text, isNot(contains('超出摘要范围的课程')));
     expect(bundle.text, isNot(contains('任意账号标识')));
     expect(bundle.text, isNot(contains('私人作业标题')));
     expect(bundle.text, isNot(contains('任意课程名')));
+  });
+
+  test('full shared probe fixture survives projection and budget trimming',
+      () async {
+    final raw =
+        await File('test/fixtures/sync_diagnostics_w8.json').readAsString();
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    final probes = SyncEvidenceProbes.fromJson(decoded['probes']);
+    final expected = probes.toJson();
+    final recorder = AppLogRecorder(directory: directory, clock: () => now);
+    expect(
+        PrivacyRedactor.hasSensitiveText(jsonEncode(decoded),
+            forDiagnostics: true),
+        isFalse);
+
+    final withoutLogs = await recorder.exportRecentBundle(
+      syncDiagnosticsJson: raw,
+      now: now,
+    );
+    final complete =
+        jsonDecode(withoutLogs.text.split('\n')[1]) as Map<String, dynamic>;
+    expect(complete['probes'], expected);
+    expect(complete['syncTiming'], decoded['syncTiming']);
+
+    await recorder.recordWarning(
+        tag: 'sync', code: 'retry', message: 'Retry after reconnect');
+    final bundle =
+        await recorder.exportRecentBundle(syncDiagnosticsJson: raw, now: now);
+    final jsonLine = bundle.text.split('\n')[1];
+    expect(jsonLine.length, lessThanOrEqualTo(2400));
+    expect(
+        bundle.text.length, lessThanOrEqualTo(AppLogRecorder.maxBundleChars));
+    expect(bundle.truncated, isTrue);
+    expect(bundle.logCount, 1);
+    expect(PrivacyRedactor.hasSensitiveText(bundle.text, forDiagnostics: true),
+        isFalse);
+    final clipped = jsonDecode(jsonLine) as Map<String, dynamic>;
+    final keptProbes = clipped['probes'] as Map<String, dynamic>;
+    expect(keptProbes['verify9010'], expected['verify9010']);
+    expect(keptProbes['catalog'], expected['catalog']);
+    final timing = clipped['syncTiming'] as Map<String, dynamic>;
+    expect(timing.keys, containsAll(['m', 't', 's', 'ml']));
+  });
+
+  test('all verification enum values survive projection and Dart redaction',
+      () async {
+    final fields = jsonDecode(await File(
+      'test/fixtures/sync_diagnostics_verification_enums.json',
+    ).readAsString()) as Map<String, dynamic>;
+    final fixture = jsonDecode(
+      await File('test/fixtures/sync_diagnostics_w8.json').readAsString(),
+    ) as Map<String, dynamic>;
+    final base = (fixture['probes'] as Map)['verify9010'] as Map;
+    for (final field in fields.entries) {
+      for (final value in field.value as List<dynamic>) {
+        final raw = {
+          'verify9010': {...base, field.key: value},
+        };
+        final projected = SyncEvidenceProbes.fromJson(raw).toJson();
+        expect(projected, raw, reason: '${field.key}=$value');
+        expect(
+            PrivacyRedactor.hasSensitiveText(jsonEncode({'probes': projected}),
+                forDiagnostics: true),
+            isFalse,
+            reason: '${field.key}=$value');
+      }
+    }
   });
 }

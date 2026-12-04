@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
@@ -462,6 +463,9 @@ class HomeEmptyStateCard extends StatelessWidget {
 }
 
 class HomeTitleHeaderRow extends StatelessWidget {
+  static bool wrapsFor(BuildContext context, double maxWidth) =>
+      JournalLayout.isLargeText(context) || maxWidth < 300.0;
+
   const HomeTitleHeaderRow({
     super.key,
     required this.controller,
@@ -499,94 +503,107 @@ class HomeTitleHeaderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
 
-    Widget action(String label, Widget button) => Stack(
-          alignment: Alignment.topCenter,
-          children: [
-            button,
-            Positioned(
-              bottom: 2,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
+    Widget buildAction({
+      Key? key,
+      required String label,
+      required String tooltip,
+      required Widget icon,
+      required VoidCallback? onTap,
+      bool enableFeedback = true,
+    }) =>
+        IconButton(
+          key: key,
+          enableFeedback: enableFeedback,
+          tooltip: tooltip,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          iconSize: 21,
+          constraints: const BoxConstraints(
+            minWidth: 48,
+            maxWidth: 48,
+            minHeight: 48,
+          ),
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            minimumSize: const Size(48, 48),
+            maximumSize: const Size(48, double.infinity),
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          onPressed: onTap,
+          icon: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              icon,
+              const SizedBox(height: 3),
+              ExcludeSemantics(
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.2,
                   child: Text(
                     label,
+                    maxLines: 1,
+                    softWrap: false,
                     style: journal.metadata.copyWith(
                       fontSize: 11,
-                      height: 1,
+                      height: 1.0,
+                      color: onTap == null ? journal.subtle : journal.muted,
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
 
     final actionsRow = Row(mainAxisSize: MainAxisSize.min, children: [
       if (!recoveryActive)
-        action(
-          '待办',
-          IconButton(
-            key: const ValueKey('home-agenda-entry'),
-            tooltip: '个人待办与考试',
-            padding: const EdgeInsets.only(bottom: 12),
-            iconSize: 21,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            onPressed: onOpenAgenda,
-            icon: const Icon(Icons.checklist_rounded),
-          ),
+        buildAction(
+          key: const ValueKey('home-agenda-entry'),
+          label: '待办',
+          tooltip: '个人待办与考试',
+          onTap: onOpenAgenda,
+          icon: const Icon(Icons.checklist_rounded),
         ),
-      action(
-        '刷新',
-        IconButton(
-          enableFeedback: false,
-          tooltip: '刷新作业',
-          padding: const EdgeInsets.only(bottom: 12),
-          iconSize: 21,
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          onPressed: busy ? null : onRefresh,
-          icon: busy
-              ? reduceMotion
-                  ? Icon(Icons.hourglass_top_rounded,
-                      size: 19, color: journal.ink)
-                  : SizedBox.square(
-                      dimension: 19,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: journal.ink,
-                      ),
-                    )
-              : const Icon(Icons.sync_rounded),
-        ),
+      buildAction(
+        label: '刷新',
+        tooltip: '刷新作业',
+        enableFeedback: false,
+        onTap: busy ? null : onRefresh,
+        icon: busy
+            ? reduceMotion
+                ? Icon(Icons.hourglass_top_rounded,
+                    size: 19, color: journal.ink)
+                : SizedBox.square(
+                    dimension: 19,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: journal.ink,
+                    ),
+                  )
+            : const Icon(Icons.sync_rounded),
       ),
       if (!recoveryActive)
-        action(
-          '主题',
-          IconButton(
-            key: const ValueKey('home-theme-toggle'),
-            enableFeedback: false,
-            padding: const EdgeInsets.only(bottom: 12),
-            iconSize: 21,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            tooltip: '切换主题（当前：${themeMode.label}）',
-            icon: Icon(switch (themeMode) {
-              JournalThemeMode.system => Icons.brightness_auto_outlined,
-              JournalThemeMode.light => Icons.light_mode_outlined,
-              JournalThemeMode.dark => Icons.dark_mode_outlined,
-            }),
-            onPressed: onCycleTheme,
-          ),
+        buildAction(
+          key: const ValueKey('home-theme-toggle'),
+          label: '主题',
+          tooltip: '切换主题（当前：${themeMode.label}）',
+          enableFeedback: false,
+          icon: Icon(switch (themeMode) {
+            JournalThemeMode.system => Icons.brightness_auto_outlined,
+            JournalThemeMode.light => Icons.light_mode_outlined,
+            JournalThemeMode.dark => Icons.dark_mode_outlined,
+          }),
+          onTap: onCycleTheme,
         ),
-      action(
-        '更多',
-        Builder(
-          builder: (moreContext) => IconButton(
-            key: const ValueKey('home-more-menu'),
-            tooltip: '更多',
-            padding: const EdgeInsets.only(bottom: 12),
-            iconSize: 21,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            onPressed: () => onOpenMoreMenu(moreContext),
-            icon: const Icon(Icons.more_horiz_rounded),
-          ),
+      Builder(
+        builder: (moreContext) => buildAction(
+          key: const ValueKey('home-more-menu'),
+          label: '更多',
+          tooltip: '更多',
+          onTap: () => onOpenMoreMenu(moreContext),
+          icon: const Icon(Icons.more_horiz_rounded),
         ),
       ),
     ]);
@@ -623,7 +640,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
             ),
           ),
         );
-        if (!largeText && constraints.maxWidth >= 300) {
+        if (!wrapsFor(context, constraints.maxWidth)) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -653,9 +670,20 @@ class HomeTitleHeaderRow extends StatelessWidget {
 }
 
 class HomeSyncStatusRow extends StatelessWidget {
+  static bool isStatusTappable(
+    HomeSyncPresentation sync, {
+    required bool busy,
+  }) =>
+      sync.gentle && sync.action == HomeSyncAction.retry
+          ? !busy
+          : sync.action != HomeSyncAction.none;
+
   const HomeSyncStatusRow({
     super.key,
     required this.statusRowKey,
+    this.statusControlKey,
+    this.summaryKey,
+    this.speechCovering = false,
     required this.sync,
     required this.syncPhase,
     required this.statusText,
@@ -673,6 +701,9 @@ class HomeSyncStatusRow extends StatelessWidget {
   });
 
   final GlobalKey statusRowKey;
+  final GlobalKey? statusControlKey;
+  final GlobalKey? summaryKey;
+  final bool speechCovering;
   final HomeSyncPresentation sync;
   final SyncPhase syncPhase;
   final String statusText;
@@ -711,12 +742,11 @@ class HomeSyncStatusRow extends StatelessWidget {
                 : syncPhase == SyncPhase.partial
                     ? journal.ochre
                     : journal.muted;
-        final VoidCallback? onSyncTap =
-            sync.gentle && sync.action == HomeSyncAction.retry
-                ? (busy ? null : onRetrySync)
-                : sync.action == HomeSyncAction.none
-                    ? null
-                    : onOpenSyncIssues;
+        final VoidCallback? onSyncTap = !isStatusTappable(sync, busy: busy)
+            ? null
+            : sync.gentle && sync.action == HomeSyncAction.retry
+                ? onRetrySync
+                : onOpenSyncIssues;
         final showChevron = sync.action != HomeSyncAction.none && !sync.gentle;
 
         final effectiveStatusText = syncBusyWithBuddy
@@ -907,15 +937,39 @@ class HomeSyncStatusRow extends StatelessWidget {
                 ),
               );
 
+        final coverStatus = speechCovering && onSyncTap == null;
+        final wrappedStatusControl = KeyedSubtree(
+          key: statusControlKey,
+          child: IgnorePointer(
+            ignoring: coverStatus,
+            child: ExcludeSemantics(
+              excluding: coverStatus,
+              child: AnimatedOpacity(
+                opacity: coverStatus ? 0.0 : 1.0,
+                duration: JournalLayout.motionDuration(
+                  context,
+                  const Duration(milliseconds: 120),
+                ),
+                child: statusControl,
+              ),
+            ),
+          ),
+        );
+        final wrappedSummaryControl = summaryControl == null
+            ? null
+            : summaryKey == null
+                ? summaryControl
+                : KeyedSubtree(key: summaryKey, child: summaryControl);
+
         if (fitsSingleRow) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Flexible(fit: FlexFit.loose, child: statusControl),
-              if (summaryControl != null) ...[
+              Flexible(fit: FlexFit.loose, child: wrappedStatusControl),
+              if (wrappedSummaryControl != null) ...[
                 const SizedBox(width: 6),
-                summaryControl,
+                wrappedSummaryControl,
               ],
             ],
           );
@@ -924,8 +978,8 @@ class HomeSyncStatusRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            statusControl,
-            if (summaryControl != null) summaryControl,
+            wrappedStatusControl,
+            if (wrappedSummaryControl != null) wrappedSummaryControl,
           ],
         );
       }),
@@ -1170,6 +1224,9 @@ class HomeHeaderSection extends StatelessWidget {
     required this.homeSnapshot,
     required this.stageAnchor,
     required this.statusRowKey,
+    this.statusControlKey,
+    this.summaryKey,
+    this.speechCoveringListenable,
     required this.sync,
     required this.syncPhase,
     required this.statusText,
@@ -1223,6 +1280,9 @@ class HomeHeaderSection extends StatelessWidget {
   final ClawdPageContextSnapshot homeSnapshot;
   final ValueNotifier<ClawdStageAnchor> stageAnchor;
   final GlobalKey statusRowKey;
+  final GlobalKey? statusControlKey;
+  final GlobalKey? summaryKey;
+  final ValueListenable<bool>? speechCoveringListenable;
   final HomeSyncPresentation sync;
   final SyncPhase syncPhase;
   final String statusText;
@@ -1301,23 +1361,51 @@ class HomeHeaderSection extends StatelessWidget {
           onOpenMoreMenu: onOpenMoreMenu,
         ),
         const SizedBox(height: 2),
-        HomeSyncStatusRow(
-          statusRowKey: statusRowKey,
-          sync: sync,
-          syncPhase: syncPhase,
-          statusText: statusText,
-          syncStage: syncStage,
-          syncBusyWithBuddy: syncBusyWithBuddy,
-          reduceMotion: reduceMotion,
-          busy: busy,
-          showDueSummary: showDueSummary,
-          dueSummary: dueSummary,
-          nearDueActive: deadlineFilter == AssignmentDeadlineFilter.next7Days,
-          controller: controller,
-          onRetrySync: onRetrySync,
-          onOpenSyncIssues: onOpenSyncIssues,
-          onToggleNearDueFilter: onToggleNearDueFilter,
-        ),
+        if (speechCoveringListenable != null)
+          ValueListenableBuilder<bool>(
+            valueListenable: speechCoveringListenable!,
+            builder: (context, speechCovering, _) => HomeSyncStatusRow(
+              statusRowKey: statusRowKey,
+              statusControlKey: statusControlKey,
+              summaryKey: summaryKey,
+              speechCovering: speechCovering,
+              sync: sync,
+              syncPhase: syncPhase,
+              statusText: statusText,
+              syncStage: syncStage,
+              syncBusyWithBuddy: syncBusyWithBuddy,
+              reduceMotion: reduceMotion,
+              busy: busy,
+              showDueSummary: showDueSummary,
+              dueSummary: dueSummary,
+              nearDueActive:
+                  deadlineFilter == AssignmentDeadlineFilter.next7Days,
+              controller: controller,
+              onRetrySync: onRetrySync,
+              onOpenSyncIssues: onOpenSyncIssues,
+              onToggleNearDueFilter: onToggleNearDueFilter,
+            ),
+          )
+        else
+          HomeSyncStatusRow(
+            statusRowKey: statusRowKey,
+            statusControlKey: statusControlKey,
+            summaryKey: summaryKey,
+            sync: sync,
+            syncPhase: syncPhase,
+            statusText: statusText,
+            syncStage: syncStage,
+            syncBusyWithBuddy: syncBusyWithBuddy,
+            reduceMotion: reduceMotion,
+            busy: busy,
+            showDueSummary: showDueSummary,
+            dueSummary: dueSummary,
+            nearDueActive: deadlineFilter == AssignmentDeadlineFilter.next7Days,
+            controller: controller,
+            onRetrySync: onRetrySync,
+            onOpenSyncIssues: onOpenSyncIssues,
+            onToggleNearDueFilter: onToggleNearDueFilter,
+          ),
         if (recoveryLabel != null) ...[
           const SizedBox(height: 6),
           HomeRecoveryHeader(

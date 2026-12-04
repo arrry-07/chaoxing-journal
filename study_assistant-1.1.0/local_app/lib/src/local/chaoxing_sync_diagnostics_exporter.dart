@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import '../models/sync_report.dart';
+import '../models/sync_evidence_probes.dart';
 import '../services/sync_issue_presentation.dart';
 
 class ChaoxingSyncDiagnosticsExporter {
@@ -15,6 +16,7 @@ class ChaoxingSyncDiagnosticsExporter {
     required Map<String, int> phaseElapsedMs,
     required Map<String, ({int count, int elapsedMs, int httpFailures})>
         requestTimings,
+    SyncEvidenceProbes probes = const SyncEvidenceProbes.empty(),
     DateTime? now,
   }) {
     final groups = groupSyncIssues(report.issues);
@@ -43,14 +45,19 @@ class ChaoxingSyncDiagnosticsExporter {
         'courseListShape': shape.toJson(),
       'succeededCourses': report.succeededCourses,
       'failedCourses': report.failedCourses,
-      'phaseElapsedMs': phaseElapsedMs,
-      'requestTimings': {
-        for (final entry in requestTimings.entries)
-          entry.key: {
-            'count': entry.value.count,
-            'elapsedMs': entry.value.elapsedMs,
-            'httpFailures': entry.value.httpFailures,
-          },
+      if (!probes.isEmpty) 'probes': probes.toJson(),
+      if (report.timingSummary case final timing?)
+        'syncTiming': timing.toDiagnosticJson()
+      else ...{
+        'phaseElapsedMs': phaseElapsedMs,
+        'requestTimings': {
+          for (final entry in requestTimings.entries)
+            entry.key: {
+              'count': entry.value.count,
+              'elapsedMs': entry.value.elapsedMs,
+              'httpFailures': entry.value.httpFailures,
+            },
+        },
       },
       'sources': [
         for (final source in report.sourceResults)

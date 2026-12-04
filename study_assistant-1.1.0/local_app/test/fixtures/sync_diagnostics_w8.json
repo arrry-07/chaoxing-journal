@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "exportedAtUtc": "2026-12-03T00:00:00.000Z",
+  "appVersion": "1.99.1 (164)",
+  "syncPhase": "partial",
+  "verificationRequiredStage": "exam",
+  "attemptedAtUtc": "2026-12-03T00:00:00.000Z",
+  "lastDataSuccessAtUtc": "2026-12-03T00:00:00.000Z",
+  "lastCurrentSuccessAtUtc": "2026-12-02T00:00:00.000Z",
+  "lastFullSuccessAtUtc": "2026-12-01T00:00:00.000Z",
+  "syncScope": "current",
+  "plannedCourses": 99,
+  "skippedCourses": 9,
+  "reusedWorkDetails": 99,
+  "reusedWorkLists": 99,
+  "succeededCourses": 89,
+  "failedCourses": 1,
+  "courseListShape": {
+    "httpStatus": 200, "contentType": "application/json", "payloadType": "map",
+    "topLevelKeys": ["channelList", "result"], "rawListLength": 99,
+    "parsedCount": 90, "rejectedCount": 9, "rejectReasons": {"invalidRow": 9}
+  },
+  "probes": {
+    "catalog": {
+      "container": "channelList", "resultFlag": "true", "rows": 99, "nestedRows": 80,
+      "idShape": {
+        "courseMap": 90, "courseList": 9, "clazzMap": 80, "clazzList": 9,
+        "fromKey": 1, "fromPrimary": 3, "fromJoined": 3, "fromContentId": 3, "hasCpi": 99
+      },
+      "presence": {
+        "teacherfactor": 80, "teacherName": 9, "teacherConflict": 9, "stateAny": 60,
+        "state0": 20, "state1": 20, "stateOther": 20, "isEndAny": 40, "isEndTrue": 9,
+        "startAt": 99, "endAt": 99, "folder": 80
+      }
+    },
+    "verify9010": {
+      "stage": "exam", "signal": "code9010", "http": 200, "hadTarget": true,
+      "hadJar": true, "browser": "ok", "origins": 3, "rootRows": 1, "subRows": 2,
+      "appliedJar": 3, "badJar": 1, "retry": "verifyAgain"
+    },
+    "reschedule": {
+      "workAdv": 1, "workPost": 1, "workCrossYr": 1, "listConflict": 1,
+      "startConflict": 1, "missingYr": 1, "examConflict": 1, "examNewerKept": 1,
+      "examMultiYr": 1
+    },
+    "noticeTime": {
+      "total": 30, "send": {"epoch": 6, "dt": 6, "date": 6, "miss": 6, "other": 6},
+      "comp": {"epoch": 6, "dt": 6, "date": 6, "miss": 6, "other": 6},
+      "rel": {"eqMin": 1, "afterSend": 2, "beforeSend": 3, "eqBodyEvt": 4}
+    },
+    "groupActivity": {
+      "untrackedTypes": {"1": 6, "2": 5, "3": 4, "4": 3, "5": 2, "6": 1},
+      "attachKinds": {
+        "att_web": 1, "att_chat_course": 1, "att_work": 1, "att_active": 1,
+        "att_exam": 1, "att_group": 1, "att_notice": 1, "otherKnown": 1
+      }
+    },
+    "publishTime": {
+      "workTotal": 99, "actTotal": 99,
+      "workKeys": {
+        "startTime": 99, "endTime": 99, "createTime": 50, "createtime": 49,
+        "publishTime": 35, "releaseTime": 35, "updateTime": 10, "addTime": 10, "openTime": 8
+      },
+      "workRel": {
+        "pubBeforeStart": 12, "pubEqStart": 10, "pubAfterStart": 10, "pub30d": 35, "start30d": 40
+      },
+      "actKeys": {
+        "startTime": 50, "endTime": 50, "createTime": 50, "createtime": 49,
+        "publishTime": 35, "releaseTime": 35, "updateTime": 10, "addTime": 10, "openTime": 8
+      },
+      "ai77": {"total": 30, "hasDue": 16, "noLimit": 7, "uuidPresent": 29}
+    }
+  },
+  "syncTiming": {
+    "m": "qm", "t": 999999,
+    "s": {
+      "lw": 999999, "pi": 999999, "ra": 999999, "ft": 999999, "cl": 999999,
+      "fw": 999999, "ct": 999999, "en": 999999, "tp": 999999, "sc": 999999,
+      "ms": 999999, "ss": 999999, "rj": 999999, "rn": 999999, "rp": 999999, "wc": 999999
+    },
+    "ml": {"la": 999999, "fv": 999999, "ee": 999999, "se": 999999, "st": 999999},
+    "rq": [999999, 999999],
+    "top": [
+      ["cd", 999999, 999999], ["wl", 999999, 999999], ["wd", 999999, 999999],
+      ["al", 999999, 999999], ["ep", 999999, 999999]
+    ]
+  }
+}

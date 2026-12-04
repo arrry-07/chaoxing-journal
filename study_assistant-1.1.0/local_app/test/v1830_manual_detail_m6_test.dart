@@ -11,6 +11,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_deep_links.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
+import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/manual_entry_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_manual_actions.dart';
@@ -352,7 +353,7 @@ void main() {
     final copyButtonSize =
         tester.getSize(find.byKey(const ValueKey('manual-detail-copy-note')));
     expect(copyButtonSize.width, greaterThanOrEqualTo(44));
-    expect(copyButtonSize.height, greaterThanOrEqualTo(40));
+    expect(copyButtonSize.height, greaterThanOrEqualTo(48));
     expect(
       find.byKey(const ValueKey('manual-detail-reminder-status')),
       findsOneWidget,
@@ -553,5 +554,52 @@ void main() {
     expect(find.textContaining('夜间静音时段未排期'), findsOneWidget);
     expect(find.textContaining('不足30分未排提醒'), findsOneWidget);
     expect(find.textContaining('提前30分提醒'), findsNothing);
+  });
+
+  testWidgets(
+      'ManualEntryEditor dark agenda kind segment uses segmentThumbBorder and subtle unselected text',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    final store = AssignmentStore(
+      sessionStore: _TestSession(),
+      notificationService: _NoopNotifications(),
+      widgetSnapshotService: _NoopSnapshot(),
+      clock: () => DateTime.utc(2026, 11, 25, 2, 0),
+    );
+    addTearDown(store.dispose);
+
+    for (final (label, theme) in [
+      ('light', StudyAssistantTheme.light),
+      ('dark', StudyAssistantTheme.dark),
+    ]) {
+      final palette = theme.extension<JournalPalette>()!;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          themeAnimationDuration: Duration.zero,
+          home: ManualEntryEditor(
+            store: store,
+            routeScope: '/assignments',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final activeSegment = tester.widget<AnimatedContainer>(
+        find
+            .ancestor(
+              of: find.text('待办'),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      final activeDecoration = activeSegment.decoration! as BoxDecoration;
+      expect(activeDecoration.color, palette.segmentThumb, reason: label);
+      expect(activeDecoration.border, palette.segmentThumbBorder,
+          reason: label);
+
+      final inactiveText = tester.widget<Text>(find.text('考试'));
+      expect(inactiveText.style?.color, palette.subtle, reason: label);
+    }
   });
 }

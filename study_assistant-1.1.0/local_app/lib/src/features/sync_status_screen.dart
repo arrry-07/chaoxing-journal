@@ -383,6 +383,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
               ),
               if (requestTimings.isNotEmpty ||
                   diagnostics.phaseElapsedMs.isNotEmpty ||
+                  report.timingSummary != null ||
                   store.syncReport.sourceResults.isNotEmpty ||
                   store.syncReport.issues.isNotEmpty) ...[
                 const SizedBox(height: 14),
@@ -501,7 +502,29 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             ),
                         ],
                       ),
-                    if (diagnostics.phaseElapsedMs.isNotEmpty)
+                    if (report.timingSummary case final timing?)
+                      JournalExpansionTile(
+                        title: Text('上次同步耗时', style: journal.entryTitle),
+                        subtitle: Text(
+                          '${timing.totalElapsedMs} 毫秒 · ${timing.httpCount} 次请求',
+                          style: journal.metadata,
+                        ),
+                        children: [
+                          for (final entry in timing.stagesMs.entries)
+                            ListTile(
+                              title: Text(entry.key.label),
+                              trailing: Text('${entry.value} 毫秒'),
+                            ),
+                          if (timing.milestonesMs.isNotEmpty)
+                            const ListTile(title: Text('从开始起的时间')),
+                          for (final entry in timing.milestonesMs.entries)
+                            ListTile(
+                              title: Text(entry.key.label),
+                              trailing: Text('${entry.value} 毫秒'),
+                            ),
+                        ],
+                      )
+                    else if (diagnostics.phaseElapsedMs.isNotEmpty)
                       JournalExpansionTile(
                         title: Text('本机同步阶段采样', style: journal.entryTitle),
                         subtitle:

@@ -28,8 +28,24 @@ const diagnosticsReadMigration = await readFile(
   new URL("../migrations/202611300001_feedback_diagnostics_card_and_read_rpc.sql", import.meta.url),
   "utf8",
 );
+const redactionMigration = await readFile(
+  new URL("../migrations/202612040001_feedback_redaction_cloud_sync.sql", import.meta.url),
+  "utf8",
+);
 const fixture = JSON.parse(await readFile(new URL(
   "../../study_assistant-1.1.0/local_app/test/fixtures/feedback_text_cases.json",
+  import.meta.url,
+)));
+const recoveryCases = JSON.parse(await readFile(new URL(
+  "../../study_assistant-1.1.0/local_app/test/fixtures/recovery_code_cases.json",
+  import.meta.url,
+)));
+const timingDiagnostics = JSON.stringify(JSON.parse(await readFile(new URL(
+  "../../study_assistant-1.1.0/local_app/test/fixtures/sync_diagnostics_w8.json",
+  import.meta.url,
+))));
+const verificationEnums = JSON.parse(await readFile(new URL(
+  "../../study_assistant-1.1.0/local_app/test/fixtures/sync_diagnostics_verification_enums.json",
   import.meta.url,
 )));
 
@@ -39,6 +55,7 @@ const stateOf = async (id) =>
     .notification_state;
 
 before(async () => {
+  assert.equal((await sql("show server_version_num")).rows[0].server_version_num.slice(0, 2), "16");
   assert.equal((await sql("select to_regclass('public.feedback_reports') as prior")).rows[0].prior, null);
   await sql(await readFile(new URL("./local_prerequisites.sql", import.meta.url), "utf8"));
   for (const sqlMigration of [migration, diagnosticsMigration, diagnosticsReadMigration]) {
@@ -47,6 +64,8 @@ before(async () => {
         "perform pg_sleep(0);")
       : sqlMigration);
   }
+  await sql(redactionMigration);
+  await sql(redactionMigration);
 });
 after(() => pool.end());
 
@@ -362,4 +381,41 @@ test("service read RPC filters, sorts and limits explicit fields without changin
     [[null, "invalid"], "feedback_invalid_status"],
     ...[0, 51, null].map((limit) => [[null, null, limit], "feedback_invalid_limit"]),
   ]) await assert.rejects(read(args), failure("PT422", reason));
+});
+
+test("feedback guards share the recovery-code boundaries and accept structural diagnostics", async () => {
+  for (const [index, [name, value, recovery, sensitive]] of recoveryCases.entries()) {
+    const { rows: [checks] } = await sql(`
+      select feedback_private.has_recovery_code($1) as recovery,
+             feedback_private.has_sensitive_text($1) as sensitive
+    `, [value]);
+    assert.deepEqual(checks, { recovery, sensitive }, name);
+    if (sensitive) {
+      await assert.rejects(insert(2000 + index, {
+        ip: "192.0.2.70", fields: { problem: value },
+      }), failure("PT422", "feedback_sensitive_content"), name);
+    }
+  }
+  await sql("truncate feedback_private.accepted");
+  const dateInput = recoveryCases.find(([name]) => name.startsWith("54 digits"))[1];
+  await insert(2100, { fields: { problem: dateInput, diagnostics: timingDiagnostics } });
+  const { rows: [result] } = await sql(`
+    select diagnostics, feedback_private.has_sensitive_diagnostics(diagnostics) as sensitive
+      from public.feedback_reports where report_id=$1
+  `, [reportId(2100)]);
+  assert.deepEqual(result, { diagnostics: timingDiagnostics, sensitive: false });
+});
+
+test("the shared verification enum values pass server-side diagnostic redaction", async () => {
+  const base = JSON.parse(timingDiagnostics).probes.verify9010;
+  for (const [field, examples] of Object.entries(verificationEnums)) {
+    for (const example of examples) {
+      const payload = JSON.stringify({ probes: { verify9010: { ...base, [field]: example } } });
+      const { rows: [{ sensitive }] } = await sql(
+        "select feedback_private.has_sensitive_diagnostics($1) as sensitive",
+        [payload],
+      );
+      assert.equal(sensitive, false, `${field}=${example}`);
+    }
+  }
 });

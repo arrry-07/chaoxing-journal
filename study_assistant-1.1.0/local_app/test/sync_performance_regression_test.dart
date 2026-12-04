@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:study_assistant_mobile/src/local/sync_timing_recorder.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
@@ -9,6 +10,7 @@ import 'package:study_assistant_mobile/src/models/course_notice.dart';
 import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/models/sync_scope.dart';
+import 'package:study_assistant_mobile/src/models/sync_timing_summary.dart';
 import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 import 'package:study_assistant_mobile/src/services/course_term_catalog.dart';
 import 'support/chaoxing_sync_fixtures.dart'
@@ -54,6 +56,96 @@ void omitFirstExamCredential(ExamFixture f) {
 }
 
 void main() {
+  for (final (status, kind) in [
+    (429, SyncIssueKind.rateLimited),
+    (200, SyncIssueKind.verificationRequired),
+  ]) {
+    test('initial all-terms read caps at three and stops on $kind', () async {
+      final dio = Dio();
+      final threeStarted = Completer<void>();
+      final release = Completer<void>();
+      final paths = <String>[];
+      var active = 0;
+      var peak = 0;
+      dio.interceptors
+          .add(InterceptorsWrapper(onRequest: (request, handler) async {
+        final path = request.uri.path;
+        paths.add(path);
+        if (path == '/mycourse/backclazzdata') {
+          handler.resolve(
+              Response(requestOptions: request, statusCode: 200, data: {
+            'courses': [
+              for (var i = 1; i <= 8; i++)
+                {'courseId': '$i', 'clazzId': '1', 'courseName': 'Fixture $i'},
+            ],
+          }));
+          return;
+        }
+        active++;
+        if (active > peak) peak = active;
+        if (active == 3 && !threeStarted.isCompleted) threeStarted.complete();
+        await release.future;
+        active--;
+        handler.resolve(Response(
+          requestOptions: request,
+          statusCode: status,
+          data: status == 429 ? '' : {'code': 9010},
+        ));
+      }));
+      final client = ChaoxingLocalClient(dio: dio);
+      final sync = client.fetchAssignmentsForSync(
+        automatic: false,
+        forceDetailRevalidation: true,
+        initialAllTerms: true,
+        collectCourseNotices: true,
+        enableTaskEngineProbe: false,
+        preferIncrementalDetails: false,
+        watermarks: const SyncWatermarkState.empty(),
+      );
+      final stopped = expectLater(
+          sync,
+          throwsA(
+            isA<SyncReadException>()
+                .having((error) => error.issue.kind, 'kind', kind),
+          ));
+      try {
+        await threeStarted.future.timeout(const Duration(seconds: 2));
+      } finally {
+        release.complete();
+      }
+      await stopped;
+      expect(peak, 3);
+      expect(paths.skip(1), List.filled(3, '/visit/stucoursemiddle'));
+      expect(client.lastSyncScope, AssignmentSyncScope.all);
+      expect(client.syncReadWasRestricted, isTrue);
+    });
+  }
+
+  test(
+      'exam profiling counts each dispatched subchain without changing requests',
+      () async {
+    final fixture = ExamFixture();
+    final client = fixture.client();
+    final timing = SyncTimingRecorder(SyncTimingMode.quickManual);
+    await timing.run(() => _quickRefresh(client));
+    final metrics = timing.examReads.toJson();
+    for (final (source, path) in [
+      ('phone', _phoneExamList),
+      ('pc', '/exam/test'),
+      ('account', _accountExamList),
+      ('notice', _courseNoticeList),
+    ]) {
+      final values = metrics[source] as List<int>;
+      expect(values[0],
+          fixture.requests.where((request) => request.uri.path == path).length,
+          reason: source);
+      expect(values[0], greaterThan(0), reason: source);
+      expect(values.skip(1), everyElement(isNonNegative));
+    }
+    expect(metrics['noticeStop'], 'cursorEnd');
+    expect(metrics['pcOrderWaitMs'], isNonNegative);
+  });
+
   for (final hasExamCredential in [false, true]) {
     test(
         'quick refresh reuses the confirmed Vue entrance '
@@ -61,6 +153,7 @@ void main() {
       final fixture = ExamFixture();
       var signed = hasExamCredential;
       var entryReads = 0;
+      var terminalReads = 0;
       fixture.dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) {
         switch (o.uri.path) {
           case '/visit/stucoursemiddle':
@@ -76,6 +169,7 @@ void main() {
               }),
             ));
           case '/mooc2-ans-vue/fanyav3/stu':
+            terminalReads++;
             h.resolve(Response(
               requestOptions: o,
               statusCode: 200,
@@ -94,6 +188,7 @@ void main() {
       final rows = await _quickRefresh(client);
 
       expect(entryReads, hasExamCredential ? 2 : 1);
+      expect(terminalReads, 1);
       expect(fixture.requests.where((r) => r.uri.path == '/exam/test'),
           hasLength(hasExamCredential ? 1 : 0));
       expect(

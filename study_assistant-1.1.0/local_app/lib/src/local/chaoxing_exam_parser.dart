@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import '../models/assignment.dart';
 import '../models/course_notice.dart';
+import '../models/sync_evidence_probes.dart';
 import 'chaoxing_api_parser.dart';
 import 'chaoxing_notice_parser.dart';
 import 'chaoxing_html_text.dart';
+import 'sync_timing_recorder.dart';
+import 'sync_evidence_accumulator.dart';
 import 'chaoxing_param_helper.dart';
 import 'chaoxing_request_policy.dart';
 
@@ -58,6 +60,7 @@ typedef ParsedNoticePage = ({
   List<Assignment> rows,
   String? cursor,
   List<CourseNotice>? courseRows,
+  SyncEvidenceProbes probes,
 });
 
 ParsedNoticePage? _parseNoticePage(
@@ -74,7 +77,12 @@ ParsedNoticePage? _parseDecodedNoticePage(
   List<ChaoxingCourseRef>? courses,
   DateTime now,
 ) {
-  final exam = ChaoxingExamParser._parseExamNotices(decoded, now: now);
+  final evidence = SyncEvidenceAccumulator();
+  final exam = ChaoxingExamParser._parseExamNotices(
+    decoded,
+    now: now,
+    evidence: evidence,
+  );
   if (exam == null) return null;
 
   List<CourseNotice>? courseRows;
@@ -87,7 +95,12 @@ ParsedNoticePage? _parseDecodedNoticePage(
       // Course notices have a separate source status from exam notices.
     }
   }
-  return (rows: exam.rows, cursor: exam.cursor, courseRows: courseRows);
+  return (
+    rows: exam.rows,
+    cursor: exam.cursor,
+    courseRows: courseRows,
+    probes: evidence.snapshot,
+  );
 }
 
 /// List-only parsing. Scores, paper links and question content are discarded.
@@ -202,7 +215,7 @@ class ChaoxingExamParser {
     final clazzId = course.clazzId;
     final courseName = course.courseName;
     final nowMs = at.millisecondsSinceEpoch;
-    return Isolate.run(
+    return SyncTimingRecorder.runInIsolate(
       () => _parseExamPhoneIsolateEntry(
         html,
         courseId,
@@ -234,7 +247,7 @@ class ChaoxingExamParser {
     final clazzId = course.clazzId;
     final courseName = course.courseName;
     final nowMs = at.millisecondsSinceEpoch;
-    return Isolate.run(
+    return SyncTimingRecorder.runInIsolate(
       () => _parseExamCoursePcIsolateEntry(
         html,
         courseId,
@@ -257,7 +270,8 @@ class ChaoxingExamParser {
           })?>.value(account(html, now: at));
     }
     final nowMs = at.millisecondsSinceEpoch;
-    return Isolate.run(() => _parseExamAccountIsolateEntry(html, nowMs));
+    return SyncTimingRecorder.runInIsolate(
+        () => _parseExamAccountIsolateEntry(html, nowMs));
   }
 
   static Future<({List<Assignment> rows, String? cursor})?> noticesAsync(
@@ -288,7 +302,8 @@ class ChaoxingExamParser {
     if (!shouldIsolate) {
       return Future.value(_parseNoticePage(payload, courses, at));
     }
-    return Isolate.run(() => _parseNoticePage(payload, courses, at));
+    return SyncTimingRecorder.runInIsolate(
+        () => _parseNoticePage(payload, courses, at));
   }
 
   /// Classify the response before trusting any notice rows. The classifier and
@@ -326,7 +341,7 @@ class ChaoxingExamParser {
     return data is String &&
             data.length > isolateParseThreshold &&
             !_isFakeAsyncWidgetTestZone()
-        ? Isolate.run(evaluate)
+        ? SyncTimingRecorder.runInIsolate(evaluate)
         : Future.value(evaluate());
   }
 
@@ -833,7 +848,8 @@ class ChaoxingExamParser {
 
   static ({List<Assignment> rows, String? cursor})? _parseExamNotices(
       dynamic decoded,
-      {DateTime? now}) {
+      {DateTime? now,
+      SyncEvidenceAccumulator? evidence}) {
     if (decoded is! Map || decoded['status'] != true) return null;
     final box = decoded['notices'];
     if (box == null) return (rows: <Assignment>[], cursor: null);
@@ -849,6 +865,9 @@ class ChaoxingExamParser {
       final body = [mainBody, if (richBody != mainBody) richBody]
           .where((s) => s.isNotEmpty)
           .join('\n');
+      if (evidence != null) {
+        ChaoxingNoticeParser.recordEvidence(evidence, item, body);
+      }
       final card = _examCard(item['attachment']);
       final examTitle = _field(body, '考试名称|试卷名称');
       final isAnnouncement = _examAnnouncementRegex.hasMatch(title);
@@ -903,6 +922,7 @@ class ChaoxingExamParser {
             !candidateEnd.isBefore(candidateStart)) {
           final conflictingYears = publishedWall != null &&
               titleRanges.any((range) => range != candidate);
+          if (conflictingYears) evidence?.add('reschedule', 'examMultiYr');
           if (!conflictingYears) {
             start = candidateStart;
             end = candidateEnd;
@@ -1133,7 +1153,7 @@ class ChaoxingExamParser {
 
   /// Join only explicit course/class/exam identities, preserving notice IDs.
   static List<Assignment> enrichNotices(List<Assignment> rows,
-      {DateTime? now}) {
+      {DateTime? now, SyncEvidenceAccumulator? evidence}) {
     final effectiveNow = now ?? DateTime.now();
     final exams = {
       for (final a in rows)
@@ -1222,6 +1242,8 @@ class ChaoxingExamParser {
         final newerNoticeThanCurrent =
             a.publishedAt?.isAfter(current.lastSyncedAt) ?? false;
         preserveNewerNotice = changed && newerNoticeThanCurrent;
+        if (changed) evidence?.add('reschedule', 'examConflict');
+        if (preserveNewerNotice) evidence?.add('reschedule', 'examNewerKept');
         if (preserveNewerNotice) {
           duration ??= ref.durationMinutes;
         } else {

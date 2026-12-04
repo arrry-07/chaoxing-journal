@@ -125,6 +125,9 @@ class CloudSyncKeyMaterial {
   String courseEntryId(String courseKey) =>
       'c-${_idKey.convert(utf8.encode('cxj-course-id-v1:$courseKey')).toString().substring(0, 40)}';
 
+  String workEntryId(String courseworkKey) =>
+      'w-${_idKey.convert(utf8.encode('cxj-work-id-v1:$courseworkKey')).toString().substring(0, 40)}';
+
   static Future<CloudSyncKeyMaterial> derive({
     required Uint8List masterKey,
     required String accountHash,

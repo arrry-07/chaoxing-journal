@@ -246,7 +246,7 @@ jobs:
             fi
           fi
           python3 tool/check_changed_format.py --base "$format_base"
-      - name: Check repo safety, scripts and L0 doc budget
+      - name: Check repo safety, scripts and documentation freshness
         working-directory: ${{ github.workspace }}
         run: |
           python3 scripts/check_repo_safety.py --worktree
@@ -258,7 +258,12 @@ jobs:
             python3 "$test_script"
           done
           python3 scripts/run_android_tests.py --verify-manifest-only
-          python3 -c 'from pathlib import Path; a = len(Path("AGENTS.md").read_text(encoding="utf-8").splitlines()); s = len(Path("docs/ai-workflow/PROJECT_STATE.md").read_text(encoding="utf-8").splitlines()); assert a + s <= 80, f"L0 doc line budget exceeded: {a} + {s} = {a + s} > 80"; print(f"[PASS] L0 doc line budget: {a} + {s} = {a + s} <= 80")'
+          if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+            git fetch --unshallow --tags origin
+          else
+            git fetch --tags origin
+          fi
+          python3 scripts/check_docs_freshness.py
       - name: Run synthetic JVM checks
         if: ${{ steps.scope.outputs.full_ci == 'true' }}
         run: |

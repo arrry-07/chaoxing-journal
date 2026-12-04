@@ -5,14 +5,571 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/models/account_identity.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
+import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
+import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 
 void main() {
+  const work = 'cx:work:1:2:3';
+  const otherWork = 'cx:work:1:2:4';
+  const owner = 'fixture-student';
+  const courseworkKey = 'local_coursework_state_v1';
+  const checkpointKey = 'journal_account_switch';
+
+  test('oversized damage enters a durable and clearable recovery state',
+      () async {
+    final prefix = '{oversized-private-fixture:';
+    final oversized = prefix + 'x' * (4 * 1024 * 1024);
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      checkpointKey: oversized,
+    });
+    await LocalAssignmentRepository().activateAccount(owner);
+    final restarted = LocalAssignmentRepository();
+    await restarted.activateAccount(owner);
+    expect(restarted.syncCheckpointNeedsRecovery, isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey(checkpointKey), isFalse);
+    final replacement = prefs.getString('${checkpointKey}_recovery_backup')!;
+    expect(replacement.length, lessThan(128));
+    expect(replacement, isNot(contains(prefix)));
+    expect(
+        await restarted.clearCloudCheckpointRecoveryBackup(owner,
+            fingerprint: restarted.checkpointRecoveryFingerprint!,
+            canCommit: () async => true),
+        isTrue);
+    expect(restarted.syncCheckpointNeedsRecovery, isFalse);
+  });
+
+  test('switching preserves a large independent archive and active scope',
+      () async {
+    final a = AccountIdentity.hash('A');
+    final note = '课' * 9900;
+    String largeBook(String id) => StudyNotebook(entries: [
+          for (var i = 0; i < 75; i++)
+            ManualEntry(
+                id: '$id-$i',
+                title: id,
+                kind: ManualEntry.kindTodo,
+                note: note),
+        ]).encode();
+    final formal = jsonEncode({
+      'owner': a,
+      'values': {'notebook_v1': largeBook('only-A')},
+    });
+    final active = largeBook('active');
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'journal_account_archive_$a': formal,
+      'notebook_v1': active,
+      checkpointKey: '{damaged',
+    });
+    final repo = LocalAssignmentRepository();
+    final prefs = await SharedPreferences.getInstance();
+    await repo.activateAccount('B', previousAccount: 'A');
+    expect(prefs.getString('journal_account_owner'), AccountIdentity.hash('B'));
+    expect(prefs.getString('journal_account_archive_$a'), formal);
+    final copy = prefs.getString('journal_account_unverified_active_$a')!;
+    expect(jsonDecode(copy)['values']['notebook_v1'] == active, isTrue);
+    expect(StudyNotebook.decode(active).entries.length, 75);
+  });
+
+  test(
+      'ASTRA damaged interrupted switch must preserve the verified archive of the source',
+      () async {
+    final a = AccountIdentity.hash('A'), b = AccountIdentity.hash('B');
+    String book(String id) => StudyNotebook(entries: [
+          ManualEntry(id: id, title: id, kind: ManualEntry.kindTodo)
+        ]).encode();
+    String archive(String owner, String raw) => jsonEncode({
+          'owner': owner,
+          'values': {'notebook_v1': raw}
+        });
+    final onlyA = book('only-A'), onlyB = book('only-B');
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'journal_account_archive_$a': archive(a, onlyA),
+      'journal_account_archive_$b': archive(b, onlyB),
+      'notebook_v1': onlyB,
+      'journal_account_switch': '{damaged-switch',
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('A');
+    expect(repo.syncCheckpointNeedsRecovery, isTrue);
+    await repo.activateAccount('B', previousAccount: 'A');
+    expect((await repo.loadNotebook()).entries.single.id, 'only-B');
+    await repo.activateAccount('A', previousAccount: 'B');
+    final prefs = await SharedPreferences.getInstance();
+    expect((await repo.loadNotebook()).entries.single.id, 'only-A');
+    expect(prefs.getString('journal_account_archive_$a'), archive(a, onlyA));
+  });
+
+  test('ambiguous active data and the official archive both survive a switch',
+      () async {
+    final a = AccountIdentity.hash('A');
+    final b = AccountIdentity.hash('B');
+    String book(String id) => StudyNotebook(entries: [
+          ManualEntry(id: id, title: id, kind: ManualEntry.kindTodo)
+        ]).encode();
+    final archived = jsonEncode({
+      'owner': a,
+      'values': {'notebook_v1': book('known-A')},
+    });
+    final uncertain = book('unknown-origin');
+    const original = '{damaged';
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'journal_account_archive_$a': archived,
+      'notebook_v1': uncertain,
+      checkpointKey: original,
+    });
+    await LocalAssignmentRepository().activateAccount('A');
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('A');
+    final beforeSwitch = repo.checkpointRecoveryFingerprint!;
+    await repo.activateAccount('B', previousAccount: 'A');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('journal_account_archive_$a'), archived);
+    expect(prefs.getString('${checkpointKey}_recovery_backup'), original);
+    final recoveryKey = 'journal_account_unverified_active_$a';
+    final recovered = jsonDecode(prefs.getString(recoveryKey)!);
+    expect(recovered['values']['notebook_v1'], uncertain);
+    final fingerprint = repo.checkpointRecoveryFingerprint!;
+    expect(fingerprint, beforeSwitch);
+    expect(
+        await repo.clearCloudCheckpointRecoveryBackup('B',
+            fingerprint: fingerprint, canCommit: () async => true),
+        isTrue);
+    expect(prefs.getString('journal_account_owner'), b);
+    expect(prefs.getString(recoveryKey), isNotNull);
+    expect(prefs.containsKey('${checkpointKey}_recovery_backup'), isFalse);
+    await repo.activateAccount('A', previousAccount: 'B');
+    final newer = book('new-uncertain');
+    await prefs.setString('notebook_v1', newer);
+    await prefs.setString(checkpointKey, '{later interrupted switch');
+    await repo.activateAccount('B', previousAccount: 'A');
+    final replacement = jsonDecode(prefs.getString(recoveryKey)!);
+    expect(replacement['values']['notebook_v1'], newer);
+    expect(prefs.getString('journal_account_archive_$a'), archived);
+  });
+
+  test('unknown source without an archive retains the active notebook',
+      () async {
+    final a = AccountIdentity.hash('A');
+    final book = StudyNotebook(entries: [
+      ManualEntry(id: 'only-A', title: 'A', kind: ManualEntry.kindTodo)
+    ]).encode();
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'notebook_v1': book,
+      checkpointKey: '{damaged',
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('B', previousAccount: 'A');
+    await repo.activateAccount('A', previousAccount: 'B');
+    expect((await repo.loadNotebook()).encode(), book);
+  });
+
+  test('an old full recovery slot cannot block switching accounts', () async {
+    final a = AccountIdentity.hash('A');
+    final archived = jsonEncode({'owner': a, 'values': <String, Object>{}});
+    final active = StudyNotebook(entries: [
+      ManualEntry(id: 'local', title: 'Local', kind: ManualEntry.kindTodo)
+    ]).encode();
+    const copies = ['first', 'second', 'third'];
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'journal_account_archive_$a': archived,
+      'notebook_v1': active,
+      checkpointKey: '{damaged',
+      '${checkpointKey}_recovery_scopes': copies,
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('B', previousAccount: 'A');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('journal_account_owner'), AccountIdentity.hash('B'));
+    expect(prefs.getString('journal_account_archive_$a'), archived);
+    final copied =
+        jsonDecode(prefs.getString('journal_account_unverified_active_$a')!);
+    expect(copied['values']['notebook_v1'], active);
+    expect(prefs.getStringList('${checkpointKey}_recovery_scopes'), copies);
+  });
+
+  test('a damaged coursework key blocks publication of partial state',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      courseworkKey: '{damaged',
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(owner);
+    await expectLater(
+        repo.loadCloudPublication(owner, canCommit: () async => true),
+        throwsA(isA<LocalStorageWriteException>()));
+  });
+
+  test('restoring a 1.99.0 settings checkpoint never touches absent coursework',
+      () async {
+    final completed = LocalCourseworkState().withLocallyCompleted(
+      work,
+      const [],
+      true,
+    );
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      courseworkKey: completed.encode(),
+      checkpointKey: jsonEncode({
+        'notebookTransaction': true,
+        'settingsTransaction': true,
+        'owner': AccountIdentity.hash(owner),
+        'values': {
+          'cloud_sync_settings_meta_v1': null,
+          'notebook_v1': null,
+          'cloud_sync_meta_v1': null,
+          'pinned_assignments_v2': null,
+          'pinned_assignment_ids_v1': null,
+          'course_term_preferences_v1': null,
+        },
+      }),
+      'cloud_sync_settings_meta_v1': '{"unfinished":true}',
+    });
+    final repo = LocalAssignmentRepository();
+    expect(await repo.loadCourseworkState(owner), completed);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.get(checkpointKey), isNull);
+    expect(prefs.get('cloud_sync_settings_meta_v1'), isNull);
+    expect(repo.recoveryWarning, isNull);
+  });
+
+  test('invalid sync checkpoint is backed up before removing the lock',
+      () async {
+    final completed =
+        LocalCourseworkState().withLocallyCompleted(work, const [], true);
+    final invalid = jsonEncode({
+      'notebookTransaction': true,
+      'settingsTransaction': true,
+      'owner': AccountIdentity.hash(owner),
+      'values': {courseworkKey: null, 'unexpected': 'fixture'},
+    });
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      courseworkKey: completed.encode(),
+      checkpointKey: invalid,
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(owner);
+    expect(await repo.loadCourseworkState(owner), completed);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.get(checkpointKey), isNull);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), invalid);
+    expect(repo.recoveryWarning, isNotNull);
+    final observer = LocalAssignmentRepository();
+    await expectLater(
+        observer.loadCloudSettingsSnapshot(owner, canCommit: () async => true),
+        throwsA(isA<LocalStorageWriteException>()));
+    expect(observer.syncCheckpointNeedsRecovery, isTrue);
+    await expectLater(
+        repo.loadCloudSettingsSnapshot(owner, canCommit: () async => true),
+        throwsA(isA<LocalStorageWriteException>()));
+    final fingerprint = repo.checkpointRecoveryFingerprint!;
+    final replacing = jsonEncode({'notebookTransaction': false});
+    await prefs.setString(checkpointKey, replacing);
+    await observer.activateAccount(owner);
+    expect(
+        await repo.clearCloudCheckpointRecoveryBackup(owner,
+            fingerprint: fingerprint, canCommit: () async => true),
+        isFalse);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), invalid);
+    expect(
+        prefs.getStringList('${checkpointKey}_recovery_backups'), [replacing]);
+    await repo.clearCloudCheckpointRecoveryBackup(owner,
+        fingerprint: repo.checkpointRecoveryFingerprint!,
+        canCommit: () async => true);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), isNull);
+    expect(repo.syncCheckpointNeedsRecovery, isFalse);
+    expect(await repo.loadCourseworkState(owner), completed);
+    await repo.loadCloudSettingsSnapshot(owner, canCommit: () async => true);
+    await observer.loadCloudSettingsSnapshot(owner,
+        canCommit: () async => true);
+    expect(observer.syncCheckpointNeedsRecovery, isFalse);
+  });
+
+  test('present malformed transaction markers never restore an account scope',
+      () async {
+    final saved = <String, Object>{
+      'notebook_v1': StudyNotebook().encode(),
+      'pinned_assignment_ids_v1': [work],
+      'course_term_preferences_v1': '{"version":1,"entries":{}}',
+      courseworkKey: LocalCourseworkState()
+          .withLocallyCompleted(work, const [], true)
+          .encode(),
+      'chaoxing_journal_v2': '{"fixture":"saved journal"}',
+    };
+    for (final markers in [
+      {'notebookTransaction': false},
+      {'notebookTransaction': 'true'},
+      {'notebookTransaction': true, 'settingsTransaction': false},
+      {'settingsTransaction': true},
+    ]) {
+      final invalid = jsonEncode({
+        ...markers,
+        'owner': AccountIdentity.hash(owner),
+        'values': {'notebook_v1': null},
+      });
+      SharedPreferences.setMockInitialValues({
+        ...saved,
+        'journal_account_owner': AccountIdentity.hash(owner),
+        checkpointKey: invalid,
+      });
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount(owner);
+      final prefs = await SharedPreferences.getInstance();
+      for (final entry in saved.entries) {
+        expect(prefs.get(entry.key), entry.value, reason: '$markers');
+      }
+      expect(prefs.get(checkpointKey), isNull);
+      expect(prefs.get('${checkpointKey}_recovery_backup'), invalid);
+      expect(repo.syncCheckpointNeedsRecovery, isTrue);
+    }
+  });
+
+  test('coursework CAS rejects touched changes yet preserves unrelated edits',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(owner);
+    Future<bool> canCommit() async => true;
+    final snapshot =
+        await repo.loadCloudSettingsSnapshot(owner, canCommit: canCommit);
+    final peer = LocalAssignmentRepository();
+    await peer.saveCourseworkState(
+      LocalCourseworkState().withLocallyCompleted(otherWork, const [], true),
+      owner,
+    );
+    final after = LocalCourseworkState()
+        .withLocallyCompleted(work, const [], true)
+        .entries[work];
+    Future<bool> apply() => repo.commitCloudSettingsSnapshot(
+          owner,
+          snapshot,
+          const PinnedAssignments.empty(),
+          const CourseTermPreferences.empty(),
+          '{"fixture":true}',
+          canCommit: canCommit,
+          courseworkChanges: {work: (before: null, after: after)},
+        );
+    expect(await apply(), isTrue);
+    final merged = await peer.loadCourseworkState(owner);
+    expect(merged.entries.keys, {work, otherWork});
+    final newSnapshot =
+        await repo.loadCloudSettingsSnapshot(owner, canCommit: canCommit);
+    expect(
+        await repo.commitCloudSettingsSnapshot(
+          owner,
+          newSnapshot,
+          const PinnedAssignments.empty(),
+          const CourseTermPreferences.empty(),
+          '{"fixture":false}',
+          canCommit: canCommit,
+          courseworkChanges: {work: (before: null, after: null)},
+        ),
+        isFalse);
+    expect(await peer.loadCourseworkState(owner), merged);
+    expect(
+        (await repo.loadCloudSettingsSnapshot(owner, canCommit: canCommit))
+            .metadataRaw,
+        '{"fixture":true}');
+  });
+
+  test('an empty settings checkpoint remains as a recovery backup', () async {
+    final invalid = jsonEncode({
+      'owner': AccountIdentity.hash(owner),
+      'notebookTransaction': true,
+      'settingsTransaction': true,
+      'values': <String, Object?>{},
+    });
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      checkpointKey: invalid,
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(owner);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.get(checkpointKey), isNull);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), invalid);
+    expect(repo.syncCheckpointNeedsRecovery, isTrue);
+  });
+
+  for (final hasOldArchive in [false, true]) {
+    test(
+        'fused account round trip keeps local-only data (old archive=$hasOldArchive)',
+        () async {
+      const other = 'another-student';
+      const notebookKey = 'notebook_v1';
+      final ownerHash = AccountIdentity.hash(owner);
+      final otherHash = AccountIdentity.hash(other);
+      final unreadable = jsonEncode({
+        'notebookTransaction': true,
+        'owner': ownerHash,
+        'values': <String, String>{},
+      });
+      final owned = StudyNotebook(entries: [
+        ManualEntry(id: 'owned', title: 'Owned', kind: ManualEntry.kindTodo),
+      ]);
+      final otherNotebook = StudyNotebook(entries: [
+        ManualEntry(id: 'other', title: 'Other', kind: ManualEntry.kindTodo),
+      ]);
+      final ownerArchive = jsonEncode({
+        'owner': ownerHash,
+        'values': {notebookKey: owned.encode()},
+      });
+      final otherArchive = jsonEncode({
+        'owner': otherHash,
+        'values': {notebookKey: otherNotebook.encode()},
+      });
+      SharedPreferences.setMockInitialValues({
+        'journal_account_owner': ownerHash,
+        notebookKey: owned.encode(),
+        if (hasOldArchive)
+          'journal_account_archive_$ownerHash': jsonEncode({
+            'owner': ownerHash,
+            'values': {notebookKey: StudyNotebook().encode()},
+          }),
+        'journal_account_archive_$otherHash': otherArchive,
+        checkpointKey: unreadable,
+      });
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount(owner);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.get(notebookKey), owned.encode());
+      expect(prefs.get('journal_account_owner'), ownerHash);
+      expect(prefs.get('${checkpointKey}_recovery_backup'), unreadable);
+      expect(prefs.get('journal_account_archive_$otherHash'), otherArchive);
+      final restarted = LocalAssignmentRepository();
+      await restarted.activateAccount(owner);
+      expect(restarted.syncCheckpointNeedsRecovery, isTrue);
+      await restarted.activateAccount(other, previousAccount: owner);
+      expect((await restarted.loadNotebook()).encode(), otherNotebook.encode());
+      await restarted.activateAccount(owner, previousAccount: other);
+      expect((await restarted.loadNotebook()).encode(), owned.encode());
+      expect(prefs.get('journal_account_archive_$ownerHash'), ownerArchive);
+      expect(prefs.get('journal_account_archive_$otherHash'), otherArchive);
+      expect(restarted.syncCheckpointNeedsRecovery, isTrue);
+      expect(
+          await restarted.clearCloudCheckpointRecoveryBackup(owner,
+              fingerprint: restarted.checkpointRecoveryFingerprint!,
+              canCommit: () async => true),
+          isTrue);
+      await restarted.activateAccount(other, previousAccount: owner);
+      await restarted.activateAccount(owner, previousAccount: other);
+      expect((await restarted.loadNotebook()).encode(), owned.encode());
+    });
+  }
+
+  for (final marker in [
+    {},
+    {'notebookTransaction': true}
+  ]) {
+    test('an incomplete checkpoint cannot erase notebook or coursework',
+        () async {
+      final book = StudyNotebook(entries: [
+        ManualEntry(id: 'local', title: 'Local', kind: ManualEntry.kindTodo),
+      ]).encode();
+      final data = LocalCourseworkState()
+          .withLocallyCompleted(work, const [], true)
+          .encode();
+      final pending = jsonEncode({
+        ...marker,
+        'owner': AccountIdentity.hash(owner),
+        'values': {
+          'notebook_v1': null,
+          if (marker.isEmpty) 'cloud_sync_meta_v1': null,
+        },
+      });
+      SharedPreferences.setMockInitialValues({
+        'journal_account_owner': AccountIdentity.hash(owner),
+        'notebook_v1': book,
+        courseworkKey: data,
+        checkpointKey: pending,
+      });
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount(owner);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.get('notebook_v1'), book);
+      expect(prefs.get(courseworkKey), data);
+      expect(prefs.get('${checkpointKey}_recovery_backup'), pending);
+      expect(repo.syncCheckpointNeedsRecovery, isTrue);
+    });
+  }
+
+  for (final invalid in ['{"values":{}}', '{"notebookTransaction":true,']) {
+    test(
+        'invalid first-account checkpoint leaves the active notebook untouched',
+        () async {
+      final book = StudyNotebook(entries: [
+        ManualEntry(id: 'local', title: 'Local', kind: ManualEntry.kindTodo),
+      ]);
+      SharedPreferences.setMockInitialValues({
+        'journal_account_owner': AccountIdentity.hash(owner),
+        'notebook_v1': book.encode(),
+        checkpointKey: invalid,
+      });
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount(owner, previousAccount: owner);
+      expect((await repo.loadNotebook()).encode(), book.encode());
+      expect(repo.syncCheckpointNeedsRecovery, isTrue);
+    });
+  }
+
+  test('switch and logout discard retired sweep state without re-archiving it',
+      () async {
+    final alice = AccountIdentity.hash('alice');
+    final bob = AccountIdentity.hash('bob');
+    const legacyValues = {
+      'historical_sweep_state_v1': 'retired state',
+      'historical_sweep_state_v1_recovery_backup': 'retired backup',
+      'historical_sweep_state_v1_recovery_backups': 'retired backup history',
+    };
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': alice,
+      ...legacyValues,
+      'journal_account_archive_$bob': jsonEncode({
+        'owner': bob,
+        'values': {
+          ...legacyValues,
+          'unfollowed_courses': ['10:20'],
+        },
+      }),
+    });
+    final repository = LocalAssignmentRepository();
+    final prefs = await SharedPreferences.getInstance();
+
+    await repository.activateAccount('bob');
+    expect(prefs.getKeys().intersection(legacyValues.keys.toSet()), isEmpty);
+    expect(prefs.getStringList('unfollowed_courses'), ['10:20']);
+    final aliceArchive =
+        jsonDecode(prefs.getString('journal_account_archive_$alice')!)
+            as Map<String, dynamic>;
+    final archivedKeys =
+        (aliceArchive['values'] as Map<String, dynamic>).keys.toSet();
+    expect(archivedKeys.intersection(legacyValues.keys.toSet()), isEmpty);
+
+    await repository.activateAccount('alice');
+    expect(prefs.getKeys().intersection(legacyValues.keys.toSet()), isEmpty);
+    for (final entry in legacyValues.entries) {
+      await prefs.setString(entry.key, entry.value);
+    }
+    await repository.clear();
+    expect(prefs.getKeys().intersection(legacyValues.keys.toSet()), isEmpty);
+    expect(prefs.getString('journal_account_archive_$bob'), isNull);
+  });
+
   test('sync watermarks are validated and cleared on account switch and logout',
       () async {
     SharedPreferences.setMockInitialValues({});
@@ -24,7 +581,11 @@ void main() {
       etag: '"etag"\r\nX-Extra: bad',
       lastModified: 'invalid',
     );
-    final state = SyncWatermarkState({'1:2': watermark});
+    final state = SyncWatermarkState(
+      {'1:2': watermark},
+      v3FormalConfirmedAtUtc: watermark.lastSyncedAtUtc,
+      v3FormalHintUpdated: true,
+    );
     await repository.activateAccount('alice');
     await repository.saveSyncWatermarks(state, 'alice');
     final restored =
@@ -34,9 +595,29 @@ void main() {
     expect(restored.lastSyncedAtUtc, watermark.lastSyncedAtUtc);
     expect(restored.lastModified, isNull);
     expect(restored.etag, isNull);
+    expect(
+        (await repository.loadSyncWatermarks('alice')).v3FormalConfirmedAtUtc,
+        watermark.lastSyncedAtUtc);
+    await repository.saveSyncWatermarks(
+      SyncWatermarkState({'1:2': watermark}),
+      'alice',
+    );
+    expect(
+        (await repository.loadSyncWatermarks('alice')).v3FormalConfirmedAtUtc,
+        watermark.lastSyncedAtUtc);
+    await repository.saveSyncWatermarks(
+      SyncWatermarkState({}, v3FormalHintUpdated: true),
+      'alice',
+    );
+    expect(
+        (await repository.loadSyncWatermarks('alice')).v3FormalConfirmedAtUtc,
+        isNull);
+    await repository.saveSyncWatermarks(state, 'alice');
 
     await repository.activateAccount('bob');
     expect((await repository.loadSyncWatermarks('bob')).courses, isEmpty);
+    expect((await repository.loadSyncWatermarks('bob')).v3FormalConfirmedAtUtc,
+        isNull);
     await expectLater(repository.saveSyncWatermarks(state, 'alice'),
         throwsA(isA<StaleSessionWriteException>()));
     await expectLater(repository.loadSyncWatermarks('alice'),
@@ -44,6 +625,9 @@ void main() {
     await repository.saveSyncWatermarks(state, 'bob');
     await repository.activateAccount('alice');
     expect((await repository.loadSyncWatermarks('alice')).courses, isEmpty);
+    expect(
+        (await repository.loadSyncWatermarks('alice')).v3FormalConfirmedAtUtc,
+        isNull);
     await repository.activateAccount('bob');
     expect((await repository.loadSyncWatermarks('bob')).courses, isEmpty);
 

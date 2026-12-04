@@ -847,10 +847,11 @@ void main() {
       'Phase 3D sync scopes separate current vs full timestamps, keep skipped course data intact, bootstrap ungrouped first sync, and preserve verification scope',
       () async {
     SharedPreferences.setMockInitialValues({});
-    final now = DateTime.utc(2026, 11, 20, 4);
+    var now = DateTime(2026, 11, 20, 12);
     final requestedCourseIds = <String>[];
     var accountExamRequests = 0;
     var triggerVerificationOnAll = false;
+    var triggerCurrentVerification = false;
     var rawCourses = [
       {
         'courseId': '1',
@@ -880,7 +881,8 @@ void main() {
         final cid = o.uri.queryParameters['courseId'] ??
             o.uri.queryParameters['courseid'];
         if (cid != null) requestedCourseIds.add('$path:$cid');
-        if (triggerVerificationOnAll && cid == '2') {
+        if ((triggerVerificationOnAll && cid == '2') ||
+            (triggerCurrentVerification && cid == '1')) {
           h.resolve(Response(
             requestOptions: o,
             statusCode: 200,
@@ -1034,6 +1036,29 @@ void main() {
     expect(store.syncReport.lastCurrentSuccessAt, currentSuccessBeforeTargeted);
     expect(store.syncReport.lastFullSuccessAt, isNull);
 
+    triggerCurrentVerification = true;
+    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
+    expect(
+        store.syncReport.issues.any(
+          (issue) => issue.kind == SyncIssueKind.verificationRequired,
+        ),
+        isTrue);
+    triggerCurrentVerification = false;
+    requestedCourseIds.clear();
+    final daytime = now;
+    now = DateTime(2026, 11, 20, 3);
+    await store.retryLastSyncAfterVerification();
+    now = daytime;
+    expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+    expect(store.syncReport.timingSummary?.mode.name, 'foregroundDue');
+    expect(
+        store.syncReport.issues.any(
+          (issue) => issue.kind == SyncIssueKind.verificationRequired,
+        ),
+        isFalse);
+    expect(requestedCourseIds.any((item) => item.endsWith(':2')), isFalse);
+    expect(requestedCourseIds.any((item) => item.endsWith(':1')), isTrue);
+
     // Full scan touches both courses and advances both timestamps; verification retry preserves 'all' scope.
     triggerVerificationOnAll = true;
     await store.syncAllTerms();
@@ -1051,6 +1076,20 @@ void main() {
     expect(store.syncReport.lastCurrentSuccessAt, isNotNull);
     expect(store.syncReport.lastFullSuccessAt, isNotNull);
     expect(store.lastSyncAt, isNotNull);
+
+    triggerVerificationOnAll = true;
+    await store.syncAllTerms();
+    expect(
+        store.syncReport.issues.any(
+          (issue) => issue.kind == SyncIssueKind.verificationRequired,
+        ),
+        isTrue);
+    // The displayed report was reloaded and no longer belongs to the retry descriptor.
+    store.syncReport = store.syncReport.copyWith();
+    triggerVerificationOnAll = false;
+    await store.retryLastSyncAfterVerification();
+    expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+    expect(store.syncReport.timingSummary?.mode.name, 'quickManual');
 
     // First-run ungrouped folder still participates in current scope bootstrap.
     rawCourses = [

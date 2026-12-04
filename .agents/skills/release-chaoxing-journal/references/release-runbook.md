@@ -204,7 +204,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.99.0-发�
 
 ## Lessons from v1.98.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.98.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-03-v1.98.0-发布复盘与防再犯清单.md).
 
 - Test the T3 device claim while final-main CI runs, and always call
   `device_close(shutdown=false)` on data-preserving MuMu and Huawei devices

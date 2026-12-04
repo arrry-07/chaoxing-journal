@@ -94,10 +94,12 @@ class FakeCloudSyncServer implements CloudSyncTransport {
 
 class SettingsServer implements CloudSyncTransport {
   final _vaults = <String, Map<String, CloudSyncRemoteItem>>{};
+  final _history = <String, Map<String, List<String>>>{};
   Map<String, CloudSyncRemoteItem> get rows =>
       _vaults.isEmpty ? {} : _vaults.values.first;
   final batches = <List<CloudSyncPushOperation>>[];
   final events = <String>[];
+  final pullCursors = <int>[];
   Future<void> Function()? beforePull;
   Future<void> Function()? beforePush;
   void Function()? afterPush;
@@ -108,6 +110,20 @@ class SettingsServer implements CloudSyncTransport {
   @override
   bool get isConfigured => true;
 
+  Future<void> seedEmptyCoursework(
+      CloudSyncKeyMaterial keys, String key) async {
+    final id = keys.workEntryId(key);
+    final vault = _vaults.putIfAbsent(keys.vaultId, () => {});
+    vault[id] = CloudSyncRemoteItem(
+      entryId: id,
+      version: 1,
+      seq: ++_seq,
+      deleted: false,
+      envelope: await _crypto.encryptSettingsPayload(
+          keys: keys, entryId: id, recordVersion: 1, payload: {'key': key}),
+    );
+  }
+
   Future<void> seedCourse(
     CloudSyncKeyMaterial keys,
     String courseKey,
@@ -117,6 +133,7 @@ class SettingsServer implements CloudSyncTransport {
   }) async {
     final id = entryId ?? keys.courseEntryId(courseKey);
     final vault = _vaults.putIfAbsent(keys.vaultId, () => {});
+    _retain(keys.vaultId, id, vault[id]);
     final recordVersion = version ?? (vault[id]?.version ?? 0) + 1;
     vault[id] = CloudSyncRemoteItem(
       entryId: id,
@@ -138,6 +155,7 @@ class SettingsServer implements CloudSyncTransport {
     required int limit,
   }) async {
     events.add('pull');
+    pullCursors.add(sinceSeq);
     await beforePull?.call();
     if (pullFailure case final status?) {
       throw CloudSyncTransportException(status);
@@ -169,7 +187,22 @@ class SettingsServer implements CloudSyncTransport {
         existing != null &&
         existing.version == op.expectedVersion + 1 &&
         jsonEncode(existing.envelope) == jsonEncode(op.envelope);
-    if (operations.any((op) => !op.entryId.startsWith('c-'))) {
+    CloudSyncPushConflict conflict(CloudSyncPushOperation op) {
+      final current = vault[op.entryId];
+      final earlier = current != null &&
+          current.version > op.expectedVersion + 1 &&
+          (_history[keys.vaultId]?[op.entryId]
+                  ?.contains(jsonEncode(op.envelope)) ??
+              false);
+      return CloudSyncPushConflict(
+        entryId: op.entryId,
+        current: current,
+        appliedEarlier: earlier,
+      );
+    }
+
+    if (operations.any((op) =>
+        CloudSettingsEntryKind.of(op.entryId) == CloudSettingsEntryKind.pins)) {
       expect(operations.map((op) => op.entryId).toSet(), {
         for (var slot = 0; slot < cloudSettingsPinShardCount; slot++)
           cloudSettingsPinId(slot),
@@ -179,9 +212,7 @@ class SettingsServer implements CloudSyncTransport {
           (vault[op.entryId]?.version ?? 0) != op.expectedVersion &&
           !replay(op, vault[op.entryId]))) {
         return CloudSyncPushResult(applied: [], conflicts: [
-          for (final op in operations)
-            CloudSyncPushConflict(
-                entryId: op.entryId, current: vault[op.entryId]),
+          for (final op in operations) conflict(op),
         ]);
       }
     }
@@ -196,8 +227,7 @@ class SettingsServer implements CloudSyncTransport {
         continue;
       }
       if ((existing?.version ?? 0) != expected) {
-        conflicts
-            .add(CloudSyncPushConflict(entryId: op.entryId, current: existing));
+        conflicts.add(conflict(op));
         continue;
       }
       final updated = CloudSyncRemoteItem(
@@ -206,6 +236,7 @@ class SettingsServer implements CloudSyncTransport {
           seq: ++_seq,
           deleted: false,
           envelope: op.envelope);
+      _retain(keys.vaultId, op.entryId, existing);
       vault[op.entryId] = updated;
       acks.add(CloudSyncPushAck(
           entryId: op.entryId, version: updated.version, seq: updated.seq));
@@ -213,5 +244,13 @@ class SettingsServer implements CloudSyncTransport {
     afterPush?.call();
     final receipt = CloudSyncPushResult(applied: acks, conflicts: conflicts);
     return mapPushResult?.call(receipt) ?? receipt;
+  }
+
+  void _retain(String vault, String id, CloudSyncRemoteItem? previous) {
+    if (previous == null) return;
+    final history =
+        _history.putIfAbsent(vault, () => {}).putIfAbsent(id, () => []);
+    history.insert(0, jsonEncode(previous.envelope));
+    if (history.length > 16) history.removeLast();
   }
 }
