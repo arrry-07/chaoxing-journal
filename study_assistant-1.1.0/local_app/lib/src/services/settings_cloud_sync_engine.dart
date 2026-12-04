@@ -381,6 +381,7 @@ class SettingsCloudSyncEngine {
       applied.add(ack.entryId);
     }
     final superseded = <String>{};
+    final historical = <String>{};
     for (final conflict in response.conflicts) {
       final expected = remaining.remove(conflict.entryId);
       if (expected == null) throw _invalidRemote;
@@ -407,11 +408,15 @@ class SettingsCloudSyncEngine {
         } on CloudSyncCryptoException {
           throw _invalidRemote;
         }
+        if (conflict.appliedEarlier) {
+          if (current.version <= expected + 1) throw _invalidRemote;
+          historical.add(current.entryId);
+        }
         if (replaying && current.version > expected + 1) {
           superseded.add(
               current.entryId.startsWith('c-') ? current.entryId : _pinsId);
         }
-      } else if (expected > 0) {
+      } else if (expected > 0 || conflict.appliedEarlier) {
         throw _invalidRemote;
       }
     }
@@ -427,6 +432,17 @@ class SettingsCloudSyncEngine {
       metadata.applied[logicalId] = edit;
       metadata.superseded.remove(logicalId);
       remote[logicalId] = edit.record;
+    }
+    // A pin revision was atomic, so no individual shard can advance its ancestry.
+    final appliedEarlier = batch.edits.containsKey(_pinsId)
+        ? (historical.length == cloudSettingsPinShardCount
+            ? const {_pinsId}
+            : const <String>{})
+        : historical;
+    for (final id in appliedEarlier) {
+      metadata.applied[id] = batch.edits[id]!;
+      metadata.superseded.remove(id);
+      superseded.remove(id);
     }
     for (final id in superseded) {
       metadata.superseded[id] = batch.edits[id]!;

@@ -63,7 +63,7 @@ void main() {
     final transport = SupabaseCloudSettingsTransport(
       feedbackConfig: _feedback,
       adapter: _Adapter((request) {
-        expect(request.uri.path, '/rest/v1/rpc/cloud_sync_settings_pull');
+        expect(request.uri.path, '/rest/v1/rpc/cloud_sync_settings_pull_v2');
         return _json(200, reply);
       }),
     );
@@ -71,6 +71,11 @@ void main() {
     Future<CloudSyncPullPage> pull() =>
         transport.pull(keys: keys, sinceSeq: 42, limit: 100);
     expect((await pull()).items.single.entryId, 'pins-38');
+    final coursework = keys.workEntryId('exam:1:2:3');
+    reply['items'] = [
+      {...row, 'entry_id': coursework}
+    ];
+    expect((await pull()).items.single.entryId, coursework);
     for (final malformed in [
       {
         'items': [
@@ -139,6 +144,86 @@ void main() {
       await expectLater(
           push(), throwsA(_failure(CloudSyncStatus.invalidRemoteData)));
     }
+  });
+
+  test('settings accepts unknown outer and row fields from a newer server',
+      () async {
+    final id = keys.courseEntryId('1:1');
+    final transport = SupabaseCloudSettingsTransport(
+      feedbackConfig: _feedback,
+      adapter: _Adapter((_) => _json(409, {
+            'applied': [],
+            'conflicts': [
+              {
+                'entry_id': id,
+                'futureReceiptField': 17,
+                'applied_earlier': true,
+                'current': {
+                  ..._item,
+                  'entry_id': id,
+                  'deleted': false,
+                  'futureRowField': 42,
+                },
+              },
+            ],
+          })),
+    );
+    addTearDown(transport.dispose);
+    final result = await transport.push(keys: keys, operations: [
+      CloudSyncPushOperation(
+        entryId: id,
+        expectedVersion: 0,
+        deleted: false,
+        envelope: _envelope,
+      ),
+    ]);
+    expect(result.conflicts.single.current?.entryId, id);
+    expect(result.conflicts.single.appliedEarlier, isTrue);
+  });
+
+  test('coursework partial 409 and capacity remain distinct from pins',
+      () async {
+    final accepted = keys.workEntryId('cx:work:1:2:3');
+    final rejected = keys.workEntryId('exam:1:2:4');
+    var capacity = false;
+    final transport = SupabaseCloudSettingsTransport(
+      feedbackConfig: _feedback,
+      adapter: _Adapter((_) => capacity
+          ? _json(422, {'error': 'cloud_sync_coursework_capacity'})
+          : _json(409, {
+              'applied': [
+                {'entry_id': accepted, 'version': 1, 'seq': 45}
+              ],
+              'conflicts': [
+                {
+                  'entry_id': rejected,
+                  'current': null,
+                  'applied_earlier': false
+                },
+              ],
+            })),
+    );
+    addTearDown(transport.dispose);
+    Future<CloudSyncPushResult> push() => transport.push(
+          keys: keys,
+          operations: [
+            for (final id in [accepted, rejected])
+              CloudSyncPushOperation(
+                entryId: id,
+                expectedVersion: 0,
+                deleted: false,
+                envelope: _envelope,
+              ),
+          ],
+        );
+    expect((await push()).conflicts.single.appliedEarlier, isFalse);
+    capacity = true;
+    await expectLater(
+        push(),
+        throwsA(
+          isA<CloudSyncTransportException>().having(
+              (error) => error.courseworkCapacity, 'coursework capacity', true),
+        ));
   });
 
   test('pull posts the M4 parameters with only the two auth headers', () async {

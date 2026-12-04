@@ -281,6 +281,55 @@ void main() {
     expect(b.courses, restarted.courses);
   });
 
+  test(
+      'overwritten lost course receipt does not undo a peer reset to the ancestor',
+      () async {
+    a.setCourse('1:1', _archived);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    a.setCourse('1:1', _restored);
+    server.afterPush = () {
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    expect(await a.sync(), CloudSyncStatus.unavailable);
+    server.afterPush = null;
+    expect(await b.sync(), CloudSyncStatus.synced);
+    b.setCourse('1:1', _archived);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    final restarted = _Device(server, keys)
+      ..raw = a.raw
+      ..courses = a.courses;
+    final before = server.batches.length;
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(restarted.courses.entryFor('1:1'), _archived);
+    expect(server.rows[keys.courseEntryId('1:1')]!.version, 3);
+    expect(server.batches.length, before + 1);
+  });
+
+  test('a formerly applied pin group is recognized only once as a group',
+      () async {
+    a.pins = PinnedAssignments(keys: ['alpha']);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    a.pins = PinnedAssignments(keys: ['alpha', 'beta']);
+    server.afterPush = () {
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    expect(await a.sync(), CloudSyncStatus.unavailable);
+    server.afterPush = null;
+    expect(await b.sync(), CloudSyncStatus.synced);
+    b.pins = PinnedAssignments(keys: ['alpha']);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    final restarted = _Device(server, keys)
+      ..raw = a.raw
+      ..pins = a.pins;
+    final before = server.batches.length;
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(restarted.pins.keys, ['alpha']);
+    expect(server.rows.values.map((row) => row.version).toSet(), {3});
+    expect(server.batches.length, before + 1);
+  });
+
   test('429 after first batch keeps disk values and retries both batches',
       () async {
     for (var i = 1; i <= 51; i++) {
