@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -471,7 +472,7 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('clawd-speech-bubble')), findsOneWidget);
 
-      router.push('/agenda');
+      unawaited(router.push('/agenda'));
       await tester.pumpAndSettle();
       expect(find.byType(JournalPixelBuddy), findsNothing);
       expect(find.byKey(const ValueKey('clawd-speech-bubble')), findsNothing);
@@ -718,7 +719,7 @@ void main() {
       addTearDown(() => controller.removeListener(recordBubble));
 
       // Push a secondary route inside the initial 3.2s proactive window.
-      router.push('/agenda');
+      unawaited(router.push('/agenda'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 4));
       expect(controller.activeBubble, isNull);

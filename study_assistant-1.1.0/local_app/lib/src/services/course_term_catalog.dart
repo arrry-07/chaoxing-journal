@@ -6,6 +6,7 @@ import '../models/course.dart';
 import '../models/course_notice.dart';
 import '../models/course_term_preferences.dart';
 import '../models/local_coursework_state.dart';
+import '../models/sync_scope.dart' show CourseTermScopeLookup;
 import 'assignment_query.dart';
 import 'coursework_deadline.dart';
 
@@ -512,7 +513,7 @@ class _BaseCourseResolution {
   final bool isAutoPromo;
 }
 
-class CourseTermCatalog {
+class CourseTermCatalog implements CourseTermScopeLookup {
   const CourseTermCatalog._({
     required this.currentTerm,
     required this.now,
@@ -1397,8 +1398,13 @@ class CourseTermCatalog {
 
   Iterable<CourseTermEntry> get entries => _entriesByCourseKey.values;
 
+  @override
   bool isBlocked(String courseKey) =>
       _entriesByCourseKey[courseKey]?.isBlocked ?? false;
+
+  @override
+  bool isRestoredOverride(String courseKey) =>
+      entryFor(courseKey)?.override.archiveMode == CourseArchiveMode.restored;
 
   List<CourseTermEntry> get autoBlockedPromoEntries => [
         for (final entry in _entriesByCourseKey.values)
@@ -1410,6 +1416,7 @@ class CourseTermCatalog {
           if (entry.isManuallyBlocked) entry,
       ];
 
+  @override
   bool isActiveOrRecalled(String courseKey) {
     final entry = _entriesByCourseKey[courseKey];
     if (entry == null) return true;
@@ -1417,6 +1424,7 @@ class CourseTermCatalog {
     return entry.state != CourseCatalogState.archived;
   }
 
+  @override
   bool isRecalled(String courseKey) =>
       _entriesByCourseKey[courseKey]?.state == CourseCatalogState.recalled;
 

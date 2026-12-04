@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import '../models/course_notice.dart';
 import 'chaoxing_api_parser.dart';
-import 'chaoxing_exam_parser.dart';
+import 'chaoxing_html_text.dart';
 import 'chaoxing_param_helper.dart';
 
 class ChaoxingNoticeParser {
@@ -12,9 +12,9 @@ class ChaoxingNoticeParser {
       RegExp(r'https?://[^\s<>"\x27\uFF09\)]+', caseSensitive: false);
 
   static String sanitizeNoticeText(String raw) {
-    var clean = ChaoxingExamParser.noticeBodyForDisplay(raw);
+    var clean = ChaoxingHtmlText.noticeBodyForDisplay(raw);
     if (clean.isEmpty) {
-      clean = ChaoxingExamParser.text(raw);
+      clean = ChaoxingHtmlText.plainText(raw);
     }
     clean = clean.replaceAllMapped(_urlPattern, (match) {
       final rawUrl = match[0]!;
@@ -22,9 +22,7 @@ class ChaoxingNoticeParser {
       if (uri == null || uri.host.isEmpty) return '';
       return '${uri.scheme}://${uri.host}${uri.path}';
     });
-    if (clean.length > 4000) {
-      clean = clean.substring(0, 4000);
-    }
+    clean = ChaoxingHtmlText.limitUtf16(clean, 4000);
     return clean.trim();
   }
 
@@ -49,7 +47,7 @@ class ChaoxingNoticeParser {
     final match = _publicationTimePattern.firstMatch(raw);
     if (match == null) return (at: null, trusted: false);
     final day = match[1]!, clock = match[2];
-    final at = ChaoxingExamParser.chinaTime('$day ${clock ?? '00:00'}');
+    final at = ChaoxingHtmlText.parseChinaTime('$day ${clock ?? '00:00'}');
     return (at: at, trusted: at != null && clock != null);
   }
 
@@ -57,7 +55,7 @@ class ChaoxingNoticeParser {
     final labeled =
         RegExp(r'(?:截止时间|提交时间|活动时间|考试开始时间|开考时间|结束时间|时间)\s*[:：]\s*([^\n]+)')
             .allMatches(body)
-            .map((m) => ChaoxingExamParser.chinaTime(m[1]!))
+            .map((m) => ChaoxingHtmlText.parseChinaTime(m[1]!))
             .whereType<DateTime>()
             .toList();
     if (labeled.length == 1) return labeled.single;
@@ -179,8 +177,7 @@ class ChaoxingNoticeParser {
       final summary = [content, if (rich.isNotEmpty && rich != content) rich]
           .where((s) => s.isNotEmpty)
           .join('\n');
-      final boundedSummary =
-          summary.length > 4000 ? summary.substring(0, 4000) : summary;
+      final boundedSummary = ChaoxingHtmlText.limitUtf16(summary, 4000);
       final course = _resolveCourse(
         item['attachment'],
         title,
@@ -189,21 +186,18 @@ class ChaoxingNoticeParser {
       );
       final published = _parsePublishMeta(item['sendTime']);
       final extractedAt = _extractEventTime(boundedSummary);
-      final sender = ChaoxingExamParser.text(
+      final sender = ChaoxingHtmlText.plainText(
         (item['createrName'] ?? '').toString(),
       );
-      final boundedSender =
-          sender.length > 120 ? sender.substring(0, 120) : sender;
+      final boundedSender = ChaoxingHtmlText.limitUtf16(sender, 120);
       final digest = sha256.convert(utf8.encode(rawUuid)).toString();
       rows.add(CourseNotice(
         id: 'cx:notice:$digest',
         courseId: course.courseId,
         clazzId: course.clazzId,
-        courseName: course.courseName.length > 200
-            ? course.courseName.substring(0, 200)
-            : course.courseName,
+        courseName: ChaoxingHtmlText.limitUtf16(course.courseName, 200),
         senderName: boundedSender,
-        title: title.length > 500 ? title.substring(0, 500) : title,
+        title: ChaoxingHtmlText.limitUtf16(title, 500),
         summary: boundedSummary,
         publishedAt: published.at,
         publishedTrusted: published.trusted,

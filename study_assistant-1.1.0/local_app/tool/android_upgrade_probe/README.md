@@ -10,6 +10,6 @@
 
 本次样例比旧版本完整，复用旧模拟器时需要重新 seed。保留现有包名和测试签名，构建探针的命令仍为 `./build.ps1 -Sdk <Android SDK> -Jdk <JDK>`。构建的是仅测试用途的 instrumentation APK，不是发布安装包。
 
-`./test.ps1` 在本机 JVM 上运行浏览器 URL 边界和升级核对器的篡改回归，不连接 Android 或学习通。可用 `-Jdk`、`-JsonJar` 指定 JDK 和现有 `org.json` JVM jar；默认从本地 Gradle 缓存查找 jar，不下载依赖。
+`python tool/run_native_checks.py --json-jar <org.json jar>` 在本机或 CI JVM 上统一编译运行备份加解密、浏览器 URL 边界、AI 实践/考试列表链接与 APK 更新策略回归，不连接 Android 或学习通。
 
 仍需独立设备验收：浏览器有/无/多应用选择、验证码 WebView 连续两次会话及退出后的 Cookie/DOM storage/cache、Android 云备份和设备迁移。JVM 回归与 XML 策略检查不能代替这些系统行为检查。

@@ -17,7 +17,7 @@ import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
-import 'reminder_health_test.dart' as fixture;
+import 'support/reminder_health_fixtures.dart' as fixture;
 
 class _InvalidSchedulePlugin extends AndroidFlutterLocalNotificationsPlugin {
   final modes = <AndroidScheduleMode>[];

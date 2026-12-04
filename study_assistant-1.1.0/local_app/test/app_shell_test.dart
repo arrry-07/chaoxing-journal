@@ -15,7 +15,7 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-import 'review_core_remediation_test.dart' as f;
+import 'support/core_test_fakes.dart' as f;
 
 void main() {
   testWidgets(
@@ -100,7 +100,7 @@ void main() {
       }
     }
 
-    router.push('/courses');
+    unawaited(router.push('/courses'));
     await tester.pumpAndSettle();
     expect(find.text('我的课程二级页'), findsOneWidget);
     expect(find.byType(JournalFloatingNavBar), findsNothing);
@@ -163,7 +163,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(JournalFloatingNavBar), findsOneWidget);
 
-    router.push('/courses');
+    unawaited(router.push('/courses'));
     await tester.pumpAndSettle();
     expect(find.text('我的课程二级页'), findsOneWidget);
     expect(find.byType(JournalFloatingNavBar), findsNothing);

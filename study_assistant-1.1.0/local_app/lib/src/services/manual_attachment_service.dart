@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../models/platform_channels.dart';
+
 import '../models/manual_attachment.dart';
 
 enum AttachmentPickIssue {
@@ -58,7 +60,7 @@ class ManualAttachmentService {
       : _channel = channel ?? ManualAttachmentService.channel;
 
   static const MethodChannel channel =
-      MethodChannel('study_assistant/manual_attachments');
+      MethodChannel(PlatformChannels.manualAttachments);
 
   final MethodChannel _channel;
   String? _cachedRootPath;

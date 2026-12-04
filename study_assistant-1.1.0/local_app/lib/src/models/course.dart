@@ -152,3 +152,27 @@ class CourseRef {
         courseEndAt: _decodeUtcDate(j['courseEndAt'], error: '课程结束时间格式无效'),
       );
 }
+
+class ChaoxingCourseRef {
+  const ChaoxingCourseRef({
+    required this.courseId,
+    required this.clazzId,
+    required this.courseName,
+    this.cpi,
+    this.teacherNames = const [],
+    this.folderName,
+    this.clazzName,
+    this.courseStartAt,
+    this.courseEndAt,
+  });
+
+  final String courseId;
+  final String clazzId;
+  final String courseName;
+  final String? cpi;
+  final List<String> teacherNames;
+  final String? folderName;
+  final String? clazzName;
+  final DateTime? courseStartAt;
+  final DateTime? courseEndAt;
+}

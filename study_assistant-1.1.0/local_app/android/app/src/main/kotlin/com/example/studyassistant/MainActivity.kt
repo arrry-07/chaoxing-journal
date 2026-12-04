@@ -17,6 +17,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
@@ -36,6 +37,9 @@ class MainActivity : FlutterActivity() {
     private var verificationBrowser: VerificationBrowser? = null
     private var previewChimePlayer: MediaPlayer? = null
     private var pendingPreviewChimeCancel: (() -> Unit)? = null
+    private val apkIoExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "study-apk-io").apply { isDaemon = true }
+    }
     private var webSessionGeneration = 0L
     private var lastUiNightMode = Configuration.UI_MODE_NIGHT_UNDEFINED
     private var lastFontScale = 0f
@@ -77,6 +81,7 @@ class MainActivity : FlutterActivity() {
         webSessionGeneration++
         verificationBrowser?.close()
         verificationBrowser = null
+        apkIoExecutor.shutdownNow()
         super.onDestroy()
     }
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -92,12 +97,12 @@ class MainActivity : FlutterActivity() {
         BackgroundReminderBridge.attach(flutterEngine, this)
         personalFileBridge = PersonalFileBridge(
             this,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "study_assistant/personal_files"),
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "study_assistant/manual_attachments"),
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.PERSONAL_FILES),
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.MANUAL_ATTACHMENTS),
         )
         backupBridge = BackupBridge(this,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "study_assistant/backup"))
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "study_assistant/external_links").setMethodCallHandler { call, result ->
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.BACKUP))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.EXTERNAL_LINKS).setMethodCallHandler { call, result ->
             if(call.method == "verifySession") {
                 val generation = ++webSessionGeneration
                 val previous = verificationBrowser
@@ -124,7 +129,37 @@ class MainActivity : FlutterActivity() {
                 return@setMethodCallHandler
             }
             if(call.method == "inspectApk") {
-                result.success(inspectApk(call.argument<String>("filePath")))
+                val filePath = call.argument<String>("filePath")
+                if (apkIoExecutor.isShutdown) {
+                    result.success(emptyMap<String, Any>())
+                    return@setMethodCallHandler
+                }
+                apkIoExecutor.execute {
+                    val info = inspectApk(filePath)
+                    runOnUiThread {
+                        if (!isDestroyed) result.success(info)
+                    }
+                }
+                return@setMethodCallHandler
+            }
+            if (call.method == "installApk") {
+                val filePath = call.argument<String>("filePath")
+                if (apkIoExecutor.isShutdown) {
+                    result.success(false)
+                    return@setMethodCallHandler
+                }
+                apkIoExecutor.execute {
+                    val compatible = !filePath.isNullOrBlank() &&
+                        inspectApk(filePath)["compatible"] == true &&
+                        File(filePath).exists()
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) {
+                            if (!isDestroyed) result.success(false)
+                        } else {
+                            result.success(if (compatible) installApk(filePath, precheckedCompatible = true) else false)
+                        }
+                    }
+                }
                 return@setMethodCallHandler
             }
             val opened = when (call.method) {
@@ -135,7 +170,6 @@ class MainActivity : FlutterActivity() {
                     call.argument<String>("subject"),
                     call.argument<String>("body")
                 )
-                "installApk" -> installApk(call.argument<String>("filePath"))
                 else -> {
                     result.notImplemented()
                     return@setMethodCallHandler
@@ -143,7 +177,7 @@ class MainActivity : FlutterActivity() {
             }
             result.success(opened)
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "study_assistant/permissions").setMethodCallHandler { call, result ->
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.PERMISSIONS).setMethodCallHandler { call, result ->
             if (call.method == "getAndroidSdkInt") {
                 result.success(Build.VERSION.SDK_INT)
                 return@setMethodCallHandler
@@ -397,11 +431,11 @@ class MainActivity : FlutterActivity() {
         }.getOrElse { mapOf("compatible" to false, "reason" to "安装包身份检查失败") }
     }
 
-    private fun installApk(filePath: String?): Boolean {
+    private fun installApk(filePath: String?, precheckedCompatible: Boolean = false): Boolean {
         if (filePath.isNullOrBlank()) {
             return false
         }
-        if (inspectApk(filePath)["compatible"] != true) return false
+        if (!precheckedCompatible && inspectApk(filePath)["compatible"] != true) return false
         if(Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
             openIntent(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).setData(Uri.parse("package:$packageName")))
             return false
@@ -447,10 +481,10 @@ class MainActivity : FlutterActivity() {
             DeadlineChannelPolicy.CHANNEL_UPDATES_V2,
             DeadlineChannelPolicy.CHANNEL_UPDATES_V3,
             DeadlineChannelPolicy.CHANNEL_SILENT,
-            "daily_summary",
+            DeadlineChannelPolicy.CHANNEL_SUMMARY,
             DeadlineChannelPolicy.CHANNEL_SUMMARY_V2,
             DeadlineChannelPolicy.CHANNEL_SUMMARY_V3,
-            "personal_schedule",
+            DeadlineChannelPolicy.CHANNEL_MANUAL,
             DeadlineChannelPolicy.CHANNEL_MANUAL_V2,
             DeadlineChannelPolicy.CHANNEL_MANUAL_V3,
         )

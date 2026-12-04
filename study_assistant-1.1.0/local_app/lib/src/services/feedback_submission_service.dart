@@ -3,40 +3,19 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-import '../models/feedback_report.dart';
 import 'app_log_recorder.dart';
+import 'feedback_report.dart';
+import 'supabase_endpoint_config.dart';
 
-class FeedbackEndpointConfig {
+export 'supabase_endpoint_config.dart' show SupabaseEndpointConfig;
+
+class FeedbackEndpointConfig extends SupabaseEndpointConfig {
   const FeedbackEndpointConfig({
-    this.baseUrl = const String.fromEnvironment(
-      'FEEDBACK_SUPABASE_BASE_URL',
-      defaultValue: 'https://pooyjftjyjfjswyxfstz.supabase.co',
-    ),
-    this.publishableKey =
-        const String.fromEnvironment('FEEDBACK_SUPABASE_PUBLISHABLE_KEY'),
+    super.baseUrl,
+    super.publishableKey,
   });
 
-  final String baseUrl;
-  final String publishableKey;
-
-  static final _origin =
-      RegExp(r'^https://[^\s/?#@\\]+/?$', caseSensitive: false);
-  static final _publishable = RegExp(r'^sb_publishable_[A-Za-z0-9_-]+$');
-
-  bool get isConfigured => _endpoint != null;
-
-  Uri? get _endpoint {
-    if (!_origin.hasMatch(baseUrl) || !_publishable.hasMatch(publishableKey)) {
-      return null;
-    }
-    final origin = Uri.tryParse(baseUrl);
-    if (origin == null ||
-        origin.host.isEmpty ||
-        origin.authority.contains('@')) {
-      return null;
-    }
-    return origin.replace(path: '/rest/v1/feedback_reports');
-  }
+  Uri? get _endpoint => resolveEndpoint('/rest/v1/feedback_reports');
 }
 
 enum FeedbackSubmissionResult {
@@ -58,16 +37,7 @@ class FeedbackSubmissionService {
     HttpClientAdapter? adapter,
   })  : _endpoint = config._endpoint,
         _publishableKey = config.publishableKey,
-        _dio = Dio(BaseOptions(
-          connectTimeout: const Duration(seconds: 8),
-          sendTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 12),
-          followRedirects: false,
-          responseType: ResponseType.plain,
-          validateStatus: (_) => true,
-        )) {
-    if (adapter != null) _dio.httpClientAdapter = adapter;
-  }
+        _dio = SupabaseEndpointConfig.createDioClient(adapter: adapter);
 
   final Uri? _endpoint;
   final String _publishableKey;

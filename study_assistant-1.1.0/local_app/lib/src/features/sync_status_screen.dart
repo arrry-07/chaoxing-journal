@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
-import '../local/chaoxing_local_client.dart';
 import '../models/sync_report.dart';
 import '../models/sync_scope.dart';
 import '../services/assignment_store.dart';
@@ -127,7 +126,8 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
       builder: (context, _) {
         final journal = Journal.of(context);
         final report = store.syncReport;
-        final diagnostics = store.chaoxingClient.diagnostics;
+        final diagnostics = store.syncDiagnostics;
+        final requestTimings = store.syncRequestTimings;
         final lastSyncAt = store.lastSyncAt;
         final currentSyncAt = report.lastCurrentSuccessAt;
         final effectiveSyncAt = currentSyncAt ?? lastSyncAt;
@@ -340,9 +340,10 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                       ? null
                       : () async {
                           try {
-                            final continued = await store.chaoxingClient
-                                .verifyInBrowser(
-                                    courseInspection: !needsVerification);
+                            final continued =
+                                await store.verifySessionInBrowser(
+                              courseInspection: !needsVerification,
+                            );
                             if (continued) await _runVerificationRetry();
                           } on VerificationTargetUnavailable {
                             if (context.mounted) {
@@ -380,7 +381,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                   }
                 },
               ),
-              if (store.chaoxingClient.requestTimings.isNotEmpty ||
+              if (requestTimings.isNotEmpty ||
                   diagnostics.phaseElapsedMs.isNotEmpty ||
                   store.syncReport.sourceResults.isNotEmpty ||
                   store.syncReport.issues.isNotEmpty) ...[
@@ -420,16 +421,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                     if (store.syncReport.issues.isNotEmpty)
                       Builder(builder: (context) {
                         final groups = groupSyncIssues(store.syncReport.issues);
-                        final names = {
-                          for (final course in store.chaoxingClient.courses)
-                            '${course.courseId}:${course.clazzId}':
-                                course.courseName,
-                          for (final course in store.courses)
-                            course.key: course.name,
-                          for (final assignment in store.courseAssignments)
-                            if (assignment.courseKey case final key?)
-                              key: assignment.courseName,
-                        };
+                        final names = store.knownCourseNamesByKey;
                         String courseLabel(SyncIssue issue) {
                           final key = issue.courseKey;
                           if (key == null) return '来源级问题';
@@ -493,7 +485,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           ],
                         );
                       }),
-                    if (store.chaoxingClient.requestTimings.isNotEmpty)
+                    if (requestTimings.isNotEmpty)
                       JournalExpansionTile(
                         title: Text('本机临时请求采样', style: journal.entryTitle),
                         subtitle: Text(
@@ -501,8 +493,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           style: journal.metadata,
                         ),
                         children: [
-                          for (final e
-                              in store.chaoxingClient.requestTimings.entries)
+                          for (final e in requestTimings.entries)
                             ListTile(
                               title: Text(e.key),
                               subtitle: Text(

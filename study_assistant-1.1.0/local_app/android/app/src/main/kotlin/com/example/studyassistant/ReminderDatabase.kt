@@ -845,22 +845,6 @@ class ReminderDatabase private constructor(
         )
     }
 
-    @Synchronized
-    fun mutateSignalSettings(
-        accountHash: String,
-        listenerEnabled: Boolean,
-    ) {
-        writableDatabase.update(
-            "accounts",
-            ContentValues().apply {
-                put("listener_enabled", if (listenerEnabled) 1 else 0)
-                put("updated_at", System.currentTimeMillis())
-            },
-            "account_hash = ?",
-            arrayOf(accountHash),
-        )
-    }
-
     data class PlanApplication(
         val desiredDeadlineEvents: List<StoredReminderEvent>,
         val invalidatedEvents: List<StoredReminderEvent>,
@@ -1354,11 +1338,6 @@ class ReminderDatabase private constructor(
     }
 
     @Synchronized
-    fun consumeSignal(accountHash: String, version: Long) {
-        consumeSignal(accountHash, version, null)
-    }
-
-    @Synchronized
     fun consumeSignal(accountHash: String, version: Long, sessionEpoch: Long?) {
         transaction {
             val account = readAccount(accountHash) ?: return@transaction
@@ -1689,17 +1668,6 @@ class ReminderDatabase private constructor(
         )
         NotificationRemoteAuthorization.GRANTED
     }
-
-    @Synchronized
-    fun lastSignalAt(accountHash: String): Long? =
-        readAccount(accountHash)?.let {
-            readableDatabase.rawQuery(
-                "SELECT last_signal_at FROM accounts WHERE account_hash = ?",
-                arrayOf(accountHash),
-            ).use { cursor ->
-                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
-            }
-        }
 
     @Synchronized
     fun lastSignalCheckAt(accountHash: String): Long? =
@@ -2077,40 +2045,12 @@ class ReminderDatabase private constructor(
     }
 
     @Synchronized
-    fun deleteReminderHistoryForGeneration(
-        accountHash: String,
-        historyGeneration: Long,
-    ) {
-        writableDatabase.delete(
-            "reminder_history",
-            "account_hash = ? AND history_generation = ?",
-            arrayOf(accountHash, historyGeneration.toString()),
-        )
-        writableDatabase.delete(
-            "reminder_schedule_evidence",
-            "account_hash = ? AND history_generation = ?",
-            arrayOf(accountHash, historyGeneration.toString()),
-        )
-    }
-
-    @Synchronized
     fun deleteAllReminderHistory() {
         transaction {
             writableDatabase.delete("reminder_history", null, null)
             writableDatabase.delete("reminder_schedule_evidence", null, null)
         }
     }
-
-    @Synchronized
-    fun deleteReminderHistoryBefore(
-        accountHash: String,
-        historyGeneration: Long,
-        cutoff: Long,
-    ): Int = writableDatabase.delete(
-        "reminder_history",
-        "account_hash = ? AND history_generation = ? AND observed_at < ?",
-        arrayOf(accountHash, historyGeneration.toString(), cutoff.toString()),
-    )
 
     private fun requireAccount(accountHash: String) {
         val exists = readableDatabase.rawQuery(

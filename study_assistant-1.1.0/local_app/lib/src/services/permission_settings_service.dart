@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../models/deadline_channel_ids.dart';
+import '../models/platform_channels.dart';
+
 enum SettingsOpenResult {
   direct,
   listFallback,
@@ -11,8 +14,8 @@ enum SettingsOpenResult {
 class PermissionSettingsService {
   const PermissionSettingsService();
 
-  static const _channel = MethodChannel('study_assistant/permissions');
-  static const _assignmentDeadlineChannelId = 'assignment_deadlines_v3';
+  static const _channel = MethodChannel(PlatformChannels.permissions);
+  static const _assignmentDeadlineChannelId = DeadlineChannelIds.assignmentV3;
 
   Future<SettingsOpenResult> openNotificationSettingsResult() =>
       _openResult('openNotificationSettingsResult');

@@ -7,7 +7,7 @@ import '../../services/home_course_filter.dart';
 import '../../services/interaction_feedback_service.dart';
 import 'home_action_bar.dart';
 import 'home_course_filter_row.dart';
-import 'home_timeline_list.dart';
+import 'home_course_picker_projection.dart';
 import 'journal_buttons.dart';
 import 'journal_grouped_card.dart';
 import 'journal_modal_sheet.dart';

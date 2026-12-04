@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
  * never ownership. Cache RMW follows the plugin's main-thread boundary; disk
  * barriers and notification scans run off main without holding deliveryLock. */
 object LegacyAssignmentNotificationMigrator {
-    const val CHANNEL = "study_assistant/legacy_assignment_migration"
+    const val CHANNEL = PlatformChannels.LEGACY_ASSIGNMENT_MIGRATION
     val deliveryLock = Any()
     private const val TAG = "LegacyAssignmentMigrator"
     private const val PLUGIN_PREFS = "scheduled_notifications"

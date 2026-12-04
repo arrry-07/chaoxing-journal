@@ -56,7 +56,12 @@ void main() {
       'android/app/src/main/kotlin/com/example/studyassistant/MainActivity.kt',
     ).readAsStringSync();
 
-    expect(mainActivity, contains('study_assistant/permissions'));
+    final platformChannels = File(
+      'android/app/src/main/kotlin/com/example/studyassistant/PlatformChannels.kt',
+    ).readAsStringSync();
+
+    expect(mainActivity, contains('PlatformChannels.PERMISSIONS'));
+    expect(platformChannels, contains('study_assistant/permissions'));
     expect(mainActivity, contains('openNotificationSettings'));
     expect(mainActivity, contains('openExactAlarmSettings'));
     expect(mainActivity, contains('openLockScreenNotificationSettings'));

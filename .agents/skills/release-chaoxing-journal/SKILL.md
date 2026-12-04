@@ -18,7 +18,10 @@ Use `verified-delivery` for general delivery evidence and the approved project p
    `docs/ai-workflow/PROJECT_STATE.md`, `docs/ai-workflow/VALIDATION.md` when
    present, and the applicable release/update guide. Determine the requested
    endpoint before checking remote release state; docs-only work needs no
-   version-occupancy query or app build.
+   version-occupancy query or app build. For Stage 2 formal releases, complete
+   one upfront pre-flight check (version/buildCode occupancy, T3 device claim
+   readiness, local `GITEE_TOKEN` availability without echoing, and website
+   backup sync authorization) before freezing.
 2. Preserve unrelated changes; never stage the whole dirty worktree.
 3. Continue one compact ledger per delivery scope: version/build code, base commit, included changes,
    evidence fingerprint, APK hash, device, GitHub objects, Gitee manifests, and
@@ -41,31 +44,43 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   evidence against its inputs. Bind release CI and artifacts to the actual
   source and version. Keep all required timezone and Android CI coverage.
 - Target one PR-head cycle, one final-main cycle, and Tag checks. Cancel only
-  superseded non-final runs. After pushing the immutable release Tag, overlap
-  creating the Draft GitHub Release, uploading assets, and authenticated draft
-  redownload verification with the running Tag CI, while keeping Tag CI
-  `success` as a hard prerequisite before publishing (`--draft=false --latest`).
+  superseded non-final runs. When `origin/main` is already an ancestor of a
+  reviewed `dev` head and Stage 2 is authorized, freeze directly on `dev` into
+  a single `dev -> main` freeze PR (reusing the reviewed `dev` audit when only
+  version metadata and release docs changed) instead of opening two back-to-back
+  PRs. After pushing the immutable release Tag, overlap creating the Draft
+  GitHub Release, uploading assets, and authenticated draft redownload
+  verification with the running Tag CI, while keeping Tag CI `success` as a
+  hard prerequisite before publishing (`--draft=false --latest`).
 - For release review, reuse the existing review record covering the final source
   HEAD when subsequent commits only freeze version metadata or release docs
   (per `docs/ai-workflow/VALIDATION.md`). Only dispatch a read-only release
   audit subagent when packaging inputs/docs materially diverge or the maintainer
   explicitly requests one.
-- For docs/workflow-only work, run affected checks and one final main CI; skip a
-  local full Flutter run.
+- For docs/workflow-only work, run affected checks and one final main CI; `flutter-checks.yml`
+  automatically runs a fail-closed fast check (metadata, repo safety (`--worktree`), Python
+  suites, L0 doc budget) on docs/skills-only PRs targeting `main` while forcing
+  the full matrix on code/freeze/script/workflow changes, `workflow_dispatch`,
+  and Tag CI.
 - Group release closing documentation into one edit that does not move the Tag;
   because `main` enforces PR + required CI with zero bypass, deliver closing
   docs via `dev` into a normal PR (never push directly to `main` and never add
   `[skip ci]` to a PR targeting `main`).
 - Treat GitHub Release as mandatory for every formal package. Every published
   Release triggers the repository's two-step progressive Gitee sync: Step A
-  updates the small index within seconds, and Step B runs `mode=latest --upload-missing`
-  to automatically mirror the verified APK to Gitee Release and switch
-  `update-manual.json` to Gitee primary + GitHub backup after anonymous full
-  redownload verification. Disclose this coupled effect before publishing if the
-  user restricts distribution to GitHub. An explicit exclusion of any Gitee write
-  requires resolving that conflict before publication. Separate manual index writes
-  or `--promote-stable` runs require authorization; report lag or upload fallback
-  if cross-border upload stalls. Never upload or redownload every historical package.
+  updates the small index within seconds, and Step B makes one bounded upload
+  attempt (`mode=latest --upload-missing --upload-retries 0 --upload-timeout 240`
+  plus low-speed abort) to automatically mirror the verified APK to Gitee Release
+  and switch `update-manual.json` to Gitee primary + GitHub backup after
+  anonymous full redownload verification. Disclose this coupled effect before
+  publishing if the user restricts distribution to GitHub. An explicit exclusion
+  of any Gitee write requires resolving that conflict before publication.
+  Separate manual index writes or `--promote-stable` runs require authorization;
+  if the first automatic Step B attempt stalls or times out, inspect remote
+  asset state and switch immediately to local `--mode latest --local-apk <verified-apk> --upload-missing`
+  (which disables Windows GCM prompts) or web upload + `workflow_dispatch(mode=latest)`
+  instead of repeating multi-attempt remote timeouts. Never upload or redownload
+  every historical package.
 - When infrastructure retries produce no new evidence, diagnose the current
   state before changing method or reporting a blocker. Retry counts are not
   permission to bypass a required gate; external-write timeouts require an
@@ -84,13 +99,18 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   install; T3 labels and old serials are hints only. Use the data-preserving
   MuMu `学习通` instance; the Huawei physical device may be used proactively
   when connected (maintainer authorization 2026-12-02). Never uninstall or
-  clear either; destructive tests go to the isolated emulator. For
-  both MuMu emulator and physical devices, drive app launch, taps, swipes, text
-  entry, and screenshots through T3 `device_list` -> `device_open` and its
-  bound `agent-device` CLI (never hand-rolled `adb shell input`/`screencap`
-  scripts; reserve `adb` for `install -r`, `pm path`, `dumpsys`, and `logcat`).
-  Inspect representative original screenshots in the current session and record
-  the observed behavior. Delegate read-only visual inspection when the reviewer
+  clear either; single-device destructive/fresh-install/reset tests may use a
+  single isolated AVD (such as `cx-journal-iso35`), while all dual-device sync
+  and offline / airplane-mode / Wi-Fi-off scenarios go strictly to the paired
+  host-pipe Android SDK AVDs (`cx-journal-iso35` + `cx-journal-fb015-peer35`,
+  never disconnect network on MuMu instances). For both MuMu emulator and physical devices, drive app
+  launch, taps, swipes, text entry, and screenshots through T3 `device_list` ->
+  `device_open` and its bound `agent-device` CLI (never hand-rolled `adb shell input`/`screencap`
+  scripts; reserve `adb` for `install -r`, `pm path`, `dumpsys`, and `logcat`),
+  and call `device_close(shutdown=false)` on data-preserving devices as soon as
+  acceptance ends or before switching threads (`shutdown=true` for temporary
+  isolated AVDs). Inspect representative original screenshots in the current
+  session and record the observed behavior. Delegate read-only visual inspection when the reviewer
   lacks access to the originals, batch review is useful, or independent visual
   review was requested. Bind findings to the original screenshots.
 - A candidate is not final until bound to final main. Rebuild when any build

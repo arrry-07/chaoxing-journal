@@ -25,9 +25,9 @@ import 'package:study_assistant_mobile/src/services/manual_cloud_sync_engine.dar
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/settings_cloud_sync_engine.dart';
 
-import 'manual_cloud_sync_engine_test.dart' show FakeCloudSyncServer;
-import 'review_core_remediation_test.dart' as core;
-import 'settings_cloud_sync_engine_test.dart' show SettingsServer;
+import 'support/cloud_sync_test_servers.dart'
+    show FakeCloudSyncServer, SettingsServer;
+import 'support/core_test_fakes.dart' as core;
 
 final _now = DateTime.utc(2026, 12, 1, 8);
 const _account = 'A';

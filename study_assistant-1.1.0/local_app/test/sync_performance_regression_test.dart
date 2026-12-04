@@ -11,8 +11,8 @@ import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/models/sync_scope.dart';
 import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 import 'package:study_assistant_mobile/src/services/course_term_catalog.dart';
-import 'exam_sync_test.dart' show ExamFixture, accountGoRow;
-import 'classroom_client_integration_test.dart' show ClassroomFixture;
+import 'support/chaoxing_sync_fixtures.dart'
+    show ExamFixture, accountGoRow, ClassroomFixture;
 
 const _classroomList = '/v2/apis/active/student/activelist';
 const _phoneExamList = '/phone/moocAnalysis/examList';

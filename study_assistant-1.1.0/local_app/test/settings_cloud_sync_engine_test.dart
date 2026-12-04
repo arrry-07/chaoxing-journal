@@ -1,3 +1,4 @@
+import 'support/cloud_sync_test_servers.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -499,6 +500,20 @@ void main() {
     expect(await b.sync(), CloudSyncStatus.invalidRemoteData);
     expect(b.commits, 0);
   });
+
+  test('rejects local edits past max 32-bit item version before pushing',
+      () async {
+    await server.seedCourse(
+      keys,
+      '1:1',
+      _allowed,
+      version: cloudSyncMaxExpectedVersion + 1,
+    );
+    expect(await a.sync(), CloudSyncStatus.synced);
+    a.setCourse('1:1', _archived);
+    expect(await a.sync(), CloudSyncStatus.invalidLocalData);
+    expect(server.batches, isEmpty);
+  });
 }
 
 class _Device {
@@ -532,128 +547,4 @@ class _Device {
           raw = metadata;
         },
       );
-}
-
-class SettingsServer implements CloudSyncTransport {
-  final _vaults = <String, Map<String, CloudSyncRemoteItem>>{};
-  Map<String, CloudSyncRemoteItem> get rows =>
-      _vaults.isEmpty ? {} : _vaults.values.first;
-  final batches = <List<CloudSyncPushOperation>>[];
-  final events = <String>[];
-  Future<void> Function()? beforePull;
-  Future<void> Function()? beforePush;
-  void Function()? afterPush;
-  CloudSyncPushResult Function(CloudSyncPushResult)? mapPushResult;
-  CloudSyncStatus? pullFailure;
-  var _seq = 0;
-
-  @override
-  bool get isConfigured => true;
-
-  Future<void> seedCourse(
-    CloudSyncKeyMaterial keys,
-    String courseKey,
-    CourseTermOverride override, {
-    int? version,
-    String? entryId,
-  }) async {
-    final id = entryId ?? keys.courseEntryId(courseKey);
-    final vault = _vaults.putIfAbsent(keys.vaultId, () => {});
-    final recordVersion = version ?? (vault[id]?.version ?? 0) + 1;
-    vault[id] = CloudSyncRemoteItem(
-      entryId: id,
-      version: recordVersion,
-      seq: ++_seq,
-      deleted: false,
-      envelope: await _crypto.encryptSettingsPayload(
-          keys: keys,
-          entryId: id,
-          recordVersion: recordVersion,
-          payload: {'courseKey': courseKey, 'override': override.toJson()}),
-    );
-  }
-
-  @override
-  Future<CloudSyncPullPage> pull({
-    required CloudSyncKeyMaterial keys,
-    required int sinceSeq,
-    required int limit,
-  }) async {
-    events.add('pull');
-    await beforePull?.call();
-    if (pullFailure case final status?) {
-      throw CloudSyncTransportException(status);
-    }
-    final records = (_vaults[keys.vaultId]?.values ??
-            const <CloudSyncRemoteItem>[])
-        .where((item) => item.seq > sinceSeq)
-        .toList()
-      ..sort((a, b) => a.seq.compareTo(b.seq));
-    final page = records.take(limit).toList();
-    return CloudSyncPullPage(
-        items: page,
-        nextSinceSeq: page.isEmpty ? sinceSeq : page.last.seq,
-        hasMore: records.length > limit);
-  }
-
-  @override
-  Future<CloudSyncPushResult> push({
-    required CloudSyncKeyMaterial keys,
-    required List<CloudSyncPushOperation> operations,
-  }) async {
-    events.add('push');
-    batches.add(operations);
-    await beforePush?.call();
-    final vault = _vaults.putIfAbsent(keys.vaultId, () => {});
-    final acks = <CloudSyncPushAck>[];
-    final conflicts = <CloudSyncPushConflict>[];
-    bool replay(CloudSyncPushOperation op, CloudSyncRemoteItem? existing) =>
-        existing != null &&
-        existing.version == op.expectedVersion + 1 &&
-        jsonEncode(existing.envelope) == jsonEncode(op.envelope);
-    if (operations.any((op) => !op.entryId.startsWith('c-'))) {
-      expect(operations.map((op) => op.entryId).toSet(), {
-        for (var slot = 0; slot < cloudSettingsPinShardCount; slot++)
-          cloudSettingsPinId(slot),
-      });
-      expect(operations.map((op) => op.expectedVersion).toSet(), hasLength(1));
-      if (operations.any((op) =>
-          (vault[op.entryId]?.version ?? 0) != op.expectedVersion &&
-          !replay(op, vault[op.entryId]))) {
-        return CloudSyncPushResult(applied: [], conflicts: [
-          for (final op in operations)
-            CloudSyncPushConflict(
-                entryId: op.entryId, current: vault[op.entryId]),
-        ]);
-      }
-    }
-    for (final op in operations) {
-      final existing = vault[op.entryId];
-      final expected = op.expectedVersion;
-      if (replay(op, existing)) {
-        acks.add(CloudSyncPushAck(
-            entryId: op.entryId,
-            version: existing!.version,
-            seq: existing.seq));
-        continue;
-      }
-      if ((existing?.version ?? 0) != expected) {
-        conflicts
-            .add(CloudSyncPushConflict(entryId: op.entryId, current: existing));
-        continue;
-      }
-      final updated = CloudSyncRemoteItem(
-          entryId: op.entryId,
-          version: expected + 1,
-          seq: ++_seq,
-          deleted: false,
-          envelope: op.envelope);
-      vault[op.entryId] = updated;
-      acks.add(CloudSyncPushAck(
-          entryId: op.entryId, version: updated.version, seq: updated.seq));
-    }
-    afterPush?.call();
-    final receipt = CloudSyncPushResult(applied: acks, conflicts: conflicts);
-    return mapPushResult?.call(receipt) ?? receipt;
-  }
 }

@@ -14,8 +14,9 @@ import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/daily_summary.dart';
+import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'review_core_remediation_test.dart' as f;
+import 'support/core_test_fakes.dart' as f;
 
 class Notifications extends f.Notifications {
   @override
@@ -33,8 +34,8 @@ class Notifications extends f.Notifications {
   @override
   Future<bool> showTestNotification() async => true;
   @override
-  Future<void> rescheduleSummary(
-      List assignments, PersonalWorkspace personal, DateTime? lastSync) async {}
+  Future<void> rescheduleSummary(List<Assignment> assignments,
+      PersonalWorkspace personal, DateTime? lastSync) async {}
 }
 
 void main() {

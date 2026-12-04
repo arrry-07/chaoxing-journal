@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import '../models/platform_channels.dart';
+
 enum AssignmentLaunchTarget {
   chaoxing,
   browser,
@@ -13,7 +15,7 @@ enum AssignmentLaunchTarget {
 }
 
 class ExternalLinkService {
-  static const _channel = MethodChannel('study_assistant/external_links');
+  static const _channel = MethodChannel(PlatformChannels.externalLinks);
 
   Future<bool> openUrl(String url) async {
     return _open('openUrl', url);
@@ -60,7 +62,8 @@ class ExternalLinkService {
 
   Future<Map<String, dynamic>> inspectApk(String filePath) async =>
       Map<String, dynamic>.from(await _channel
-              .invokeMethod<Map>('inspectApk', {'filePath': filePath}) ??
+              .invokeMethod<Map<Object?, Object?>>(
+                  'inspectApk', {'filePath': filePath}) ??
           {});
 
   Future<bool> installApk(String filePath) async {

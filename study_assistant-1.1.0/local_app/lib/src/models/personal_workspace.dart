@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'beijing_time.dart';
+import 'json_field_reader.dart';
+
 class PersonalStep {
   const PersonalStep(this.text, {this.done = false});
   final String text;
@@ -82,29 +85,19 @@ class PersonalWorkspace {
   final List<DailyPlanItem> plans;
   final bool summaryEnabled;
   final int summaryHour, summaryMinute;
-  static Never bad() => throw const FormatException('个人记录格式无效或超出上限');
+  static const _schema = JsonFieldReader('个人记录格式无效或超出上限');
+  static Never bad() => _schema.bad();
   static Map<String, dynamic> map(
-    dynamic v,
+    Object? v,
     Set<String> keys, {
     Set<String> optionalKeys = const {},
-  }) {
-    if (v is! Map ||
-        !keys.every(v.containsKey) ||
-        v.keys.any((k) => !keys.contains(k) && !optionalKeys.contains(k))) {
-      bad();
-    }
-    return Map<String, dynamic>.from(v);
-  }
+  }) =>
+      _schema.map(v, keys, optionalKeys: optionalKeys);
 
-  static String text(dynamic v, int max, {bool empty = false}) {
-    if (v is! String || v.length > max || (!empty && v.trim().isEmpty)) bad();
-    return v;
-  }
+  static String text(Object? v, int max, {bool empty = false}) =>
+      _schema.text(v, max, empty: empty);
 
-  static List list(dynamic v, int max) {
-    if (v is! List || v.length > max) bad();
-    return v;
-  }
+  static List<dynamic> list(Object? v, int max) => _schema.list(v, max);
 
   static bool validUrl(String raw) {
     final u = Uri.tryParse(raw);
@@ -125,10 +118,7 @@ class PersonalWorkspace {
         raw.length <= 4096;
   }
 
-  static String dayKey(DateTime at) {
-    final d = at.toUtc().add(const Duration(hours: 8));
-    return '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-  }
+  static String dayKey(DateTime at) => BeijingTime.dayKey(at);
 
   static bool validDay(String s) {
     final d = DateTime.tryParse('${s}T00:00:00Z');

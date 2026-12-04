@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:dio/dio.dart';
@@ -223,9 +224,9 @@ void main() {
       await t.pump(const Duration(milliseconds: 250));
       if (scene == 'dialog') {
         final context = router.routerDelegate.navigatorKey.currentContext!;
-        showDialog<void>(
+        unawaited(showDialog<void>(
             context: context,
-            builder: (_) => UpdateDialog(service: _LatestUpdateService()));
+            builder: (_) => UpdateDialog(service: _LatestUpdateService())));
         await t.pumpAndSettle();
       }
       expect(t.takeException(), isNull, reason: '$scene $width $scale');

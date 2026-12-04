@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import '../models/backup_snapshot.dart';
+import '../models/platform_channels.dart';
 
 class BackupService {
-  static const _channel = MethodChannel('study_assistant/backup');
+  static const _channel = MethodChannel(PlatformChannels.backup);
   static const maxEnvelopeBytes = 12 * 1024 * 1024;
   void _password(String password) {
     if (password.isEmpty || password.length > 1024) {

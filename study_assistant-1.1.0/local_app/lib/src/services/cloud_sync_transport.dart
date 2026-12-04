@@ -4,7 +4,11 @@ import 'package:dio/dio.dart';
 
 import '../models/cloud_sync_state.dart';
 import 'cloud_sync_crypto.dart';
-import 'feedback_submission_service.dart';
+import 'supabase_endpoint_config.dart';
+
+const cloudSyncPullLimit = 100;
+const cloudSyncPushLimit = 50;
+const cloudSyncMaxExpectedVersion = 2147483646;
 
 class CloudSyncRemoteItem {
   const CloudSyncRemoteItem({
@@ -131,30 +135,21 @@ abstract interface class CloudSyncTransport {
 
 class SupabaseCloudSyncTransport implements CloudSyncTransport {
   SupabaseCloudSyncTransport({
-    FeedbackEndpointConfig feedbackConfig = const FeedbackEndpointConfig(),
+    SupabaseEndpointConfig feedbackConfig = const SupabaseEndpointConfig(),
     String baseUrl =
         const String.fromEnvironment('CLOUD_SYNC_SUPABASE_BASE_URL'),
     String publishableKey =
         const String.fromEnvironment('CLOUD_SYNC_SUPABASE_PUBLISHABLE_KEY'),
     HttpClientAdapter? adapter,
-  })  : _config = FeedbackEndpointConfig(
+  })  : _config = SupabaseEndpointConfig(
           baseUrl: baseUrl.isEmpty ? feedbackConfig.baseUrl : baseUrl,
           publishableKey: publishableKey.isEmpty
               ? feedbackConfig.publishableKey
               : publishableKey,
         ),
-        _dio = Dio(BaseOptions(
-          connectTimeout: const Duration(seconds: 8),
-          sendTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 12),
-          followRedirects: false,
-          responseType: ResponseType.plain,
-          validateStatus: (_) => true,
-        )) {
-    if (adapter != null) _dio.httpClientAdapter = adapter;
-  }
+        _dio = SupabaseEndpointConfig.createDioClient(adapter: adapter);
 
-  final FeedbackEndpointConfig _config;
+  final SupabaseEndpointConfig _config;
   final Dio _dio;
 
   @override
@@ -244,8 +239,7 @@ class SupabaseCloudSyncTransport implements CloudSyncTransport {
     if (!isConfigured) {
       throw const CloudSyncTransportException(CloudSyncStatus.notConfigured);
     }
-    final endpoint =
-        Uri.parse(_config.baseUrl).replace(path: '/rest/v1/rpc/$rpc');
+    final endpoint = _config.resolveEndpoint('/rest/v1/rpc/$rpc')!;
     final Response<String> response;
     try {
       response = await _dio.postUri<String>(

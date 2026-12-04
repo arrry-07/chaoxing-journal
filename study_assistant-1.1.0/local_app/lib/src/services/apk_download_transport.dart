@@ -93,11 +93,11 @@ class ApkDownloadTransport {
       if (token.isCancelled) throw token.cancelError!;
       final requestToken = CancelToken();
       var requestActive = true;
-      token.whenCancel.then((error) {
+      unawaited(token.whenCancel.then((error) {
         if (requestActive && !requestToken.isCancelled) {
           requestToken.cancel(error.message);
         }
-      });
+      }));
       final request = template.copyWith(
         path: current.toString(),
         baseUrl: '',

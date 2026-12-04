@@ -12,7 +12,7 @@ import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
-import 'review_core_remediation_test.dart' as f;
+import 'support/core_test_fakes.dart' as f;
 
 class TargetClient extends f.Client {
   int targets = 0;

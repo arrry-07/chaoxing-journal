@@ -164,6 +164,25 @@ class VerifyLocalGateTests(unittest.TestCase):
         self.assertIn("01:02:03 +1950: fakeAsync bare-cr hung case", message)
         self.assertNotIn("\x1b[", message)
 
+    def test_discover_python_test_scripts_includes_all_suites_and_fails_closed(self) -> None:
+        real_repo = Path(__file__).resolve().parents[1]
+        names = [p.name for p in mod._discover_python_test_scripts(real_repo)]
+        self.assertIn("test_cloud_sync_migration.py", names)
+        self.assertIn("test_verify_local_gate.py", names)
+        self.assertEqual(names, sorted(names))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            empty_repo = Path(tmp)
+            (empty_repo / "scripts").mkdir()
+            with self.assertRaisesRegex(RuntimeError, "No Python test scripts found"):
+                mod._discover_python_test_scripts(empty_repo)
+
+    def test_chunk_dart_format_batches_splits_large_file_lists(self) -> None:
+        files = [f"lib/f_{i}.dart" for i in range(85)]
+        batches = mod._chunk_dart_format_batches("dart", files, batch_size=40)
+        self.assertEqual([len(b) - 4 for b in batches], [40, 40, 5])
+        self.assertEqual(batches[0][:4], ["dart", "format", "--output=none", "--set-exit-if-changed"])
+
 
 if __name__ == "__main__":
     unittest.main()

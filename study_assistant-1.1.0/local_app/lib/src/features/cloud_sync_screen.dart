@@ -106,10 +106,23 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     widget.store.addListener(_storeChanged);
   }
 
+  @override
+  void didUpdateWidget(covariant CloudSyncScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      oldWidget.store.removeListener(_storeChanged);
+      widget.store.addListener(_storeChanged);
+      _storeChanged();
+    }
+  }
+
   void _storeChanged() {
-    if (_lastSession == _session) return;
-    _lastSession = _session;
     if (!mounted) return;
+    if (_lastSession == _session) {
+      setState(() {});
+      return;
+    }
+    _lastSession = _session;
     setState(() {
       _code.clear();
       _busy = false;

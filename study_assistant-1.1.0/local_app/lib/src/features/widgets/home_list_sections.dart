@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
+import '../../models/assignment_sync_progress.dart';
 import '../../models/display_preferences.dart';
 import '../../models/home_filters.dart';
 import '../../models/personal_workspace.dart';
@@ -675,7 +676,7 @@ class HomeSyncStatusRow extends StatelessWidget {
   final HomeSyncPresentation sync;
   final SyncPhase syncPhase;
   final String statusText;
-  final dynamic syncStage;
+  final AssignmentSyncStage? syncStage;
   final bool syncBusyWithBuddy;
   final bool reduceMotion;
   final bool busy;
@@ -1041,7 +1042,7 @@ class HomeSliverSyncStatus extends StatelessWidget {
   });
 
   final ValueNotifier<int> syncTick;
-  final dynamic syncStage;
+  final AssignmentSyncStage? syncStage;
   final bool reduceMotion;
 
   @override
@@ -1225,7 +1226,7 @@ class HomeHeaderSection extends StatelessWidget {
   final HomeSyncPresentation sync;
   final SyncPhase syncPhase;
   final String statusText;
-  final dynamic syncStage;
+  final AssignmentSyncStage? syncStage;
   final bool syncBusyWithBuddy;
   final bool showDueSummary;
   final HomeDueSummary dueSummary;

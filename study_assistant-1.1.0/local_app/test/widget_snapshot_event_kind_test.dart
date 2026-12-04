@@ -1,3 +1,4 @@
+import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -13,7 +14,7 @@ import 'package:study_assistant_mobile/src/models/widget_snapshot.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/course_term_catalog.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-import 'review_core_remediation_test.dart' as f;
+import 'support/core_test_fakes.dart' as f;
 
 class _Snapshot extends WidgetSnapshotService {
   _Snapshot({super.clock});

@@ -25,7 +25,7 @@ void main() {
 
   test('source baselines round trip with plan state and apply payload',
       () async {
-    Map? applied;
+    Map<Object?, Object?>? applied;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'loadPlanState') {

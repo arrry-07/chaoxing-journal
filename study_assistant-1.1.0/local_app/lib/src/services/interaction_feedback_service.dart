@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../models/display_preferences.dart';
+import '../models/platform_channels.dart';
 import '../models/sync_report.dart';
 
 enum InteractionSoundKind {
@@ -25,7 +26,7 @@ enum InteractionSoundKind {
 class InteractionFeedback {
   InteractionFeedback._();
 
-  static const _channel = MethodChannel('study_assistant/interaction_sound');
+  static const _channel = MethodChannel(PlatformChannels.interactionSound);
 
   static DisplayPreferences Function()? systemClickPrefs;
 

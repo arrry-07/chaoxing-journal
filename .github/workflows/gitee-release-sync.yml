@@ -109,6 +109,8 @@ jobs:
           python3 scripts/gitee_release_sync.py \
             --mode latest \
             --upload-missing \
+            --upload-retries 0 \
+            --upload-timeout 240 \
             --retention "$RETENTION" \
             --aapt "$AAPT" \
             --apksigner "$APKSIGNER"

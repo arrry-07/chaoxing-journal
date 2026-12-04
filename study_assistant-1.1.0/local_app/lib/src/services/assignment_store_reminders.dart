@@ -6,12 +6,8 @@ part of 'assignment_store.dart';
 extension _AssignmentStoreReminders on AssignmentStore {
   DateTime? get _nextBackgroundCheckAt {
     if (!_authenticated || !_backgroundCheckSettings.enabled) return null;
-    return _nextBackgroundTarget(DateTime.now());
+    return _nextBackgroundTarget(_clock());
   }
-
-  Future<bool> _saveAutoSyncIntervalMinutes(int minutes) => minutes == 0
-      ? this.saveBackgroundCheckEnabled(false)
-      : this.saveBackgroundCheckIntervalMinutes(minutes);
 
   Future<bool> _saveBackgroundCheckEnabled(bool enabled) =>
       _saveBackgroundCheckSettings(
@@ -410,8 +406,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
       await _persistHistoryPurgeIntent();
       return null;
     }
-    final requestId =
-        'logout-${DateTime.now().microsecondsSinceEpoch}-$_generation';
+    final requestId = 'logout-${_clock().microsecondsSinceEpoch}-$_generation';
     final prefs = await SharedPreferences.getInstance();
     try {
       final control = await backgroundReminderGateway.getReminderHistoryControl(
@@ -466,8 +461,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         AssignmentStore._historyPurgeRequestKey,
-        requestId ??
-            'logout-${DateTime.now().microsecondsSinceEpoch}-$_generation',
+        requestId ?? 'logout-${_clock().microsecondsSinceEpoch}-$_generation',
       );
       await prefs.setInt(
         AssignmentStore._historyPurgeGenerationKey,
@@ -798,7 +792,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
       previous: previous,
       current: current,
       rescheduleSucceeded: rescheduleSucceeded,
-      now: DateTime.now(),
+      now: _clock(),
     );
     await _recordPluginScheduleOutcomes(outcomes);
   }
@@ -850,7 +844,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
     final nativeEvents = <ReminderNativeSubjectEvidence>[];
     final pluginEvidence = <ReminderPluginSubjectEvidence>[];
     final warnings = <String>[];
-    var checkedAt = DateTime.now();
+    var checkedAt = _clock();
     var generation = context.historyGeneration;
     for (var start = 0; start < refs.length; start += 50) {
       final end = (start + 50).clamp(0, refs.length);
@@ -880,7 +874,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
       AssignmentReminderCoordinator.explainReminder(
         kind: kind,
         id: id,
-        now: DateTime.now(),
+        now: _clock(),
         authenticated: _authenticated,
         nativeReminderAvailable: _nativeReminderAvailable,
         accountHash: _accountHash,
@@ -1216,7 +1210,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
   /// under stale settings. Health is diagnostic and never blocks that result.
   Future<bool> _reconcileBackgroundControls({DateTime? now}) async {
     if (!_nativeReminderAvailable) return true;
-    final current = now ?? DateTime.now();
+    final current = now ?? _clock();
     final accountHash = _accountHash;
     try {
       if (_authenticated && accountHash != null) {

@@ -16,7 +16,7 @@ import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/home_manual_timeline.dart';
 
-import 'review_core_remediation_test.dart' as f;
+import 'support/core_test_fakes.dart' as f;
 
 const _groupHeaderKey = ValueKey('home-overdue-group-header');
 const _collapsedIcon = Icons.expand_more_rounded;

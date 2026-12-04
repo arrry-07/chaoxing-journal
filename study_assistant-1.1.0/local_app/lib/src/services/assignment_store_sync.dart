@@ -60,7 +60,7 @@ extension _AssignmentStoreSync on AssignmentStore {
   List<Assignment> get _homeDisplayAssignments {
     return AssignmentQuery.currentDisplay(
       this.homeCatalogAssignments,
-      DateTime.now(),
+      _clock(),
       index: this.homeDisplayIndex,
       coursework: _authenticated
           ? _courseworkState
@@ -119,13 +119,6 @@ extension _AssignmentStoreSync on AssignmentStore {
               assignment.courseKey == null ||
               this.isCourseActive(assignment.courseKey!))
           .toList();
-
-  Map<String, dynamic>? get _syncStatus => {
-        'localOnly': true,
-        'lastSyncedAt': _lastSyncAt?.toIso8601String(),
-        'stale': _lastSyncAt == null ||
-            DateTime.now().difference(_lastSyncAt!).inHours >= 24,
-      };
 
   Future<bool> _syncCourseChapters({String? courseKey}) async {
     final account = _account;
@@ -664,7 +657,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     DateTime? leaseRequestedAt;
     SyncLeaseResult? lease;
     if (_nativeReminderAvailable && accountHash != null) {
-      leaseRequestedAt = DateTime.now();
+      leaseRequestedAt = _clock();
       // The Worker's owner is stable for write leases and engine cleanup, but
       // every sync acquisition needs its own request id: native terminal ids
       // are tombstones and must never be reused by a later acquisition.
@@ -807,20 +800,6 @@ extension _AssignmentStoreSync on AssignmentStore {
     }
   }
 
-  Future<void> _importAssignmentsFromHtml(String html) async {
-    await _run(() async {
-      final incoming = await ChaoxingAssignmentParser.parseWorkHtmlAsync(
-        html,
-        fallbackCourseName: '学习通课程',
-        sourcePrefix: 'manual',
-        baseUri: Uri.parse('https://mooc1.chaoxing.com'),
-      );
-      await _markReminderMutationPending();
-      await repository.mergeAndSave(incoming, completeSync: false);
-      await _reloadJournal();
-    });
-  }
-
   Future<void> _reloadJournal({
     bool completeSync = false,
     bool detectNewAssignments = false,
@@ -852,7 +831,8 @@ extension _AssignmentStoreSync on AssignmentStore {
       final dataTimestampMissingOrStale =
           syncReport.lastDataSuccessAt == null ||
               durableSyncAt.isAfter(syncReport.lastDataSuccessAt!);
-      final interruptedAfterFullSave = fullTimestampMissingOrStale &&
+      final interruptedAfterFullSave = !syncCompleted &&
+          fullTimestampMissingOrStale &&
           (syncReport.attemptedAt == null ||
               durableSyncAt.isAfter(syncReport.attemptedAt!));
       final reportMissingForDurableData = syncReport.phase == SyncPhase.idle;
@@ -1002,7 +982,7 @@ extension _AssignmentStoreSync on AssignmentStore {
         _disposed) {
       return false;
     }
-    final currentNow = now ?? DateTime.now();
+    final currentNow = now ?? _clock();
     if (!DaytimeCheckPolicy.isDue(
           localNow: currentNow,
           lastAttemptAt: _latestAttemptAt,
@@ -1471,7 +1451,12 @@ extension _AssignmentStoreSync on AssignmentStore {
       _lastSyncSourceResults = capturedSourceResults;
       chaoxingClient.sourceResults = capturedSourceResults;
     }
-    final dataSuccessAt = DateTime.now();
+    final clockNow = _clock();
+    final durableAt =
+        cleanSuccess && isFullCoverage ? await repository.lastSyncAt() : null;
+    if (generation != _generation || _disposed) return;
+    final dataSuccessAt =
+        durableAt != null && durableAt.isAfter(clockNow) ? durableAt : clockNow;
     final bool dataMirrorSaved;
     try {
       dataMirrorSaved = await _writeScopedPreferenceAndVerify(

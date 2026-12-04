@@ -13,7 +13,7 @@ import 'package:study_assistant_mobile/src/services/account_identity.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 
-import 'review_core_remediation_test.dart' as core;
+import 'support/core_test_fakes.dart' as core;
 
 final _now = DateTime.utc(2026, 11, 23, 6); // Beijing 14:00
 

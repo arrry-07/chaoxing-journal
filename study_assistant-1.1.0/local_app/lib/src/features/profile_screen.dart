@@ -346,7 +346,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                         _SettingsCard(
                           title: '其他入口',
                           accentColor: journal.ink,
-                          headerColor: journal.sage,
                           children: [
                             _SettingsTile(
                               icon: Icons.library_books_outlined,
@@ -373,7 +372,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                         _SettingsCard(
                           title: '同步与提醒',
                           accentColor: journal.ink,
-                          headerColor: journal.sage,
                           children: [
                             _SettingsTile(
                               icon: Icons.sync,
@@ -395,7 +393,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                         _SettingsCard(
                           title: '记录与备份',
                           accentColor: journal.ink,
-                          headerColor: journal.sage,
                           children: [
                             _SettingsTile(
                               icon: Icons.inventory_2_outlined,
@@ -423,7 +420,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                         _SettingsCard(
                           title: '关于与更新',
                           accentColor: journal.ink,
-                          headerColor: journal.sage,
                           children: [
                             _SettingsTile(
                               icon: Icons.help_outline,
@@ -631,8 +627,8 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
   }
 
-  Future<void> _openGithub(BuildContext context, {bool issues = false}) async {
-    final url = issues ? '$_githubUrl/issues' : _githubUrl;
+  Future<void> _openGithub(BuildContext context) async {
+    const url = _githubUrl;
     final opened =
         await (externalLinkService ?? ExternalLinkService()).openUrl(url);
     if (!opened && context.mounted) {
@@ -661,12 +657,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Future<void> _checkForUpdates(BuildContext context) {
-    final controller = AppUpdateScope.maybeOf(context);
+    final controller = AppUpdateScope.readOf(context);
     if (controller != null) return showUpdateDialog(context, controller);
     return showDialog<void>(
         context: context,
         builder: (_) => UpdateDialog(
-            controller: AppUpdateScope.maybeOf(context),
+            controller: controller,
             service: updateService ?? AppUpdateService(),
             links: externalLinkService));
   }
@@ -804,13 +800,11 @@ class _SettingsCard extends StatelessWidget {
   const _SettingsCard({
     required this.title,
     required this.accentColor,
-    required this.headerColor,
     required this.children,
   });
 
   final String title;
   final Color accentColor;
-  final Color headerColor;
   final List<Widget> children;
 
   @override

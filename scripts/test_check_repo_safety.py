@@ -39,6 +39,11 @@ class CheckRepoSafetyTests(unittest.TestCase):
             "Docs/Feedback/windows-case.md",
             "scripts/demo-video/clip.mp4",
             "docs/Gemini的迭代优化方案/note.md",
+            ".ai/state.json",
+            ".deja/cache.db",
+            ".mcp-code-mode/session.json",
+            "supabase/.temp/project-ref",
+            "%SystemDrive%/ProgramData/Microsoft/Windows/Caches/cversions.2.db",
             "backup/FlutterSecureStorage.xml",
             "backup/FlutterSharedPreferences.xml",
         ]

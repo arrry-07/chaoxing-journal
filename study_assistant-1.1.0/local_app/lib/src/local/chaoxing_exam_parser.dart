@@ -6,6 +6,7 @@ import '../models/assignment.dart';
 import '../models/course_notice.dart';
 import 'chaoxing_api_parser.dart';
 import 'chaoxing_notice_parser.dart';
+import 'chaoxing_html_text.dart';
 import 'chaoxing_param_helper.dart';
 import 'chaoxing_request_policy.dart';
 
@@ -93,15 +94,7 @@ ParsedNoticePage? _parseDecodedNoticePage(
 class ChaoxingExamParser {
   static const int isolateParseThreshold = _kExamIsolateThreshold;
 
-  static final RegExp _numericEntityRegex =
-      RegExp(r'&#(x[0-9a-fA-F]+|[0-9]+);');
-  static final RegExp _scriptOrStyleRegex =
-      RegExp(r'<(script|style)\b[^>]*>[\s\S]*?</\1>', caseSensitive: false);
-  static final RegExp _htmlTagRegex = RegExp(r'<[^>]*>');
   static final RegExp _whitespaceRegex = RegExp(r'\s+');
-  static final RegExp _chinaTimeRegex = RegExp(
-    r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?\s+(\d{1,2})[:：](\d{2})(?:[:：](\d{2}))?(?![\d:：])',
-  );
   static final RegExp _timesRegex = RegExp(
     r'\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s+\d{1,2}[:：]\d{2}(?:[:：]\d{2})?(?![\d:：])',
   );
@@ -166,15 +159,8 @@ class ChaoxingExamParser {
   static final RegExp _yearlessNoticeTimeRegex = RegExp(
     r'^\d{1,2}[-/月]\d{1,2}日?\s+\d{1,2}[:：]\d{2}(?:[:：]\d{2})?$',
   );
-  static final RegExp _blockBreakTagRegex =
-      RegExp(r'<br\b[^>]*>|</(?:p|div|tr|li)>', caseSensitive: false);
-  static final RegExp _horizontalSpacesRegex = RegExp(r'[ \t]+');
   static final RegExp _durationRegex = RegExp(
     r'^\s*(\d+)\s*(?:分钟|分|min(?:utes?)?)?\s*$',
-    caseSensitive: false,
-  );
-  static final RegExp _noticeLinkRegex = RegExp(
-    r'''(?:https?://|/examApi/intoexamorwork\?)[^\s<>"'，。；！？）]+''',
     caseSensitive: false,
   );
   static final RegExp _positiveIntRegex = RegExp(r'^[1-9]\d*$');
@@ -344,30 +330,12 @@ class ChaoxingExamParser {
         : Future.value(evaluate());
   }
 
-  static String entities(String raw) => raw
-      .replaceAllMapped(_numericEntityRegex, (m) {
-        final token = m[1]!;
-        final code = int.tryParse(
-            token.startsWith('x') ? token.substring(1) : token,
-            radix: token.startsWith('x') ? 16 : 10);
-        return code != null && code > 0 && code <= 0x10ffff
-            ? String.fromCharCode(code)
-            : m[0]!;
-      })
-      .replaceAll('&quot;', '"')
-      .replaceAll('&apos;', "'")
-      .replaceAll('&amp;', '&');
-  static String text(String raw) => raw
-      .replaceAll(_scriptOrStyleRegex, '')
-      .replaceAll(_htmlTagRegex, ' ')
-      .replaceAll('&nbsp;', ' ')
-      .replaceAll('&amp;', '&')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'")
-      .replaceAll(_whitespaceRegex, ' ')
-      .trim();
+  static String entities(String raw) => ChaoxingHtmlText.decodeEntities(
+        raw,
+        decodeAngleBrackets: false,
+        decodeNbsp: false,
+      );
+  static String text(String raw) => ChaoxingHtmlText.plainText(raw);
   static String? attr(String raw, String key) {
     var pattern = _attrRegexCache[key];
     if (pattern == null) {
@@ -384,21 +352,8 @@ class ChaoxingExamParser {
     return pattern.firstMatch(raw)?[2]?.replaceAll('&amp;', '&');
   }
 
-  static DateTime? chinaTime(String raw) {
-    final m = _chinaTimeRegex.firstMatch(raw);
-    if (m == null) return null;
-    final n = [for (var i = 1; i <= 6; i++) int.parse(m[i] ?? '0')];
-    final wall = DateTime.utc(n[0], n[1], n[2], n[3], n[4], n[5]);
-    if (wall.year != n[0] ||
-        wall.month != n[1] ||
-        wall.day != n[2] ||
-        wall.hour != n[3] ||
-        wall.minute != n[4] ||
-        wall.second != n[5]) {
-      return null;
-    }
-    return wall.subtract(const Duration(hours: 8)).toLocal();
-  }
+  static DateTime? chinaTime(String raw) =>
+      ChaoxingHtmlText.parseChinaTime(raw);
 
   static List<DateTime> times(String raw) => _timesRegex
       .allMatches(text(raw))
@@ -967,7 +922,7 @@ class ChaoxingExamParser {
               location: noticeLocation(body) ?? '',
               noticeText: body.isEmpty
                   ? title
-                  : body.substring(0, body.length > 4000 ? 4000 : body.length),
+                  : ChaoxingHtmlText.limitUtf16(body, 4000),
               status: 'unknown',
               notice: true,
               now: syncTime)
@@ -1029,23 +984,11 @@ class ChaoxingExamParser {
   }
 
   /// Safe plaintext with source line boundaries retained for display parsing.
-  static String noticeBodyForDisplay(String value) => _noticeBody(value);
+  static String noticeBodyForDisplay(String value) =>
+      ChaoxingHtmlText.noticeBodyForDisplay(value);
 
-  static String _noticeBody(dynamic value) {
-    if (value is! String || value.isEmpty) return '';
-    final clean = _withoutNoticeLinks(entities(value
-            .replaceAll(_scriptOrStyleRegex, '')
-            .replaceAll(_blockBreakTagRegex, '\n')
-            .replaceAll(_htmlTagRegex, ' ')))
-        .replaceAll('\r\n', '\n')
-        .replaceAll('\r', '\n')
-        .replaceAll('&nbsp;', ' ');
-    return clean
-        .split('\n')
-        .map((s) => s.replaceAll(_horizontalSpacesRegex, ' ').trim())
-        .where((s) => s.isNotEmpty)
-        .join('\n');
-  }
+  static String _noticeBody(Object? value) =>
+      ChaoxingHtmlText.noticeBodyForDisplay(value);
 
   /// Read a venue explicitly present in one notice's own text.
   static String? noticeLocation(String body) =>
@@ -1075,9 +1018,9 @@ class ChaoxingExamParser {
     return n != null && n > 0 && n <= 10080 ? n : null;
   }
 
-  static const _noticeLinkMarker = '（链接请在官方页面查看）';
+  static const _noticeLinkMarker = ChaoxingHtmlText.noticeLinkMarker;
   static String _withoutNoticeLinks(String value) =>
-      value.replaceAll(_noticeLinkRegex, _noticeLinkMarker);
+      ChaoxingHtmlText.withoutNoticeLinks(value);
 
   /// Resolve only the list's structured exam card; never open its start URL.
   static Map<String, String>? _examCard(dynamic raw) {

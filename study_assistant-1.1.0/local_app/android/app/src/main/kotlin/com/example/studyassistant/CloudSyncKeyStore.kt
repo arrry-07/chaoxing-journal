@@ -99,7 +99,7 @@ internal class CloudSyncKeyStore(
             }
             val channel = MethodChannel(
                 messenger,
-                "study_assistant/cloud_sync_keys",
+                PlatformChannels.CLOUD_SYNC_KEYS,
                 StandardMethodCodec.INSTANCE,
                 messenger.makeBackgroundTaskQueue(),
             )

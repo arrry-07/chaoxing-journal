@@ -12,8 +12,8 @@ import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'review_core_remediation_test.dart' as f;
-import 'reminder_health_test.dart' as h;
+import 'support/core_test_fakes.dart' as f;
+import 'support/reminder_health_fixtures.dart' as h;
 
 // Keep the real show/cleanup queue and Store identity transitions. Unrelated
 // schedule creation is covered by reminder_health_test, not this race fixture.

@@ -49,9 +49,7 @@ class DeadlineQuietHoursPolicy {
   static const urgentBreakthroughMaxMinutes = 60;
 
   static DateTime _inZone(DateTime instant, tz.Location? location) =>
-      location == null
-          ? instant.toLocal()
-          : tz.TZDateTime.from(instant.toUtc(), location);
+      DeadlineUrgencyPolicy.inZone(instant, location);
 
   static DateTime _atLocalWallTime(
     DateTime zoneRef,
@@ -59,27 +57,14 @@ class DeadlineQuietHoursPolicy {
     int hour,
     int minute,
     tz.Location? location,
-  ) {
-    final targetDate =
-        DateTime.utc(zoneRef.year, zoneRef.month, zoneRef.day + dayDelta);
-    if (location == null) {
-      return DateTime(
-        targetDate.year,
-        targetDate.month,
-        targetDate.day,
+  ) =>
+      DeadlineUrgencyPolicy.atLocalWallTime(
+        zoneRef,
+        dayDelta,
         hour,
         minute,
+        location,
       );
-    }
-    return tz.TZDateTime(
-      location,
-      targetDate.year,
-      targetDate.month,
-      targetDate.day,
-      hour,
-      minute,
-    );
-  }
 
   static int _minuteOfDay(DateTime zoned) => zoned.hour * 60 + zoned.minute;
 

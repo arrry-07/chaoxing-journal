@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import '../app/app_version.dart';
-import '../services/privacy_redactor.dart';
+import 'privacy_redactor.dart';
 
 enum FeedbackCategory {
   bug('功能异常'),

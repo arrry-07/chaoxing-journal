@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../models/platform_channels.dart';
+
 import '../models/reminder_history.dart';
 import 'assignment_reminder_planner.dart';
 import 'background_check_settings.dart';
@@ -161,7 +163,7 @@ class BackgroundReminderHealth {
 class BackgroundReminderGateway {
   const BackgroundReminderGateway({
     MethodChannel channel =
-        const MethodChannel('study_assistant/background_reminders'),
+        const MethodChannel(PlatformChannels.backgroundReminders),
     this.operationTimeout = const Duration(seconds: 10),
     this.syncLeaseTimeout = const Duration(seconds: 130),
     this.writeLeaseTimeout = const Duration(seconds: 65),
@@ -866,16 +868,6 @@ class BackgroundReminderGateway {
       'cancelAssignmentDeliveryKeepEvents',
       {'accountHash': accountHash},
     );
-  }
-
-  Future<void> consumeNotificationSignal({
-    required String accountHash,
-    required int version,
-  }) async {
-    await _invokeStrictVoid('consumeNotificationSignal', {
-      'accountHash': accountHash,
-      'version': version,
-    });
   }
 
   Future<TestDeadlineNotificationOutcome> sendTestDeadlineNotification({

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -140,7 +141,7 @@ void main() {
           .selectedIndex,
       3,
     );
-    router.push('/plan');
+    unawaited(router.push('/plan'));
     await tester.pumpAndSettle();
     expect(find.byType(JournalFloatingNavBar), findsNothing);
     router.pop();

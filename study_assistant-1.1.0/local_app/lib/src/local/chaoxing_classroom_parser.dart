@@ -1,4 +1,5 @@
 import 'chaoxing_ai_practice_parser.dart';
+import 'chaoxing_html_text.dart';
 import 'chaoxing_param_helper.dart';
 import '../models/assignment.dart';
 
@@ -363,35 +364,8 @@ class ChaoxingClassroomParser {
     );
   }
 
-  static DateTime? absoluteTime(dynamic value) {
-    final raw = _text(value);
-    if (raw == null) return null;
-    final epoch = int.tryParse(raw);
-    if (epoch != null) {
-      final millis = epoch < 100000000000 ? epoch * 1000 : epoch;
-      if (millis < 946684800000 || millis > 4102444800000) return null;
-      return DateTime.fromMillisecondsSinceEpoch(millis).toLocal();
-    }
-    final match = RegExp(
-            r'^(20\d{2})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}:?\d{2})?$')
-        .firstMatch(raw);
-    if (match == null) return null;
-    final parts = [for (var i = 1; i <= 6; i++) int.parse(match[i] ?? '0')];
-    final check = DateTime.utc(
-        parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]);
-    if (check.year != parts[0] ||
-        check.month != parts[1] ||
-        check.day != parts[2] ||
-        check.hour != parts[3] ||
-        check.minute != parts[4] ||
-        check.second != parts[5]) {
-      return null;
-    }
-    // Platform wall times are Beijing time, independent of the device zone.
-    return DateTime.tryParse(
-            '${raw.replaceFirst(' ', 'T')}${match[8] == null ? '+08:00' : ''}')
-        ?.toLocal();
-  }
+  static DateTime? absoluteTime(Object? value) =>
+      ChaoxingHtmlText.parseAbsoluteTime(value);
 
   static int? _integer(dynamic value) => int.tryParse('$value');
 

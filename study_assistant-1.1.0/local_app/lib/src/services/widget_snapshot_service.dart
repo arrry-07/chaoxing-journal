@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:home_widget/home_widget.dart';
 
-import '../app/app_deep_links.dart';
+import '../models/app_deep_links.dart';
 import '../models/assignment.dart';
 import '../models/display_preferences.dart';
 import '../models/local_coursework_state.dart';

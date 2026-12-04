@@ -426,7 +426,7 @@ extension _LocalNotificationChannels on LocalNotificationService {
       await creation;
     } finally {
       if (identical(_channelCreations[channelId], creation)) {
-        _channelCreations.remove(channelId);
+        unawaited(_channelCreations.remove(channelId));
       }
     }
   }

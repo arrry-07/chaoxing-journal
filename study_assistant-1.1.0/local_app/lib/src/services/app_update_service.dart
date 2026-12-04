@@ -135,7 +135,7 @@ class AppUpdateService {
   Future<UpdateCheckResult> checkConfigured(
           {required int currentVersionCode, CancelToken? cancelToken}) =>
       checkForManualUpdate(
-          currentVersionName: AppVersion.releaseName,
+          currentVersionName: AppVersion.name,
           currentVersionCode: currentVersionCode,
           cancelToken: cancelToken);
 
@@ -182,7 +182,7 @@ class AppUpdateService {
     if (stableManifestUrl.isNotEmpty) {
       return _checkManifestWithFallback(
         manifestUrl: stableManifestUrl,
-        currentVersionName: AppVersion.releaseName,
+        currentVersionName: AppVersion.name,
         currentVersionCode: currentVersionCode,
         startupOnly: false,
         githubListReleases: false,
@@ -192,7 +192,7 @@ class AppUpdateService {
     if (manifestUrl.isNotEmpty) {
       return _checkManifestWithFallback(
         manifestUrl: manifestUrl,
-        currentVersionName: AppVersion.releaseName,
+        currentVersionName: AppVersion.name,
         currentVersionCode: currentVersionCode,
         startupOnly: false,
         githubListReleases: false,
@@ -200,7 +200,7 @@ class AppUpdateService {
       );
     }
     return _checkGitHub(
-      currentVersionName: AppVersion.releaseName,
+      currentVersionName: AppVersion.name,
       currentVersionCode: currentVersionCode,
       cancelToken: cancelToken,
       listReleases: false,
@@ -740,9 +740,12 @@ class AppUpdateService {
     final transfer = CancelToken();
     var active = true;
     if (cancelToken?.isCancelled == true) transfer.cancel('下载已取消');
-    cancelToken?.whenCancel.then((error) {
-      if (active) transfer.cancel(error.message);
-    });
+    final onCancel = cancelToken?.whenCancel;
+    if (onCancel != null) {
+      unawaited(onCancel.then((error) {
+        if (active) transfer.cancel(error.message);
+      }));
+    }
     final deadline = Timer(transferTimeout, () {
       transfer.cancel('下载总时限已到，请重试');
     });

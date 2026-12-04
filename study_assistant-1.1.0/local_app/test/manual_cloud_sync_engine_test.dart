@@ -1,3 +1,4 @@
+import 'support/cloud_sync_test_servers.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -744,90 +745,6 @@ class _Device {
           this.metadata = metadata;
         },
       );
-}
-
-class FakeCloudSyncServer implements CloudSyncTransport {
-  final _vaults = <String, Map<String, CloudSyncRemoteItem>>{};
-  var _nextSeq = 1;
-  var pushCalls = 0;
-  var pullCalls = 0;
-  String? rejectEntryId;
-  var omitPushAcks = false;
-  Future<void> Function()? beforePush;
-  void Function(int call)? afterPush;
-  void Function()? afterPull;
-
-  Iterable<CloudSyncRemoteItem> items(CloudSyncKeyMaterial keys) =>
-      _vaults[keys.vaultId]!.values;
-
-  void replace(CloudSyncKeyMaterial keys, CloudSyncRemoteItem row) {
-    _vaults[keys.vaultId]![row.entryId] = row;
-  }
-
-  @override
-  bool get isConfigured => true;
-
-  @override
-  Future<CloudSyncPullPage> pull({
-    required CloudSyncKeyMaterial keys,
-    required int sinceSeq,
-    required int limit,
-  }) async {
-    pullCalls++;
-    final vault = _vaults[keys.vaultId];
-    final rows = (vault?.values ?? const <CloudSyncRemoteItem>[])
-        .where((item) => item.seq > sinceSeq)
-        .toList()
-      ..sort((a, b) => a.seq.compareTo(b.seq));
-    afterPull?.call();
-    return CloudSyncPullPage(
-      items: rows.take(limit).toList(),
-      nextSinceSeq: rows.isEmpty ? sinceSeq : rows.take(limit).last.seq,
-      hasMore: rows.length > limit,
-    );
-  }
-
-  @override
-  Future<CloudSyncPushResult> push({
-    required CloudSyncKeyMaterial keys,
-    required List<CloudSyncPushOperation> operations,
-  }) async {
-    final call = ++pushCalls;
-    await beforePush?.call();
-    expect(operations.length, inInclusiveRange(1, 50));
-    final vault = _vaults.putIfAbsent(keys.vaultId, () => {});
-    final applied = <CloudSyncPushAck>[];
-    final conflicts = <CloudSyncPushConflict>[];
-    for (final op in operations) {
-      final current = vault[op.entryId];
-      final version = current?.version ?? 0;
-      if (op.entryId == rejectEntryId ||
-          version != op.expectedVersion ||
-          (current?.deleted == true && !op.deleted)) {
-        conflicts
-            .add(CloudSyncPushConflict(entryId: op.entryId, current: current));
-        continue;
-      }
-      final next = CloudSyncRemoteItem(
-        entryId: op.entryId,
-        version: version + 1,
-        seq: _nextSeq++,
-        deleted: op.deleted,
-        envelope: op.envelope,
-      );
-      vault[op.entryId] = next;
-      applied.add(CloudSyncPushAck(
-        entryId: op.entryId,
-        version: next.version,
-        seq: next.seq,
-      ));
-    }
-    afterPush?.call(call);
-    return CloudSyncPushResult(
-      applied: omitPushAcks ? [] : applied,
-      conflicts: conflicts,
-    );
-  }
 }
 
 extension on CloudSyncRemoteItem {

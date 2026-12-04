@@ -37,6 +37,20 @@ abstract final class PrivacyRedactor {
     r'''(?:/[^\s?#<>"'\\]*)?)[?#][^\s<>"'\\]*''',
     caseSensitive: false,
   );
+  static final _relativeSignedPath = RegExp(
+    r'(^|[^a-z0-9./@-])'
+    r'''(/[^\s?#<>"'\\]+)[?#][^\s<>"'\\]*''',
+    caseSensitive: false,
+  );
+  // Mirror feedback_private.has_sensitive_diagnostics query/fragment check.
+  static final _diagnosticQueryParam = RegExp(
+    r'''[?&#](?:[^\s<>"'\\=&#?]*%[0-9a-f]{2}[^\s<>"'\\=&#?]*|enc|sign(?:ature)?|sig|token|access[_-]?token|refresh[_-]?token|api[_-]?key|session(?:[_-]?id)?|secret|credential|authorization|bearer|cookie|password|passwd|jsessionid|_d|vc3|uid|fid|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)=''',
+    caseSensitive: false,
+  );
+  static final _standaloneQueryOrFragment = RegExp(
+    r'''[?&#][^\s<>"'\\]+''',
+    caseSensitive: false,
+  );
   static final _headerValue = RegExp(
     r'''(?:Set-Cookie|Cookie|(?:Proxy-)?Authorization)["']?[ \t]*[:=：][ \t]*(?:\n[ \t]*)?[^\n]*(?:\n[ \t]+[^\n]*)*''',
     caseSensitive: false,
@@ -82,25 +96,37 @@ abstract final class PrivacyRedactor {
               _logBearer.hasMatch(text) ||
               _phone.hasMatch(text) ||
               _email.hasMatch(text) ||
-              _url.hasMatch(text)));
+              _url.hasMatch(text) ||
+              _diagnosticQueryParam.hasMatch(text)));
 
   static String redactText(String raw, {int maxChars = 240}) {
     final unescaped = removeControls(raw.replaceAll(RegExp(r'\r\n?'), '\n'))
         .replaceAllMapped(_url, (match) {
-      final uri = Uri.tryParse(match[0]!);
-      if (uri == null || uri.host.isEmpty) return _replacement;
-      // Decode path escapes before masking credentials and PII in a path.
-      try {
-        return uri.host + removeControls(Uri.decodeComponent(uri.path));
-      } on FormatException {
-        return _replacement;
-      } on ArgumentError {
-        return _replacement;
-      }
-    }).replaceAllMapped(
-      _bareSignedLink,
-      (match) => match[1]! + match[2]!,
-    );
+          final uri = Uri.tryParse(match[0]!);
+          if (uri == null || uri.host.isEmpty) return _replacement;
+          // Decode path escapes before masking credentials and PII in a path.
+          try {
+            return uri.host + removeControls(Uri.decodeComponent(uri.path));
+          } on FormatException {
+            return _replacement;
+          } on ArgumentError {
+            return _replacement;
+          }
+        })
+        .replaceAllMapped(
+          _bareSignedLink,
+          (match) => match[1]! + match[2]!,
+        )
+        .replaceAllMapped(
+          _relativeSignedPath,
+          (match) => match[1]! + match[2]!,
+        )
+        .replaceAllMapped(
+          _standaloneQueryOrFragment,
+          (match) => _diagnosticQueryParam.hasMatch(match[0]!)
+              ? _replacement
+              : match[0]!,
+        );
     final codes = _recoveryCodes(unescaped).toList().reversed;
     var withoutCodes = unescaped;
     for (final (start, end) in codes) {

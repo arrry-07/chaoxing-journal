@@ -2,7 +2,7 @@ import 'dart:convert';
 import '../models/assignment.dart';
 import '../models/ai_practice_entry.dart';
 import 'chaoxing_assignment_parser.dart';
-import 'chaoxing_classroom_parser.dart';
+import 'chaoxing_html_text.dart';
 import 'chaoxing_param_helper.dart';
 
 class ChaoxingAiPracticeParser {
@@ -96,7 +96,7 @@ class ChaoxingAiPracticeParser {
         status = score >= threshold ? 'submitted' : 'pending';
       }
     }
-    final deadline = ChaoxingClassroomParser.absoluteTime(data['endTime']);
+    final deadline = ChaoxingHtmlText.parseAbsoluteTime(data['endTime']);
     final noLimit =
         const {'不限', '无截止时间', '不限制', 'no limit'}.contains(data['endTime']);
     return seed.copyWith(

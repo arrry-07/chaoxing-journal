@@ -10,6 +10,7 @@ import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../models/assignment.dart';
+import '../models/platform_channels.dart';
 import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
 import '../models/reminder_history.dart';
@@ -104,9 +105,9 @@ class LocalNotificationService {
   static final Int64List defaultVibrationPattern =
       Int64List.fromList(const [0, 180, 90, 180]);
   static const _permissionsChannel =
-      MethodChannel('study_assistant/permissions');
+      MethodChannel(PlatformChannels.permissions);
   static const _legacyMigrationChannel =
-      MethodChannel('study_assistant/legacy_assignment_migration');
+      MethodChannel(PlatformChannels.legacyAssignmentMigration);
 
   static final _androidChannels = _buildAndroidChannels();
   static final _extraChannels = _buildExtraChannels();

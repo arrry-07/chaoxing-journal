@@ -102,7 +102,8 @@ class CourseSyncWatermark {
         if (lastModified != null) 'lastModified': lastModified,
       };
 
-  factory CourseSyncWatermark._fromJson(Map json, String courseKey) {
+  factory CourseSyncWatermark._fromJson(
+      Map<Object?, Object?> json, String courseKey) {
     final rawDate = json['lastSyncedAtUtc'];
     final date = rawDate is String ? DateTime.tryParse(rawDate) : null;
     final resource = json['validatorResource'];

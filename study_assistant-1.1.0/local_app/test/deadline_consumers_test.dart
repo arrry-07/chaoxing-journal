@@ -122,7 +122,7 @@ void main() {
     const channel = MethodChannel('dexterous.com/flutter/local_notifications');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final active = <int, Map>{};
+    final active = <int, Map<dynamic, dynamic>>{};
     final cancelled = <int>[];
     var failSchedule = false;
     messenger.setMockMethodCallHandler(channel, (call) async {
