@@ -31,6 +31,7 @@ class SyncTimingRecorder {
   final _milestones = <SyncTimingMilestone, int>{};
   final _requests = <SyncTimingRequest, _RequestSample>{};
   final acceptedChanges = SyncEvidenceAccumulator();
+  final examReads = ExamReadTiming();
   var reportStarted = false;
   var reusedCourseDir = false;
   var v3PreConfirmed = false;
@@ -118,6 +119,54 @@ class SyncTimingRecorder {
       received: SyncByteBucket.of(bytes),
     );
   }
+}
+
+enum ExamReadSource { phone, pc, account, notice }
+
+enum ExamNoticeStop {
+  notRead,
+  cursorEnd,
+  knownPage,
+  pageCap,
+  repeatedCursor,
+  blocked,
+  failed,
+  stale
+}
+
+/// Per-source elapsed sums. Different sources can overlap in wall time.
+class ExamReadTiming {
+  final _sources = <ExamReadSource, _ExamReadSample>{};
+  ExamNoticeStop noticeStop = ExamNoticeStop.notRead;
+  int pcOrderWaitMs = 0;
+
+  bool get hasObservations =>
+      _sources.isNotEmpty || noticeStop != ExamNoticeStop.notRead;
+
+  _ExamReadSample _sample(ExamReadSource source) =>
+      _sources.putIfAbsent(source, _ExamReadSample.new);
+
+  void page(ExamReadSource source) => _sample(source).pages++;
+
+  void read(ExamReadSource source, int ms) => _sample(source).readMs += ms;
+
+  void queue(ExamReadSource source, int ms) => _sample(source).queueMs += ms;
+
+  Map<String, Object> toJson() => {
+        // Each row contains [page attempts, read and parse ms, slot wait ms].
+        for (final source in ExamReadSource.values)
+          source.name: _sources[source]?.toJson() ?? const [0, 0, 0],
+        'pcOrderWaitMs': pcOrderWaitMs,
+        'noticeStop': noticeStop.name,
+      };
+}
+
+class _ExamReadSample {
+  int pages = 0;
+  int readMs = 0;
+  int queueMs = 0;
+
+  List<int> toJson() => [pages, readMs, queueMs];
 }
 
 class _RequestSample {

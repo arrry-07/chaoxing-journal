@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:study_assistant_mobile/src/local/sync_timing_recorder.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
@@ -9,6 +10,7 @@ import 'package:study_assistant_mobile/src/models/course_notice.dart';
 import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/models/sync_scope.dart';
+import 'package:study_assistant_mobile/src/models/sync_timing_summary.dart';
 import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 import 'package:study_assistant_mobile/src/services/course_term_catalog.dart';
 import 'support/chaoxing_sync_fixtures.dart'
@@ -54,6 +56,31 @@ void omitFirstExamCredential(ExamFixture f) {
 }
 
 void main() {
+  test(
+      'exam profiling counts each dispatched subchain without changing requests',
+      () async {
+    final fixture = ExamFixture();
+    final client = fixture.client();
+    final timing = SyncTimingRecorder(SyncTimingMode.quickManual);
+    await timing.run(() => _quickRefresh(client));
+    final metrics = timing.examReads.toJson();
+    for (final (source, path) in [
+      ('phone', _phoneExamList),
+      ('pc', '/exam/test'),
+      ('account', _accountExamList),
+      ('notice', _courseNoticeList),
+    ]) {
+      final values = metrics[source] as List<int>;
+      expect(values[0],
+          fixture.requests.where((request) => request.uri.path == path).length,
+          reason: source);
+      expect(values[0], greaterThan(0), reason: source);
+      expect(values.skip(1), everyElement(isNonNegative));
+    }
+    expect(metrics['noticeStop'], 'cursorEnd');
+    expect(metrics['pcOrderWaitMs'], isNonNegative);
+  });
+
   for (final hasExamCredential in [false, true]) {
     test(
         'quick refresh reuses the confirmed Vue entrance '

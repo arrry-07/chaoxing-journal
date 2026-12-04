@@ -46,6 +46,9 @@ extension _AssignmentStoreSync on AssignmentStore {
     syncReport = syncReport.copyWith(timingSummary: summary);
     if (kDebugMode || const bool.fromEnvironment('PERF_DIAGNOSTICS')) {
       debugPrint('[SyncPerf] ${jsonEncode(summary.toJson())}');
+      if (timing.examReads.hasObservations) {
+        debugPrint('[SyncExamPerf] ${jsonEncode(timing.examReads.toJson())}');
+      }
     }
   }
 

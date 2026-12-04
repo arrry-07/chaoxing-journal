@@ -1580,7 +1580,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
       } on SyncReadException catch (error) {
         if (quickReads == null ||
             error.issue.kind != SyncIssueKind.schemaChanged ||
-            error.issue.httpStatus == 304) rethrow;
+            error.issue.httpStatus == 304) {
+          rethrow;
+        }
         if (generation != _sessionGeneration) return null;
         _v3FormalApiConfirmed = false;
         _v3FormalHintUpdate = (confirmedAt: null);
