@@ -24,6 +24,10 @@ const envelope = { v: 1, alg: "AES-256-GCM", n: "A".repeat(16), c: "eA==", t: "A
 const op = (entry_id, expected_version = 0, deleted = false, encrypted = envelope) =>
   ({ entry_id, expected_version, deleted, envelope: encrypted });
 
+const compatibilityVault = "5d".repeat(32);
+const compatibilityOptions = { ip: "192.0.2.83", raw: true };
+let originalResponses;
+
 before(async () => {
   const { rows: [state] } = await pool.query(
     "select to_regnamespace('cloud_sync_private') as sync, to_regclass('public.feedback_reports') as feedback",
@@ -42,8 +46,18 @@ before(async () => {
     alter default privileges grant execute on functions to anon, authenticated, service_role;
   `);
   const sql = await readFile(migration, "utf8");
+  assert.equal((await pool.query("show server_version_num")).rows[0].server_version_num.slice(0, 2), "16");
   await pool.query(sql);
   await pool.query(sql);
+  originalResponses = await manualResponses();
+  for (const file of [
+    "202612020001_cloud_sync_settings.sql",
+    "202612040002_cloud_sync_settings_history_coursework.sql",
+  ]) {
+    const contents = await readFile(new URL("../migrations/" + file, import.meta.url), "utf8");
+    await pool.query(contents);
+    if (file.startsWith("202612040002")) await pool.query(contents);
+  }
 });
 after(() => pool.end());
 
@@ -52,15 +66,16 @@ async function setAnon(client, headers) {
   await client.query("select set_config('request.headers', $1, true)", [JSON.stringify(headers)]);
 }
 
-async function call({ vault, args, method, auth = proof, ip = "192.0.2.1" }) {
+async function call({ vault, args, method, auth = proof, ip = "192.0.2.1", raw = false }) {
   const client = await pool.connect();
   try {
     await client.query("begin");
     await setAnon(client, { "x-sync-auth": auth, "cf-connecting-ip": ip });
+    const rpc = method === "pull"
+      ? "public.cloud_sync_pull($1, $2, $3)"
+      : "public.cloud_sync_push($1, $2::jsonb)";
     const { rows: [{ body }] } = await client.query(
-      method === "pull"
-        ? "select public.cloud_sync_pull($1, $2, $3) as body"
-        : "select public.cloud_sync_push($1, $2::jsonb) as body",
+      `select ${rpc}${raw ? "::text" : ""} as body`,
       [vault, ...args],
     );
     const { rows: [response] } = await client.query(`
@@ -81,6 +96,21 @@ const pull = (vault, since = 0, limit = 100, options) =>
   call({ vault, args: [since, limit], method: "pull", ...options });
 const push = (vault, ops, options) =>
   call({ vault, args: [JSON.stringify(ops)], method: "push", ...options });
+
+async function manualResponses() {
+  return [
+    await push(compatibilityVault, [op("fixture")], compatibilityOptions),
+    await pull(compatibilityVault, 0, 100, compatibilityOptions),
+    await push(compatibilityVault, [op("fixture", 7)], compatibilityOptions),
+    await pull(compatibilityVault, 0, 100, { ...compatibilityOptions, auth: null }),
+  ];
+}
+
+test("settings migration preserves the original manual RPC response bytes", async () => {
+  assert.deepEqual(originalResponses.map((response) => response.status), [200, 200, 409, 401]);
+  assert.ok(originalResponses.every((response) => typeof response.body === "string"));
+  assert.deepEqual(await manualResponses(), originalResponses);
+});
 
 test("missing vault pulls as an empty page and only a valid write binds the proof", async () => {
   const vault = id("1");

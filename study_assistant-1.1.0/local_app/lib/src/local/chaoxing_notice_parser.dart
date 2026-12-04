@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import '../models/course_notice.dart';
+import '../models/sync_evidence_probes.dart';
 import 'chaoxing_api_parser.dart';
 import 'chaoxing_html_text.dart';
 import 'chaoxing_param_helper.dart';
+import 'sync_evidence_accumulator.dart';
 
 class ChaoxingNoticeParser {
   const ChaoxingNoticeParser._();
@@ -63,6 +65,72 @@ class ChaoxingNoticeParser {
     return null;
   }
 
+  static void recordEvidence(
+    SyncEvidenceAccumulator evidence,
+    Map<Object?, Object?> row,
+    String body,
+  ) {
+    const group = 'noticeTime';
+    evidence.add(group, 'total');
+    final sent = _parsePublishMeta(row['sendTime']);
+    final complete = _parsePublishMeta(row['completeTime']);
+    for (final (field, value, parsed) in [
+      ('send', row['sendTime'], sent),
+      ('comp', row['completeTime'], complete),
+    ]) {
+      final shape = switch (value) {
+        null || '' => 'miss',
+        String text when text.trim().isEmpty => 'miss',
+        _ when parsed.at == null => 'other',
+        int() => 'epoch',
+        String text when RegExp(r'^\d+$').hasMatch(text.trim()) => 'epoch',
+        _ when parsed.trusted => 'dt',
+        _ => 'date',
+      };
+      evidence.add(group, field, bucket: shape);
+    }
+    int minute(DateTime at) => at.millisecondsSinceEpoch ~/ 60000;
+    if (complete.trusted && complete.at != null) {
+      final completeMinute = minute(complete.at!);
+      if (sent.trusted && sent.at != null) {
+        final sentMinute = minute(sent.at!);
+        evidence.add(group, 'rel',
+            bucket: completeMinute == sentMinute
+                ? 'eqMin'
+                : completeMinute > sentMinute
+                    ? 'afterSend'
+                    : 'beforeSend');
+      }
+      final event = _extractEventTime(body);
+      if (event != null && minute(event) == completeMinute) {
+        evidence.add(group, 'rel', bucket: 'eqBodyEvt');
+      }
+    }
+
+    final attachments = _decodeAttachments(row['attachment']);
+    if (attachments is! List) return;
+    for (final item in attachments.whereType<Map<Object?, Object?>>()) {
+      for (final key in SyncEvidenceProbes.attachmentKeys) {
+        if (item.containsKey(key)) {
+          evidence.add('groupActivity', 'attachKinds', bucket: key);
+        }
+      }
+      if (const ['att_file', 'att_image', 'att_video', 'att_voice']
+          .any(item.containsKey)) {
+        evidence.add('groupActivity', 'attachKinds', bucket: 'otherKnown');
+      }
+    }
+  }
+
+  static Object? _decodeAttachments(Object? attachment) {
+    if (attachment is! String || attachment.trim().isEmpty) return attachment;
+    try {
+      return jsonDecode(attachment);
+    } on FormatException {
+      return null;
+    }
+  }
+
   static ({String? courseId, String? clazzId, String courseName})
       _resolveCourse(
     dynamic attachment,
@@ -70,14 +138,7 @@ class ChaoxingNoticeParser {
     String body,
     List<ChaoxingCourseRef> courses,
   ) {
-    dynamic decoded = attachment;
-    if (attachment is String && attachment.trim().isNotEmpty) {
-      try {
-        decoded = jsonDecode(attachment);
-      } on FormatException {
-        decoded = null;
-      }
-    }
+    final decoded = _decodeAttachments(attachment);
     if (decoded is List) {
       for (final wrapper in decoded) {
         if (wrapper is! Map) continue;
@@ -153,6 +214,7 @@ class ChaoxingNoticeParser {
     dynamic payload, {
     List<ChaoxingCourseRef> courses = const [],
     DateTime? now,
+    SyncEvidenceAccumulator? evidence,
   }) {
     if (payload is! Map || payload['status'] != true) return null;
     final box = payload['notices'];
@@ -178,6 +240,7 @@ class ChaoxingNoticeParser {
           .where((s) => s.isNotEmpty)
           .join('\n');
       final boundedSummary = ChaoxingHtmlText.limitUtf16(summary, 4000);
+      if (evidence != null) recordEvidence(evidence, item, boundedSummary);
       final course = _resolveCourse(
         item['attachment'],
         title,

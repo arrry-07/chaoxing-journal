@@ -16,6 +16,15 @@
 - 已交付的用户可见变更查 [CHANGELOG.md](../CHANGELOG.md)。源码对象、CI、设备、哈希与分发结果查对应验收记录。验证策略统一维护在 [VALIDATION.md](ai-workflow/VALIDATION.md)。
 - 产品优先级查[路线图](ROADMAP.md)，未闭环反馈及补证动作查[反馈台账](待处理体验反馈.md)。[验收导航](验收.md)只维护入口。
 
+<a id="stage-1-收口文档清单"></a>
+
+## Stage 1 收口文档清单
+
+- 更新 [PROJECT_STATE.md](ai-workflow/PROJECT_STATE.md) 和 [DEV_STATE.md](ai-workflow/DEV_STATE.md) 的候选进度、提交与验收证据。保留最近正式版口径。
+- 核销[反馈台账](待处理体验反馈.md)，记录本轮已知边界和待补证项。在 [CHANGELOG.md](../CHANGELOG.md) 草拟未发布条目。
+- 将跨版本契约写入 [ADR](adr/)。有模块或核心链路变更时更新[架构导航与图](architecture/ARCHITECTURE.md)，并更新受影响的隐私指南、验证规则与路线图。
+- 运行 `python scripts/check_docs_freshness.py`，核对正式基线、文档预算、活跃方案数量及跟踪文档的相对链接。架构基线过旧和只读上游摘取缺图单列告警。本地证据使用绝对路径或代码路径。
+
 ## 发布收口与归档
 
 | 活跃目录 | 保留范围 | 退役去向 |

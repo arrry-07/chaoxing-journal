@@ -13,13 +13,16 @@ import '../app/app_version.dart';
 import '../local/chaoxing_local_client.dart';
 import '../local/chaoxing_sync_diagnostics_exporter.dart';
 import '../local/local_assignment_repository.dart';
+import '../local/sync_timing_recorder.dart';
 import '../models/assignment.dart';
 import '../models/assignment_sync_progress.dart';
 import '../models/cloud_sync_state.dart';
 import '../models/course_chapter_progress.dart';
 import '../models/course_notice.dart';
 import '../models/sync_report.dart';
+import '../models/sync_evidence_probes.dart';
 import '../models/sync_scope.dart';
+import '../models/sync_timing_summary.dart';
 import '../models/sync_watermark_state.dart';
 import '../models/course.dart';
 import 'assignment_query.dart';
@@ -193,7 +196,23 @@ class AssignmentStore extends ChangeNotifier {
         ),
         _settingsCloudSync = SettingsCloudSyncEngine(
           cloudSettingsTransport ?? SupabaseCloudSettingsTransport(),
-        );
+        ) {
+    this.chaoxingClient.onVerificationProbe = _recordVerificationProbe;
+  }
+
+  void _recordVerificationProbe(VerificationProbeStep step) {
+    unawaited(_logRecorder.recordWarning(
+      tag: 'verify9010',
+      code: step.name,
+      message: switch (step) {
+        VerificationProbeStep.challengeSeen =>
+          'A verification challenge was observed',
+        VerificationProbeStep.browserResult =>
+          'The verification browser returned',
+        VerificationProbeStep.retryResult => 'The verification retry finished',
+      },
+    ));
+  }
 
   final DateTime Function() _clock;
   final AppLogRecorder _logRecorder;
@@ -243,6 +262,10 @@ class AssignmentStore extends ChangeNotifier {
   int _cloudRevision = 0;
   CloudSyncResult? _lastCloudResult;
   CloudSyncStatus? _lastCloudSettingsStatus;
+  int get courseworkCloudSyncDropped => _courseworkCloudSyncDropped;
+  var _courseworkCloudSyncDropped = 0;
+  String? _cloudPublishPendingAccountHash;
+  bool _republishingCloudState = false;
   ({
     int accountEpoch,
     int revision,
@@ -403,12 +426,14 @@ class AssignmentStore extends ChangeNotifier {
   Future<void> checkReturnedAssignment() => _checkReturnedAssignment();
 
   SyncReport syncReport = const SyncReport();
-  HistoricalSweepState _historicalSweepState =
-      const HistoricalSweepState.empty();
-  HistoricalSweepState get historicalSweepState => _historicalSweepState;
-  AssignmentSyncScope _lastRequestedSyncScope = AssignmentSyncScope.current;
-  Set<String> _lastTargetedCourseKeys = const {};
-  bool _lastManualSyncWasQuick = false;
+  SyncEvidenceProbes _lastSyncEvidence = const SyncEvidenceProbes.empty();
+  ({
+    int generation,
+    SyncReport report,
+    BackgroundSyncTrigger trigger,
+    _SyncRequest request,
+    bool preferIncrementalDetails,
+  })? _verificationRetry;
   List<SyncSourceResult> _lastSyncSourceResults = const [];
   int _generation = 0;
   bool _disposed = false, _loginRunning = false;
@@ -822,12 +847,22 @@ class AssignmentStore extends ChangeNotifier {
         targetedCourseKeys: courseKeys,
       );
 
-  Future<void> retryLastSyncAfterVerification() => syncAssignmentsForTrigger(
-        BackgroundSyncTrigger.manual,
-        preferIncrementalDetails: _lastManualSyncWasQuick,
-        scope: _lastRequestedSyncScope,
-        targetedCourseKeys: _lastTargetedCourseKeys,
-      );
+  Future<void> retryLastSyncAfterVerification() {
+    final retry = _verificationRetry;
+    if (retry == null ||
+        retry.generation != _generation ||
+        !identical(retry.report, syncReport)) {
+      return syncAssignments();
+    }
+    return _syncAssignmentsForTrigger(
+      retry.trigger,
+      skipTaskEngineProbe: retry.request.skipTaskEngineProbe,
+      preferIncrementalDetails: retry.preferIncrementalDetails,
+      scope: retry.request.scope,
+      targetedCourseKeys: retry.request.targetedCourseKeys,
+      verificationResume: true,
+    );
+  }
 
   Future<bool> verifySessionInBrowser({bool courseInspection = false}) =>
       chaoxingClient.verifyInBrowser(courseInspection: courseInspection);
@@ -1022,6 +1057,11 @@ class AssignmentStore extends ChangeNotifier {
           succeededCourses: chaoxingClient.succeededCourses,
           failedCourses: chaoxingClient.failedCourses,
         );
+        _attachSyncTiming();
+        if (SyncTimingRecorder.current?.reportStarted == true) {
+          chaoxingClient
+              .recordVerificationRetry(VerificationRetryOutcome.cancel);
+        }
         try {
           await _persistSyncReport(
             session: failedSyncSession?.withoutSyncOperation(),
@@ -1047,6 +1087,18 @@ class AssignmentStore extends ChangeNotifier {
           error: error,
           message: _error!,
         );
+        _attachSyncTiming();
+        if (SyncTimingRecorder.current?.reportStarted == true) {
+          chaoxingClient.recordVerificationRetry(
+            chaoxingClient.issues.any(
+              (issue) => issue.kind == SyncIssueKind.verificationRequired,
+            )
+                ? VerificationRetryOutcome.verifyAgain
+                : error is ChaoxingAuthenticationException
+                    ? VerificationRetryOutcome.authExpired
+                    : VerificationRetryOutcome.failed,
+          );
+        }
         try {
           await _updateServerBackoff(
             syncReport.issues,
@@ -1229,6 +1281,9 @@ class AssignmentStore extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (chaoxingClient.onVerificationProbe == _recordVerificationProbe) {
+      chaoxingClient.onVerificationProbe = null;
+    }
     _disposed = true;
     _syncCancelled = true;
     _syncOperation++;

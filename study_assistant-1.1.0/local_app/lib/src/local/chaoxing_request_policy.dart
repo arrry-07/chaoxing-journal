@@ -213,7 +213,7 @@ abstract final class ChaoxingRequestPolicy {
     bool allowRedirect = false,
   }) {
     final stage = stageForKind(kind);
-    ChaoxingResponseDecision verificationRequired() {
+    ChaoxingResponseDecision verificationRequired(VerificationSignal signal) {
       final retryAfter = parseRetryAfter(retryAfterRaw, now: now);
       return ChaoxingResponseDecision.issue(
         SyncIssue(
@@ -225,6 +225,7 @@ abstract final class ChaoxingRequestPolicy {
           retryAfterSeconds: retryAfter?.inSeconds,
         ),
         retryAfter: retryAfter,
+        verificationSignal: signal,
       );
     }
 
@@ -236,7 +237,7 @@ abstract final class ChaoxingRequestPolicy {
     // precedence over generic login text so rate-limited login responses never
     // mask server backoff behind authExpired.
     if (payload is Map && payload['code']?.toString() == '9010') {
-      return verificationRequired();
+      return verificationRequired(VerificationSignal.code9010);
     }
     if (status == 429) {
       final retryAfter = parseRetryAfter(retryAfterRaw, now: now);
@@ -257,7 +258,7 @@ abstract final class ChaoxingRequestPolicy {
             RegExp(r'请输入验证码|请完成.{0,12}(?:验证|校验)|安全验证|访问异常|人机验证|verify\.chaoxing',
                     caseSensitive: false)
                 .hasMatch(message))) {
-      return verificationRequired();
+      return verificationRequired(VerificationSignal.jsonMsg);
     }
     if (status == 401 ||
         (status >= 300 &&
@@ -291,7 +292,11 @@ abstract final class ChaoxingRequestPolicy {
             .hasMatch(visibleText) ||
         (visibleText.contains('9010') && visibleText.contains('验证码')) ||
         location.contains('antispider');
-    if (challenge) return verificationRequired();
+    if (challenge) {
+      return verificationRequired(location.contains('antispider')
+          ? VerificationSignal.antispider
+          : VerificationSignal.htmlText);
+    }
     // Some course surfaces follow validated redirects in their own caller.
     // A 304 is an HTTP cache response; its caller checks for a usable snapshot.
     if (status >= 300 &&
@@ -375,21 +380,29 @@ abstract final class ChaoxingRequestPolicy {
   }
 }
 
+enum VerificationSignal { code9010, jsonMsg, htmlText, antispider }
+
 class ChaoxingResponseDecision {
   const ChaoxingResponseDecision.success()
       : authExpired = false,
         issue = null,
-        retryAfter = null;
+        retryAfter = null,
+        verificationSignal = null;
 
   const ChaoxingResponseDecision.authExpired()
       : authExpired = true,
         issue = null,
-        retryAfter = null;
+        retryAfter = null,
+        verificationSignal = null;
 
-  const ChaoxingResponseDecision.issue(this.issue, {this.retryAfter})
-      : authExpired = false;
+  const ChaoxingResponseDecision.issue(
+    this.issue, {
+    this.retryAfter,
+    this.verificationSignal,
+  }) : authExpired = false;
 
   final bool authExpired;
   final SyncIssue? issue;
   final Duration? retryAfter;
+  final VerificationSignal? verificationSignal;
 }

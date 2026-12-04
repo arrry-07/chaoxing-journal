@@ -533,7 +533,10 @@ extension _AssignmentStoreReminders on AssignmentStore {
     if (!_privacyCleanupPending) {
       if (updateAssignmentReminders) {
         if (_nativeReminderAvailable && _authenticated) {
-          final controlsApplied = await _reconcileBackgroundControls();
+          final controlsApplied = await SyncTimingRecorder.measure(
+            SyncTimingStage.remindersNative,
+            _reconcileBackgroundControls,
+          );
           if (!controlsApplied) {
             // Fail closed: publishing a plan while showDetails/schedule settings
             // were not applied would activate the previous native settings.
@@ -549,13 +552,16 @@ extension _AssignmentStoreReminders on AssignmentStore {
           } else {
             try {
               if (await _ensureLegacyAssignmentVerified()) {
-                await _applyNativeReminderPlan(
-                  completeSync: completeSync,
-                  detectNewAssignments: detectNewAssignments,
-                  syncCompleted: syncCompleted,
-                  allowSourceBaselineUpdate: allowSourceBaselineUpdate,
-                  failure: syncFailure,
-                  completedAt: completedAt,
+                await SyncTimingRecorder.measure(
+                  SyncTimingStage.remindersNative,
+                  () => _applyNativeReminderPlan(
+                    completeSync: completeSync,
+                    detectNewAssignments: detectNewAssignments,
+                    syncCompleted: syncCompleted,
+                    allowSourceBaselineUpdate: allowSourceBaselineUpdate,
+                    failure: syncFailure,
+                    completedAt: completedAt,
+                  ),
                 );
               }
             } catch (error, stack) {
@@ -573,9 +579,12 @@ extension _AssignmentStoreReminders on AssignmentStore {
           }
         } else {
           try {
-            await notificationService.rescheduleAssignments(
-              scoped,
-              offsetsMinutes: _reminderOffsetsMinutes,
+            await SyncTimingRecorder.measure(
+              SyncTimingStage.remindersPlugin,
+              () => notificationService.rescheduleAssignments(
+                scoped,
+                offsetsMinutes: _reminderOffsetsMinutes,
+              ),
             );
           } catch (_, stack) {
             unawaited(_logRecorder.recordError(
@@ -604,10 +613,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
       }
       if (_manageBackgroundSchedule && updateSummary) {
         try {
-          await notificationService.rescheduleSummary(
-            scoped,
-            _authenticated ? personal : PersonalWorkspace(),
-            _lastSyncAt,
+          await SyncTimingRecorder.measure(
+            SyncTimingStage.remindersPlugin,
+            () => notificationService.rescheduleSummary(
+              scoped,
+              _authenticated ? personal : PersonalWorkspace(),
+              _lastSyncAt,
+            ),
           );
           if (notificationService.lastWarning != null) {
             unawaited(_logRecorder.recordWarning(
@@ -641,8 +653,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
       }
       if (_manageBackgroundSchedule && updateManual) {
         try {
-          await notificationService
-              .rescheduleManual(_authenticated ? notebook.entries : []);
+          await SyncTimingRecorder.measure(
+            SyncTimingStage.remindersPlugin,
+            () => notificationService
+                .rescheduleManual(_authenticated ? notebook.entries : []),
+          );
           manualRescheduleSucceeded = !notificationService.lastScheduleOutcomes
               .any((item) => item.stage == 'scheduleFailed');
           if (notificationService.lastWarning != null) {
@@ -687,18 +702,21 @@ extension _AssignmentStoreReminders on AssignmentStore {
     );
     if (_manageBackgroundSchedule) {
       try {
-        await _runScopedWrite(
-          snap,
-          (_) {
-            widgetSnapshotService.clock = _clock;
-            widgetSnapshotService.courseworkState = effectiveCoursework;
-            widgetSnapshotService.termCatalog = activeCatalog;
-            return widgetSnapshotService.saveAssignmentsForContext(
-              widgetItems,
-              authenticated: snap.authenticated,
-              range: display.widgetRange,
-            );
-          },
+        await SyncTimingRecorder.measure(
+          SyncTimingStage.widgetAndChanges,
+          () => _runScopedWrite(
+            snap,
+            (_) {
+              widgetSnapshotService.clock = _clock;
+              widgetSnapshotService.courseworkState = effectiveCoursework;
+              widgetSnapshotService.termCatalog = activeCatalog;
+              return widgetSnapshotService.saveAssignmentsForContext(
+                widgetItems,
+                authenticated: snap.authenticated,
+                range: display.widgetRange,
+              );
+            },
+          ),
         );
       } on StaleSessionWriteException {
         return manualRescheduleSucceeded;
@@ -712,18 +730,21 @@ extension _AssignmentStoreReminders on AssignmentStore {
       }
     } else if (snap.authenticated && !_privacyCleanupPending) {
       try {
-        await _runScopedWrite(
-          snap,
-          (_) {
-            widgetSnapshotService.clock = _clock;
-            widgetSnapshotService.courseworkState = effectiveCoursework;
-            widgetSnapshotService.termCatalog = activeCatalog;
-            return widgetSnapshotService.saveAssignmentsForContext(
-              widgetItems,
-              authenticated: true,
-              range: display.widgetRange,
-            );
-          },
+        await SyncTimingRecorder.measure(
+          SyncTimingStage.widgetAndChanges,
+          () => _runScopedWrite(
+            snap,
+            (_) {
+              widgetSnapshotService.clock = _clock;
+              widgetSnapshotService.courseworkState = effectiveCoursework;
+              widgetSnapshotService.termCatalog = activeCatalog;
+              return widgetSnapshotService.saveAssignmentsForContext(
+                widgetItems,
+                authenticated: true,
+                range: display.widgetRange,
+              );
+            },
+          ),
         );
       } on StaleSessionWriteException {
         return manualRescheduleSucceeded;

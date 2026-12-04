@@ -1326,7 +1326,7 @@ void main() {
         workSame.copyWith(lastSyncedAt: now.add(const Duration(minutes: 1))),
         workDiff.copyWith(lastSyncedAt: now.add(const Duration(minutes: 1))),
       ],
-      // Sync 2: trusted official arrives: same UTC minute clears; different marks overtaken.
+      // Sync 2: trusted official arrives and takes over both deadlines locally.
       [
         workSame.copyWith(
           deadlineAt: manualSameAt.add(const Duration(seconds: 40)),
@@ -1394,11 +1394,12 @@ void main() {
       {workSame.id, workDiff.id},
     );
 
-    // Foreground Sync 2: same UTC minute silently clears; different marks overtaken.
+    // Foreground Sync 2: both manual values remain available for sync.
     await store.syncAssignments();
     final syncedSame = store.findAssignment(workSame.id)!;
     final syncedDiff = store.findAssignment(workDiff.id)!;
-    expect(store.manualDeadlineFor(syncedSame), isNull);
+    expect(store.manualDeadlineFor(syncedSame)?.toUtc(), manualSameAt);
+    expect(store.courseworkEntryFor(syncedSame)!.officialTakenOver, isTrue);
     expect(store.courseworkEntryFor(syncedDiff)!.officialTakenOver, isTrue);
     expect(
       store.effectiveDeadlineFor(syncedDiff),
@@ -1412,7 +1413,8 @@ void main() {
     await store.syncAssignments();
     final failedSame = store.findAssignment(workSame.id)!;
     final failedDiff = store.findAssignment(workDiff.id)!;
-    expect(store.manualDeadlineFor(failedSame), isNull);
+    expect(store.manualDeadlineFor(failedSame)?.toUtc(), manualSameAt);
+    expect(store.effectiveDeadlineFor(failedSame), isNull);
     expect(store.effectiveDeadlineFor(failedDiff), isNull);
     expect(store.courseworkEntryFor(failedDiff)!.officialTakenOver, isTrue);
 

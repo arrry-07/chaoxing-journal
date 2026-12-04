@@ -47,12 +47,24 @@ extension _TransportClient on ChaoxingLocalClient {
     _fullSyncElapsedMs = null;
     _courseListShape = null;
     _watermarkUpdates.clear();
+    _v3FormalHintUpdate = null;
     _reusedWorkDetails = 0;
     _reusedWorkLists = 0;
+    _evidence.beginRound();
   }
 
   void _recordPhase(String phase, Stopwatch watch) {
-    _phaseElapsedMs[phase] = watch.elapsedMilliseconds;
+    final elapsed = watch.elapsedMilliseconds;
+    _phaseElapsedMs[phase] = elapsed;
+    final stage = switch (phase) {
+      'courseList' => SyncTimingStage.courseList,
+      'formalWork' => SyncTimingStage.formalWork,
+      'classroomTasks' => SyncTimingStage.classroomTasks,
+      'exams' => SyncTimingStage.examsAndNotices,
+      'taskEnginePlan' => SyncTimingStage.taskProbe,
+      _ => null,
+    };
+    if (stage != null) SyncTimingRecorder.current?.recordStage(stage, elapsed);
   }
 
   void _recordHttp(
@@ -61,13 +73,17 @@ extension _TransportClient on ChaoxingLocalClient {
     required bool failed,
     int? parseElapsedMs,
     bool parseFailed = false,
+    int receivedBytes = 0,
   }) {
     final stats = _requestStats.putIfAbsent(kind, _RequestStats.new);
     stats.count++;
     stats.httpSamples.add(elapsedMs);
     if (failed) stats.failures++;
+    final timing = SyncTimingRecorder.current;
+    timing?.recordHttp(kind, elapsedMs, failed: failed, bytes: receivedBytes);
     if (parseElapsedMs != null) {
       stats.parseSamples.add(parseElapsedMs);
+      timing?.recordParse(kind, parseElapsedMs);
       if (parseFailed) stats.parseFailures++;
     }
   }
@@ -76,6 +92,7 @@ extension _TransportClient on ChaoxingLocalClient {
     final stats = _requestStats.putIfAbsent(kind, _RequestStats.new);
     stats.parseSamples.add(elapsedMs);
     if (failed) stats.parseFailures++;
+    SyncTimingRecorder.current?.recordParse(kind, elapsedMs);
   }
 
   void _noteParseFailure(String kind) {
@@ -183,12 +200,17 @@ extension _TransportClient on ChaoxingLocalClient {
       Map<String, String>? extraHeaders}) async {
     final cache = _syncCourseEntries;
     final token = _activeRequestToken;
+    final options = _syncReadOptions[this];
+    final vueEntry = options?.quickManual == true &&
+        options?.forceDetailRevalidation != true &&
+        _ExamCollection._isVueExamCoursePath(uri.path);
     final eligible = cache != null &&
+        extraHeaders == null &&
         uri.scheme == 'https' &&
         ((uri.host == 'mooc1.chaoxing.com' &&
                 uri.path == '/visit/stucoursemiddle') ||
             (uri.host == 'mooc2-ans.chaoxing.com' &&
-                uri.path == '/mooc2-ans/mycourse/stu')) &&
+                (uri.path == '/mooc2-ans/mycourse/stu' || vueEntry))) &&
         uri.userInfo.isEmpty &&
         !uri.hasFragment &&
         uri.port == 443;
@@ -336,7 +358,7 @@ extension _TransportClient on ChaoxingLocalClient {
         _recordHttp(kind, httpElapsedMs, failed: true);
         readOptions?.stopOnRestriction(failure.issue);
         final opened = _registerTransientFailure(breakerKind, failure);
-        if (opened && readOptions?.quickManual == true) {
+        if (opened && readOptions?.strictParallelRead == true) {
           readOptions!.stopOnRestriction(
               _pausedRequestIssue(breakerKind, failure.issue));
         }
@@ -387,14 +409,37 @@ extension _TransportClient on ChaoxingLocalClient {
       if (outcome.issue?.kind == SyncIssueKind.verificationRequired) {
         _verificationTarget ??= verificationProbe ?? parsedUri;
       }
+      if (outcome.issue?.kind == SyncIssueKind.verificationRequired &&
+          !_evidence.awaitingVerificationRetry) {
+        _evidence.setGroup('verify9010', {
+          'stage': outcome.issue!.stage,
+          'signal':
+              (outcome.verificationSignal ?? VerificationSignal.htmlText).name,
+          if (received.statusCode != null) 'http': received.statusCode!,
+          'hadTarget': ChaoxingRequestPolicy.trustedVerificationUri(
+                _verificationTarget?.toString(),
+              ) !=
+              null,
+          'browser': 'none',
+          'retry': 'none',
+        });
+        onVerificationProbe?.call(VerificationProbeStep.challengeSeen);
+      }
       final parseElapsedMs = parseWatch.elapsedMilliseconds;
       final status = received.statusCode ?? 0;
       final httpFailed = status < 200 || status >= 400;
+      // Plain responses are strings here. Keep only a coarse UTF-16 size bucket.
+      final receivedBytes = switch (received.data) {
+        String body => body.length * 2,
+        List<int> bytes => bytes.length,
+        _ => 0,
+      };
       _recordHttp(
         kind,
         httpElapsedMs,
         failed: httpFailed,
         parseElapsedMs: parseElapsedMs,
+        receivedBytes: receivedBytes,
         parseFailed:
             !httpFailed && (outcome.authExpired || outcome.issue != null),
       );
@@ -424,7 +469,7 @@ extension _TransportClient on ChaoxingLocalClient {
           retryAfter: outcome.retryAfter,
         );
         final opened = _registerTransientFailure(breakerKind, failure);
-        if (opened && readOptions?.quickManual == true) {
+        if (opened && readOptions?.strictParallelRead == true) {
           readOptions!.stopOnRestriction(
               _pausedRequestIssue(breakerKind, failure.issue));
         }

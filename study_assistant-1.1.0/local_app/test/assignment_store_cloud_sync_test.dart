@@ -12,6 +12,7 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:study_assistant_mobile/src/models/backup_snapshot.dart';
 import 'package:study_assistant_mobile/src/models/cloud_sync_state.dart';
 import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
+import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/models/manual_attachment.dart';
 import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
@@ -68,6 +69,7 @@ void main() {
     BackgroundReminderGateway? native,
     bool androidKeys = false,
     SettingsServer? settings,
+    core.Client? client,
   }) async {
     final store = AssignmentStore(
       sessionStore: androidKeys
@@ -76,7 +78,7 @@ void main() {
       notificationService: notifications,
       widgetSnapshotService: core.WidgetService(),
       manualAttachmentService: attachments,
-      chaoxingClient: core.Client(),
+      chaoxingClient: client ?? core.Client(),
       cloudSyncTransport: server,
       cloudSettingsTransport: settings,
       clock: () => _now,
@@ -1479,7 +1481,8 @@ void main() {
           aliasToCanonical: const {},
           canCommit: () async => true,
           saveProgress: (_) async {},
-          commit: (_, __, ___) async {},
+          readCoursework: () async => const LocalCourseworkState.empty(),
+          commit: (_, __, ___, ____) async => true,
         ),
         CloudSyncStatus.synced);
   }
@@ -1708,7 +1711,11 @@ void main() {
               aliasToCanonical: const {},
               canCommit: () async => true,
               saveProgress: (_) async {},
-              commit: (pins, _, __) async => peer = pins,
+              readCoursework: () async => const LocalCourseworkState.empty(),
+              commit: (pins, _, __, ___) async {
+                peer = pins;
+                return true;
+              },
             ),
             CloudSyncStatus.synced);
         expect(peer?.keys, [peerPin, localEntry.pinKey]);
@@ -1775,6 +1782,74 @@ void main() {
           CourseTermPreferences.decode(prefs.getString(_courses)!));
     });
   }
+
+  test(
+      'failed same-account login republishes durable settings after the commit tail',
+      () async {
+    final settings = SettingsServer();
+    final client = core.Client();
+    final store = await openStore(settings: settings, client: client);
+    await store.enableCloudSyncWithNewKey();
+    final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+    await settings.seedCourse(keys, '1:1', _archived);
+    final original = SharedPreferencesStorePlatform.instance;
+    final backend = _CommitTailPrefs(await original.getAll());
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    SharedPreferencesStorePlatform.instance = backend;
+    Future<void>? login;
+    backend.onSettingsCheckpointCleared = () {
+      client.failLogin = true;
+      login ??= store.loginChaoxing(
+        account: _account,
+        password: 'fixture',
+        agreementAccepted: true,
+      );
+    };
+    await store.syncManualEntriesNow();
+    expect(login, isNotNull);
+    await login;
+    expect(store.account, _account);
+    expect(store.courseTermPreferences.entryFor('1:1'), _archived);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    expect(CourseTermPreferences.decode(prefs.getString(_courses)!),
+        store.courseTermPreferences);
+  });
+
+  test(
+      'failed same-account login republishes the durable notebook and reminders',
+      () async {
+    final client = core.Client();
+    final store = await openStore(client: client);
+    await store.enableCloudSyncWithNewKey();
+    final remote = _Remote(
+        server, await _keys((await store.exportCloudSyncRecoveryCode())!));
+    final reminder = _entry('peer-note').copyWith(
+      at: _now.add(const Duration(days: 1)),
+      remind: true,
+    );
+    await remote.edit(reminder);
+    final original = SharedPreferencesStorePlatform.instance;
+    final backend = _CommitTailPrefs(await original.getAll());
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    SharedPreferencesStorePlatform.instance = backend;
+    Future<void>? login;
+    backend.onNotebookCheckpointCleared = () {
+      client.failLogin = true;
+      login ??= store.loginChaoxing(
+        account: _account,
+        password: 'fixture',
+        agreementAccepted: true,
+      );
+    };
+    await store.syncManualEntriesNow();
+    expect(login, isNotNull);
+    await login;
+    expect(store.notebook.entries.map((entry) => entry.id), [reminder.id]);
+    expect(notifications.lastManual, contains(reminder.id));
+    final repository = LocalAssignmentRepository();
+    expect((await repository.loadNotebook()).encode(), store.notebook.encode());
+  });
 
   for (final failing in _settingsKeys) {
     test('settings rolls back all four values if $failing fails', () async {
@@ -1890,7 +1965,7 @@ void main() {
     await expectLater(
       repo.commitCloudSettingsSnapshot(_account, snapshot, next,
           const CourseTermPreferences.empty(), '{"new":true}',
-          canCommit: () async => true, didCommit: () => committed = true),
+          canCommit: () async => true, didCommit: (_) => committed = true),
       throwsA(isA<LocalStorageLeaseReleaseException>()),
     );
     expect(committed, isTrue);
@@ -1949,14 +2024,17 @@ void main() {
 class _CommitTailPrefs extends InMemorySharedPreferencesStore {
   _CommitTailPrefs(super.data) : super.withData();
   void Function()? onSettingsCheckpointCleared;
+  void Function()? onNotebookCheckpointCleared;
   bool _settingsCheckpointOpen = false;
+  bool _notebookCheckpointOpen = false;
 
   @override
   Future<bool> setValue(String type, String key, Object value) async {
     if (key == 'flutter.$_checkpoint' &&
         value is String &&
-        value.contains('"settingsTransaction":true')) {
-      _settingsCheckpointOpen = true;
+        value.contains('"notebookTransaction":true')) {
+      _settingsCheckpointOpen = value.contains('"settingsTransaction":true');
+      _notebookCheckpointOpen = !_settingsCheckpointOpen;
     }
     return super.setValue(type, key, value);
   }
@@ -1967,6 +2045,9 @@ class _CommitTailPrefs extends InMemorySharedPreferencesStore {
     if (key == 'flutter.$_checkpoint' && _settingsCheckpointOpen) {
       _settingsCheckpointOpen = false;
       onSettingsCheckpointCleared?.call();
+    } else if (key == 'flutter.$_checkpoint' && _notebookCheckpointOpen) {
+      _notebookCheckpointOpen = false;
+      onNotebookCheckpointCleared?.call();
     }
     return removed;
   }

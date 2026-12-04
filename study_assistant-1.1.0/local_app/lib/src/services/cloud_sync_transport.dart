@@ -92,10 +92,15 @@ class CloudSyncPushAck {
 }
 
 class CloudSyncPushConflict {
-  const CloudSyncPushConflict({required this.entryId, required this.current});
+  const CloudSyncPushConflict({
+    required this.entryId,
+    required this.current,
+    this.appliedEarlier = false,
+  });
 
   final String entryId;
   final CloudSyncRemoteItem? current;
+  final bool appliedEarlier;
 }
 
 class CloudSyncPushResult {
@@ -107,9 +112,13 @@ class CloudSyncPushResult {
 
 /// A sanitized failure. Dio errors and server response bodies stay private.
 class CloudSyncTransportException implements Exception {
-  const CloudSyncTransportException(this.status);
+  const CloudSyncTransportException(this.status) : courseworkCapacity = false;
+  const CloudSyncTransportException.courseworkCapacity()
+      : status = CloudSyncStatus.capacityExceeded,
+        courseworkCapacity = true;
 
   final CloudSyncStatus status;
+  final bool courseworkCapacity;
 
   @override
   String toString() => 'CloudSyncTransportException: ${status.name}';
@@ -267,12 +276,13 @@ class SupabaseCloudSyncTransport implements CloudSyncTransport {
         throw const CloudSyncTransportException(
             CloudSyncStatus.invalidLocalData);
       case 422:
-        if (_decodeResponse(response.data)
-            case {
-              'error': 'cloud_sync_vault_capacity',
-            }) {
-          throw const CloudSyncTransportException(
-              CloudSyncStatus.capacityExceeded);
+        switch (_decodeResponse(response.data)) {
+          case {'error': 'cloud_sync_vault_capacity'}:
+            throw const CloudSyncTransportException(
+                CloudSyncStatus.capacityExceeded);
+          case {'error': 'cloud_sync_coursework_capacity'}
+              when rpc == 'cloud_sync_settings_push':
+            throw const CloudSyncTransportException.courseworkCapacity();
         }
         throw const CloudSyncTransportException(
             CloudSyncStatus.invalidLocalData);
@@ -300,8 +310,21 @@ const cloudSettingsPinShardCount = 39;
 String cloudSettingsPinId(int slot) => slot == 0 ? 'pins' : 'pins-$slot';
 
 final _settingsId =
-    RegExp(r'^(?:pins(?:-[1-9]|-[12][0-9]|-3[0-8])?|c-[0-9a-f]{40})$');
+    RegExp(r'^(?:pins(?:-[1-9]|-[12][0-9]|-3[0-8])?|[cw]-[0-9a-f]{40})$');
 bool isCloudSettingsEntryId(String id) => _settingsId.hasMatch(id);
+
+enum CloudSettingsEntryKind {
+  pins,
+  course,
+  coursework;
+
+  /// The caller validates the setting ID before dispatch.
+  static CloudSettingsEntryKind of(String id) {
+    if (id.startsWith('c-')) return course;
+    if (id.startsWith('w-')) return coursework;
+    return pins;
+  }
+}
 
 /// Uses the same request settings and status mapping as the manual endpoint.
 /// Settings rows and receipts use a separate, stricter wire contract.
@@ -339,7 +362,7 @@ class SupabaseCloudSettingsTransport extends SupabaseCloudSyncTransport {
     required int sinceSeq,
     required int limit,
   }) async {
-    final (_, body) = await _post('cloud_sync_settings_pull', keys, {
+    final (_, body) = await _post('cloud_sync_settings_pull_v2', keys, {
       'p_since_seq': sinceSeq,
       'p_limit': limit,
     });
@@ -410,12 +433,20 @@ class SupabaseCloudSettingsTransport extends SupabaseCloudSyncTransport {
             when remaining.remove(id) != null) {
           final current = raw == null ? null : _readRow(raw);
           if (current != null && current.entryId != id) throw _invalidResponse;
-          rejected.add(CloudSyncPushConflict(entryId: id, current: current));
+          rejected.add(CloudSyncPushConflict(
+            entryId: id,
+            current: current,
+            appliedEarlier: conflict['applied_earlier'] == true,
+          ));
         } else {
           throw _invalidResponse;
         }
       }
-      final pinBatch = operations.any((op) => !op.entryId.startsWith('c-'));
+      final pinBatch = operations.any(
+        (op) =>
+            CloudSettingsEntryKind.of(op.entryId) ==
+            CloudSettingsEntryKind.pins,
+      );
       if (remaining.isEmpty &&
           !(pinBatch && acks.isNotEmpty && rejected.isNotEmpty)) {
         return CloudSyncPushResult(applied: acks, conflicts: rejected);

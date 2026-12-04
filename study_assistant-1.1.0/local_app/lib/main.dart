@@ -12,7 +12,6 @@ import 'src/features/manual_entry_detail_screen.dart';
 import 'src/features/open_source_screen.dart';
 import 'src/features/term_archives_screen.dart';
 import 'src/features/personal_work_screen.dart';
-import 'src/features/profile_arrangements_screen.dart';
 import 'src/features/profile_records_screen.dart';
 import 'src/features/reminder_history_screen.dart';
 import 'src/features/reminder_status_screen.dart';
@@ -648,11 +647,6 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
                 state,
                 ProfileScreen(store: assignmentStore),
               ),
-            ),
-            GoRoute(
-              path: '/profile/arrangements',
-              builder: (_, __) =>
-                  ProfileArrangementsScreen(store: assignmentStore),
             ),
             GoRoute(
               path: '/profile/records',

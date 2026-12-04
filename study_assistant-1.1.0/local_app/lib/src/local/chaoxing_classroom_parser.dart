@@ -1,6 +1,7 @@
 import 'chaoxing_ai_practice_parser.dart';
 import 'chaoxing_html_text.dart';
 import 'chaoxing_param_helper.dart';
+import 'sync_evidence_accumulator.dart';
 import '../models/assignment.dart';
 
 /// Read-only classroom metadata. Lifecycle status never proves submission.
@@ -15,6 +16,8 @@ class ChaoxingClassroomParser {
     required String courseId,
     required String clazzId,
     required String courseName,
+    SyncEvidenceAccumulator? evidence,
+    DateTime? observedAt,
   }) {
     final rows = responseData(payload)['activeList'];
     if (rows is! List) {
@@ -30,7 +33,19 @@ class ChaoxingClassroomParser {
         incompleteTypes.addAll(activityTypes);
         continue;
       }
-      if (!activityTypes.contains(type)) continue;
+      if (evidence != null) {
+        evidence.recordPublishKeys(
+          row,
+          activity: true,
+          at: observedAt ?? DateTime.now(),
+        );
+      }
+      if (!activityTypes.contains(type)) {
+        if (type >= 0 && type <= 9999) {
+          evidence?.add('groupActivity', 'untrackedTypes', bucket: '$type');
+        }
+        continue;
+      }
       final id = _text(row['id'] ?? row['activeId']);
       if (id == null || id.contains(':')) {
         incompleteTypes.add(type);
@@ -56,6 +71,19 @@ class ChaoxingClassroomParser {
           courseName: courseName,
           activityType: type,
         );
+        if (type == 77) {
+          final content = _map(row['content']);
+          evidence?.add('publishTime', 'ai77', bucket: 'total');
+          if (seed.deadlineAt != null) {
+            evidence?.add('publishTime', 'ai77', bucket: 'hasDue');
+          }
+          if (seed.deadlineTrusted && seed.deadlineAt == null) {
+            evidence?.add('publishTime', 'ai77', bucket: 'noLimit');
+          }
+          if (_text(content['uuid'] ?? row['uuid']) != null) {
+            evidence?.add('publishTime', 'ai77', bucket: 'uuidPresent');
+          }
+        }
         if (title == null) incompleteTypes.add(type);
         entries.add((seed: seed, canHydrate: title != null));
       } on FormatException {

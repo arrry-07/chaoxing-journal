@@ -46,7 +46,12 @@ extension _ExamCollection on ChaoxingLocalClient {
       Set<String>? knownNoticeIds,
       _QuickRefreshReads? quickReads}) async {
     if (!enableExams) return const [];
+    final timing =
+        (kDebugMode || const bool.fromEnvironment('PERF_DIAGNOSTICS'))
+            ? SyncTimingRecorder.current?.examReads
+            : null;
     if (_verificationRequiredThisSync) {
+      timing?.noticeStop = ExamNoticeStop.blocked;
       sourceResults = [
         ...sourceResults,
         _verificationPausedSource('exam', refs.length),
@@ -59,6 +64,25 @@ extension _ExamCollection on ChaoxingLocalClient {
       ];
       return const [];
     }
+    Future<T> inReadSlot<T>(
+      ExamReadSource source,
+      Future<T> Function() action,
+    ) {
+      if (timing == null) return quickReads?.run(action) ?? action();
+      final watch = Stopwatch()..start();
+      Future<T> measure() async {
+        final admittedAt = watch.elapsedMilliseconds;
+        timing.queue(source, admittedAt);
+        try {
+          return await action();
+        } finally {
+          timing.read(source, watch.elapsedMilliseconds - admittedAt);
+        }
+      }
+
+      return quickReads?.run(measure) ?? measure();
+    }
+
     final rows = <Assignment>[];
     bool current() {
       if (_stopRequested) {
@@ -149,6 +173,7 @@ extension _ExamCollection on ChaoxingLocalClient {
         final seen = <String>{};
         for (var page = 1; page <= 100; page++) {
           checkWindow();
+          timing?.page(ExamReadSource.phone);
           final response = page == 1
               ? await _examListGet(
                   Uri.https(
@@ -187,18 +212,18 @@ extension _ExamCollection on ChaoxingLocalClient {
       }
 
       try {
+        await inReadSlot(ExamReadSource.phone, readPhoneList);
         if (quickReads != null) {
-          await quickReads.run(readPhoneList);
           // Phone pages are independent. Apply the PC evidence in catalog
           // order so Vue capability discovery still governs later courses.
+          final order = timing == null ? null : (Stopwatch()..start());
           await preceding;
+          if (order != null) timing!.pcOrderWaitMs += order.elapsedMilliseconds;
           if (!current()) return;
           if (blocked || windowEnded) {
             skipCourse();
             return;
           }
-        } else {
-          await readPhoneList();
         }
         if (!current()) return;
         // Preserve independent PC results when this refresh already has a
@@ -274,6 +299,7 @@ extension _ExamCollection on ChaoxingLocalClient {
           int? expectedTotal;
           for (var page = 0; page < 100; page++) {
             checkWindow();
+            timing?.page(ExamReadSource.pc);
             final response = await _examListGet(
                 Uri.https('mooc1.chaoxing.com', '/exam/test', {
                   'courseId': course.courseId,
@@ -329,9 +355,8 @@ extension _ExamCollection on ChaoxingLocalClient {
           return true;
         }
 
-        final supplemented = quickReads == null
-            ? await readSupplement()
-            : await quickReads.run(readSupplement);
+        final supplemented =
+            await inReadSlot(ExamReadSource.pc, readSupplement);
         if (!supplemented) return;
         succeeded++;
       } catch (error) {
@@ -416,19 +441,24 @@ extension _ExamCollection on ChaoxingLocalClient {
         final ids = <String>{};
         for (var page = 0; !accountFailed && page < 100; page++) {
           checkWindow();
-          Future<Response<dynamic>?> readAccountPage() => _examListGet(
-              Uri.https(
-                  'mooc1-api.chaoxing.com',
-                  '/exam-ans/exam/test/examcode/examlist',
-                  {'start': '${page * 12}'}),
-              generation: generation);
-          final response = quickReads == null
-              ? await readAccountPage()
-              : await quickReads.runForSession(
-                  this, generation, readAccountPage);
+          final response = await inReadSlot(ExamReadSource.account, () {
+            if (generation != _sessionGeneration) return Future.value(null);
+            timing?.page(ExamReadSource.account);
+            return _examListGet(
+                Uri.https(
+                    'mooc1-api.chaoxing.com',
+                    '/exam-ans/exam/test/examcode/examlist',
+                    {'start': '${page * 12}'}),
+                generation: generation);
+          });
           if (!current()) return const [];
+          final parseWatch = timing == null ? null : (Stopwatch()..start());
           final parsed = await ChaoxingExamParser.accountAsync(
               response?.data?.toString() ?? '');
+          if (parseWatch != null) {
+            timing!
+                .read(ExamReadSource.account, parseWatch.elapsedMilliseconds);
+          }
           if (!current()) return const [];
           if (parsed == null || (total != null && total != parsed.total)) {
             throw StateError('accountExamSchema');
@@ -487,6 +517,7 @@ extension _ExamCollection on ChaoxingLocalClient {
       final courseNotices = <CourseNotice>[];
       final courseNoticeIds = <String>{};
       noticeFailed = _verificationRequiredThisSync;
+      if (noticeFailed) timing?.noticeStop = ExamNoticeStop.blocked;
       var courseNoticeFailed = noticeFailed;
       var courseNoticeWindowDone = false;
       var pageFeedsCourseNotices = false;
@@ -538,13 +569,18 @@ extension _ExamCollection on ChaoxingLocalClient {
                 verificationProbe:
                     Uri.parse('https://notice.chaoxing.com/pc/notice/myNotice'),
               );
-          final response = quickReads == null
-              ? await readNoticePage()
-              : await quickReads.runForSession(
-                  this, generation, readNoticePage);
-          if (!current() || response == null) return const [];
+          final response = await inReadSlot(ExamReadSource.notice, () {
+            if (generation != _sessionGeneration) return Future.value(null);
+            timing?.page(ExamReadSource.notice);
+            return readNoticePage();
+          });
+          if (!current() || response == null) {
+            timing?.noticeStop = ExamNoticeStop.stale;
+            return const [];
+          }
           final parsed = noticePage;
           if (parsed == null) throw StateError('examNoticeSchema');
+          _evidence.addPage(parsed.probes);
           for (final a in parsed.rows) {
             if (ids.add(a.id)) notices.add(a);
           }
@@ -570,11 +606,17 @@ extension _ExamCollection on ChaoxingLocalClient {
           if (parsed.cursor == null ||
               knownPage ||
               (knownNoticeIds != null && page == pageLimit - 1)) {
+            timing?.noticeStop = parsed.cursor == null
+                ? ExamNoticeStop.cursorEnd
+                : knownPage
+                    ? ExamNoticeStop.knownPage
+                    : ExamNoticeStop.pageCap;
             if (pageFeedsCourseNotices) courseNoticeWindowDone = true;
             done = true;
             break;
           }
           if (!cursors.add(parsed.cursor!)) {
+            timing?.noticeStop = ExamNoticeStop.repeatedCursor;
             throw StateError('examNoticeRepeated');
           }
           cursor = parsed.cursor!;
@@ -582,11 +624,19 @@ extension _ExamCollection on ChaoxingLocalClient {
             courseNoticeWindowDone = true;
           }
         }
-        if (!noticeFailed && !done) throw StateError('examNoticeLimit');
+        if (!noticeFailed && !done) {
+          timing?.noticeStop = ExamNoticeStop.pageCap;
+          throw StateError('examNoticeLimit');
+        }
       } catch (error) {
         if (!current()) return const [];
         failure('examNotice', error);
         noticeFailed = true;
+        if (timing?.noticeStop == ExamNoticeStop.notRead) {
+          timing?.noticeStop = _verificationRequiredThisSync
+              ? ExamNoticeStop.blocked
+              : ExamNoticeStop.failed;
+        }
         if (pageFeedsCourseNotices) courseNoticeFailed = true;
       }
       noticeVerificationPaused = _verificationRequiredThisSync;
@@ -664,7 +714,8 @@ extension _ExamCollection on ChaoxingLocalClient {
           clearCompletedAt: true,
           lastSyncedAt: _clock()));
     }
-    final enriched = ChaoxingExamParser.enrichNotices(rows);
+    final enriched =
+        ChaoxingExamParser.enrichNotices(rows, evidence: _evidence);
     final freshNotices = enriched
         .where((a) => a.isExam && a.exam!.noticeOnly && ids.contains(a.id))
         .toList();

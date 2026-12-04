@@ -47,8 +47,8 @@ class AssignmentChangeLog {
     return List<AssignmentChange>.of(_decodeStored(p.getString(key)).events);
   }
 
-  Future<void> record(List<Assignment> previous, List<Assignment> current,
-      Set<String> observedIds,
+  Future<List<AssignmentChange>> record(List<Assignment> previous,
+      List<Assignment> current, Set<String> observedIds,
       {bool completeSync = true,
       SharedPreferences? prefs,
       DateTime? at}) async {
@@ -72,5 +72,6 @@ class AssignmentChangeLog {
         }))) {
       throw StateError('作业变化记录未能保存');
     }
+    return delta;
   }
 }

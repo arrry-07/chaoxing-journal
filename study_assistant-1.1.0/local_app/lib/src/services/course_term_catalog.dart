@@ -1417,6 +1417,10 @@ class CourseTermCatalog implements CourseTermScopeLookup {
       ];
 
   @override
+  bool isActive(String courseKey) =>
+      _entriesByCourseKey[courseKey]?.state == CourseCatalogState.active;
+
+  @override
   bool isActiveOrRecalled(String courseKey) {
     final entry = _entriesByCourseKey[courseKey];
     if (entry == null) return true;

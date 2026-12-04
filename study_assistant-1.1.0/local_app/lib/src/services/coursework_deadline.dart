@@ -26,8 +26,12 @@ class CourseworkDeadline {
 
   static Set<String> aliasesFor(Assignment assignment) => {
         keyFor(assignment),
-        assignment.id,
-        if (assignment.courseTaskKey != null) assignment.courseTaskKey!,
+        if (assignment.isExam ||
+            !LocalCourseworkState.isExamAlias(assignment.id))
+          assignment.id,
+        if (assignment.courseTaskKey case final key?
+            when assignment.isExam || !LocalCourseworkState.isExamAlias(key))
+          key,
       };
 
   static bool sameUtcMinute(DateTime left, DateTime right) {
@@ -172,57 +176,40 @@ class CourseworkDeadline {
         : AssignmentDeadlineBucket.overdue;
   }
 
-  /// Reconciles persisted manual deadlines against fresh official records.
-  ///
-  /// - Same UTC minute under a trusted official read -> silently clears manual
-  ///   while preserving any local completion flag.
-  /// - Different trusted official read (or confirmed no-deadline) -> retains old
-  ///   manual value for comparison while marking [officialTakenOver] true so a
-  ///   later transient read failure cannot resurrect it.
+  /// Retains manual values for sync while trusted official observations take
+  /// over locally. An unverified cloud lineage leaves aliases alone.
   static LocalCourseworkState reconcileWithAssignments(
     LocalCourseworkState state,
-    Iterable<Assignment> records,
-  ) {
+    Iterable<Assignment> records, {
+    Set<String>? syncedCanonicalKeys = const {},
+  }) {
     if (state.isEmpty) return state;
+    final canonicalKeys = records.map(keyFor).toSet();
     var next = state;
     for (final assignment in records) {
       final canonicalKey = keyFor(assignment);
-      final aliases = aliasesFor(assignment);
-      final existing = next.entryForAliases(aliases);
-      if (existing == null || existing.isEmpty) continue;
-      if (assignment.isExam || existing.manualDeadlineAt == null) {
-        if (next.entries[canonicalKey] != existing) {
-          next = next.withEntry(canonicalKey, aliases, existing);
-        }
-        continue;
-      }
-      final officialTrusted =
-          assignment.deadlineTrusted && !assignment.deadlineReadFailed;
-      if (officialTrusted) {
-        final officialAt = assignment.deadlineAt;
-        if (officialAt != null &&
-            sameUtcMinute(officialAt, existing.manualDeadlineAt!)) {
-          final cleared = existing.copyWith(
-            clearManualDeadlineAt: true,
-            officialTakenOver: false,
-          );
-          next = next.withEntry(
-            canonicalKey,
-            aliases,
-            cleared.isEmpty ? null : cleared,
-          );
-        } else {
-          next = next.withEntry(
-            canonicalKey,
-            aliases,
-            existing.copyWith(officialTakenOver: true),
-          );
-        }
-      } else {
-        // Normalize key onto canonical key without altering takeover state.
-        if (next.entries[canonicalKey] != existing) {
-          next = next.withEntry(canonicalKey, aliases, existing);
-        }
+      final syncedKey = LocalCourseworkState.isSyncedKey(canonicalKey);
+      final aliases = {
+        for (final key in aliasesFor(assignment))
+          if (key != canonicalKey &&
+              !canonicalKeys.contains(key) &&
+              LocalCourseworkState.canMergeAlias(canonicalKey, key) &&
+              (!syncedKey || syncedCanonicalKeys != null))
+            key,
+      };
+      final existing = next.entries[canonicalKey];
+      final resolved = existing ??
+          ((syncedCanonicalKeys?.contains(canonicalKey) ?? false)
+              ? null
+              : next.entryForAliases([canonicalKey, ...aliases]));
+      final replacement = resolved?.manualDeadlineAt != null &&
+              !assignment.isExam &&
+              assignment.deadlineTrusted &&
+              !assignment.deadlineReadFailed
+          ? resolved!.copyWith(officialTakenOver: true)
+          : resolved;
+      if (replacement != existing || aliases.any(next.entries.containsKey)) {
+        next = next.withEntry(canonicalKey, aliases, replacement);
       }
     }
     return next;

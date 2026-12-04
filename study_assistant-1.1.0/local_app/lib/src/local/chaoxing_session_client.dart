@@ -7,26 +7,62 @@ extension _SessionClient on ChaoxingLocalClient {
         (courseInspection ? _courseVerificationProbe : null);
     final target =
         ChaoxingRequestPolicy.trustedVerificationUri(candidate?.toString());
-    if (target == null) throw const VerificationTargetUnavailable();
-    final rows = await const MethodChannel(PlatformChannels.externalLinks)
-        .invokeListMethod<dynamic>('verifySession', {
-      'url': target.toString(),
-      'userAgent': ChaoxingLocalClient.courseUserAgent,
-      'cookies': [
-        for (final entry in _cookies.where((e) => !e.expired))
-          {
-            'url': 'https://${entry.domain}${entry.path}',
-            'value': entry.cookie.toString()
-          }
-      ],
-    });
-    if (generation != _sessionGeneration || rows == null) return false;
+    void note(String result, {Map<String, Object> stats = const {}}) {
+      if (generation != _sessionGeneration || !_evidence.hasVerification) {
+        return;
+      }
+      _evidence.noteVerification({
+        'hadTarget': target != null,
+        'browser': result,
+        'retry': 'none',
+        ...stats,
+      });
+      onVerificationProbe?.call(VerificationProbeStep.browserResult);
+    }
+
+    if (target == null) {
+      note('noTarget');
+      throw const VerificationTargetUnavailable();
+    }
+    final hadJar = _cookies.any((entry) => !entry.expired);
+    _evidence.noteVerification({'hadJar': hadJar});
+    final List<dynamic>? rows;
+    try {
+      rows = await const MethodChannel(PlatformChannels.externalLinks)
+          .invokeListMethod<dynamic>('verifySession', {
+        'url': target.toString(),
+        'userAgent': ChaoxingLocalClient.courseUserAgent,
+        'cookies': [
+          for (final entry in _cookies.where((e) => !e.expired))
+            {
+              'url': 'https://${entry.domain}${entry.path}',
+              'value': entry.cookie.toString()
+            }
+        ],
+      });
+    } catch (_) {
+      note('error');
+      rethrow;
+    }
+    if (generation != _sessionGeneration) return false;
+    if (rows == null) {
+      note('cancel');
+      return false;
+    }
     _skippedMalformedVerifyCookies = 0;
+    var rootRows = 0;
+    var subRows = 0;
+    var appliedJar = 0;
     for (final row in ChaoxingRequestPolicy.verificationRows(rows)) {
       final (:uri, :userAgent, :cookies) = row;
       if (userAgent != null) _dio.options.headers['User-Agent'] = userAgent;
       final path = uri.path.isEmpty ? '/' : uri.path;
       final isRootDomain = uri.host == 'chaoxing.com';
+      if (isRootDomain) {
+        rootRows++;
+      } else {
+        subRows++;
+      }
       final parsed =
           ChaoxingRequestPolicy.parseVerificationCookies(cookies, uri);
       _skippedMalformedVerifyCookies += parsed.malformed;
@@ -79,8 +115,16 @@ extension _SessionClient on ChaoxingLocalClient {
               e.cookie.name == name && e.domain == uri.host && e.path == path);
           _cookies.add(_SessionCookie(validated, uri.host, path, true));
         }
+        appliedJar++;
       }
     }
+    note('ok', stats: {
+      'origins': rootRows + subRows,
+      'rootRows': rootRows,
+      'subRows': subRows,
+      'appliedJar': appliedJar,
+      'badJar': _skippedMalformedVerifyCookies,
+    });
     // Returning closes the browser; only the subsequent signed request can prove success.
     return true;
   }
@@ -107,6 +151,7 @@ extension _SessionClient on ChaoxingLocalClient {
     // ignore: unnecessary_this
     this.cancelActiveRequests(reportCancelled: false);
     _resetSyncTracking(clearRequestStats: true);
+    _evidence.clear();
     _sessionGeneration++;
     _cookies.clear();
     _loginPayload = null;
@@ -153,6 +198,8 @@ extension _SessionClient on ChaoxingLocalClient {
       return const ChaoxingLoginResult(success: false, message: '请输入账号和密码');
     }
 
+    final timing = SyncTimingRecorder.current;
+    final httpStart = timing?.elapsedMs ?? 0;
     Response<dynamic> response;
     try {
       response = await _dio.post<dynamic>(
@@ -170,9 +217,18 @@ extension _SessionClient on ChaoxingLocalClient {
         cancelToken: cancelToken,
       );
     } on DioException catch (error) {
-      if (error.response == null) rethrow;
+      if (error.response == null) {
+        timing?.recordHttp('登录', timing.elapsedMs - httpStart,
+            failed: true, bytes: 0);
+        rethrow;
+      }
       response = error.response!;
     }
+    final httpStatus = response.statusCode ?? 0;
+    final body = response.data;
+    timing?.recordHttp('登录', timing.elapsedMs - httpStart,
+        failed: httpStatus < 200 || httpStatus >= 400,
+        bytes: body is String ? body.length * 2 : 0);
     if (generation != _sessionGeneration) {
       return const ChaoxingLoginResult(success: false, message: '会话已切换，请重试');
     }

@@ -90,6 +90,7 @@
         <receiver
             android:name=".NewAssignmentWindowReceiver"
             android:exported="false" />
+        <!-- Old notification clicks can still target this receiver. See its retirement criteria. -->
         <receiver
             android:name=".ReminderClickReceiver"
             android:exported="false" />

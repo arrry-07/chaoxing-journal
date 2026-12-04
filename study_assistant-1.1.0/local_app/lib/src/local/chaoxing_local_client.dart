@@ -13,7 +13,9 @@ import '../models/assignment_sync_progress.dart';
 import '../models/course_chapter_progress.dart';
 import '../models/course_notice.dart';
 import '../models/sync_report.dart';
+import '../models/sync_evidence_probes.dart';
 import '../models/sync_scope.dart';
+import '../models/sync_timing_summary.dart';
 import '../models/sync_watermark_state.dart';
 import 'chaoxing_ai_practice_parser.dart';
 import 'chaoxing_api_parser.dart';
@@ -25,6 +27,8 @@ import 'chaoxing_html_text.dart';
 import 'chaoxing_param_helper.dart';
 
 import 'chaoxing_request_policy.dart';
+import 'sync_timing_recorder.dart';
+import 'sync_evidence_accumulator.dart';
 
 export '../models/sync_report.dart' show VerificationTargetUnavailable;
 
@@ -101,8 +105,12 @@ class ChaoxingLocalClient {
   SyncWatermarkState? _nextWatermarks;
   bool _preferIncrementalDetailsInNextSync = false;
   final _watermarkUpdates = <String, CourseSyncWatermark>{};
-  SyncWatermarkState get syncWatermarkUpdates =>
-      SyncWatermarkState(_watermarkUpdates);
+  SyncWatermarkState get syncWatermarkUpdates => SyncWatermarkState(
+        _watermarkUpdates,
+        v3FormalConfirmedAtUtc: _v3FormalHintUpdate?.confirmedAt,
+        v3FormalHintUpdated: _v3FormalHintUpdate != null,
+      );
+  ({DateTime? confirmedAt})? _v3FormalHintUpdate;
   int _reusedWorkDetails = 0;
   int get reusedWorkDetails => _reusedWorkDetails;
   int _reusedWorkLists = 0;
@@ -113,6 +121,16 @@ class ChaoxingLocalClient {
       Future<void>.delayed(delay);
 
   final _requestStats = <String, _RequestStats>{};
+  final _evidence = SyncEvidenceAccumulator();
+  ValueChanged<VerificationProbeStep>? onVerificationProbe;
+  SyncEvidenceProbes get evidenceProbes => _evidence.snapshot;
+
+  void recordVerificationRetry(VerificationRetryOutcome outcome) {
+    if (!_evidence.awaitingVerificationRetry) return;
+    _evidence.noteVerification({'retry': outcome.name});
+    onVerificationProbe?.call(VerificationProbeStep.retryResult);
+  }
+
   final _phaseElapsedMs = <String, int>{};
   Map<String, Response<dynamic>>? _syncCourseEntries;
   Set<String>? _syncExamEntryCourses;
@@ -167,7 +185,11 @@ class ChaoxingLocalClient {
   bool syncReadWasRestricted = false;
 
   void invalidateCourseDirectoryCache() => _courseDirectoryCache = null;
-  ({List<ChaoxingCourseRef> refs, DateTime readAt})? _courseDirectoryCache;
+  ({
+    List<ChaoxingCourseRef> refs,
+    DateTime readAt,
+    Map<String, Object> probe,
+  })? _courseDirectoryCache;
 
   bool get needsSessionInitialization =>
       _cookies.every((cookie) => cookie.expired);
