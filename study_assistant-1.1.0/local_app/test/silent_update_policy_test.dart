@@ -33,6 +33,11 @@ String nextMinorVersion() {
   return '${parts[0]}.${parts[1] + 1}.0';
 }
 
+String nextMajorVersion() {
+  final major = int.parse(AppVersion.name.split('.').first);
+  return '${major + 1}.0.0';
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -143,7 +148,7 @@ void main() {
   for (final row in [
     (nextPatchVersion(), true),
     (nextMinorVersion(), true),
-    ('2.0.0', true)
+    (nextMajorVersion(), true)
   ]) {
     test('startup iteration gate for ${row.$1}', () async {
       final dio = Dio()
@@ -213,7 +218,7 @@ void main() {
     test(
         'highest version ${malformed ? 'bad digest' : 'missing apk'} does not fall back',
         () async {
-      final newest = release('2.0.0');
+      final newest = release(nextMajorVersion());
       if (malformed) {
         (newest['assets'] as List).single['digest'] = 'bad';
       } else {
