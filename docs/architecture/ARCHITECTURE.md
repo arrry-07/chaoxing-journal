@@ -1,7 +1,7 @@
 # 学习通课业手记 · 架构导航（人机共用）
 
-- **基线 Commit**　架构总图锚定 `333f3e3`（FB-015 第二阶段开发预览，含置顶和课程设置）。同步数据流锚定 `f8117b4`（v1.94.1 Stage 1）。SQLite v11 物理表图锚定 `48ebea4`（`v1.93.3+139`）。架构漫游锚定 `13d2a94`（`v1.93.1+137` Wave B），用于定位共享同步、时间信任和持久化链路。
-- **更新日期** 2026-12-03
+- **基线 Commit**　架构总图与同步数据流锚定 `9072cf36fb038cfe400706996f6ffb24e00d75aa`（1.99.2+165 候选）。SQLite v11 物理表图锚定 `48ebea4`，架构漫游锚定 `13d2a94`，两份旧图用于查各自基线。
+- **更新日期** 2026-12-04
 - **适用范围**：`study_assistant-1.1.0/local_app/`（Flutter 业务层与 Android 原生宿主/后台层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考
 
 ## 架构与数据流图入口
@@ -53,14 +53,14 @@
 | 课业协调中枢与纯领域模型 | `study_assistant-1.1.0/local_app/lib/src/services/assignment_store.dart`、`.../services/`、`.../models/`（零向上依赖，含 `beijing_time.dart`、`json_field_reader.dart`、`platform_channels.dart`、`deadline_channel_ids.dart`、`account_identity.dart`、`app_deep_links.dart`） | `AssignmentStore` 保留公共接口、共享状态与事务协调，使用 `CourseworkDeadline` 和 `AssignmentQuery` 处理时间信任与排序投影；`models/` 保持 100% 纯领域模型与跨语言通道/身份常量真源 |
 | Store · 个人状态 | `assignment_store_personal.dart`、`assignment_personal_state_coordinator.dart` | 编排个人待办、置顶、手动截止及课程设置的读写。协调器计算个人状态变更 |
 | Store · 提醒 | `assignment_store_reminders.dart`、`assignment_reminder_coordinator.dart` | 编排提醒计划、历史、通知补偿和桌面小组件刷新。协调器提供提醒判断、取消结果和提醒解释 |
-| Store · 同步 | `assignment_store_sync.dart`、`assignment_sync_coordinator.dart`、`sync_watermark_state.dart` | 编排多源同步、跨引擎租约与账号隔离的增量缓存。协调器计算同步选课、历史补扫、服务端退避和报告 |
+| Store · 同步 | `assignment_store_sync.dart`、`assignment_sync_coordinator.dart`、`sync_watermark_state.dart` | 编排选课、跨引擎租约、账号隔离的增量缓存、退避和报告 |
 | Store · 会话 | `assignment_store_session.dart`、`assignment_session_coordinator.dart` | 编排恢复、登录、账号切换、退出和备份恢复。协调器提供会话转换及恢复决策 |
 | 云同步设置页 | `lib/src/features/cloud_sync_screen.dart` | 提供开启/恢复/暂停/重置云同步入口，展示恢复码、待办与设置各自的同步状态及冲突副本提示 |
 | 云同步引擎 | `lib/src/services/supabase_endpoint_config.dart`、`cloud_sync_crypto.dart`、`cloud_sync_transport.dart`、`manual_cloud_sync_engine.dart`、`settings_cloud_sync_engine.dart` | 独立配置 Supabase 端点并派生账号绑定密钥加密载荷。待办增量合并与删除墓碑独立于设置三方合并和发件箱重放，双端共享 `2147483646` 版本上限守卫 |
 | 学习通公共接口与采集 | `lib/src/local/chaoxing_local_client.dart`、`chaoxing_coursework_client.dart`、`chaoxing_exam_client.dart`、`chaoxing_html_text.dart`、`chaoxing_*_parser.dart` | 公共类持有状态并保留可覆写接口。`chaoxing_html_text.dart` 统一 HTML 实体解码、孤立代理项过滤与 UTF-16 安全截断；采集读取正式作业、课程章节、课堂活动、考试与通知 |
 | 学习通会话与传输 | `lib/src/local/chaoxing_session_client.dart`、`chaoxing_transport_client.dart`、`chaoxing_request_policy.dart` | 处理登录和验证回写、请求取消和熔断。纯策略判定 `9010` 与退避，安全验证返回时校对会话代次和 Cookie 域 |
 | 本机课业与安全凭据仓 | `lib/src/local/local_assignment_repository.dart`、`lib/src/services/secure_session_store.dart` | 按账号保存课业、待办、课程设置快照、云同步元数据与恢复副本。大快照在 isolate 中编码并校验。登录凭据与云同步主密钥由 Android Keystore 加密存储管理 |
-| Supabase 云同步后端 | `supabase/migrations/202612010001_cloud_sync_manual_entries.sql`、`202612020001_cloud_sync_settings.sql` | 私有表分别存储待办和设置密文。各自的 RPC 共用鉴权、限流和 vault 锁，设置接口按组验证 39 个置顶片 |
+| Supabase 云同步后端 | `supabase/migrations/202612010001_cloud_sync_manual_entries.sql`、`202612040002_cloud_sync_settings_history_coursework.sql` | 待办与设置分别保存密文。RPC 共用鉴权、限流和 vault 锁。设置按组验证 39 个置顶片，课程和课业分别计容量 |
 | Flutter 本地通知 | `lib/src/services/local_notification_service.dart`、`local_notification_channels.dart`、`local_notification_transactions.dart`、`local_notification_schedulers.dart`、`notification_schedule_policy.dart` | 公共类保留渠道与排期入口。渠道负责迁移和系统兼容，事务通过两代 Journal 执行补偿恢复，纯策略负责时间窗、类别和隐私规则 |
 | Android 原生宿主与安全桥 | `study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/MainActivity.kt`、`PlatformChannels.kt`、`.../java/com/example/studyassistant/` | 统一通过 `PlatformChannels` 暴露安全验证 WebView、外部链接、后台线程池 APK 原签名/ABI 校验安装、SAF 口令加解密备份（`BackupCrypto`）、通知权限体检与音效等 `MethodChannel`（Java 策略由 `JavaPoliciesTest.kt` 覆盖） |
 | 后台检查与原生提醒引擎 | `study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/`（`FlutterCheckWorker.kt`、`BackgroundReminderBridge.kt`、`ReminderDatabase.kt`、`AssignmentAlarmScheduler.kt`、`AssignmentNotificationPublisher.kt`、`ChaoxingNotificationListener.kt`） | 统筹 WorkManager 后台检查、通知信号监听、跨引擎租约、SQLite 账号代次与提醒快照库、AlarmManager 精确闹钟与多版本有声通知渠道投递 |
@@ -88,7 +88,7 @@
    - 本机仓储在保存 `ManualEntry` 时记录变更，并维护账号级 `cloud_sync_meta_v1` 元数据。它保存条目版本、墓碑、待推 ID 和本机写入证明所用的随机种子。`AssignmentStore` 保证同一账号同时只运行一次同步，`ManualCloudSyncEngine` 按拉取、合并、推送的顺序执行。
    - 首次恢复已有云库时，先拉取并验证远端记录，再持久化目标库、写入身份和待推队列。若仍有待推条目，页面显示数量（`recoveredPending`），由下一轮上传。AES-256-GCM 密文内的写入证明让本机能在回执丢失后识别自己的写入。接近单条容量上限时使用可逆的紧凑数组保留证明。
    - `SupabaseCloudSyncTransport` 携带 `x-sync-auth` 调用 `cloud_sync_pull`/`cloud_sync_push`；Supabase 私有 schema 仅保存 `vaultId`、`SHA-256(authProof)` 与密文，无法读取明文内容。
-   - `SettingsCloudSyncEngine` 在待办同步后走独立 RPC，持久化并重放精确信封。置顶按固定的 39 片整组比较版本，课程设置按字段三方合并。置顶 v2、v1 镜像、课程设置与元数据用同一个本机检查点提交或恢复。
+   - `SettingsCloudSyncEngine` 在待办同步后走独立 RPC，持久化并重放精确信封。置顶按 39 片整组比较版本，课程设置和课业状态按字段三方合并。`w-` 只用于身份可验证的正式作业和课堂活动。旧 pull 过滤 `w-`，首次 v2 pull 从零补齐。服务端保留每条设置最近 16 个密文哈希，在冲突外层返回 `applied_earlier`。置顶、课程、课业状态及同步元数据用同一个本机检查点提交和恢复；发现检查点损坏时暂停云同步推送与备份导出。
 5. **双源应用更新与口令加密备份链路**
    - 更新模块在冷启动仅查稳定清单，手动检查则并行合并 Gitee 清单与 GitHub Release，下载后经原生宿主校验包名、原体验签名指纹、递增版本码、SDK 与双 ABI（`arm64-v8a` / `x86_64`）再拉起安装；备份模块经原生 `BackupCrypto` 与系统文件选择器完成口令加密快照导入导出。
    - GitHub Release 触发 Gitee 小索引同步。镜像 APK 完整回下载并核对签名与哈希后，更新清单才将 Gitee 设为主链。
@@ -98,7 +98,7 @@
 ## 三、关键不变量与禁区
 
 1. **同步失败与未知时间语义底线**：读取失败严禁当作“零作业”覆写本机快照；截止时间未知严禁推断成“无截止”；本机隐藏/本地完成不得伪写成学习通线上已提交；课程归属必须区分课程与班级双维身份。
-2. **时间信任隔离与 `FB-005` 首页排序不变量**：仅用于展示的考试时间范围绝不写回可信时间、日历、提醒或备份；一旦存在官方可信截止时间即自动接管，防止过期手动截止时间复活；普通首页确认逾期在双向时间排序中始终置底，调整排序逻辑必须保留 `FB-005` 回归保障。
+2. **时间信任隔离与 `FB-005` 首页排序不变量**。展示用考试范围不得写回可信时间、日历、提醒或备份。官方可信截止接管当前投影时保留用户的手动值，用户可主动清除。确认逾期在两个时间方向都置底，保留 `FB-005` 回归测试。
 3. **跨引擎双存储一致性和账号代次隔离**：`SharedPreferences` 与 Android `SQLite`（`ReminderDatabase`）分属不同存储事务，必须经同步租约、写租约、`sessionEpoch`、`pendingUpdate` 与 `mutationVersion` 串行提交并拒绝过期或跨账号脏写；停止后台任务时必须立即取消网络请求并拒绝迟到落盘。
 4. **Android 通知渠道与迁移事务边界**：Android 8.0+ 已注册通知渠道严禁覆写重建以免冲掉用户系统设置；新装与升级按版本化有声渠道（`v3`）区分管理；旧插件作业提醒先完成分类迁移后方可由新投递器接管；每日摘要与个人日程维持既定补偿式通知事务，不得简化为全量清空重建。
 5. **安装身份、隐私与中文路径构建禁区**：保持 `com.example.studyassistant.journal` 包名与既有签名证书连续性，Release APK 必须包含 `arm64-v8a` 与 `x86_64` 双 ABI 且排除 `armeabi-v7a`；严禁提交真实账号响应、Cookie、密钥、`.apk` 或私有截图；仓库路径含中文时禁止在本地裸跑 `flutter analyze`，统一使用 `scripts/verify_local_gate.py` 与 `scripts/run_android_tests.py --local-fast`。
@@ -116,7 +116,7 @@
 | 个人待办、置顶、手动截止或课程设置写入 | `lib/src/services/assignment_store_personal.dart`、`assignment_personal_state_coordinator.dart` |
 | 云同步开启、恢复、同步状态或冲突副本 | `lib/src/features/cloud_sync_screen.dart`、`lib/src/services/manual_cloud_sync_engine.dart`、`lib/src/services/cloud_sync_crypto.dart`、`lib/src/models/cloud_sync_state.dart` |
 | 置顶与课程设置云同步、发件箱、原子写盘 | `lib/src/services/settings_cloud_sync_engine.dart`、`lib/src/services/assignment_store_session.dart`、`lib/src/local/local_assignment_repository.dart` |
-| Supabase 云同步 RPC、密文信封或限流 | `supabase/migrations/202612010001_cloud_sync_manual_entries.sql`、`202612020001_cloud_sync_settings.sql`、`lib/src/services/cloud_sync_transport.dart` |
+| Supabase 云同步 RPC、密文信封或限流 | `supabase/migrations/202612010001_cloud_sync_manual_entries.sql`、`202612040002_cloud_sync_settings_history_coursework.sql`、`lib/src/services/cloud_sync_transport.dart` |
 | 课业同步、自动检查、选课范围或退避 | `lib/src/services/assignment_store_sync.dart`、`assignment_sync_coordinator.dart` |
 | 学习通登录、会话失效或账号切换 | `lib/src/services/assignment_store_session.dart`、`assignment_session_coordinator.dart`、`lib/src/local/chaoxing_local_client.dart` |
 | 验证码或某类任务解析漏抓 | `lib/src/local/chaoxing_session_client.dart`、`chaoxing_transport_client.dart`、`chaoxing_request_policy.dart`、`chaoxing_coursework_client.dart`、`chaoxing_classroom_parser.dart` |

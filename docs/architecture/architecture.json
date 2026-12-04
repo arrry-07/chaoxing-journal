@@ -3,14 +3,14 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "学习通课业手记 · 系统架构与模块边界",
-    "subtitle": "v1.97.4 dev · 2026-12-03",
+    "subtitle": "v1.99.2 dev · 2026-12-04",
     "locale": "zh-CN",
     "output": "docs/architecture/architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "333f3e37e6294586baefda4c530e0475632e972e"
+      "revision": "9072cf36fb038cfe400706996f6ffb24e00d75aa"
     },
     "views": [
       {
@@ -193,7 +193,7 @@
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services/assignment_sync_coordinator.dart",
           "line": 12,
-          "label": "同步选课、补扫、退避与报告"
+          "label": "同步选课、退避与报告"
         }
       ],
       "explanation": "普通刷新检查本学期活跃课，保留仍有未完成课业的课程。单课读取只合并该课，深度核对重读课表和详情。"
@@ -250,8 +250,8 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/local_assignment_repository.dart",
-          "line": 886,
-          "label": "原子提交置顶、课程设置与同步元数据"
+          "line": 921,
+          "label": "带课业状态的设置检查点提交"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services/settings_cloud_sync_engine.dart",
@@ -264,7 +264,7 @@
           "label": "按账号哈希隔离的云同步主密钥键"
         }
       ],
-      "explanation": "按账号隔离保存课业快照、待办与云同步元数据。SecureSessionStore 经 Android Keystore 加密按账号哈希保存云同步主密钥，登出统一清理；待办元数据保存已确认版本、删除墓碑与本机写入身份。设置同步用持久化发件箱恢复丢回执，并在同一检查点提交置顶、课程设置和同步元数据。"
+      "explanation": "按账号隔离课业、待办和同步元数据。云同步主密钥由 Android Keystore 按账号保存。设置同步独立合并置顶、课程与课业状态，用持久化发件箱重放，检查点按实际写入的键恢复。发现损坏检查点时，保留本机副本并暂停推送和备份导出。"
     },
     {
       "id": "update_backup",
@@ -402,12 +402,12 @@
           "label": "Gitee 清单地址"
         },
         {
-          "path": "supabase/migrations/202612020001_cloud_sync_settings.sql",
-          "line": 18,
-          "label": "置顶与课程设置 RPC 迁移"
+          "path": "supabase/migrations/202612040002_cloud_sync_settings_history_coursework.sql",
+          "line": 79,
+          "label": "设置 v2 pull、课业前缀与历史回执"
         }
       ],
-      "explanation": "GitHub Release 发布后触发 Gitee 小索引同步，镜像 APK 完整回下载并核对签名与哈希后更新主链；Supabase 通过独立的待办与设置 RPC 存取端到端密文。设置 RPC 在同一事务内写入或重放 39 个置顶片，课程设置另按记录更新。"
+      "explanation": "发布用 GitHub Release 触发 Gitee 索引与镜像。云同步后端只存密文。置顶 39 片整组对账，课程和课业分别计容量。旧 pull 过滤课业条目，v2 包含；每条设置保留 16 次覆盖历史以确认丢失的回执。"
     }
   ],
   "boundaries": [
@@ -596,7 +596,8 @@
         "恢复码 256-bit 主密钥经 HKDF 双域绑定账号哈希，绝不上传学习通凭据或明文待办",
         "恢复码首次绑定时先持久化 localWriterSeed 与待上传队列再上传，避免迟到 ACK 丢失归属",
         "大条目使用紧凑数组编码，冲突副本与删除墓碑防止待办静默丢失",
-        "置顶使用 39 片整组版本校验，课程按字段合并。设置密文绑定记录身份与版本。"
+        "置顶整组对账，课程和课业按字段合并。课业使用独立 w- 前缀，学习通考试保留本机。",
+        "首次 v2 pull 从零补齐；设置密文绑定记录身份和版本。最近 16 个密文哈希支持确认写入历史。"
       ]
     }
   ]

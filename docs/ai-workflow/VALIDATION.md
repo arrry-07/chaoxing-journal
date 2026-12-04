@@ -43,7 +43,7 @@ python scripts/verify_local_gate.py --mode full --release
 优先在独立的 `pwsh` 进程中执行，结束后退出该进程。同一终端后续启动的命令会沿用该环境变量。任一命令非零退出即停止对应门禁。
 
 - **Android/Kotlin 本地一键缓存快检**：凡涉及 `android/`、Kotlin、Manifest 或通知渠道/后台桥接改动，Stage 1 与返工推送前统一执行 `python scripts/run_android_tests.py --local-fast`。脚本自动增量同步 `local_app` 至持久化 ASCII 缓存目录（复用 Gradle/构建缓存，免除重复 5 分钟冷构建）、按需离线 `flutter pub get` 并在其后重写转义 `android/local.properties`（根除 `[PropertyEscape]` 报错），一次性跑通 `:app:testDebugUnitTest`、`:app:compileDebugAndroidTestKotlin` 与 `:app:lintDebug`（可用 `--clean-cache` 重建缓存或 `--gradle-tasks` 指定子集），把 `androidTest` 编译漂移与 Lint 拦截在 Stage 1。
-- **旧通知点击兼容**。正式版自 `1.6.72+54` 起由 `ReminderClickActivity` 接收新通知点击。旧通知仍可能指向 `ReminderClickReceiver`。从稳定通道晋升至 `1.99.0` 或更高版本起，至少再发布两个正式版且满 30 天后，先原样迁移三个 Intent 常量到 Activity 或 Router 并更新调用方，再删除 Receiver、Manifest 声明和相应测试。
+- **旧通知点击兼容**。正式版自 `1.6.72+54` 起由 `ReminderClickActivity` 接收新通知点击。旧通知仍可能指向 `ReminderClickReceiver`。从稳定通道晋升至 `1.99.0` 或更高版本起，至少再发布两个正式版且满 30 天后，先原样迁移三个 Intent 常量到 Activity 或 Router 并更新调用方，再删除 Receiver、Manifest 声明和相应测试。仅从稳定通道晋升开始计时。[ADR-0006](../adr/0006-reminder-click-receiver-retirement.md)
 
 下面是定向回归起点，不是按文件后缀判断风险的固定套餐。涉及公共状态、跨模块依赖或影响范围不明时扩大定向回归，并说明依据。
 

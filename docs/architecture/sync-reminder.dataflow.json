@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "f8117b4baf81e8dbf232e93b4510647cc4df9c68"
+      "revision": "9072cf36fb038cfe400706996f6ffb24e00d75aa"
     }
   },
   "stages": [
@@ -91,7 +91,7 @@
           "label": "同一 isolate 完成判定与通知投影"
         }
       ],
-      "explanation": "账号快刷最多并行 3 路，正式作业尾段空位可预读课堂活动列表。复用未变的可信作业详情。课堂列表缺少个人状态，需读取详情核对重开或补交；详情未读时保留旧记录。通知遇到已知页或 5 页上限后停止回翻。"
+      "explanation": "账号快刷共享最多 3 路读取，首登先排活跃课程，再按既有范围读取其余课程。复用未变的可信详情；新状态需详情证明，未读到详情时保留旧记录。遇到人工验证暂停采集，验证成功后由原同步范围续接。"
     },
     {
       "id": "session_lease_gate",
@@ -154,7 +154,7 @@
       "id": "reminder_planner",
       "type": "backend",
       "label": "提醒与静音窗规划",
-      "sublabel": "提醒编排 · Planner / QuietHours",
+      "sublabel": "提醒规划 · 夜间规则",
       "tag": "v3 有声策略",
       "stage": 2,
       "row": 2,
@@ -187,16 +187,17 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/local_assignment_repository.dart",
-          "line": 146,
-          "end_line": 237,
-          "label": "按账号存储与恢复备份"
+          "line": 1746,
+          "end_line": 1823,
+          "label": "按账号归档和保护未验证副本"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/local_assignment_repository.dart",
           "line": 115,
           "label": "大快照编码与回读校验"
         }
-      ]
+      ],
+      "explanation": "官方可信截止接管显示和提醒时保留用户手动值。正式课业本机状态可随设置加密同步；学习通考试保持本机。损坏检查点暂停云同步推送和备份导出。"
     },
     {
       "id": "sqlite_reminder_db",
@@ -299,7 +300,11 @@
       "from": "time_trust_query",
       "to": "reminder_planner",
       "label": "可信截止时间",
-      "variant": "default"
+      "variant": "default",
+      "labelAt": [
+        530,
+        201
+      ]
     },
     {
       "id": "merged_snapshot",
@@ -320,7 +325,11 @@
       "from": "prefs_snapshot",
       "to": "sqlite_reminder_db",
       "label": "版本号提交确认",
-      "variant": "dashed"
+      "variant": "dashed",
+      "labelAt": [
+        745,
+        201
+      ]
     },
     {
       "id": "ui_widget_feed",
@@ -341,17 +350,29 @@
     {
       "dot": "emerald",
       "title": "时间信任隔离契约",
-      "items": ["考试展示范围文案绝不写回可信截止时间、日历、提醒或备份", "官方可信截止一旦出现即自动接管，防止旧手动截止时间复活", "读取失败与未知时间独立保留，严禁折叠为无截止或零作业"]
+      "items": [
+        "考试展示范围文案绝不写回可信截止时间、日历、提醒或备份",
+        "官方可信截止一旦出现即自动接管，防止旧手动截止时间复活",
+        "读取失败与未知时间独立保留，严禁折叠为无截止或零作业"
+      ]
     },
     {
       "dot": "rose",
       "title": "两阶段版本化提醒提交",
-      "items": ["写盘前先在 SQLite 标记 pendingUpdate，再写入 SharedPreferences", "随后凭读取时的 mutationVersion 与 sessionEpoch 提交提醒计划", "版本或账号代次失配立即拒绝并重排，杜绝前后台引擎互相覆盖"]
+      "items": [
+        "写盘前先在 SQLite 标记 pendingUpdate，再写入 SharedPreferences",
+        "随后凭读取时的 mutationVersion 与 sessionEpoch 提交提醒计划",
+        "版本或账号代次失配立即拒绝并重排，杜绝前后台引擎互相覆盖"
+      ]
     },
     {
       "dot": "amber",
       "title": "原生投递前二次校验",
-      "items": ["闹钟唤醒后在原生侧复核完成、隐藏、关注、归档与夜间静音窗", "夜间 [23:30, 07:30) 默认静音顺延，支持按账号开启 <=1h 紧急穿透", "早间临界截止在前晚 22:30 去重预警，时区改变后使用持久化档位重排"]
+      "items": [
+        "闹钟唤醒后在原生侧复核完成、隐藏、关注、归档与夜间静音窗",
+        "夜间 [23:30, 07:30) 默认静音顺延，支持按账号开启 <=1h 紧急穿透",
+        "早间临界截止在前晚 22:30 去重预警，时区改变后使用持久化档位重排"
+      ]
     }
   ]
 }

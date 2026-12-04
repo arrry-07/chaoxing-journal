@@ -23,6 +23,7 @@
 - 更新 [PROJECT_STATE.md](ai-workflow/PROJECT_STATE.md) 和 [DEV_STATE.md](ai-workflow/DEV_STATE.md) 的候选进度、提交与验收证据。保留最近正式版口径。
 - 核销[反馈台账](待处理体验反馈.md)，记录本轮已知边界和待补证项。在 [CHANGELOG.md](../CHANGELOG.md) 草拟未发布条目。
 - 将跨版本契约写入 [ADR](adr/)。有模块或核心链路变更时更新[架构导航与图](architecture/ARCHITECTURE.md)，并更新受影响的隐私指南、验证规则与路线图。
+- 本轮跨版本契约见[课业同步身份](adr/0003-coursework-cloud-sync-identity-and-state.md)、[设置回执历史](adr/0004-settings-sync-applied-envelope-history.md)、[往期巡检退役](adr/0005-retire-historical-coursework-sweep.md)及[旧通知点击退役](adr/0006-reminder-click-receiver-retirement.md)。
 - 运行 `python scripts/check_docs_freshness.py`，核对正式基线、文档预算、活跃方案数量及跟踪文档的相对链接。架构基线过旧和只读上游摘取缺图单列告警。本地证据使用绝对路径或代码路径。
 
 ## 发布收口与归档
