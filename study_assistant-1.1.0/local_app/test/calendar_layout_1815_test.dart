@@ -422,4 +422,59 @@ void main() {
       expect(tester.takeException(), isNull, reason: '$brightness');
     }
   });
+
+  testWidgets(
+      'calendar week toggle handle meets 44dp height, dark contrast, and renders no extra text hint',
+      (tester) async {
+    final now = DateTime.utc(2026, 12, 10, 2);
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final (label, theme) in [
+      ('light', StudyAssistantTheme.light),
+      ('dark', StudyAssistantTheme.dark),
+    ]) {
+      final store = _Store();
+      addTearDown(store.dispose);
+      final palette = theme.extension<JournalPalette>()!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          themeAnimationDuration: Duration.zero,
+          home: Scaffold(
+            body: CalendarScreen(store: store, clock: () => now),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final weekToggle = find.byKey(const ValueKey('calendar-week-toggle'));
+      expect(weekToggle, findsOneWidget, reason: label);
+      expect(tester.getSize(weekToggle).height, greaterThanOrEqualTo(44.0),
+          reason: label);
+      expect(
+        find.descendant(of: weekToggle, matching: find.byType(Text)),
+        findsNothing,
+        reason: '$label should not add text hint',
+      );
+
+      final handleFinder =
+          find.descendant(of: weekToggle, matching: find.byType(Container));
+      expect(handleFinder, findsOneWidget, reason: label);
+      final handleSize = tester.getSize(handleFinder);
+      expect(handleSize, const Size(34.0, 4.0), reason: label);
+      final decoration =
+          tester.widget<Container>(handleFinder).decoration! as BoxDecoration;
+      expect(
+        decoration.color,
+        palette.isDark
+            ? palette.subtle.withValues(alpha: 0.58)
+            : palette.ruleStrong,
+        reason: label,
+      );
+    }
+  });
 }

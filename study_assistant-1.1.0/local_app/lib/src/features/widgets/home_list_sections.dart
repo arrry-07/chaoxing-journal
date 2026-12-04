@@ -499,94 +499,107 @@ class HomeTitleHeaderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
 
-    Widget action(String label, Widget button) => Stack(
-          alignment: Alignment.topCenter,
-          children: [
-            button,
-            Positioned(
-              bottom: 2,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
+    Widget buildAction({
+      Key? key,
+      required String label,
+      required String tooltip,
+      required Widget icon,
+      required VoidCallback? onTap,
+      bool enableFeedback = true,
+    }) =>
+        IconButton(
+          key: key,
+          enableFeedback: enableFeedback,
+          tooltip: tooltip,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          iconSize: 21,
+          constraints: const BoxConstraints(
+            minWidth: 48,
+            maxWidth: 48,
+            minHeight: 48,
+          ),
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            minimumSize: const Size(48, 48),
+            maximumSize: const Size(48, double.infinity),
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          onPressed: onTap,
+          icon: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              icon,
+              const SizedBox(height: 3),
+              ExcludeSemantics(
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.2,
                   child: Text(
                     label,
+                    maxLines: 1,
+                    softWrap: false,
                     style: journal.metadata.copyWith(
                       fontSize: 11,
-                      height: 1,
+                      height: 1.0,
+                      color: onTap == null ? journal.subtle : journal.muted,
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
 
     final actionsRow = Row(mainAxisSize: MainAxisSize.min, children: [
       if (!recoveryActive)
-        action(
-          '待办',
-          IconButton(
-            key: const ValueKey('home-agenda-entry'),
-            tooltip: '个人待办与考试',
-            padding: const EdgeInsets.only(bottom: 12),
-            iconSize: 21,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            onPressed: onOpenAgenda,
-            icon: const Icon(Icons.checklist_rounded),
-          ),
+        buildAction(
+          key: const ValueKey('home-agenda-entry'),
+          label: '待办',
+          tooltip: '个人待办与考试',
+          onTap: onOpenAgenda,
+          icon: const Icon(Icons.checklist_rounded),
         ),
-      action(
-        '刷新',
-        IconButton(
-          enableFeedback: false,
-          tooltip: '刷新作业',
-          padding: const EdgeInsets.only(bottom: 12),
-          iconSize: 21,
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          onPressed: busy ? null : onRefresh,
-          icon: busy
-              ? reduceMotion
-                  ? Icon(Icons.hourglass_top_rounded,
-                      size: 19, color: journal.ink)
-                  : SizedBox.square(
-                      dimension: 19,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: journal.ink,
-                      ),
-                    )
-              : const Icon(Icons.sync_rounded),
-        ),
+      buildAction(
+        label: '刷新',
+        tooltip: '刷新作业',
+        enableFeedback: false,
+        onTap: busy ? null : onRefresh,
+        icon: busy
+            ? reduceMotion
+                ? Icon(Icons.hourglass_top_rounded,
+                    size: 19, color: journal.ink)
+                : SizedBox.square(
+                    dimension: 19,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: journal.ink,
+                    ),
+                  )
+            : const Icon(Icons.sync_rounded),
       ),
       if (!recoveryActive)
-        action(
-          '主题',
-          IconButton(
-            key: const ValueKey('home-theme-toggle'),
-            enableFeedback: false,
-            padding: const EdgeInsets.only(bottom: 12),
-            iconSize: 21,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            tooltip: '切换主题（当前：${themeMode.label}）',
-            icon: Icon(switch (themeMode) {
-              JournalThemeMode.system => Icons.brightness_auto_outlined,
-              JournalThemeMode.light => Icons.light_mode_outlined,
-              JournalThemeMode.dark => Icons.dark_mode_outlined,
-            }),
-            onPressed: onCycleTheme,
-          ),
+        buildAction(
+          key: const ValueKey('home-theme-toggle'),
+          label: '主题',
+          tooltip: '切换主题（当前：${themeMode.label}）',
+          enableFeedback: false,
+          icon: Icon(switch (themeMode) {
+            JournalThemeMode.system => Icons.brightness_auto_outlined,
+            JournalThemeMode.light => Icons.light_mode_outlined,
+            JournalThemeMode.dark => Icons.dark_mode_outlined,
+          }),
+          onTap: onCycleTheme,
         ),
-      action(
-        '更多',
-        Builder(
-          builder: (moreContext) => IconButton(
-            key: const ValueKey('home-more-menu'),
-            tooltip: '更多',
-            padding: const EdgeInsets.only(bottom: 12),
-            iconSize: 21,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            onPressed: () => onOpenMoreMenu(moreContext),
-            icon: const Icon(Icons.more_horiz_rounded),
-          ),
+      Builder(
+        builder: (moreContext) => buildAction(
+          key: const ValueKey('home-more-menu'),
+          label: '更多',
+          tooltip: '更多',
+          onTap: () => onOpenMoreMenu(moreContext),
+          icon: const Icon(Icons.more_horiz_rounded),
         ),
       ),
     ]);
