@@ -612,10 +612,12 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                   padding: const EdgeInsets.all(16),
                   children: [
                     const Text('检查点损坏，已暂停云同步。请先核对本机记录。'),
-                    const SizedBox(height: 10),
-                    JournalSecondaryButton(
-                      label: '已核对，清除检查点备份',
-                      onPressed: locked ? null : _clearCheckpointBackup,
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: JournalSecondaryButton(
+                        label: '已核对，清除检查点备份',
+                        onPressed: locked ? null : _clearCheckpointBackup,
+                      ),
                     ),
                   ],
                 ),
