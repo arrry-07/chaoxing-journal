@@ -544,9 +544,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
           SyncIssue? failure;
           try {
             final courseKey = SyncScopeSelection.courseKeyOf(course);
-            final trackWorkDetails =
-                selection.scope != AssignmentSyncScope.historicalSweep;
-            final workSync = watermarks == null || !trackWorkDetails
+            final workSync = watermarks == null
                 ? null
                 : _CourseWorkSync(
                     syncAt,

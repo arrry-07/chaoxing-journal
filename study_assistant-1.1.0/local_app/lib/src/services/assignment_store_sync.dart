@@ -1383,14 +1383,12 @@ extension _AssignmentStoreSync on AssignmentStore {
     final usedSelector = chaoxingClient.hasCourseResponse;
     final effectiveScope = usedSelector
         ? chaoxingClient.lastSyncScope
-        : (requestedScope == AssignmentSyncScope.targeted ||
-                requestedScope == AssignmentSyncScope.historicalSweep
+        : (requestedScope == AssignmentSyncScope.targeted
             ? requestedScope
             : AssignmentSyncScope.all);
     final plannedCount = usedSelector
         ? chaoxingClient.plannedCourses
-        : (requestedScope == AssignmentSyncScope.targeted ||
-                requestedScope == AssignmentSyncScope.historicalSweep
+        : (requestedScope == AssignmentSyncScope.targeted
             ? targetedKeys.length
             : 0);
     final skippedCount = usedSelector ? chaoxingClient.skippedCourses : 0;
@@ -1625,8 +1623,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     try {
       await _reloadJournal(
         completeSync: cleanSuccess && isCurrentCoverage,
-        detectNewAssignments:
-            effectiveScope != AssignmentSyncScope.historicalSweep,
+        detectNewAssignments: true,
         syncCompleted: true,
         allowSourceBaselineUpdate: isCurrentCoverage,
         syncFailure: warning,

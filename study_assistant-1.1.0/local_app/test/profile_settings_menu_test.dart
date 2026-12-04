@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_changes_screen.dart';
-import 'package:study_assistant_mobile/src/features/profile_arrangements_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
@@ -43,10 +42,6 @@ GoRouter _router(AssignmentStore store) => GoRouter(
             GoRoute(
               path: '/profile',
               builder: (_, __) => ProfileScreen(store: store),
-            ),
-            GoRoute(
-              path: '/profile/arrangements',
-              builder: (_, __) => ProfileArrangementsScreen(store: store),
             ),
             GoRoute(
               path: '/profile/records',
@@ -181,7 +176,6 @@ void main() {
           expect(tester.takeException(), isNull);
         }
 
-        await show(ProfileArrangementsScreen(store: store), '每日计划');
         await show(ProfileRecordsScreen(store: store), '作业变化');
       });
     }

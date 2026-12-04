@@ -1151,66 +1151,77 @@ void main() {
             issue.stage == 'persistence')));
   });
 
-  group('Phase 3D bounded historical sweep and unidentified signal check', () {
-    test(
-        'HistoricalSweepState enforces 24h cooldown, max 3/batch, retry-first cursor rotation, and safe corruption fallback',
-        () async {
-      SharedPreferences.setMockInitialValues({});
-      final repo = LocalAssignmentRepository();
-      await repo.activateAccount('student-a');
-
-      final now = DateTime.utc(2026, 11, 20, 4);
-      final eligible = ['10:1', '10:2', '10:3', '10:4', '10:5'];
-      var state = const HistoricalSweepState.empty();
-
-      final batch1 = state.selectNextBatch(eligible, now: now);
-      expect(batch1, ['10:1', '10:2', '10:3']);
-
-      state = state.recordBatchResult(
-        plannedKeys: batch1,
-        failedKeys: const {'10:2'},
-        eligiblePastCourseKeys: eligible,
-        at: now,
-      );
-      expect(state.pendingRetryKeys, ['10:2']);
-      expect(state.cursorIndex, 3);
-      expect(
-        state.selectNextBatch(eligible,
-            now: now.add(const Duration(hours: 23))),
-        isEmpty,
-      );
-
-      final batch2 = state.selectNextBatch(
-        eligible,
-        now: now.add(const Duration(hours: 24)),
-      );
-      expect(batch2, ['10:2', '10:4', '10:5']);
-
-      state = state.recordBatchResult(
-        plannedKeys: batch2,
-        failedKeys: const {},
-        eligiblePastCourseKeys: eligible,
-        at: now.add(const Duration(hours: 24)),
-      );
-      expect(state.pendingRetryKeys, isEmpty);
-      expect(state.cursorIndex, 0);
-
-      await repo.saveHistoricalSweepState(state, 'student-a');
-      final loaded = await repo.loadHistoricalSweepState('student-a');
-      expect(loaded.cursorIndex, 0);
-      expect(loaded.lastBatchAtUtc, now.add(const Duration(hours: 24)));
-
-      await repo.activateAccount('student-b');
-      expect((await repo.loadHistoricalSweepState('student-b')).lastBatchAtUtc,
-          isNull);
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('historical_sweep_state_v1', '{broken-json');
-      final recovered = await repo.loadHistoricalSweepState('student-b');
-      expect(recovered.lastBatchAtUtc, isNull);
-      expect(recovered.cursorIndex, 0);
+  test('cold restore purges retired sweep keys once without a warning',
+      () async {
+    const legacyValues = {
+      'historical_sweep_state_v1': '{broken-json',
+      'historical_sweep_state_v1_recovery_backup': 'older invalid state',
+      'historical_sweep_state_v1_recovery_backups': 'older invalid history',
+    };
+    SharedPreferences.setMockInitialValues(legacyValues);
+    final prefs = await SharedPreferences.getInstance();
+    final platform = _RecordingPreferenceRemovals({
+      for (final entry in legacyValues.entries)
+        'flutter.${entry.key}': entry.value,
     });
+    SharedPreferencesStorePlatform.instance = platform;
 
+    for (var launch = 0; launch < 2; launch++) {
+      final repository = LocalAssignmentRepository();
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        repository: repository,
+        notificationService: _RecordingNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await prefs.reload();
+
+      expect(prefs.getKeys().intersection(legacyValues.keys.toSet()), isEmpty);
+      expect(repository.recoveryWarning, isNull);
+      expect(store.error ?? '', isNot(contains('往期')));
+      expect(
+        platform.removed.where((key) =>
+            legacyValues.keys.any((legacyKey) => key == 'flutter.$legacyKey')),
+        unorderedEquals(launch == 0
+            ? legacyValues.keys.map((key) => 'flutter.$key')
+            : const <String>[]),
+      );
+      platform.removed.clear();
+    }
+  });
+
+  for (final legacyScope in [
+    'historicalSweep',
+    '往期巡检',
+    '',
+    'unknown_future',
+    null
+  ]) {
+    test('restores legacy report scope ${jsonEncode(legacyScope)} as all',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        'sync_report_v1': jsonEncode({
+          'phase': 'success',
+          if (legacyScope != null) 'syncScope': legacyScope,
+        }),
+      });
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        notificationService: _RecordingNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      expect(store.syncReport.syncScope, AssignmentSyncScope.all);
+      expect(store.syncReport.phase, SyncPhase.success);
+      expect(store.error ?? '', isNot(contains('同步记录恢复未完成')));
+    });
+  }
+
+  group('Phase 3D current-course background sync', () {
     test(
         'daytime polling and unidentified notification signals read current courses only',
         () async {
@@ -1378,7 +1389,6 @@ void main() {
         expect(result.skipped, isFalse);
         expect(requestedCourses, ['0:10']);
         expect(courseRequestIds.toSet(), {'0'});
-        expect(store.historicalSweepState.lastBatchAtUtc, isNull);
         expect(store.syncReport.syncScope, AssignmentSyncScope.current);
         expect(store.syncReport.lastFullSuccessAt, isNull);
         expect(store.syncReport.lastCurrentSuccessAt, isNotNull);
@@ -1670,6 +1680,18 @@ class _FailSelectedWrites extends InMemorySharedPreferencesStore {
   Future<bool> setValue(String valueType, String key, Object value) async {
     if (failingKeys.contains(key)) return false;
     return super.setValue(valueType, key, value);
+  }
+}
+
+class _RecordingPreferenceRemovals extends InMemorySharedPreferencesStore {
+  _RecordingPreferenceRemovals(super.data) : super.withData();
+
+  final removed = <String>[];
+
+  @override
+  Future<bool> remove(String key) {
+    removed.add(key);
+    return super.remove(key);
   }
 }
 

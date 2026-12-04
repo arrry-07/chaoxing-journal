@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/models/account_identity.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
@@ -13,6 +14,49 @@ import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 
 void main() {
+  test('switch and logout discard retired sweep state without re-archiving it',
+      () async {
+    final alice = AccountIdentity.hash('alice');
+    final bob = AccountIdentity.hash('bob');
+    const legacyValues = {
+      'historical_sweep_state_v1': 'retired state',
+      'historical_sweep_state_v1_recovery_backup': 'retired backup',
+      'historical_sweep_state_v1_recovery_backups': 'retired backup history',
+    };
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': alice,
+      ...legacyValues,
+      'journal_account_archive_$bob': jsonEncode({
+        'owner': bob,
+        'values': {
+          ...legacyValues,
+          'unfollowed_courses': ['10:20'],
+        },
+      }),
+    });
+    final repository = LocalAssignmentRepository();
+    final prefs = await SharedPreferences.getInstance();
+
+    await repository.activateAccount('bob');
+    expect(prefs.getKeys().intersection(legacyValues.keys.toSet()), isEmpty);
+    expect(prefs.getStringList('unfollowed_courses'), ['10:20']);
+    final aliceArchive =
+        jsonDecode(prefs.getString('journal_account_archive_$alice')!)
+            as Map<String, dynamic>;
+    final archivedKeys =
+        (aliceArchive['values'] as Map<String, dynamic>).keys.toSet();
+    expect(archivedKeys.intersection(legacyValues.keys.toSet()), isEmpty);
+
+    await repository.activateAccount('alice');
+    expect(prefs.getKeys().intersection(legacyValues.keys.toSet()), isEmpty);
+    for (final entry in legacyValues.entries) {
+      await prefs.setString(entry.key, entry.value);
+    }
+    await repository.clear();
+    expect(prefs.getKeys().intersection(legacyValues.keys.toSet()), isEmpty);
+    expect(prefs.getString('journal_account_archive_$bob'), isNull);
+  });
+
   test('sync watermarks are validated and cleared on account switch and logout',
       () async {
     SharedPreferences.setMockInitialValues({});

@@ -651,7 +651,6 @@ extension _AssignmentStoreSession on AssignmentStore {
     _pinned = const PinnedAssignments.empty();
     _courseworkState = const LocalCourseworkState.empty();
     _courseTermPreferences = const CourseTermPreferences.empty();
-    _historicalSweepState = const HistoricalSweepState.empty();
     _lastRequestedSyncScope = AssignmentSyncScope.current;
     _lastTargetedCourseKeys = const {};
     _lastManualSyncWasQuick = false;
@@ -742,13 +741,6 @@ extension _AssignmentStoreSession on AssignmentStore {
       if (_authenticated && account != null) {
         _courseTermPreferences =
             await repository.loadCourseTermPreferences(account);
-      }
-    });
-    await stage('往期巡检状态', () async {
-      final account = _account;
-      if (_authenticated && account != null) {
-        _historicalSweepState =
-            await repository.loadHistoricalSweepState(account);
       }
     });
     await stage('提醒设置', () async {
@@ -1049,6 +1041,19 @@ extension _AssignmentStoreSession on AssignmentStore {
             await repository.loadAcknowledgedDeadlineChangeIds(account);
       }
     });
+    final account = _account;
+    if (_authenticated && account != null) {
+      try {
+        await repository.purgeLegacyHistoricalSweepKeys(account);
+      } catch (_, stack) {
+        unawaited(_logRecorder.recordWarning(
+          tag: 'session',
+          code: 'purge_legacy_sweep',
+          message: 'Retired sweep preferences could not be purged',
+          stackTrace: stack,
+        ));
+      }
+    }
   }
 
   Future<void> _loginChaoxing({

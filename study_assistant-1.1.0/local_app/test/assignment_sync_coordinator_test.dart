@@ -55,16 +55,11 @@ void main() {
     expect(all.skippedCourseKeys, {'2:a'});
     expect(all.includeAccountExams, isTrue);
 
-    for (final scope in [
-      AssignmentSyncScope.targeted,
-      AssignmentSyncScope.historicalSweep,
-    ]) {
-      final selected = select(scope);
-      expect(selected.scope, scope);
-      expect(selected.targetCourses, [refs[1]]);
-      expect(selected.skippedCourseKeys, {'1:a', '2:a'});
-      expect(selected.includeAccountExams, isFalse);
-    }
+    final targeted = select(AssignmentSyncScope.targeted);
+    expect(targeted.scope, AssignmentSyncScope.targeted);
+    expect(targeted.targetCourses, [refs[1]]);
+    expect(targeted.skippedCourseKeys, {'1:a', '2:a'});
+    expect(targeted.includeAccountExams, isFalse);
   });
 
   test('quick scope skips ended courses unless recalled or unfinished', () {
@@ -98,88 +93,6 @@ void main() {
     expect(selected.targetCourses, refs.skip(1));
     expect(selected.skippedCourseKeys, {'1:a'});
     expect(selected.skippedEndedCourses, 1);
-  });
-
-  group('historical sweep', () {
-    final catalog = _catalog(
-      [
-        for (var id = 1; id <= 7; id++)
-          CourseRef(courseId: '$id', clazzId: 'a', name: 'Course $id'),
-      ],
-      now: daytime,
-      preferences: CourseTermPreferences(entries: {
-        for (var id = 1; id <= 5; id++)
-          '$id:a': const CourseTermOverride(
-            archiveMode: CourseArchiveMode.archived,
-          ),
-        '6:a': const CourseTermOverride(
-          archiveMode: CourseArchiveMode.archived,
-          blockMode: CourseBlockMode.blocked,
-        ),
-        '7:a': const CourseTermOverride(manualTermKey: '2026-fall'),
-      }),
-      unfollowed: {'5:a'},
-    );
-    final state = HistoricalSweepState(
-      lastBatchAtUtc: daytime.subtract(const Duration(hours: 24)).toUtc(),
-      cursorIndex: 1,
-      pendingRetryKeys: const ['4:a', '5:a', '6:a', '7:a'],
-    );
-
-    HistoricalSweepPlan? plan({
-      DateTime? at,
-      DateTime? backoff,
-      Iterable<SyncIssue> issues = const [],
-      String? error,
-      SyncPhase phase = SyncPhase.success,
-    }) =>
-        AssignmentSyncCoordinator.planHistoricalSweep(
-          phase: phase,
-          operationError: error,
-          issues: issues,
-          clock: () => at ?? daytime,
-          serverBackoffUntil: backoff,
-          readTermCatalog: () => catalog,
-          state: state,
-        );
-
-    test('requires daytime success without auth, verification or retry holds',
-        () {
-      expect(plan(phase: SyncPhase.partial), isNull);
-      expect(plan(error: 'primary sync warning'), isNull);
-      expect(plan(at: DateTime(2026, 11, 27, 7, 59)), isNull);
-      expect(plan(backoff: daytime.add(const Duration(seconds: 1))), isNull);
-      for (final kind in [
-        SyncIssueKind.verificationRequired,
-        SyncIssueKind.rateLimited,
-        SyncIssueKind.authExpired,
-      ]) {
-        expect(plan(issues: [SyncIssue(kind, 'blocked')]), isNull);
-      }
-      expect(plan(backoff: daytime), isNotNull);
-    });
-
-    test('at 24h only followed archived classes enter the capped retry batch',
-        () {
-      expect(plan(at: daytime.subtract(const Duration(seconds: 1))), isNull);
-      final due = plan()!;
-      expect(due.courseKeys, ['4:a', '2:a', '3:a']);
-      final next = due.recordResult(
-        state,
-        reportedFailedKeys: {'2:a', '5:a'},
-        abortedMidBatch: false,
-      );
-      expect(next.pendingRetryKeys, ['2:a']);
-      expect(next.lastBatchAtUtc, daytime.toUtc());
-      expect(next.cursorIndex, 3);
-
-      final aborted = due.recordResult(
-        state,
-        reportedFailedKeys: {},
-        abortedMidBatch: true,
-      );
-      expect(aborted.pendingRetryKeys, due.courseKeys);
-    });
   });
 
   test('backoff honors the longest positive delay and clears only on success',
@@ -306,7 +219,6 @@ CourseTermCatalog _catalog(
   Iterable<CourseRef> courses, {
   required DateTime now,
   required CourseTermPreferences preferences,
-  Set<String> unfollowed = const {},
 }) =>
     CourseTermCatalog.build(
       courses: courses,
@@ -314,5 +226,5 @@ CourseTermCatalog _catalog(
       notices: const [],
       preferences: preferences,
       now: now,
-      unfollowedCourseKeys: unfollowed,
+      unfollowedCourseKeys: const {},
     );

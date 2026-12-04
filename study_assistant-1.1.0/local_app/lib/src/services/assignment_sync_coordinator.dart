@@ -6,12 +6,11 @@ import '../models/course.dart';
 import '../models/sync_report.dart';
 import '../models/sync_scope.dart';
 import 'course_term_catalog.dart';
-import 'daytime_check_policy.dart';
 
 // AssignmentStore's scheduling part shares the store library's imports.
 export 'app_log_recorder.dart' show AppLogRecorder;
 
-/// Pure course selection, background sweep, and reporting rules for a sync.
+/// Pure course selection, backoff, and reporting rules for a sync.
 abstract final class AssignmentSyncCoordinator {
   static SyncCourseSelector buildSyncCourseSelector({
     required AssignmentSyncScope scope,
@@ -43,39 +42,6 @@ abstract final class AssignmentSyncCoordinator {
         unfinishedCourseKeys: unfinishedCourseKeys,
       );
     };
-  }
-
-  static HistoricalSweepPlan? planHistoricalSweep({
-    required SyncPhase phase,
-    required String? operationError,
-    required Iterable<SyncIssue> issues,
-    required DateTime Function() clock,
-    required DateTime? serverBackoffUntil,
-    required CourseTermCatalog Function() readTermCatalog,
-    required HistoricalSweepState state,
-  }) {
-    if (phase != SyncPhase.success || operationError != null) return null;
-    if (issues.any((issue) => const {
-          SyncIssueKind.verificationRequired,
-          SyncIssueKind.rateLimited,
-          SyncIssueKind.authExpired,
-        }.contains(issue.kind))) {
-      return null;
-    }
-    final now = clock();
-    if (!DaytimeCheckPolicy.isInWindow(now)) return null;
-    if (serverBackoffUntil?.isAfter(now) ?? false) return null;
-
-    final eligibleKeys = [
-      for (final entry in readTermCatalog().entries)
-        if (entry.isFollowed &&
-            !entry.isBlocked &&
-            entry.state == CourseCatalogState.archived)
-          entry.courseKey,
-    ];
-    final batch = state.selectNextBatch(eligibleKeys, now: now);
-    if (batch.isEmpty) return null;
-    return HistoricalSweepPlan._(batch, eligibleKeys, now);
   }
 
   /// A null result keeps the existing backoff. A record with null [until]
@@ -169,28 +135,5 @@ abstract final class AssignmentSyncCoordinator {
                   : null,
             ),
         ],
-      );
-}
-
-class HistoricalSweepPlan {
-  const HistoricalSweepPlan._(this.courseKeys, this._eligibleKeys, this._at);
-
-  final List<String> courseKeys;
-  final List<String> _eligibleKeys;
-  final DateTime _at;
-
-  HistoricalSweepState recordResult(
-    HistoricalSweepState state, {
-    required Set<String> reportedFailedKeys,
-    required bool abortedMidBatch,
-  }) =>
-      state.recordBatchResult(
-        plannedKeys: courseKeys,
-        failedKeys: {
-          ...reportedFailedKeys.where(courseKeys.contains),
-          if (abortedMidBatch && reportedFailedKeys.isEmpty) ...courseKeys,
-        },
-        eligiblePastCourseKeys: _eligibleKeys,
-        at: _at,
       );
 }

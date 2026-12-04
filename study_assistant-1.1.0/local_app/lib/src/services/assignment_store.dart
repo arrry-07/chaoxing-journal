@@ -403,9 +403,6 @@ class AssignmentStore extends ChangeNotifier {
   Future<void> checkReturnedAssignment() => _checkReturnedAssignment();
 
   SyncReport syncReport = const SyncReport();
-  HistoricalSweepState _historicalSweepState =
-      const HistoricalSweepState.empty();
-  HistoricalSweepState get historicalSweepState => _historicalSweepState;
   AssignmentSyncScope _lastRequestedSyncScope = AssignmentSyncScope.current;
   Set<String> _lastTargetedCourseKeys = const {};
   bool _lastManualSyncWasQuick = false;

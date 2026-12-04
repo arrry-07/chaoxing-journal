@@ -20,7 +20,6 @@ import '../models/personal_workspace.dart';
 import '../models/pinned_assignments.dart';
 import '../models/study_notebook.dart';
 import '../models/sync_watermark_state.dart';
-import '../models/sync_scope.dart';
 import '../models/home_filters.dart';
 import '../services/reminder_rule_store.dart';
 import '../services/background_reminder_gateway.dart';
@@ -232,8 +231,11 @@ class LocalAssignmentRepository {
   static const _courseTermRecoveryWarning =
       '部分课程学期与归档设置无法读取，原始数据已保留备份；本次以自动推断临时显示，请勿覆盖原数据。';
   static const _syncWatermarkKey = 'sync_watermarks_v1';
-  static const _historicalSweepStateKey = 'historical_sweep_state_v1';
-  static const _historicalSweepRecoveryWarning = '往期课程轮询游标无法读取，已从起始位置重新计算。';
+  static const _legacyHistoricalSweepKeys = [
+    'historical_sweep_state_v1',
+    'historical_sweep_state_v1_recovery_backup',
+    'historical_sweep_state_v1_recovery_backups',
+  ];
   static const _acknowledgedDeadlineChangesKey =
       'acknowledged_deadline_changes_v1';
   static const allowUrgentNightBreakthroughKey =
@@ -302,9 +304,7 @@ class LocalAssignmentRepository {
     '${_courseTermPreferencesKey}_recovery_backup',
     '${_courseTermPreferencesKey}_recovery_backups',
     _syncWatermarkKey,
-    _historicalSweepStateKey,
-    '${_historicalSweepStateKey}_recovery_backup',
-    '${_historicalSweepStateKey}_recovery_backups',
+    ..._legacyHistoricalSweepKeys,
     _acknowledgedDeadlineChangesKey,
     '${_acknowledgedDeadlineChangesKey}_recovery_backup',
     '${_acknowledgedDeadlineChangesKey}_recovery_backups',
@@ -530,48 +530,12 @@ class LocalAssignmentRepository {
         await _writeVerified(prefs, _syncWatermarkKey, raw, '增量同步缓存保存失败');
       }, account: account, canCommit: canCommit);
 
-  Future<HistoricalSweepState> loadHistoricalSweepState(String account) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        _checkOwner(prefs, account);
-        return _readProtected(
-          prefs,
-          _historicalSweepStateKey,
-          HistoricalSweepState.decode,
-          HistoricalSweepState.empty,
-          _historicalSweepRecoveryWarning,
-        );
-      });
-
-  Future<void> saveHistoricalSweepState(
-    HistoricalSweepState state,
-    String account, {
-    Future<bool> Function()? canCommit,
-  }) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        if (!crossEngineLockEnabled) {
-          await prefs.reload();
+  Future<void> purgeLegacyHistoricalSweepKeys(String account) =>
+      runScopedWrite((prefs) async {
+        for (final key in _legacyHistoricalSweepKeys) {
+          if (prefs.containsKey(key)) await _require(prefs.remove(key));
         }
-        _checkOwner(prefs, account);
-        if (canCommit != null && !await canCommit()) {
-          throw StaleSessionWriteException('账号会话已变化，旧往期巡检游标已拒绝提交');
-        }
-        await _protectExisting(
-          prefs,
-          _historicalSweepStateKey,
-          HistoricalSweepState.decode,
-          _historicalSweepRecoveryWarning,
-        );
-        final raw = state.encode();
-        HistoricalSweepState.decode(raw);
-        await _writeVerified(
-          prefs,
-          _historicalSweepStateKey,
-          raw,
-          '往期课程轮询游标保存失败',
-        );
-      });
+      }, account: account);
 
   static Set<String> _decodeAcknowledgedDeadlineChanges(String raw) {
     final decoded = jsonDecode(raw);
@@ -1583,7 +1547,9 @@ class LocalAssignmentRepository {
               (previousAccount == null ? null : _owner(previousAccount)),
           'values': {
             for (final key in _scopedKeys)
-              if (prefs.containsKey(key)) key: prefs.get(key)
+              if (!_legacyHistoricalSweepKeys.contains(key) &&
+                  prefs.containsKey(key))
+                key: prefs.get(key)
           },
         };
         final archived = prefs.getString('$_archivePrefix$target');
@@ -1677,6 +1643,11 @@ class LocalAssignmentRepository {
             ? _notebookCheckpointKeys
             : _scopedKeys;
     for (final key in keys) {
+      // Old archives and account checkpoints can still contain retired state.
+      if (_legacyHistoricalSweepKeys.contains(key)) {
+        if (prefs.containsKey(key)) await _require(prefs.remove(key));
+        continue;
+      }
       final value = values[key];
       if (value == null) {
         await _require(prefs.remove(key));
