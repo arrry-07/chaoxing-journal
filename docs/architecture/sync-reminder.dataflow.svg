@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1068 720" data-reader-fit="intrinsic-height" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-parent-href="architecture.html" data-quality-profile="standard" data-motion-choreography="stream" xmlns="http://www.w3.org/2000/svg" width="1068" height="720" data-theme="light" data-archify-bake="static">
+<svg viewBox="0 0 1068 512" data-reader-fit="intrinsic-height" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-parent-href="architecture.html" data-quality-profile="showcase" data-motion-choreography="stream" xmlns="http://www.w3.org/2000/svg" width="1068" height="512" data-theme="light" data-archify-bake="static">
         <title id="archify-diagram-title">课业同步、时间信任与双端提醒数据流</title>
         <desc id="archify-diagram-description">由 Archify 生成的数据流图。</desc>
         <style><![CDATA[
@@ -323,7 +323,7 @@ svg[data-preset="blueprint"][data-relationship-preview-active] [data-relationshi
 .c-region { fill: rgba(251, 191, 36, 0.05); stroke: #d97706; stroke-dasharray: 8,4; }
 .c-lane { fill: rgba(248, 250, 252, 0.65); stroke: #cbd5e1; stroke-dasharray: 6,6; }
 svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; }
-]]></style><rect class="archify-bake-background" x="0" y="0" width="1068" height="720" fill="#f4f5f7"/><!-- Definitions -->
+]]></style><rect class="archify-bake-background" x="0" y="0" width="1068" height="512" fill="#f4f5f7"/><!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
             <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
@@ -346,32 +346,32 @@ svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec;
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Data Stages -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="0" x="16" y="46" width="168" height="600" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="0" x="16" y="46" width="168" height="392" rx="10" class="c-lane" stroke-width="1"/>
         <text x="100" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">01 / 触发与输入源</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="1" x="231" y="46" width="168" height="600" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="1" x="231" y="46" width="168" height="392" rx="10" class="c-lane" stroke-width="1"/>
         <text x="315" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">02 / 采集与门禁</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="2" x="446" y="46" width="168" height="600" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="2" x="446" y="46" width="168" height="392" rx="10" class="c-lane" stroke-width="1"/>
         <text x="530" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">03 / 时间信任与规划</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="3" x="661" y="46" width="168" height="600" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="3" x="661" y="46" width="168" height="392" rx="10" class="c-lane" stroke-width="1"/>
         <text x="745" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">04 / 双存储提交</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="4" x="876" y="46" width="168" height="600" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="4" x="876" y="46" width="168" height="392" rx="10" class="c-lane" stroke-width="1"/>
         <text x="960" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">05 / 消费与原生投递</text>
 
         <!-- Flow paths -->
-        <path data-edge-from="chaoxing_api" data-edge-to="parsers_merge" data-edge-label="原始课业响应" data-edge-key="0" data-edge-id="raw_coursework" data-composition-points="156,157;259,157" d="M 156 157 L 259 157" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="chaoxing_api" data-edge-to="parsers_merge" data-edge-label="原始课业响应" data-edge-key="0" data-edge-id="raw_coursework" data-composition-points="156,157;256,157" d="M 156 157 L 256 157" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="signal_and_manual" data-edge-to="session_lease_gate" data-edge-label="通知信号与编辑" data-edge-key="1" data-edge-id="signals_edits" data-composition-points="156,385;259,385" d="M 156 385 L 259 385" class="a-security" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
         <path data-edge-from="session_lease_gate" data-edge-to="parsers_merge" data-edge-label="代次与租约放行" data-edge-key="2" data-edge-id="lease_permit" data-composition-points="315,356;315,186" d="M 315 356 L 315 186" class="a-security" data-animate="edge" style="--step:2" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="parsers_merge" data-edge-to="time_trust_query" data-edge-label="归一化课业集" data-edge-key="3" data-edge-id="normalized_items" data-composition-points="371,157;474,157" d="M 371 157 L 474 157" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="parsers_merge" data-edge-to="time_trust_query" data-edge-label="归一化课业集" data-edge-key="3" data-edge-id="normalized_items" data-composition-points="374,157;471,157" d="M 374 157 L 471 157" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="time_trust_query" data-edge-to="reminder_planner" data-edge-label="可信截止时间" data-edge-key="4" data-edge-id="trusted_deadlines" data-composition-points="530,186;530,356" d="M 530 186 L 530 356" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="time_trust_query" data-edge-to="prefs_snapshot" data-edge-label="合并课业快照" data-edge-key="5" data-edge-id="merged_snapshot" data-composition-points="586,157;689,157" d="M 586 157 L 689 157" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="time_trust_query" data-edge-to="prefs_snapshot" data-edge-label="合并课业快照" data-edge-key="5" data-edge-id="merged_snapshot" data-composition-points="589,157;688.5,157" d="M 589 157 L 688.5 157" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="reminder_planner" data-edge-to="sqlite_reminder_db" data-edge-label="提醒计划快照" data-edge-key="6" data-edge-id="plan_snapshot" data-composition-points="586,385;689,385" d="M 586 385 L 689 385" class="a-security" data-animate="edge" style="--step:6" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
         <path data-edge-from="prefs_snapshot" data-edge-to="sqlite_reminder_db" data-edge-label="版本号提交确认" data-edge-key="7" data-edge-id="version_commit" data-composition-points="745,186;745,356" d="M 745 186 L 745 356" class="a-dashed" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="prefs_snapshot" data-edge-to="home_and_widget" data-edge-label="已校验展示快照" data-edge-key="8" data-edge-id="ui_widget_feed" data-composition-points="801,157;904,157" d="M 801 157 L 904 157" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="sqlite_reminder_db" data-edge-to="native_alarm_pub" data-edge-label="到期事件与复核" data-edge-key="9" data-edge-id="due_events" data-composition-points="801,385;904,385" d="M 801 385 L 904 385" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="prefs_snapshot" data-edge-to="home_and_widget" data-edge-label="已校验展示快照" data-edge-key="8" data-edge-id="ui_widget_feed" data-composition-points="801.5,157;901,157" d="M 801.5 157 L 901 157" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="sqlite_reminder_db" data-edge-to="native_alarm_pub" data-edge-label="到期事件与复核" data-edge-key="9" data-edge-id="due_events" data-composition-points="801,385;901,385" d="M 801 385 L 901 385" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.4" marker-end="url(#arrowhead)"/>
 
         <!-- Nodes -->
         <g id="node-chaoxing_api" data-node-id="chaoxing_api" data-node-label="学习通多源接口" tabindex="0" role="button" aria-label="聚焦学习通多源接口，课程/作业/考试/课堂, 01 / 触发与输入源" aria-pressed="false" data-node-kind="external" data-node-sublabel="课程/作业/考试/课堂" data-node-tag="HTTPS" data-node-context="01 / 触发与输入源">
@@ -404,14 +404,14 @@ svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec;
 
         <g id="node-parsers_merge" data-node-id="parsers_merge" data-node-label="逐条校验与身份归并" tabindex="0" role="button" aria-label="聚焦逐条校验与身份归并，课程解析 · 增量复用 · 归并, 02 / 采集与门禁" aria-pressed="false" data-node-kind="backend" data-node-sublabel="课程解析 · 增量复用 · 归并" data-node-tag="防空覆盖" data-node-context="02 / 采集与门禁" data-emphasis="">
           <title>逐条校验与身份归并 · 课程解析 · 增量复用 · 归并 · 02 / 采集与门禁 · 防空覆盖</title>
-          <rect x="259" y="128" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="259" y="128" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(265 134) scale(0.6875)">
+          <rect x="256" y="128" width="118" height="58" rx="6" class="c-mask"/>
+          <rect x="256" y="128" width="118" height="58" rx="6" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(262 134) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="315" y="158.6" class="t-primary" font-size="9.6" font-weight="600" text-anchor="middle">逐条校验与身份归并</text>
-          <text data-detail="context" x="315" y="169.1" class="t-muted" font-size="6.6" text-anchor="middle">课程解析 · 增量复用 · 归并</text>
-        <text data-detail="fine" x="315" y="179.1" class="t-backend" font-size="7" text-anchor="middle">防空覆盖</text>
+          <text data-node-label="" data-detail-anchor="" x="315" y="159" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">逐条校验与身份归并</text>
+          <text data-detail="context" x="315" y="170" class="t-muted" font-size="7" text-anchor="middle">课程解析 · 增量复用 · 归并</text>
+        <text data-detail="fine" x="315" y="180.1" class="t-backend" font-size="7" text-anchor="middle">防空覆盖</text>
         </g>
 
         <g id="node-session_lease_gate" data-node-id="session_lease_gate" data-node-label="代次与跨引擎租约" tabindex="0" role="button" aria-label="聚焦代次与跨引擎租约，sessionEpoch + 读写租约, 02 / 采集与门禁" aria-pressed="false" data-node-kind="security" data-node-sublabel="sessionEpoch + 读写租约" data-node-tag="并发互斥" data-node-context="02 / 采集与门禁">
@@ -429,14 +429,14 @@ svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec;
 
         <g id="node-time_trust_query" data-node-id="time_trust_query" data-node-label="时间信任与排序投影" tabindex="0" role="button" aria-label="聚焦时间信任与排序投影，CourseworkDeadline · Query, 03 / 时间信任与规划" aria-pressed="false" data-node-kind="backend" data-node-sublabel="CourseworkDeadline · Query" data-node-tag="FB-005 规则" data-node-context="03 / 时间信任与规划" data-emphasis="">
           <title>时间信任与排序投影 · CourseworkDeadline · Query · 03 / 时间信任与规划 · FB-005 规则</title>
-          <rect x="474" y="128" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="474" y="128" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(480 134) scale(0.6875)">
+          <rect x="471" y="128" width="118" height="58" rx="6" class="c-mask"/>
+          <rect x="471" y="128" width="118" height="58" rx="6" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(477 134) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="530" y="158.6" class="t-primary" font-size="9.6" font-weight="600" text-anchor="middle">时间信任与排序投影</text>
-          <text data-detail="context" x="530" y="169.1" class="t-muted" font-size="6.6" text-anchor="middle">CourseworkDeadline · Query</text>
-        <text data-detail="fine" x="530" y="179.1" class="t-backend" font-size="7" text-anchor="middle">FB-005 规则</text>
+          <text data-node-label="" data-detail-anchor="" x="530" y="159" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">时间信任与排序投影</text>
+          <text data-detail="context" x="530" y="170" class="t-muted" font-size="7" text-anchor="middle">CourseworkDeadline · Query</text>
+        <text data-detail="fine" x="530" y="180.1" class="t-backend" font-size="7" text-anchor="middle">FB-005 规则</text>
         </g>
 
         <g id="node-reminder_planner" data-node-id="reminder_planner" data-node-label="提醒与静音窗规划" tabindex="0" role="button" aria-label="聚焦提醒与静音窗规划，提醒规划 · 夜间规则, 03 / 时间信任与规划" aria-pressed="false" data-node-kind="backend" data-node-sublabel="提醒规划 · 夜间规则" data-node-tag="v3 有声策略" data-node-context="03 / 时间信任与规划">
@@ -453,15 +453,15 @@ svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec;
 
         <g id="node-prefs_snapshot" data-node-id="prefs_snapshot" data-node-label="本机课业快照仓" tabindex="0" role="button" aria-label="聚焦本机课业快照仓，LocalAssignmentRepository, 04 / 双存储提交" aria-pressed="false" data-node-kind="database" data-node-sublabel="LocalAssignmentRepository" data-node-tag="SharedPreferences" data-node-context="04 / 双存储提交">
           <title>本机课业快照仓 · LocalAssignmentRepository · 04 / 双存储提交 · SharedPreferences</title>
-          <rect x="689" y="128" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="689" y="128" width="112" height="58" rx="6" class="c-database" data-animate="node" style="--step:6" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(695 134) scale(0.6875)">
+          <rect x="688.5" y="128" width="113" height="58" rx="6" class="c-mask"/>
+          <rect x="688.5" y="128" width="113" height="58" rx="6" class="c-database" data-animate="node" style="--step:6" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(694.5 134) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="745" y="159" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">本机课业快照仓</text>
-          <text data-detail="context" x="745" y="169.9" class="t-muted" font-size="6.9" text-anchor="middle">LocalAssignmentRepository</text>
-        <text data-detail="fine" x="745" y="180" class="t-database" font-size="7" text-anchor="middle">SharedPreferences</text>
+          <text data-detail="context" x="745" y="170" class="t-muted" font-size="7" text-anchor="middle">LocalAssignmentRepository</text>
+        <text data-detail="fine" x="745" y="180.1" class="t-database" font-size="7" text-anchor="middle">SharedPreferences</text>
         </g>
 
         <g id="node-sqlite_reminder_db" data-node-id="sqlite_reminder_db" data-node-label="原生提醒状态库" tabindex="0" role="button" aria-label="聚焦原生提醒状态库，SQLite v11 · slot_kind, 04 / 双存储提交" aria-pressed="false" data-node-kind="database" data-node-sublabel="SQLite v11 · slot_kind" data-node-tag="mutationVersion" data-node-context="04 / 双存储提交">
@@ -479,46 +479,46 @@ svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec;
 
         <g id="node-home_and_widget" data-node-id="home_and_widget" data-node-label="首页视图与小组件" tabindex="0" role="button" aria-label="聚焦首页视图与小组件，首页/日历/统计 · AppWidget, 05 / 消费与原生投递" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="首页/日历/统计 · AppWidget" data-node-tag="展示消费" data-node-context="05 / 消费与原生投递">
           <title>首页视图与小组件 · 首页/日历/统计 · AppWidget · 05 / 消费与原生投递 · 展示消费</title>
-          <rect x="904" y="128" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="904" y="128" width="112" height="58" rx="6" class="c-frontend" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(910 134) scale(0.6875)">
+          <rect x="901" y="128" width="118" height="58" rx="6" class="c-mask"/>
+          <rect x="901" y="128" width="118" height="58" rx="6" class="c-frontend" data-animate="node" style="--step:9" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(907 134) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="960" y="159" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">首页视图与小组件</text>
-          <text data-detail="context" x="960" y="169.6" class="t-muted" font-size="6.6" text-anchor="middle">首页/日历/统计 · AppWidget</text>
-        <text data-detail="fine" x="960" y="179.6" class="t-frontend" font-size="7" text-anchor="middle">展示消费</text>
+          <text data-detail="context" x="960" y="170" class="t-muted" font-size="7" text-anchor="middle">首页/日历/统计 · AppWidget</text>
+        <text data-detail="fine" x="960" y="180.1" class="t-frontend" font-size="7" text-anchor="middle">展示消费</text>
         </g>
 
         <g id="node-native_alarm_pub" data-node-id="native_alarm_pub" data-node-label="闹钟与二次校验投递" tabindex="0" role="button" aria-label="聚焦闹钟与二次校验投递，AlarmScheduler · Publisher, 05 / 消费与原生投递" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="AlarmScheduler · Publisher" data-node-tag="到期复核" data-node-context="05 / 消费与原生投递">
           <title>闹钟与二次校验投递 · AlarmScheduler · Publisher · 05 / 消费与原生投递 · 到期复核</title>
-          <rect x="904" y="356" width="112" height="58" rx="6" class="c-mask"/>
-          <rect x="904" y="356" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(910 362) scale(0.6875)">
+          <rect x="901" y="356" width="118" height="58" rx="6" class="c-mask"/>
+          <rect x="901" y="356" width="118" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(907 362) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="960" y="386.6" class="t-primary" font-size="9.6" font-weight="600" text-anchor="middle">闹钟与二次校验投递</text>
-          <text data-detail="context" x="960" y="397.1" class="t-muted" font-size="6.6" text-anchor="middle">AlarmScheduler · Publisher</text>
-        <text data-detail="fine" x="960" y="407.1" class="t-messagebus" font-size="7" text-anchor="middle">到期复核</text>
+          <text data-node-label="" data-detail-anchor="" x="960" y="387" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">闹钟与二次校验投递</text>
+          <text data-detail="context" x="960" y="398" class="t-muted" font-size="7" text-anchor="middle">AlarmScheduler · Publisher</text>
+        <text data-detail="fine" x="960" y="408.1" class="t-messagebus" font-size="7" text-anchor="middle">到期复核</text>
         </g>
 
         <!-- Flow labels -->
         <g data-detail="context" data-edge-from="chaoxing_api" data-edge-to="parsers_merge" data-edge-label="原始课业响应" data-edge-key="0" data-edge-id="raw_coursework">
-          <rect x="172.1" y="136" width="70.8" height="16" rx="4" class="c-mask"/>
-          <text x="207.5" y="147" class="t-edge-emphasis" font-size="8" text-anchor="middle">原始课业响应</text>
+          <rect x="170.6" y="136" width="70.8" height="16" rx="4" class="c-mask"/>
+          <text x="206" y="147" class="t-edge-emphasis" font-size="8" text-anchor="middle">原始课业响应</text>
         </g>
         <g data-detail="context" data-edge-from="signal_and_manual" data-edge-to="session_lease_gate" data-edge-label="通知信号与编辑" data-edge-key="1" data-edge-id="signals_edits">
           <rect x="167.2" y="364" width="80.6" height="16" rx="4" class="c-mask"/>
           <text x="207.5" y="375" class="t-edge-security" font-size="8" text-anchor="middle">通知信号与编辑</text>
         </g>
         <g data-detail="context" data-edge-from="session_lease_gate" data-edge-to="parsers_merge" data-edge-label="代次与租约放行" data-edge-key="2" data-edge-id="lease_permit">
-          <rect x="274.7" y="335" width="80.6" height="16" rx="4" class="c-mask"/>
-          <text x="315" y="346" class="t-edge-security" font-size="8" text-anchor="middle">代次与租约放行</text>
+          <rect x="274.7" y="250" width="80.6" height="16" rx="4" class="c-mask"/>
+          <text x="315" y="261" class="t-edge-security" font-size="8" text-anchor="middle">代次与租约放行</text>
         </g>
         <g data-detail="context" data-edge-from="parsers_merge" data-edge-to="time_trust_query" data-edge-label="归一化课业集" data-edge-key="3" data-edge-id="normalized_items">
           <rect x="387.1" y="136" width="70.8" height="16" rx="4" class="c-mask"/>
@@ -529,8 +529,8 @@ svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec;
           <text x="530" y="201" class="t-edge-default" font-size="8" text-anchor="middle">可信截止时间</text>
         </g>
         <g data-detail="context" data-edge-from="time_trust_query" data-edge-to="prefs_snapshot" data-edge-label="合并课业快照" data-edge-key="5" data-edge-id="merged_snapshot">
-          <rect x="602.1" y="136" width="70.8" height="16" rx="4" class="c-mask"/>
-          <text x="637.5" y="147" class="t-edge-emphasis" font-size="8" text-anchor="middle">合并课业快照</text>
+          <rect x="603.35" y="136" width="70.8" height="16" rx="4" class="c-mask"/>
+          <text x="638.75" y="147" class="t-edge-emphasis" font-size="8" text-anchor="middle">合并课业快照</text>
         </g>
         <g data-detail="context" data-edge-from="reminder_planner" data-edge-to="sqlite_reminder_db" data-edge-label="提醒计划快照" data-edge-key="6" data-edge-id="plan_snapshot">
           <rect x="602.1" y="364" width="70.8" height="16" rx="4" class="c-mask"/>
@@ -541,36 +541,36 @@ svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec;
           <text x="745" y="201" class="t-edge-dashed" font-size="8" text-anchor="middle">版本号提交确认</text>
         </g>
         <g data-detail="context" data-edge-from="prefs_snapshot" data-edge-to="home_and_widget" data-edge-label="已校验展示快照" data-edge-key="8" data-edge-id="ui_widget_feed">
-          <rect x="812.2" y="136" width="80.6" height="16" rx="4" class="c-mask"/>
-          <text x="852.5" y="147" class="t-edge-emphasis" font-size="8" text-anchor="middle">已校验展示快照</text>
+          <rect x="810.95" y="136" width="80.6" height="16" rx="4" class="c-mask"/>
+          <text x="851.25" y="147" class="t-edge-emphasis" font-size="8" text-anchor="middle">已校验展示快照</text>
         </g>
         <g data-detail="context" data-edge-from="sqlite_reminder_db" data-edge-to="native_alarm_pub" data-edge-label="到期事件与复核" data-edge-key="9" data-edge-id="due_events">
-          <rect x="812.2" y="364" width="80.6" height="16" rx="4" class="c-mask"/>
-          <text x="852.5" y="375" class="t-edge-default" font-size="8" text-anchor="middle">到期事件与复核</text>
+          <rect x="810.7" y="364" width="80.6" height="16" rx="4" class="c-mask"/>
+          <text x="851" y="375" class="t-edge-default" font-size="8" text-anchor="middle">到期事件与复核</text>
         </g>
 
         <!-- Legend -->
         <g data-legend="" data-legend-bridge="">
-          <text x="40" y="664" class="t-primary" font-size="12" font-weight="650">图例</text>
-          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="684" data-legend-width="93">
-            <path d="M 40 681 L 74 681" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-            <text x="83" y="684" class="t-muted" font-size="10" font-weight="500">主要数据</text>
+          <text x="40" y="456" class="t-primary" font-size="12" font-weight="650">图例</text>
+          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="476" data-legend-width="93">
+            <path d="M 40 473 L 74 473" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+            <text x="83" y="476" class="t-muted" font-size="10" font-weight="500">主要数据</text>
           </g>
-          <g data-legend-semantic-kind="security" data-legend-x="155" data-legend-baseline="684" data-legend-width="105">
-            <path d="M 155 681 L 189 681" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-            <text x="198" y="684" class="t-muted" font-size="10" font-weight="500">策略 / PII</text>
+          <g data-legend-semantic-kind="security" data-legend-x="155" data-legend-baseline="476" data-legend-width="105">
+            <path d="M 155 473 L 189 473" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+            <text x="198" y="476" class="t-muted" font-size="10" font-weight="500">策略 / PII</text>
           </g>
-          <g data-legend-semantic-kind="dashed" data-legend-x="282" data-legend-baseline="684" data-legend-width="105">
-            <path d="M 282 681 L 316 681" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-            <text x="325" y="684" class="t-muted" font-size="10" font-weight="500">异步批处理</text>
+          <g data-legend-semantic-kind="dashed" data-legend-x="282" data-legend-baseline="476" data-legend-width="105">
+            <path d="M 282 473 L 316 473" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+            <text x="325" y="476" class="t-muted" font-size="10" font-weight="500">异步批处理</text>
           </g>
-          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="数据存储" data-legend-x="409" data-legend-baseline="684" data-legend-width="93">
-            <rect x="409" y="676" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
-            <text x="431" y="684" class="t-muted" font-size="10" font-weight="500">数据存储</text>
+          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="数据存储" data-legend-x="409" data-legend-baseline="476" data-legend-width="93">
+            <rect x="409" y="468" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
+            <text x="431" y="476" class="t-muted" font-size="10" font-weight="500">数据存储</text>
           </g>
-          <g data-legend-semantic-kind="default" data-legend-x="524" data-legend-baseline="684" data-legend-width="81">
-            <path d="M 524 681 L 558 681" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-            <text x="567" y="684" class="t-muted" font-size="10" font-weight="500">数据流</text>
+          <g data-legend-semantic-kind="default" data-legend-x="524" data-legend-baseline="476" data-legend-width="81">
+            <path d="M 524 473 L 558 473" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+            <text x="567" y="476" class="t-muted" font-size="10" font-weight="500">数据流</text>
           </g>
         </g>
       <metadata id="archify-software-notices">NOTICE

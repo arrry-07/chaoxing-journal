@@ -1,6 +1,6 @@
 # 学习通课业手记 · 架构导航（人机共用）
 
-- **基线 Commit**　架构总图与同步数据流锚定 `9072cf36fb038cfe400706996f6ffb24e00d75aa`（1.99.2+165 候选）。SQLite v11 物理表图锚定 `48ebea4`，架构漫游锚定 `13d2a94`，两份旧图用于查各自基线。
+- **基线 Commit**　架构总图与同步数据流锚定 `216cc8411d7467303cbeb0ae06e10eb9eb4dbf77`（含 1.99.0 正式版主线的集成提交）。SQLite v11 物理表图锚定 `48ebea4`，架构漫游锚定 `13d2a94`，两份旧图用于查各自基线。
 - **更新日期** 2026-12-04
 - **适用范围**：`study_assistant-1.1.0/local_app/`（Flutter 业务层与 Android 原生宿主/后台层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考
 
