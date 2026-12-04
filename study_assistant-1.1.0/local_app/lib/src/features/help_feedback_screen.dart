@@ -743,6 +743,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     final size = MediaQuery.sizeOf(context);
     final wideLayout = size.width >= 520 && !JournalLayout.isLargeText(context);
     final compactViewport = size.height < 700;
+    final fieldFillColor =
+        journal.isDark ? Color.lerp(journal.paper, journal.sheet, 0.45) : null;
 
     return Scaffold(
       backgroundColor: journal.paper,
@@ -782,32 +784,29 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               const SizedBox(height: 10),
             ],
             JournalGroupedCard(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(16),
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Text('反馈类型', style: journal.dayHeading),
+                    const SizedBox(height: 8),
                     Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        Text('反馈类型', style: journal.dayHeading),
                         for (final cat in FeedbackCategory.values)
                           ChoiceChip(
                             label: Text(cat.label),
                             selected: _category == cat,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            visualDensity: VisualDensity.compact,
                             onSelected: _isSubmitting
                                 ? null
                                 : (_) => _onCategorySelected(cat),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                     TextField(
                       controller: problem,
                       enabled: !_isSubmitting,
@@ -817,13 +816,15 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         labelText: '遇到了什么问题？',
                         alignLabelWithHint: true,
                         isDense: true,
+                        fillColor: fieldFillColor,
+                        counter: _CounterTag(problemCount, _problemLimit),
                         contentPadding: EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: compactViewport ? 8 : 10,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                     TextField(
                       controller: steps,
                       enabled: !_isSubmitting,
@@ -833,13 +834,15 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         labelText: '怎样出现的？（选填）',
                         alignLabelWithHint: true,
                         isDense: true,
+                        fillColor: fieldFillColor,
+                        counter: _CounterTag(stepsCount, _stepsLimit),
                         contentPadding: EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: compactViewport ? 8 : 10,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                     TextField(
                       controller: contact,
                       enabled: !_isSubmitting,
@@ -850,21 +853,13 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         hintText: '仅用于维护者回访（随反馈进飞书群）',
                         alignLabelWithHint: true,
                         isDense: true,
+                        fillColor: fieldFillColor,
+                        counter: _CounterTag(contactCount, _contactLimit),
                         contentPadding: EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: compactViewport ? 8 : 10,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 4,
-                      children: [
-                        _CounterTag('问题', problemCount, _problemLimit),
-                        _CounterTag('步骤', stepsCount, _stepsLimit),
-                        _CounterTag('联系', contactCount, _contactLimit),
-                      ],
                     ),
                     if (_validationMessage != null) ...[
                       const SizedBox(height: 8),
@@ -1105,9 +1100,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
 }
 
 class _CounterTag extends StatelessWidget {
-  const _CounterTag(this.label, this.count, this.limit);
+  const _CounterTag(this.count, this.limit);
 
-  final String label;
   final int count;
   final int limit;
 
@@ -1116,7 +1110,7 @@ class _CounterTag extends StatelessWidget {
     final journal = Journal.of(context);
     final over = count > limit;
     return Text(
-      '$label $count/$limit',
+      '$count/$limit',
       style: journal.metadata.copyWith(
         fontSize: 11.5,
         color: over ? journal.berry : journal.subtle,

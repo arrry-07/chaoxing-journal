@@ -926,4 +926,53 @@ void main() {
     expect(find.text('本学期算法作业'), findsOneWidget);
     expect(find.text('往期微积分已提交'), findsNothing);
   });
+
+  testWidgets(
+      'wide row vertically centers local-done button and trailing chevron while keeping CourseMark top-aligned',
+      (tester) async {
+    tester.view.physicalSize = const Size(420, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const title = '这是一个用于检验宽屏多行标题排版与右侧按钮和箭头垂直居中对齐关系的综合实验报告';
+    final work = _record(title, 1);
+    final store = await _recordsStore([work]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: LocalRecordsScreen(
+          store: store,
+          clock: () => _recordsNow,
+          initialFilter: const LocalRecordFilterSpec(
+            from: 'stats',
+            courseKey: '1:2',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final action = find.descendant(
+      of: find.byKey(ValueKey('local-record-complete-toggle-${work.id}')),
+      matching: find.bySubtype<OutlinedButton>(),
+    );
+    final chevron = find.byIcon(Icons.chevron_right_rounded);
+    final courseMark = find.byType(CourseMark);
+    final titleFinder = find.text(title);
+    final leftColumn =
+        find.ancestor(of: titleFinder, matching: find.byType(Column)).first;
+
+    final actionRect = tester.getRect(action);
+    final chevronRect = tester.getRect(chevron);
+    final courseMarkRect = tester.getRect(courseMark);
+    final titleRect = tester.getRect(titleFinder);
+    final leftColumnRect = tester.getRect(leftColumn);
+
+    expect((actionRect.center.dy - chevronRect.center.dy).abs(),
+        lessThanOrEqualTo(2.0));
+    expect(actionRect.left - leftColumnRect.right, greaterThanOrEqualTo(7.5));
+    expect((courseMarkRect.top - titleRect.top).abs(), lessThanOrEqualTo(2.0));
+  });
 }

@@ -845,7 +845,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         try {
           feedback('请先完成安全验证，完成后将继续刷新');
           if (await store.verifySessionInBrowser()) {
-            await store.syncAssignments();
+            await store.retryLastSyncAfterVerification();
             return true;
           }
           feedback('验证尚未完成，请在同步详情继续', details: true);

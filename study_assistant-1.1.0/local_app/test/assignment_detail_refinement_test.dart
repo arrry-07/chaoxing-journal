@@ -1449,6 +1449,51 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+      'neutral pending status renders inside CourseworkStatusPill instead of bare metadata text',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.utc(2026, 11, 20, 2);
+    final pendingWork = Assignment(
+      id: 'cx:work:1:2:neutral-pill',
+      courseName: '大学物理',
+      title: '常规待提交作业',
+      deadlineAt: now.add(const Duration(days: 6)),
+      deadlineTrusted: true,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: now,
+    );
+    final store = _RefinementStore();
+    addTearDown(store.dispose);
+    store.replaceAssignmentsForTest([pendingWork]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: AssignmentDetailScreen(
+          store: store,
+          assignmentId: pendingWork.id,
+          clock: () => now,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final statusBox = find.byKey(const ValueKey('assignment-detail-status'));
+    expect(statusBox, findsOneWidget);
+    final neutralPill = find.descendant(
+      of: statusBox,
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is CourseworkStatusPill &&
+            w.label == '待提交' &&
+            w.tone == CourseworkPillTone.neutral,
+      ),
+    );
+    expect(neutralPill, findsOneWidget);
+  });
 }
 
 GoRouter _router(
