@@ -656,6 +656,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _lastManualSyncWasQuick = false;
     _lastQuickRefreshDiscovery = null;
     _lastSyncSourceResults = const [];
+    _lastSyncEvidence = const SyncEvidenceProbes.empty();
     _termCatalogCache = null;
     _visitedAssignment = null;
     _activeVisitTicket = null;
@@ -1067,6 +1068,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       this._notify();
       return;
     }
+    final loginTiming = SyncTimingRecorder(SyncTimingMode.postLoginAll);
     _loginRunning = true;
     final generation = ++_generation;
     this.cancelSynchronization();
@@ -1082,9 +1084,8 @@ extension _AssignmentStoreSession on AssignmentStore {
         if (generation != _generation || _disposed) return;
         final ChaoxingLoginResult result;
         try {
-          result = await chaoxingClient.login(
-            account: account,
-            password: password,
+          result = await loginTiming.run(
+            () => chaoxingClient.login(account: account, password: password),
           );
         } catch (_, stack) {
           if (generation == _generation && !_disposed) {
@@ -1333,11 +1334,16 @@ extension _AssignmentStoreSession on AssignmentStore {
         _authenticated &&
         !_disposed &&
         generation == _generation) {
-      unawaited(this.syncAssignmentsForTrigger(
+      if (plan.preferIncrementalDetails) {
+        loginTiming.mode = SyncTimingMode.postLoginQuick;
+      }
+      loginTiming.milestone(SyncTimingMilestone.loginAuthMs);
+      unawaited(_syncAssignmentsForTrigger(
         BackgroundSyncTrigger.manual,
         skipTaskEngineProbe: true,
         scope: plan.scope,
         preferIncrementalDetails: plan.preferIncrementalDetails,
+        loginTiming: loginTiming,
       ));
       unawaited(_hydrateProfile(generation));
     }

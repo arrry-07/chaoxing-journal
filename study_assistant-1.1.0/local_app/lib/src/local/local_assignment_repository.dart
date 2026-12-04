@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:isolate';
 import 'dart:math';
 import 'package:flutter/foundation.dart' show listEquals;
 
@@ -26,6 +25,7 @@ import '../services/background_reminder_gateway.dart';
 import '../services/background_check_settings.dart';
 import '../services/coursework_deadline.dart';
 import '../services/manual_cloud_sync_engine.dart';
+import 'sync_timing_recorder.dart';
 
 const int _kRepoIsolateJsonThreshold = 32 * 1024;
 
@@ -116,7 +116,7 @@ Future<String> _encodeVerifiedPayload(
 ) {
   if (!_isFakeAsyncWidgetTestZone() &&
       _estimateJsonChars(payload) > _kRepoIsolateJsonThreshold) {
-    return Isolate.run(() => encodeAndVerify(payload));
+    return SyncTimingRecorder.runInIsolate(() => encodeAndVerify(payload));
   }
   return Future<String>.value(encodeAndVerify(payload));
 }
@@ -2064,12 +2064,15 @@ class LocalAssignmentRepository {
     if (canCommit != null && !await canCommit()) {
       throw StaleSessionWriteException(rejectedMessage);
     }
+    final timing = SyncTimingRecorder.current;
+    final changed = timing != null && prefs.get(_key) != raw;
     await _writeVerified(
       prefs,
       _key,
       raw,
       '未能保存本机作业记录',
     );
+    if (changed) timing.journalChanged = true;
   }
 }
 

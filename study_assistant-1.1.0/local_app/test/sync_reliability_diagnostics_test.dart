@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_sync_diagnostics_exporter.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/sync_evidence_probes.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 
@@ -468,6 +469,12 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       expect(await client.verifyInBrowser(), isFalse);
+      final evidence = client.evidenceProbes.toJson();
+      expect(evidence['catalog'], containsPair('container', 'courses'));
+      expect(evidence['catalog'], containsPair('rows', 1));
+      expect(evidence['verify9010'], containsPair('stage', blockedStage));
+      expect(evidence['verify9010'], containsPair('signal', 'htmlText'));
+      expect(evidence['verify9010'], containsPair('browser', 'cancel'));
 
       final encoded = ChaoxingSyncDiagnosticsExporter.exportJson(
         appVersion: 'fixture',
@@ -483,6 +490,7 @@ void main() {
         ]),
         phaseElapsedMs: client.diagnostics.phaseElapsedMs,
         requestTimings: client.requestTimings,
+        probes: client.evidenceProbes,
       );
       final decoded = jsonDecode(encoded) as Map;
       expect(decoded['verificationRequiredStage'], blockedStage);
@@ -504,6 +512,30 @@ void main() {
       ]) {
         expect(encoded, isNot(contains(secret)));
       }
+      messenger.setMockMethodCallHandler(
+          channel,
+          (_) async => [
+                {'url': 'https://chaoxing.com/'},
+                {'url': 'https://mooc1.chaoxing.com/'},
+              ]);
+      expect(await client.verifyInBrowser(), isTrue);
+      final retry = client.fetchAssignmentsWithOptions(
+        collectCourseNotices: true,
+        enableTaskEngineProbe: true,
+      );
+      if (blockedStage == 'workList') {
+        await expectLater(retry, throwsA(isA<SyncReadException>()));
+      } else {
+        await retry;
+      }
+      client.recordVerificationRetry(VerificationRetryOutcome.verifyAgain);
+      final retried = client.evidenceProbes.toJson()['verify9010'];
+      expect(retried, containsPair('browser', 'ok'));
+      expect(retried, containsPair('rootRows', 1));
+      expect(retried, containsPair('subRows', 1));
+      expect(retried, containsPair('retry', 'verifyAgain'));
+      client.clearSession();
+      expect(client.evidenceProbes.isEmpty, isTrue);
     });
   }
 

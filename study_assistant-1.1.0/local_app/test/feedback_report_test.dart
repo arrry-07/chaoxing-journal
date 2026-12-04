@@ -25,6 +25,13 @@ FeedbackContent content({
     );
 
 void main() {
+  test('feedback accepts the full shared probe and timing fixture', () {
+    final diagnostic = jsonEncode(jsonDecode(
+      File('test/fixtures/sync_diagnostics_w8.json').readAsStringSync(),
+    ));
+    expect(content(diagnostics: diagnostic).diagnostics, diagnostic);
+  });
+
   test(
       'optional diagnostics are normalized, validated, and included in both exports',
       () {

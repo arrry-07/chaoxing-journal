@@ -545,6 +545,7 @@ extension _ExamCollection on ChaoxingLocalClient {
           if (!current() || response == null) return const [];
           final parsed = noticePage;
           if (parsed == null) throw StateError('examNoticeSchema');
+          _evidence.addPage(parsed.probes);
           for (final a in parsed.rows) {
             if (ids.add(a.id)) notices.add(a);
           }
@@ -664,7 +665,8 @@ extension _ExamCollection on ChaoxingLocalClient {
           clearCompletedAt: true,
           lastSyncedAt: _clock()));
     }
-    final enriched = ChaoxingExamParser.enrichNotices(rows);
+    final enriched =
+        ChaoxingExamParser.enrichNotices(rows, evidence: _evidence);
     final freshNotices = enriched
         .where((a) => a.isExam && a.exam!.noticeOnly && ids.contains(a.id))
         .toList();

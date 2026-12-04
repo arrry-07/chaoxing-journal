@@ -141,6 +141,7 @@ class ChaoxingApiParser {
     int duplicates,
     int? rawListLength,
     Map<String, int> rejectReasons,
+    Map<String, Object> probe,
   }) parseCourseRefsDetailed(dynamic payload) {
     final roots = _asMap(payload);
     if (roots == null) {
@@ -150,13 +151,15 @@ class ChaoxingApiParser {
         duplicates: 0,
         rawListLength: null,
         rejectReasons: const <String, int>{},
+        probe: {'container': payload is List ? 'list' : 'none'},
       );
     }
 
     final channels = _courseListRows(roots);
-    Iterable<({dynamic item, String? folderName})> flattenChannels(
+    Iterable<({dynamic item, String? folderName, bool nested})> flattenChannels(
       List<dynamic> items, {
       String? parentFolder,
+      bool nested = false,
     }) sync* {
       const childKeys = ['channelList', 'children', 'childList', 'courseList'];
       for (final item in items) {
@@ -190,10 +193,15 @@ class ChaoxingApiParser {
                     : null);
         final nextFolder = ownFolder ?? parentFolder;
         if (hasCourse || !isFolder) {
-          yield (item: item, folderName: isFolder ? nextFolder : parentFolder);
+          yield (
+            item: item,
+            folderName: isFolder ? nextFolder : parentFolder,
+            nested: nested,
+          );
         }
         if (children.isNotEmpty) {
-          yield* flattenChannels(children, parentFolder: nextFolder);
+          yield* flattenChannels(children,
+              parentFolder: nextFolder, nested: true);
         }
       }
     }
@@ -206,6 +214,11 @@ class ChaoxingApiParser {
     final endAtsByKey = <String, Set<int>>{};
     final teacherSignaturesByKey = <String, Set<String>>{};
     final teacherConflictKeys = <String>{};
+    final idShape = <String, int>{};
+    final presence = <String, int>{};
+    var nestedRows = 0;
+    void increment(Map<String, int> counts, String field) =>
+        counts.update(field, (value) => value + 1, ifAbsent: () => 1);
     final rejectReasons = <String, int>{};
     void reject(String reason) =>
         rejectReasons.update(reason, (count) => count + 1, ifAbsent: () => 1);
@@ -380,6 +393,50 @@ class ChaoxingApiParser {
         continue;
       }
 
+      if (entry.nested) nestedRows++;
+      final state =
+          content['state'] ?? courseData?['state'] ?? channel['state'];
+      final isEnd =
+          content['isEnd'] ?? courseData?['isEnd'] ?? channel['isEnd'];
+      final teachers = courseData ?? content;
+      for (final field in [
+        if (content['course'] is Map) 'courseMap',
+        if (content['course'] is List) 'courseList',
+        if (content['clazz'] is Map) 'clazzMap',
+        if (content['clazz'] is List) 'clazzList',
+        if (clazzData?['id'] == null)
+          if (channel['key'] != null)
+            'fromKey'
+          else if (primaryClazzAlias != null)
+            'fromPrimary'
+          else if (joinedClazzAlias != null)
+            'fromJoined'
+          else if (contentId != null && clazzId == contentId)
+            'fromContentId',
+        if (_stringValue(content['cpi'] ?? channel['cpi']) != null) 'hasCpi',
+      ]) {
+        increment(idShape, field);
+      }
+      for (final field in [
+        if (teachers.containsKey('teacherfactor')) 'teacherfactor',
+        if (teachers.containsKey('teacherName')) 'teacherName',
+        if (state != null) ...[
+          'stateAny',
+          switch (state.toString()) {
+            '0' => 'state0',
+            '1' => 'state1',
+            _ => 'stateOther'
+          },
+        ],
+        if (isEnd != null) 'isEndAny',
+        if (isEnd == true || isEnd == 1 || isEnd == '1' || isEnd == 'true')
+          'isEndTrue',
+        if (courseStartAt != null) 'startAt',
+        if (courseEndAt != null) 'endAt',
+        if (entry.folderName != null) 'folder',
+      ]) {
+        increment(presence, field);
+      }
       indexByKey[key] = courses.length;
       courses.add(
         ChaoxingCourseRef(
@@ -396,12 +453,41 @@ class ChaoxingApiParser {
         ),
       );
     }
+    final container = const ['channelList', 'data', 'courses']
+        .where((key) => _asList(roots[key]) != null)
+        .firstOrNull;
+    final flag =
+        roots.containsKey('result') ? roots['result'] : roots['status'];
+    final resultFlag = switch (flag) {
+      true || 'true' => 'true',
+      false || 'false' => 'false',
+      1 || '1' => '1',
+      0 || '0' => '0',
+      null when !roots.containsKey('result') && !roots.containsKey('status') =>
+        'absent',
+      _ => 'other',
+    };
     return (
       refs: courses,
       rejected: rejectReasons.values.fold(0, (sum, count) => sum + count),
       duplicates: duplicates,
       rawListLength: channels?.length,
       rejectReasons: Map.unmodifiable(rejectReasons),
+      probe: {
+        'container': container ?? 'none',
+        'resultFlag': resultFlag,
+        'rows': courses.length,
+        'nestedRows': nestedRows,
+        'idShape': idShape,
+        'presence': {
+          ...presence,
+          'teacherConflict': {
+            ...teacherConflictKeys,
+            for (final entry in teacherSignaturesByKey.entries)
+              if (entry.value.length > 1) entry.key,
+          }.length,
+        },
+      },
     );
   }
 

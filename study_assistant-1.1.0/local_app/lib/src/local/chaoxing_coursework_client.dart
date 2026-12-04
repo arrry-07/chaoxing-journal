@@ -178,6 +178,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         payload = ChaoxingRequestPolicy.decodeJsonPayload(response?.data);
         return ChaoxingApiParser.parseCourseRefsDetailed(payload);
       });
+      _evidence.setGroup('catalog', parsed.probe);
       rawListLength = parsed.rawListLength;
       parsedCount = parsed.refs.length;
       rejectedCount = parsed.rejected;
@@ -198,6 +199,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         _courseDirectoryCache = (
           refs: List.unmodifiable(parsed.refs),
           readAt: _clock().toUtc(),
+          probe: parsed.probe,
         );
       }
       return (refs: parsed.refs, rejected: rejectedCount);
@@ -207,6 +209,17 @@ extension _CourseworkClient on ChaoxingLocalClient {
             (error is SyncReadException ? error.issue.httpStatus : null);
         payload ??= ChaoxingRequestPolicy.decodeJsonPayload(observed?.data);
         _courseListShape = shape();
+        if (!_evidence.hasGroup('catalog')) {
+          final raw = payload;
+          final container = raw is List
+              ? 'list'
+              : raw is Map<Object?, Object?>
+                  ? const ['channelList', 'data', 'courses']
+                      .where((key) => raw[key] is List)
+                      .firstOrNull
+                  : null;
+          _evidence.setGroup('catalog', {'container': container ?? 'none'});
+        }
       }
       rethrow;
     }
@@ -351,6 +364,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
           '课堂活动列表',
           () => ChaoxingClassroomParser.readActivityList(
             ChaoxingRequestPolicy.decodeJsonPayload(activityResp?.data),
+            evidence: _evidence,
+            observedAt: _clock(),
             courseId: course.courseId,
             clazzId: course.clazzId,
             courseName: course.courseName,
@@ -433,6 +448,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
     final generation = _sessionGeneration;
     final syncWatch = Stopwatch()..start();
     _resetSyncTracking(clearRequestStats: true);
+    final timing = SyncTimingRecorder.current;
+    timing?.v3PreConfirmed = _v3FormalApiConfirmed;
     _verificationTarget = null;
     _courseVerificationProbe = null;
     final entryCache = _syncCourseEntries = <String, Response<dynamic>>{};
@@ -471,6 +488,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
                   .map(SyncScopeSelection.courseKeyOf)
                   .toSet()
                   .containsAll(requiredKeys));
+      timing?.reusedCourseDir = reusedCourseDirectory;
+      if (reusedCourseDirectory) _evidence.setGroup('catalog', cache!.probe);
       final directory = reusedCourseDirectory
           ? (refs: cache!.refs, rejected: 0)
           : await _readCourseDirectory(generation);
@@ -698,6 +717,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
 
       late final List<Assignment> exams;
       Future<void> readExams() async {
+        timing?.milestone(SyncTimingMilestone.examsEnteredMs);
         final examWatch = Stopwatch()..start();
         exams = await _fetchExams(
           targetCourses,
@@ -1141,6 +1161,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
             '课堂活动列表',
             () => ChaoxingClassroomParser.readActivityList(
                 ChaoxingRequestPolicy.decodeJsonPayload(response?.data),
+                evidence: _evidence,
+                observedAt: _clock(),
                 courseId: course.courseId,
                 clazzId: course.clazzId,
                 courseName: course.courseName));
@@ -1227,6 +1249,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
                             const Duration(days: 7)))) {
               task = cached.copyWith(lastSyncedAt: quickReuseAt);
               _reusedWorkDetails++;
+              final timing = SyncTimingRecorder.current;
+              if (timing != null) timing.reusedClassroomTasks++;
             } else if (canHydrate) {
               try {
                 task = await _hydrateClassroomTask(seed,
@@ -1746,6 +1770,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
           prior.deadlineAt != null &&
           prior.deadlineAt != item.deadlineAt &&
           canFetchDetail;
+      if (priorConflictsWithListDeadline) {
+        _evidence.add('reschedule', 'listConflict');
+      }
       if (completedDeadlineKnown &&
           !revalidate &&
           !validateQuickDetail &&
@@ -1873,6 +1900,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
       }
       if (failure != null) issues.add(failure);
       final startEvidenceConflict = evidence.startEvidenceConflict;
+      if (startEvidenceConflict) _evidence.add('reschedule', 'startConflict');
+      if (evidence.missingYear) _evidence.add('reschedule', 'missingYr');
       final retained = !evidence.noLimit && evidence.deadlineAt == null
           ? (priorConflictsWithListDeadline ||
                   (validateQuickDetail && priorDeadlineKnown && readFailed))
@@ -2210,6 +2239,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
                   SyncIssueKind.schemaChanged, '正式作业分页重复，请稍后重试',
                   stage: 'workList'));
             }
+            _evidence.recordPublishKeys(row, activity: false, at: _clock());
             final status = int.tryParse('${row['stuStatus']}');
             final evaluation = int.tryParse('${row['evaluation'] ?? 0}') ?? 0;
             // An explicit returned status is actionable even when the teacher

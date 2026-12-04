@@ -38,6 +38,17 @@ void main() {
     await store.syncAssignments();
     expect(client.events, ['login', 'fetch']);
     expect(store.error, isNull);
+
+    final prefs = await SharedPreferences.getInstance();
+    final report =
+        jsonDecode(prefs.getString('sync_report_v1')!) as Map<String, dynamic>;
+    final timing = report['timingSummary'];
+    expect(timing, isA<Map<String, dynamic>>());
+    expect(timing['stagesMs'], containsPair('reauth', isNonNegative));
+    expect(timing['stagesMs'], containsPair('mergeAndSave', isNonNegative));
+    expect(timing['stagesMs'], containsPair('reloadJournal', isNonNegative));
+    expect(
+        timing['milestonesMs'], containsPair('syncSettledMs', isNonNegative));
   });
   test('network failure does not trigger credential login', () async {
     SharedPreferences.setMockInitialValues({});
