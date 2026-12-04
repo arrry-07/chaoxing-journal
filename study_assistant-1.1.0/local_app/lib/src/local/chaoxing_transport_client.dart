@@ -47,6 +47,7 @@ extension _TransportClient on ChaoxingLocalClient {
     _fullSyncElapsedMs = null;
     _courseListShape = null;
     _watermarkUpdates.clear();
+    _v3FormalHintUpdate = null;
     _reusedWorkDetails = 0;
     _reusedWorkLists = 0;
     _evidence.beginRound();
@@ -199,12 +200,17 @@ extension _TransportClient on ChaoxingLocalClient {
       Map<String, String>? extraHeaders}) async {
     final cache = _syncCourseEntries;
     final token = _activeRequestToken;
+    final options = _syncReadOptions[this];
+    final vueEntry = options?.quickManual == true &&
+        options?.forceDetailRevalidation != true &&
+        _ExamCollection._isVueExamCoursePath(uri.path);
     final eligible = cache != null &&
+        extraHeaders == null &&
         uri.scheme == 'https' &&
         ((uri.host == 'mooc1.chaoxing.com' &&
                 uri.path == '/visit/stucoursemiddle') ||
             (uri.host == 'mooc2-ans.chaoxing.com' &&
-                uri.path == '/mooc2-ans/mycourse/stu')) &&
+                (uri.path == '/mooc2-ans/mycourse/stu' || vueEntry))) &&
         uri.userInfo.isEmpty &&
         !uri.hasFragment &&
         uri.port == 443;

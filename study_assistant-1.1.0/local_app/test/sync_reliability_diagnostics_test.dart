@@ -115,6 +115,87 @@ DioException _timeout(RequestOptions request) => DioException(
     );
 
 void main() {
+  test(
+      'quick refresh shares the first Vue probe and uses a recent account hint',
+      () async {
+    final now = DateTime.utc(2026, 12, 4);
+    final requests = <RequestOptions>[];
+    var signedFallback = false;
+    final dio = _dioFor((request) {
+      final params = request.uri.queryParameters;
+      final course = params['courseId'] ?? params['courseid'];
+      switch (request.uri.path) {
+        case '/mycourse/backclazzdata':
+          return _courseList([_course('1'), _course('2'), _course('3')]);
+        case '/visit/stucoursemiddle':
+          return signedFallback && course == '2'
+              ? const _Reply(200, '<input id="workEnc" value="fixture">')
+              : _v3Middle();
+        case '/mooc2-ans/coursemanagev3/stu-base-info':
+          return _v3Navigation();
+        case '/mooc-ans/work/api/task':
+          return signedFallback && course == '2'
+              ? const _Reply(200, {'status': true, 'data': 'changed schema'})
+              : _workPage(0, []);
+        case '/mooc2/work/list':
+          return const _Reply(200, '<div class="noData">暂无作业</div>');
+      }
+      throw StateError('Unexpected route ${request.uri.path}');
+    }, requests);
+    ChaoxingLocalClient client() => ChaoxingLocalClient(
+          dio: dio,
+          clock: () => now,
+          enableExams: false,
+          enableClassroomTasks: false,
+        );
+    Future<void> quick(
+        ChaoxingLocalClient client, SyncWatermarkState watermarks,
+        {bool force = false}) async {
+      await client.fetchAssignmentsForSync(
+        automatic: false,
+        forceDetailRevalidation: force,
+        quickManual: true,
+        collectCourseNotices: false,
+        enableTaskEngineProbe: false,
+        preferIncrementalDetails: true,
+        watermarks: watermarks,
+      );
+    }
+
+    Iterable<RequestOptions> byPath(String path) =>
+        requests.where((request) => request.uri.path == path);
+    final first = client();
+    await quick(first, const SyncWatermarkState.empty());
+    expect(byPath('/visit/stucoursemiddle'), hasLength(1));
+    expect(byPath('/mooc2-ans/coursemanagev3/stu-base-info'), hasLength(1));
+    expect(byPath('/mooc-ans/work/api/task'), hasLength(3));
+    final hint = SyncWatermarkState.decode(first.syncWatermarkUpdates.encode());
+    expect(hint.v3FormalConfirmedAtUtc, now);
+
+    requests.clear();
+    await quick(client(), hint);
+    expect(byPath('/mycourse/backclazzdata'), hasLength(1));
+    expect(byPath('/visit/stucoursemiddle'), isEmpty);
+    expect(byPath('/mooc-ans/work/api/task'), hasLength(3));
+
+    requests.clear();
+    signedFallback = true;
+    final changed = client();
+    await quick(changed, hint);
+    expect(
+        byPath('/visit/stucoursemiddle').single.uri.queryParameters['courseid'],
+        '2');
+    expect(byPath('/mooc2/work/list'), hasLength(1));
+    expect(changed.syncWatermarkUpdates.v3FormalHintUpdated, isTrue);
+    expect(changed.syncWatermarkUpdates.v3FormalConfirmedAtUtc, isNull);
+
+    requests.clear();
+    signedFallback = false;
+    await quick(first, hint, force: true);
+    expect(byPath('/mycourse/backclazzdata'), hasLength(1));
+    expect(byPath('/visit/stucoursemiddle'), hasLength(3));
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('course list diagnostics preserve response shape and omit private data',

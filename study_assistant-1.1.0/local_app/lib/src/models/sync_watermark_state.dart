@@ -5,14 +5,24 @@ import 'package:crypto/crypto.dart';
 
 /// A disposable optimization, stored alongside the active account's journal.
 class SyncWatermarkState {
-  SyncWatermarkState(Map<String, CourseSyncWatermark> courses)
-      : courses = Map.unmodifiable(courses);
-  const SyncWatermarkState.empty() : courses = const {};
+  SyncWatermarkState(
+    Map<String, CourseSyncWatermark> courses, {
+    this.v3FormalConfirmedAtUtc,
+    this.v3FormalHintUpdated = false,
+  }) : courses = Map.unmodifiable(courses);
+  const SyncWatermarkState.empty()
+      : courses = const {},
+        v3FormalConfirmedAtUtc = null,
+        v3FormalHintUpdated = false;
 
   final Map<String, CourseSyncWatermark> courses;
+  final DateTime? v3FormalConfirmedAtUtc;
+  final bool v3FormalHintUpdated;
 
   String encode() => jsonEncode({
         'version': 1,
+        if (v3FormalConfirmedAtUtc case final confirmed?)
+          'v3FormalConfirmedAtUtc': confirmed.toUtc().toIso8601String(),
         'courses': {
           for (final entry in courses.entries) entry.key: entry.value.toJson(),
         },
@@ -34,7 +44,12 @@ class SyncWatermarkState {
       courses[courseKey] =
           CourseSyncWatermark._fromJson(entry.value as Map, courseKey);
     }
-    return SyncWatermarkState(courses);
+    final rawHint = value['v3FormalConfirmedAtUtc'];
+    final parsed = rawHint is String ? DateTime.tryParse(rawHint) : null;
+    return SyncWatermarkState(
+      courses,
+      v3FormalConfirmedAtUtc: parsed?.isUtc == true ? parsed : null,
+    );
   }
 }
 

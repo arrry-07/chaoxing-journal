@@ -105,8 +105,12 @@ class ChaoxingLocalClient {
   SyncWatermarkState? _nextWatermarks;
   bool _preferIncrementalDetailsInNextSync = false;
   final _watermarkUpdates = <String, CourseSyncWatermark>{};
-  SyncWatermarkState get syncWatermarkUpdates =>
-      SyncWatermarkState(_watermarkUpdates);
+  SyncWatermarkState get syncWatermarkUpdates => SyncWatermarkState(
+        _watermarkUpdates,
+        v3FormalConfirmedAtUtc: _v3FormalHintUpdate?.confirmedAt,
+        v3FormalHintUpdated: _v3FormalHintUpdate != null,
+      );
+  ({DateTime? confirmedAt})? _v3FormalHintUpdate;
   int _reusedWorkDetails = 0;
   int get reusedWorkDetails => _reusedWorkDetails;
   int _reusedWorkLists = 0;

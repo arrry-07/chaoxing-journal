@@ -544,10 +544,16 @@ class LocalAssignmentRepository {
     Future<bool> Function()? canCommit,
   }) =>
       runScopedWrite((prefs) async {
-        final raw = SyncWatermarkState({
-          ..._readSyncWatermarks(prefs).courses,
-          ...updates.courses,
-        }).encode();
+        final current = _readSyncWatermarks(prefs);
+        final raw = SyncWatermarkState(
+          {
+            ...current.courses,
+            ...updates.courses,
+          },
+          v3FormalConfirmedAtUtc: updates.v3FormalHintUpdated
+              ? updates.v3FormalConfirmedAtUtc
+              : current.v3FormalConfirmedAtUtc,
+        ).encode();
         SyncWatermarkState.decode(raw);
         await _writeVerified(prefs, _syncWatermarkKey, raw, '增量同步缓存保存失败');
       }, account: account, canCommit: canCommit);

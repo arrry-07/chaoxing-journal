@@ -61,6 +61,7 @@ void main() {
       final fixture = ExamFixture();
       var signed = hasExamCredential;
       var entryReads = 0;
+      var terminalReads = 0;
       fixture.dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (o, h) {
         switch (o.uri.path) {
           case '/visit/stucoursemiddle':
@@ -76,6 +77,7 @@ void main() {
               }),
             ));
           case '/mooc2-ans-vue/fanyav3/stu':
+            terminalReads++;
             h.resolve(Response(
               requestOptions: o,
               statusCode: 200,
@@ -94,6 +96,7 @@ void main() {
       final rows = await _quickRefresh(client);
 
       expect(entryReads, hasExamCredential ? 2 : 1);
+      expect(terminalReads, 1);
       expect(fixture.requests.where((r) => r.uri.path == '/exam/test'),
           hasLength(hasExamCredential ? 1 : 0));
       expect(

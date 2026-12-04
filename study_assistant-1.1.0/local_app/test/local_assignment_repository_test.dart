@@ -177,7 +177,11 @@ void main() {
       etag: '"etag"\r\nX-Extra: bad',
       lastModified: 'invalid',
     );
-    final state = SyncWatermarkState({'1:2': watermark});
+    final state = SyncWatermarkState(
+      {'1:2': watermark},
+      v3FormalConfirmedAtUtc: watermark.lastSyncedAtUtc,
+      v3FormalHintUpdated: true,
+    );
     await repository.activateAccount('alice');
     await repository.saveSyncWatermarks(state, 'alice');
     final restored =
@@ -187,9 +191,29 @@ void main() {
     expect(restored.lastSyncedAtUtc, watermark.lastSyncedAtUtc);
     expect(restored.lastModified, isNull);
     expect(restored.etag, isNull);
+    expect(
+        (await repository.loadSyncWatermarks('alice')).v3FormalConfirmedAtUtc,
+        watermark.lastSyncedAtUtc);
+    await repository.saveSyncWatermarks(
+      SyncWatermarkState({'1:2': watermark}),
+      'alice',
+    );
+    expect(
+        (await repository.loadSyncWatermarks('alice')).v3FormalConfirmedAtUtc,
+        watermark.lastSyncedAtUtc);
+    await repository.saveSyncWatermarks(
+      SyncWatermarkState({}, v3FormalHintUpdated: true),
+      'alice',
+    );
+    expect(
+        (await repository.loadSyncWatermarks('alice')).v3FormalConfirmedAtUtc,
+        isNull);
+    await repository.saveSyncWatermarks(state, 'alice');
 
     await repository.activateAccount('bob');
     expect((await repository.loadSyncWatermarks('bob')).courses, isEmpty);
+    expect((await repository.loadSyncWatermarks('bob')).v3FormalConfirmedAtUtc,
+        isNull);
     await expectLater(repository.saveSyncWatermarks(state, 'alice'),
         throwsA(isA<StaleSessionWriteException>()));
     await expectLater(repository.loadSyncWatermarks('alice'),
@@ -197,6 +221,9 @@ void main() {
     await repository.saveSyncWatermarks(state, 'bob');
     await repository.activateAccount('alice');
     expect((await repository.loadSyncWatermarks('alice')).courses, isEmpty);
+    expect(
+        (await repository.loadSyncWatermarks('alice')).v3FormalConfirmedAtUtc,
+        isNull);
     await repository.activateAccount('bob');
     expect((await repository.loadSyncWatermarks('bob')).courses, isEmpty);
 

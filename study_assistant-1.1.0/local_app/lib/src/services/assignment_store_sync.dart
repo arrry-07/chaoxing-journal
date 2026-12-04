@@ -1595,7 +1595,8 @@ extension _AssignmentStoreSync on AssignmentStore {
     final reportIssues = List<SyncIssue>.of(capturedIssues);
     var watermarkSaveFailed = false;
     if (syncAccount != null &&
-        watermarkUpdates.courses.isNotEmpty &&
+        (watermarkUpdates.courses.isNotEmpty ||
+            watermarkUpdates.v3FormalHintUpdated) &&
         repository.identityConflictCount == 0) {
       try {
         await SyncTimingRecorder.measure(
