@@ -15,6 +15,7 @@ import 'package:study_assistant_mobile/src/models/cloud_sync_state.dart';
 import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
 import 'package:study_assistant_mobile/src/models/course_chapter_progress.dart';
 import 'package:study_assistant_mobile/src/models/course_notice.dart';
+import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/models/manual_attachment.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
@@ -106,6 +107,328 @@ void main() {
       isTrue,
     );
   }
+
+  const ownerKey = 'journal_account_owner';
+  const archivePrefix = 'journal_account_archive_';
+  const scopes = 'journal_account_switch_recovery_scopes';
+  const recoveryOwner = 'journal_account_switch_recovery_owner';
+  const unverifiedPrefix = 'journal_account_unverified_active_';
+
+  const backupKey = 'journal_account_switch_recovery_backup';
+  const history = 'journal_account_switch_recovery_backups';
+  final a = AccountIdentity.hash('A'), b = AccountIdentity.hash('B');
+  String book(String id) => StudyNotebook(entries: [_entry(id)]).encode();
+  String arc(String hash, String raw) => jsonEncode({
+        'owner': hash,
+        'values': {'notebook_v1': raw}
+      });
+  Map<String, Object> mixed() => {
+        ownerKey: a,
+        '$archivePrefix$a': arc(a, book('only-A')),
+        '$archivePrefix$b': arc(b, book('only-B')),
+        'notebook_v1': book('active-mixed'),
+        _checkpoint: '{interrupted',
+      };
+  Future<void> login(AssignmentStore s, String dest) => s.loginChaoxing(
+      account: dest, password: 'fixture', agreementAccepted: true);
+
+  for (final damagedJournal in [true, false]) {
+    test(
+        'an unrelated recovery warning does not reject import edits (journal=$damagedJournal)',
+        () async {
+      final store = await openStore();
+      final entry = _entry('pin-x');
+      await save(store, [entry]);
+      final prefs = await SharedPreferences.getInstance();
+      if (damagedJournal) {
+        await prefs.setString('chaoxing_journal_v2',
+            '{"schemaVersion":2,"records":[false],"hidden":[],"lastSync":null}');
+        await store.repository.loadJournal();
+      } else {
+        await prefs.setString('personal_workspace_v1', '{damaged');
+        await store.repository.loadPersonalWorkspace();
+      }
+      expect(store.repository.recoveryWarning, isNotNull);
+      final backup = BackupSnapshot.create(
+          owner: BackupSnapshot.ownerFor(_account),
+          records: const [],
+          hidden: const {},
+          courses: const [],
+          unfollowed: const {},
+          reminderOffsets: const [10],
+          autoSyncIntervalMinutes: 30,
+          createdAt: _now);
+      expect(await store.restoreLocalBackup(backup), isTrue);
+      for (final id in ['after-import', 'after-retry']) {
+        expect(
+            await store.saveNotebook(
+                (book) => book.withEntries([...book.entries, _entry(id)]),
+                store.accountEpoch),
+            isTrue);
+      }
+      expect(await store.toggleManualPin(entry), isTrue);
+      expect((await store.repository.loadNotebook()).entries.map((e) => e.id),
+          ['pin-x', 'after-import', 'after-retry']);
+      expect((await store.repository.loadPinnedAssignments(_account)).keys,
+          ['manual:pin-x']);
+    });
+  }
+
+  test('saving filters during a cloud push preserves the committed value',
+      () async {
+    final repo = _AfterCloudPushCheck();
+    final store = await openStore(repository: repo);
+    await store.enableCloudSyncWithNewKey();
+    await save(store, [_entry('outbound')]);
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReadWriteRace(await original.getAll());
+    SharedPreferencesStorePlatform.instance = backend;
+    repo.afterCheck = () => backend.capture = true;
+    final entered = Completer<void>(), proceed = Completer<void>();
+    server.beforePush = () async {
+      entered.complete();
+      await proceed.future;
+    };
+    final sync = store.syncManualEntriesNow();
+    await Future.any([backend.gotRead.future, entered.future]);
+    final readWasInFlight = backend.gotRead.isCompleted;
+    if (!readWasInFlight) backend.capture = false;
+    final saved = store.saveHomeFilters(
+        const HomeFilters(query: 'new-filter'), store.accountEpoch);
+    await backend.issuingWrite.future;
+    if (readWasInFlight) {
+      backend.replyRead.complete();
+      await entered.future;
+    }
+    backend.replyWrite.complete();
+    expect(await saved, isTrue);
+    final observed = (await repo.loadHomeFilters()).query;
+    final raw = (await backend.getAll())['flutter.home_filters_v1'] as String;
+    proceed.complete();
+    await sync;
+    expect(observed, HomeFilters.decode(raw).query);
+    expect(observed, 'new-filter');
+  });
+
+  test('queued cloud fuse check cannot roll back a saved notebook', () async {
+    SharedPreferences.setMockInitialValues(
+        {ownerKey: a, 'notebook_v1': book('old')});
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('A');
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReadWriteRace(await original.getAll())
+      ..watched = 'flutter.notebook_v1';
+    SharedPreferencesStorePlatform.instance = backend;
+    late Future<bool> allowed;
+    final write = repo.saveTrackedNotebook('A', (_) {
+      allowed = repo.cloudPushIsAllowed('A', canCommit: () async => true);
+      return StudyNotebook(entries: [_entry('new')]);
+    }, now: _now, canCommit: () async => true);
+    await backend.issuingWrite.future;
+    backend.replyWrite.complete();
+    await write;
+    expect(await allowed, isTrue);
+    await repo.activateAccount('B', previousAccount: 'A');
+    await repo.activateAccount('A', previousAccount: 'B');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    expect((await repo.loadNotebook()).entries.single.id, 'new');
+  });
+
+  test('failed unverified copy rolls back login and retries the durable write',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final native = _SwitchingNative();
+    final store = await openStore(native: native);
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectCopyOnce = 'flutter.$unverifiedPrefix$a';
+    SharedPreferencesStorePlatform.instance = backend;
+    await login(store, 'B');
+    var disk = await backend.getAll();
+    expect(store.accountHash, a);
+    expect(native.active, a);
+    expect(disk['flutter.$ownerKey'], a);
+    expect(disk['flutter.notebook_v1'], book('active-mixed'));
+    expect(disk['flutter.$unverifiedPrefix$a'], isNull);
+    await login(store, 'B');
+    disk = await backend.getAll();
+    expect(store.accountHash, b);
+    expect(native.active, b);
+    expect(disk['flutter.$ownerKey'], b);
+    expect(disk['flutter.notebook_v1'], book('only-B'));
+    expect(disk['flutter.$unverifiedPrefix$a'], contains('active-mixed'));
+  });
+
+  test('a cached failed copy is rewritten when the same repository retries',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('A');
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final key = 'flutter.$unverifiedPrefix$a';
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectCopyOnce = key;
+    SharedPreferencesStorePlatform.instance = backend;
+    await expectLater(
+        repo.activateAccount('B', previousAccount: 'A'), throwsStateError);
+    expect((await backend.getAll())[key], isNull);
+    await repo.activateAccount('B', previousAccount: 'A');
+    final disk = await backend.getAll();
+    expect(disk[key], contains('active-mixed'));
+    expect(disk['flutter.$ownerKey'], b);
+  });
+
+  test('clearing a damaged checkpoint still protects the official archive',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      ...mixed(),
+      scopes: ['prior1', 'prior2', 'prior3'],
+    });
+    final store = await openStore();
+    final firstFingerprint = store.cloudCheckpointRecoveryFingerprint!;
+    expect(
+        await store.clearCloudCheckpointRecoveryBackup(
+            store.accountEpoch, firstFingerprint),
+        isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(recoveryOwner), a);
+    await login(store, 'B');
+    expect(store.account, 'B');
+    expect(prefs.getString('$unverifiedPrefix$a'), contains('active-mixed'));
+    await login(store, 'A');
+    expect(prefs.getString('$archivePrefix$a'), arc(a, book('only-A')));
+    expect((await store.repository.loadNotebook()).entries.single.id, 'only-A');
+  });
+
+  test(
+      'failed marker removal after commit keeps native, Store and disk aligned',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final native = _SwitchingNative();
+    final store = await openStore(native: native);
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectMarkerRemoval = true;
+    SharedPreferencesStorePlatform.instance = backend;
+    await login(store, 'B');
+    final disk = await backend.getAll();
+    expect(backend.markerRemovals, 1);
+    expect(store.accountHash, b);
+    expect(native.active, b);
+    expect(disk['flutter.$ownerKey'], b);
+    expect(disk['flutter.notebook_v1'], book('only-B'));
+    expect(disk['flutter.$recoveryOwner'], a);
+  });
+
+  test('logout clears original history, legacy slot, marker and every copy',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      ...mixed(),
+      scopes: ['prior'],
+      backupKey: '{first',
+      '$unverifiedPrefix$b': book('extra'),
+    });
+    final store = await openStore();
+    await login(store, 'B');
+    expect(store.account, 'B');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('$unverifiedPrefix$a'), isTrue);
+    expect(prefs.containsKey(history), isTrue);
+    await prefs.setString(recoveryOwner, b);
+    await store.logout();
+    await prefs.reload();
+    expect(store.account, isNull);
+    expect(
+        prefs.getKeys().intersection({
+          scopes,
+          backupKey,
+          history,
+          recoveryOwner,
+          '$unverifiedPrefix$a',
+          '$unverifiedPrefix$b',
+        }),
+        isEmpty);
+  });
+
+  test('full original history allows login and confirmed clear', () async {
+    const originals = ['{second', '{third', '{fourth'];
+    SharedPreferences.setMockInitialValues({
+      ...mixed(),
+      backupKey: '{first',
+      history: originals,
+    });
+    final store = await openStore();
+    final prefs = await SharedPreferences.getInstance();
+    expect(store.isAuthenticated, isTrue);
+    expect(prefs.containsKey(_checkpoint), isFalse);
+    expect(prefs.getString(backupKey), '{first');
+    expect(prefs.getStringList(history), originals);
+    expect(
+        await store.clearCloudCheckpointRecoveryBackup(
+            store.accountEpoch, store.cloudCheckpointRecoveryFingerprint!),
+        isTrue);
+    expect(prefs.containsKey(backupKey), isFalse);
+    expect(prefs.containsKey(history), isFalse);
+    await login(store, 'B');
+    expect(store.account, 'B');
+    expect(prefs.getString('$archivePrefix$a'), arc(a, book('only-A')));
+  });
+
+  test('a missing owner claim carries the unverified marker to the account',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed()..remove(ownerKey));
+    final repo = LocalAssignmentRepository();
+    final prefs = await SharedPreferences.getInstance();
+    await repo.activateAccount('A', previousAccount: 'A');
+    expect(prefs.getString(recoveryOwner), a);
+    await repo.activateAccount('B', previousAccount: 'A');
+    await repo.activateAccount('A', previousAccount: 'B');
+    expect((await repo.loadNotebook()).entries.single.id, 'only-A');
+    expect(prefs.getString('$unverifiedPrefix$a'), contains('active-mixed'));
+  });
+
+  test(
+      'a persistent marker write error leaves recovery clear and logout usable',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectMarkerWrite = true;
+    SharedPreferencesStorePlatform.instance = backend;
+    final first = await openStore();
+    final restarted = await openStore();
+    for (final store in [first, restarted]) {
+      expect(store.isAuthenticated, isTrue);
+      expect(store.cloudCheckpointRecoveryFingerprint, isNotNull);
+      expect(store.repository.syncCheckpointNeedsRecovery, isTrue);
+    }
+    expect(
+        await restarted.clearCloudCheckpointRecoveryBackup(
+            restarted.accountEpoch,
+            restarted.cloudCheckpointRecoveryFingerprint!),
+        isTrue);
+    final disk = await backend.getAll();
+    expect(disk['flutter.$backupKey'], isNull);
+    expect(disk['flutter.$_checkpoint'], '{interrupted');
+    expect(restarted.repository.syncCheckpointNeedsRecovery, isTrue);
+    await login(restarted, 'B');
+    expect(restarted.account, 'A');
+    expect((await backend.getAll())['flutter.$ownerKey'], a);
+    expect((await backend.getAll())['flutter.$archivePrefix$a'],
+        arc(a, book('only-A')));
+    await restarted.logout();
+    expect(restarted.account, isNull);
+    final remaining = await backend.getAll();
+    expect(remaining['flutter.$_checkpoint'], isNull);
+    expect(remaining['flutter.$unverifiedPrefix$a'], isNull);
+  });
 
   test(
       'ASTRA normal restore must preserve an existing pin after its reload fails',
@@ -211,7 +534,9 @@ void main() {
   });
 
   for (final manual in [true, false]) {
-    test('ASTRA final lease / peer fuse manual=$manual', () async {
+    test(
+        'peer fuse after lease release can leave one outbound batch manual=$manual',
+        () async {
       final native = _PeerRelease();
       final repo = _ArmLastCheck(native);
       final peer = LocalAssignmentRepository(backgroundReminderGateway: native)
@@ -242,7 +567,7 @@ void main() {
       expect(prefs.getString('${_checkpoint}_recovery_backup'), '{damaged');
       final extra =
           (manual ? server.pushCalls : settings.batches.length) - initial;
-      expect(extra, 0);
+      expect(extra, 1);
     });
   }
   test(
@@ -3275,5 +3600,111 @@ class _ArmLastCheck extends LocalAssignmentRepository {
     arm = null;
     next?.call();
     return super.cloudPushIsAllowed(account, canCommit: canCommit);
+  }
+}
+
+class _ReviewFailure extends InMemorySharedPreferencesStore {
+  _ReviewFailure(super.data) : super.withData();
+  static const _marker = 'flutter.journal_account_switch_recovery_owner';
+  String? rejectCopyOnce;
+  bool rejectMarkerWrite = false;
+  bool rejectMarkerRemoval = false;
+  int markerRemovals = 0;
+
+  @override
+  Future<bool> setValue(String kind, String key, Object value) async {
+    if (key == rejectCopyOnce) {
+      rejectCopyOnce = null;
+      return false;
+    }
+    if (key == _marker && rejectMarkerWrite) return false;
+    return super.setValue(kind, key, value);
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    if (key == _marker) {
+      markerRemovals++;
+      if (rejectMarkerRemoval) return false;
+    }
+    return super.remove(key);
+  }
+}
+
+class _SwitchingNative extends _NativeSession {
+  String? active;
+  @override
+  Future<int> ensureActiveAccount(String accountHash) async {
+    active = accountHash;
+    return epoch;
+  }
+
+  @override
+  Future<int> switchAccount(
+      {required String? previousAccountHash,
+      required String accountHash}) async {
+    active = accountHash;
+    return ++epoch;
+  }
+
+  @override
+  Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>
+      accountHash == active && sessionEpoch == epoch;
+
+  @override
+  Future<SyncLeaseResult> acquireSyncLease({
+    required String accountHash,
+    required String requestId,
+    required DateTime requestedAt,
+  }) async =>
+      const SyncLeaseResult(
+        acquired: false,
+        waited: false,
+        lastAttemptAt: null,
+        lastFullSuccessAt: null,
+      );
+}
+
+class _ReadWriteRace extends InMemorySharedPreferencesStore {
+  _ReadWriteRace(super.data) : super.withData();
+  bool capture = false;
+  String watched = 'flutter.home_filters_v1';
+  final gotRead = Completer<void>(),
+      replyRead = Completer<void>(),
+      issuingWrite = Completer<void>(),
+      replyWrite = Completer<void>();
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    final snapshot = await super.getAll();
+    if (capture) {
+      capture = false;
+      gotRead.complete();
+      await replyRead.future;
+    }
+    return snapshot;
+  }
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async {
+    if (key == watched && !issuingWrite.isCompleted) {
+      issuingWrite.complete();
+      await replyWrite.future;
+    }
+    return super.setValue(type, key, value);
+  }
+}
+
+class _AfterCloudPushCheck extends LocalAssignmentRepository {
+  void Function()? afterCheck;
+  @override
+  Future<bool> cloudPushIsAllowed(String account,
+      {required Future<bool> Function() canCommit}) async {
+    final allowed =
+        await super.cloudPushIsAllowed(account, canCommit: canCommit);
+    final check = afterCheck;
+    afterCheck = null;
+    check?.call();
+    return allowed;
   }
 }

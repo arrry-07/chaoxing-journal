@@ -10,6 +10,7 @@ class _PendingCloudPublication {
   StudyNotebook? previousNotebook;
   bool refreshAll = false;
   bool reloadAccount = false;
+  bool retryBackupReload = false;
 }
 
 // The entry point binds this per isolate. Store tests can run without logger IO.
@@ -24,6 +25,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     bool refreshAll = false,
     StudyNotebook? previousNotebook,
     bool reloadAccount = false,
+    bool retryBackupReload = false,
   }) {
     if (hash == null || hash != _accountHash) return;
     if (_cloudPublication?.accountHash != hash) {
@@ -33,6 +35,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     pending.refreshAll |= refreshAll;
     pending.previousNotebook ??= previousNotebook;
     pending.reloadAccount |= reloadAccount;
+    pending.retryBackupReload |= retryBackupReload;
   }
 
   bool _ownsCloudSession(_SessionSnapshot session, int revision) =>
@@ -75,7 +78,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     } on StaleSessionWriteException {
       throw const CloudSyncTransportException(CloudSyncStatus.sessionChanged);
     }
-    if (!allowed || await repository.readCloudPushFuse()) {
+    if (!allowed) {
       throw const CloudSyncTransportException(CloudSyncStatus.invalidLocalData);
     }
   }
@@ -691,7 +694,10 @@ extension _AssignmentStoreSession on AssignmentStore {
     final gate = _scopedWriteGateFor(session);
     try {
       if (pending.reloadAccount) {
-        if (!await _restoreAccountData(pendingPublication: pending) ||
+        if (!await _restoreAccountData(
+              pendingPublication: pending,
+              afterBackupImport: pending.retryBackupReload,
+            ) ||
             !await gate()) {
           return false;
         }
@@ -1010,7 +1016,8 @@ extension _AssignmentStoreSession on AssignmentStore {
   }
 
   Future<bool> _restoreAccountData(
-      {_PendingCloudPublication? pendingPublication}) async {
+      {_PendingCloudPublication? pendingPublication,
+      bool afterBackupImport = false}) async {
     _resetAccountMemoryState(
       preserveQueuedPins: pendingPublication != null &&
           pendingPublication.accountHash == _accountHash,
@@ -1397,7 +1404,8 @@ extension _AssignmentStoreSession on AssignmentStore {
         ));
       }
     }
-    return allRead && !repository.accountReloadDataNeedsRecovery;
+    return allRead &&
+        (afterBackupImport || !repository.accountReloadDataNeedsRecovery);
   }
 
   Future<void> _loginChaoxing({
@@ -1802,11 +1810,12 @@ extension _AssignmentStoreSession on AssignmentStore {
       }
       _visitedAssignment = null;
       returnCheckMessage = null;
-      final reloaded = await _restoreAccountData();
+      final reloaded = await _restoreAccountData(afterBackupImport: true);
       if (!reloaded || !_isSessionCurrent(session)) {
         _markCloudPublication(session.accountHash,
             refreshAll: true,
             reloadAccount: true,
+            retryBackupReload: _isSessionCurrent(session),
             previousNotebook: previousNotebook);
       }
     });

@@ -22,6 +22,64 @@ void main() {
   const courseworkKey = 'local_coursework_state_v1';
   const checkpointKey = 'journal_account_switch';
 
+  test('oversized damage enters a durable and clearable recovery state',
+      () async {
+    final prefix = '{oversized-private-fixture:';
+    final oversized = prefix + 'x' * (4 * 1024 * 1024);
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      checkpointKey: oversized,
+    });
+    await LocalAssignmentRepository().activateAccount(owner);
+    final restarted = LocalAssignmentRepository();
+    await restarted.activateAccount(owner);
+    expect(restarted.syncCheckpointNeedsRecovery, isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey(checkpointKey), isFalse);
+    final replacement = prefs.getString('${checkpointKey}_recovery_backup')!;
+    expect(replacement.length, lessThan(128));
+    expect(replacement, isNot(contains(prefix)));
+    expect(
+        await restarted.clearCloudCheckpointRecoveryBackup(owner,
+            fingerprint: restarted.checkpointRecoveryFingerprint!,
+            canCommit: () async => true),
+        isTrue);
+    expect(restarted.syncCheckpointNeedsRecovery, isFalse);
+  });
+
+  test('switching preserves a large independent archive and active scope',
+      () async {
+    final a = AccountIdentity.hash('A');
+    final note = '课' * 9900;
+    String largeBook(String id) => StudyNotebook(entries: [
+          for (var i = 0; i < 75; i++)
+            ManualEntry(
+                id: '$id-$i',
+                title: id,
+                kind: ManualEntry.kindTodo,
+                note: note),
+        ]).encode();
+    final formal = jsonEncode({
+      'owner': a,
+      'values': {'notebook_v1': largeBook('only-A')},
+    });
+    final active = largeBook('active');
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'journal_account_archive_$a': formal,
+      'notebook_v1': active,
+      checkpointKey: '{damaged',
+    });
+    final repo = LocalAssignmentRepository();
+    final prefs = await SharedPreferences.getInstance();
+    await repo.activateAccount('B', previousAccount: 'A');
+    expect(prefs.getString('journal_account_owner'), AccountIdentity.hash('B'));
+    expect(prefs.getString('journal_account_archive_$a'), formal);
+    final copy = prefs.getString('journal_account_unverified_active_$a')!;
+    expect(jsonDecode(copy)['values']['notebook_v1'] == active, isTrue);
+    expect(StudyNotebook.decode(active).entries.length, 75);
+  });
+
   test(
       'ASTRA damaged interrupted switch must preserve the verified archive of the source',
       () async {
@@ -79,25 +137,26 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('journal_account_archive_$a'), archived);
     expect(prefs.getString('${checkpointKey}_recovery_backup'), original);
-    final recovered = jsonDecode(
-        prefs.getStringList('${checkpointKey}_recovery_scopes')!.single);
-    expect(recovered['active']['values']['notebook_v1'], uncertain);
-    expect(recovered['archive'], archived);
-    expect(
-        await repo.clearCloudCheckpointRecoveryBackup('B',
-            fingerprint: beforeSwitch, canCommit: () async => true),
-        isFalse);
+    final recoveryKey = 'journal_account_unverified_active_$a';
+    final recovered = jsonDecode(prefs.getString(recoveryKey)!);
+    expect(recovered['values']['notebook_v1'], uncertain);
     final fingerprint = repo.checkpointRecoveryFingerprint!;
+    expect(fingerprint, beforeSwitch);
     expect(
         await repo.clearCloudCheckpointRecoveryBackup('B',
             fingerprint: fingerprint, canCommit: () async => true),
         isTrue);
     expect(prefs.getString('journal_account_owner'), b);
-    expect(
-        prefs
-            .getKeys()
-            .where((key) => key.startsWith('${checkpointKey}_recovery_')),
-        isEmpty);
+    expect(prefs.getString(recoveryKey), isNotNull);
+    expect(prefs.containsKey('${checkpointKey}_recovery_backup'), isFalse);
+    await repo.activateAccount('A', previousAccount: 'B');
+    final newer = book('new-uncertain');
+    await prefs.setString('notebook_v1', newer);
+    await prefs.setString(checkpointKey, '{later interrupted switch');
+    await repo.activateAccount('B', previousAccount: 'A');
+    final replacement = jsonDecode(prefs.getString(recoveryKey)!);
+    expect(replacement['values']['notebook_v1'], newer);
+    expect(prefs.getString('journal_account_archive_$a'), archived);
   });
 
   test('unknown source without an archive retains the active notebook',
@@ -117,8 +176,7 @@ void main() {
     expect((await repo.loadNotebook()).encode(), book);
   });
 
-  test('a full scope recovery history leaves both original scopes intact',
-      () async {
+  test('an old full recovery slot cannot block switching accounts', () async {
     final a = AccountIdentity.hash('A');
     final archived = jsonEncode({'owner': a, 'values': <String, Object>{}});
     final active = StudyNotebook(entries: [
@@ -133,12 +191,13 @@ void main() {
       '${checkpointKey}_recovery_scopes': copies,
     });
     final repo = LocalAssignmentRepository();
-    await expectLater(repo.activateAccount('B', previousAccount: 'A'),
-        throwsA(isA<LocalStorageWriteException>()));
+    await repo.activateAccount('B', previousAccount: 'A');
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('journal_account_owner'), a);
+    expect(prefs.getString('journal_account_owner'), AccountIdentity.hash('B'));
     expect(prefs.getString('journal_account_archive_$a'), archived);
-    expect(prefs.getString('notebook_v1'), active);
+    final copied =
+        jsonDecode(prefs.getString('journal_account_unverified_active_$a')!);
+    expect(copied['values']['notebook_v1'], active);
     expect(prefs.getStringList('${checkpointKey}_recovery_scopes'), copies);
   });
 
@@ -221,6 +280,7 @@ void main() {
     final fingerprint = repo.checkpointRecoveryFingerprint!;
     final replacing = jsonEncode({'notebookTransaction': false});
     await prefs.setString(checkpointKey, replacing);
+    await observer.activateAccount(owner);
     expect(
         await repo.clearCloudCheckpointRecoveryBackup(owner,
             fingerprint: fingerprint, canCommit: () async => true),

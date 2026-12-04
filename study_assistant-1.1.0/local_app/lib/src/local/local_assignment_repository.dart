@@ -262,8 +262,8 @@ class LocalAssignmentRepository {
   static const _switchRecoveryKey = '${_switchKey}_recovery_backup';
   static const _switchRecoveryHistoryKey = '${_switchKey}_recovery_backups';
   static const _switchRecoveryOwnerKey = '${_switchKey}_recovery_owner';
-  static const _switchRecoveryScopesKey = '${_switchKey}_recovery_scopes';
-  static const _verifiedRecoveryOwner = '';
+  static const _unverifiedActivePrefix = 'journal_account_unverified_active_';
+  static const _unclaimed = 'unclaimed';
   static const _switchRecoveryWarning = '云同步检查点无法读取，原记录已备份，云同步和备份导出暂缓。';
   static const _archivePrefix = 'journal_account_archive_';
   static const _scopedKeys = [
@@ -1197,27 +1197,51 @@ class LocalAssignmentRepository {
       if (!scope.sync && !includeAccountSwitch) return;
       snapshot = decoded;
     } on FormatException {
-      final owner = p.getString(_ownerKey) ?? 'unclaimed';
-      final previous = p.getString(_switchRecoveryOwnerKey);
-      final source = !recognizedSync ||
-              (syncCheckpointNeedsRecovery &&
-                  (previous == null || previous == owner))
-          ? owner
-          : _verifiedRecoveryOwner;
-      await _backupDamagedValue(
-          p,
-          _switchKey,
-          pending is String ? pending : jsonEncode(pending),
-          _switchRecoveryWarning);
-      await _writeVerified(p, _switchRecoveryOwnerKey, source, '检查点恢复标记保存失败');
-      _recoveryStatusByKey.remove(_switchKey);
-      _refreshCheckpointRecovery(p);
+      final raw = pending is String ? pending : jsonEncode(pending);
+      final oversized = utf8.encode(raw).length > _maxRecoveryValueBytes;
+      if (!oversized) {
+        try {
+          await _backupDamagedValue(p, _switchKey, raw, _switchRecoveryWarning);
+        } catch (_) {
+          // The damaged source is expendable. Existing recovery copies stay.
+          debugPrint('[JournalRecovery] checkpoint_backup_dropped=1');
+          await p.reload();
+        } finally {
+          _recoveryStatusByKey.remove(_switchKey);
+        }
+      } else {
+        debugPrint('[JournalRecovery] checkpoint_backup_dropped=1');
+      }
+      try {
+        if (!p.containsKey(_switchRecoveryKey)) {
+          await _writeVerified(
+            p,
+            _switchRecoveryKey,
+            jsonEncode({
+              'type': 'checkpoint_backup_unavailable',
+              'size': oversized ? 'above_4_mib' : 'up_to_4_mib',
+            }),
+            '同步检查点备份失败',
+          );
+        }
+        if (!recognizedSync) {
+          final owner = p.getString(_ownerKey) ?? _unclaimed;
+          await _writeVerified(
+              p, _switchRecoveryOwnerKey, owner, '检查点恢复标记保存失败');
+        }
+      } catch (_) {
+        // Keep the checkpoint as the durable fence if the marker cannot be written.
+        debugPrint('[JournalRecovery] checkpoint_recovery_deferred=1');
+        _refreshCheckpointRecovery(p, includePending: true);
+        return;
+      }
     }
     if (snapshot != null) {
       _lastVerifiedRawByKey.clear();
       await _restoreScope(p, snapshot);
     }
     await _removeVerified(p, _switchKey);
+    _refreshCheckpointRecovery(p);
   }
 
   static Future<void> _removeVerified(SharedPreferences p, String key) async {
@@ -1728,7 +1752,15 @@ class LocalAssignmentRepository {
         final target = _owner(account);
         final current = prefs.getString(_ownerKey);
         if (current == target) return;
+        if (prefs.containsKey(_switchKey)) {
+          throw const LocalStorageWriteException('检查点恢复标记保存失败，请重试');
+        }
+        final recoveryOwner = prefs.getString(_switchRecoveryOwnerKey);
         if (current == null && previousAccount?.trim() == account.trim()) {
+          if (recoveryOwner == _unclaimed) {
+            await _writeVerified(
+                prefs, _switchRecoveryOwnerKey, target, '检查点恢复标记保存失败');
+          }
           await _require(prefs.setString(_ownerKey, target));
           return;
         }
@@ -1751,20 +1783,18 @@ class LocalAssignmentRepository {
         final archivedValues =
             Map<String, dynamic>.of(before['values'] as Map<String, dynamic>)
               ..remove(_syncWatermarkKey);
-        final source = before['owner'] ?? 'unclaimed';
+        final source = before['owner'] ?? _unclaimed;
         final archiveKey = '$_archivePrefix$source';
         final archive = prefs.getString(archiveKey);
-        final recoveryOwner = prefs.getString(_switchRecoveryOwnerKey);
-        final unverifiedScope = syncCheckpointNeedsRecovery &&
-            (recoveryOwner == null || recoveryOwner == source);
+        final unverifiedScope = recoveryOwner == source ||
+            (current == null && recoveryOwner == _unclaimed);
         final archiveValue =
             jsonEncode({'owner': before['owner'], 'values': archivedValues});
-        if (unverifiedScope && archive != null) {
-          if (archive != archiveValue) {
-            await _preserveSwitchRecoveryScopes(prefs, before, archive);
-          }
-        } else {
+        if (!unverifiedScope || archive == null) {
           await _require(prefs.setString(archiveKey, archiveValue));
+        } else if (archive != archiveValue) {
+          await _require(
+              prefs.setString('$_unverifiedActivePrefix$source', checkpoint));
         }
         await _require(prefs.setString(_switchKey, checkpoint));
         try {
@@ -1783,28 +1813,15 @@ class LocalAssignmentRepository {
           rethrow;
         }
         if (unverifiedScope) {
-          // A successful switch has restored an independently archived scope.
-          await _writeVerified(prefs, _switchRecoveryOwnerKey,
-              _verifiedRecoveryOwner, '检查点恢复标记保存失败');
+          try {
+            await _removeVerified(prefs, _switchRecoveryOwnerKey);
+          } catch (_) {
+            // Activation is already durable. A stale marker stays conservative.
+            debugPrint('[JournalRecovery] checkpoint_marker_clear_failed=1');
+          }
         }
         _refreshCheckpointRecovery(prefs);
       });
-
-  Future<void> _preserveSwitchRecoveryScopes(
-    SharedPreferences prefs,
-    Map<String, dynamic> active,
-    String archive,
-  ) async {
-    final copies = prefs.getStringList(_switchRecoveryScopesKey) ?? [];
-    final pair = jsonEncode({'active': active, 'archive': archive});
-    if (copies.contains(pair)) return;
-    if (copies.length >= _maxAdditionalRecoveryBackups ||
-        utf8.encode(pair).length > _maxRecoveryValueBytes) {
-      throw const LocalStorageWriteException('检查点恢复副本已达上限，原记录已保留，账号切换暂缓。');
-    }
-    await _require(
-        prefs.setStringList(_switchRecoveryScopesKey, [...copies, pair]));
-  }
 
   static Future<void> _require(Future<bool> write) async {
     if (!await write) throw StateError('未能保存账号本机记录，原记录已保留');
@@ -1966,24 +1983,18 @@ class LocalAssignmentRepository {
       runScopedWrite((_) async => !syncCheckpointNeedsRecovery,
           account: account, canCommit: canCommit);
 
-  Future<bool> readCloudPushFuse() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-    _refreshCheckpointRecovery(prefs);
-    return syncCheckpointNeedsRecovery;
-  }
-
-  void _refreshCheckpointRecovery(SharedPreferences prefs) {
+  void _refreshCheckpointRecovery(SharedPreferences prefs,
+      {bool includePending = false}) {
     final backup = prefs.get(_switchRecoveryKey);
-    _checkpointRecoveryFingerprint = backup == null
+    final pending = includePending ? prefs.get(_switchKey) : null;
+    _checkpointRecoveryFingerprint = backup == null && pending == null
         ? null
         : AccountIdentity.hash(jsonEncode([
             backup,
             prefs.get(_switchRecoveryHistoryKey),
-            prefs.get(_switchRecoveryScopesKey),
-            prefs.get(_switchRecoveryOwnerKey),
+            pending,
           ]));
-    if (backup != null) {
+    if (_checkpointRecoveryFingerprint != null) {
       _recoveryStatusByKey[_switchRecoveryKey] = _switchRecoveryWarning;
     } else {
       _recoveryStatusByKey.remove(_switchRecoveryKey);
@@ -1995,20 +2006,22 @@ class LocalAssignmentRepository {
     required String fingerprint,
     required Future<bool> Function() canCommit,
   }) =>
-      runScopedWrite((prefs) async {
+      _serialized(() async {
         await _checkSyncCommit(canCommit);
+        final prefs = await SharedPreferences.getInstance();
+        if (!crossEngineLockEnabled) await prefs.reload();
+        if (prefs.getString(_ownerKey) != _owner(account)) {
+          throw StaleSessionWriteException('当前账号已变化，请重新打开备份页面');
+        }
+        _refreshCheckpointRecovery(prefs, includePending: true);
         if (checkpointRecoveryFingerprint != fingerprint) return false;
-        for (final key in [
-          _switchRecoveryScopesKey,
-          _switchRecoveryHistoryKey,
-          _switchRecoveryOwnerKey,
-        ]) {
+        await _checkSyncCommit(canCommit);
+        for (final key in [_switchRecoveryHistoryKey, _switchRecoveryKey]) {
           if (prefs.containsKey(key)) await _removeVerified(prefs, key);
         }
-        await _removeVerified(prefs, _switchRecoveryKey);
-        _refreshCheckpointRecovery(prefs);
+        _refreshCheckpointRecovery(prefs, includePending: true);
         return true;
-      }, account: account, canCommit: canCommit);
+      });
   String? get recoveryWarning => _recoveryStatusByKey.isEmpty
       ? null
       : _recoveryStatusByKey.values.join('；');
@@ -2235,7 +2248,13 @@ class LocalAssignmentRepository {
           ..._scopedKeys,
           _ownerKey,
           _switchKey,
-          ...prefs.getKeys().where((key) => key.startsWith(_archivePrefix)),
+          _switchRecoveryKey,
+          _switchRecoveryHistoryKey,
+          _switchRecoveryOwnerKey,
+          '${_switchKey}_recovery_scopes',
+          ...prefs.getKeys().where((key) =>
+              key.startsWith(_archivePrefix) ||
+              key.startsWith(_unverifiedActivePrefix)),
         }) {
           await _require(prefs.remove(key));
         }
