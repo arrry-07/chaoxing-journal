@@ -224,6 +224,86 @@ void main() {
         contains('manual:pin-x'));
   });
 
+  for (final repair in [false, true]) {
+    test('RV7 existing damaged pins do not block import edits (repair=$repair)',
+        () async {
+      final prefs = await SharedPreferences.getInstance();
+      final bootstrap = await openStore();
+      final x = _entry('x'), y = _entry('y');
+      await save(bootstrap, [x, y]);
+      expect(await bootstrap.toggleManualPin(x), isTrue);
+      final good = PinnedAssignments.decode(prefs.getString(_pinV2)!);
+      const broken = '{broken';
+      await prefs.setString(_pinV2, broken);
+      final store = await openStore();
+      expect(store.repository.recoveryWarning, isNotNull);
+
+      Future<bool> todo(String id) => store.saveNotebook(
+          (book) => book.withEntries([...book.entries, _entry(id)]),
+          store.accountEpoch);
+      Future<bool> plan(String id) => store.savePersonal(
+          (workspace) => PersonalWorkspace(
+              plans: [...workspace.plans, DailyPlanItem(id, '2026-12-01', 20)]),
+          store.accountEpoch);
+      final before = [await todo('before-import'), await plan('before-import')];
+      final backup = BackupSnapshot.create(
+          owner: BackupSnapshot.ownerFor(_account),
+          records: const [],
+          hidden: const {},
+          courses: const [],
+          unfollowed: const {},
+          reminderOffsets: const [10],
+          autoSyncIntervalMinutes: 30,
+          createdAt: _now);
+      final imported = await store.restoreLocalBackup(backup);
+      expect(prefs.getString(_pinV2), broken);
+      final after = [
+        await todo('after-import'),
+        await plan('after-import'),
+        await store.saveHomeFilters(
+            const HomeFilters(query: 'f'), store.accountEpoch),
+        await todo('retry'),
+      ];
+      final peer = LocalAssignmentRepository();
+      if (repair) await peer.savePinnedAssignments(good, _account);
+      final again = [
+        await plan('after-peer'),
+        await todo('after-peer'),
+        await store.restoreLocalBackup(backup),
+      ];
+      final cold = await openStore();
+      final coldSaved = await cold.saveNotebook(
+          (book) => book.withEntries([...book.entries, _entry('after-cold')]),
+          cold.accountEpoch);
+
+      expect(before, [true, true]);
+      expect(imported, isTrue);
+      expect(after, [true, true, true, true]);
+      expect(again, [true, true, true]);
+      expect(coldSaved, isTrue);
+      expect(
+          (await peer.loadNotebook()).entries.map((entry) => entry.id),
+          containsAll([
+            'before-import',
+            'after-import',
+            'retry',
+            'after-peer',
+            'after-cold'
+          ]));
+      expect(
+          (await peer.loadPersonalWorkspace())
+              .plans
+              .map((item) => item.assignmentId),
+          containsAll(['before-import', 'after-import', 'after-peer']));
+      expect((await peer.loadHomeFilters()).query, 'f');
+      if (repair) {
+        expect((await peer.loadPinnedAssignments(_account)).keys, ['manual:x']);
+      } else {
+        expect(prefs.getString(_pinV2), broken);
+      }
+    });
+  }
+
   for (final damagedJournal in [true, false]) {
     test(
         'an unrelated recovery warning does not reject import edits (journal=$damagedJournal)',

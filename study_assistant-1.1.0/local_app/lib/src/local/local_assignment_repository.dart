@@ -2418,11 +2418,9 @@ class LocalAssignmentRepository {
   }
 
   void _setRecoveryStatus(String dataKey, String warning) {
-    // Cloud publication starts from these values in memory. Count every
-    // recovery fallback, even on a key that had already raised a warning.
-    if (_publicationKeys.contains(dataKey) ||
-        (_accountReloadKeys.contains(dataKey) &&
-            !_recoveryStatusByKey.containsKey(dataKey))) {
+    // Count keys that enter recovery during the current read.
+    if (_accountReloadKeys.contains(dataKey) &&
+        !_recoveryStatusByKey.containsKey(dataKey)) {
       _accountReloadRecoveryRevision++;
     }
     _recoveryStatusByKey[dataKey] = warning;
