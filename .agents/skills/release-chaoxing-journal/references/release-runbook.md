@@ -182,6 +182,21 @@ hints, not identity. Confirm the role before every install.
 
 ## Known time sinks
 
+## Lessons from v2.0.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-04-v2.0.0-发布复盘与防再犯清单.md).
+
+- After a major-version freeze, run the update policy and channel tests against the frozen version.
+  Derive mock future versions from the app version in those tests.
+- If a Tag run stops because checkout wrote the peeled commit into a local tag ref,
+  preserve the remote annotated tag. Verify its object and peeled commit from a
+  repaired checkout, then run the full release matrix with strict `--tag` metadata on
+  that exact checkout. Record the workflow revision, requested tag, tag object, tested
+  HEAD and the original failed run alongside the successful replay.
+- For a major-version rollover, verify the website synchronizer and deployment checker
+  accept the new version and catch stale versions. Read back the deployed manifest and
+  match its version, size and SHA-256 against the released APK.
+
 ## Lessons from v1.99.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.99.0-发布复盘与防再犯清单.md).
