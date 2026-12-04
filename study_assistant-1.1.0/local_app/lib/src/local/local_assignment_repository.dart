@@ -1753,7 +1753,7 @@ class LocalAssignmentRepository {
         final current = prefs.getString(_ownerKey);
         if (current == target) return;
         if (prefs.containsKey(_switchKey)) {
-          throw const LocalStorageWriteException('检查点恢复标记保存失败，请重试');
+          throw const LocalStorageWriteException('未能保存账号本机记录，原记录已保留');
         }
         final recoveryOwner = prefs.getString(_switchRecoveryOwnerKey);
         if (current == null && previousAccount?.trim() == account.trim()) {
@@ -1812,7 +1812,7 @@ class LocalAssignmentRepository {
           await _require(prefs.remove(_switchKey));
           rethrow;
         }
-        if (unverifiedScope) {
+        if (unverifiedScope || (archived != null && recoveryOwner == target)) {
           try {
             await _removeVerified(prefs, _switchRecoveryOwnerKey);
           } catch (_) {
@@ -1964,13 +1964,17 @@ class LocalAssignmentRepository {
     _courseTermPreferencesKey,
     _cloudSyncMetaKey,
   };
-  bool get accountReloadDataNeedsRecovery => const {
-        ..._publicationKeys,
-        _personalKey,
-        _cloudSettingsMetaKey,
-        _key,
-        'course_refs',
-      }.any(_recoveryStatusByKey.containsKey);
+  static const _accountReloadKeys = {
+    ..._publicationKeys,
+    _personalKey,
+    _cloudSettingsMetaKey,
+    _key,
+    'course_refs',
+  };
+  bool get accountReloadDataNeedsRecovery =>
+      _accountReloadKeys.any(_recoveryStatusByKey.containsKey);
+  int _accountReloadRecoveryRevision = 0;
+  int get accountReloadRecoveryRevision => _accountReloadRecoveryRevision;
   bool get syncCheckpointNeedsRecovery =>
       _recoveryStatusByKey.containsKey(_switchRecoveryKey);
   String? _checkpointRecoveryFingerprint;
@@ -2020,7 +2024,7 @@ class LocalAssignmentRepository {
           if (prefs.containsKey(key)) await _removeVerified(prefs, key);
         }
         _refreshCheckpointRecovery(prefs, includePending: true);
-        return true;
+        return !syncCheckpointNeedsRecovery;
       });
   String? get recoveryWarning => _recoveryStatusByKey.isEmpty
       ? null
@@ -2234,6 +2238,7 @@ class LocalAssignmentRepository {
   Future<void> clear() => _serialized(() async {
         _lastVerifiedRawByKey.clear();
         final prefs = await SharedPreferences.getInstance();
+        var failures = 0;
         for (final key in {
           'sync_attempt_at',
           'sync_data_at',
@@ -2256,7 +2261,15 @@ class LocalAssignmentRepository {
               key.startsWith(_archivePrefix) ||
               key.startsWith(_unverifiedActivePrefix)),
         }) {
-          await _require(prefs.remove(key));
+          try {
+            await _removeVerified(prefs, key);
+          } catch (_) {
+            failures++;
+          }
+        }
+        if (failures != 0) {
+          debugPrint('[JournalRecovery] logout_cleanup_failed=$failures');
+          throw const LocalStorageWriteException('待办同步本机记录删除失败');
         }
       });
 
@@ -2405,6 +2418,13 @@ class LocalAssignmentRepository {
   }
 
   void _setRecoveryStatus(String dataKey, String warning) {
+    // Cloud publication starts from these values in memory. Count every
+    // recovery fallback, even on a key that had already raised a warning.
+    if (_publicationKeys.contains(dataKey) ||
+        (_accountReloadKeys.contains(dataKey) &&
+            !_recoveryStatusByKey.containsKey(dataKey))) {
+      _accountReloadRecoveryRevision++;
+    }
     _recoveryStatusByKey[dataKey] = warning;
   }
 

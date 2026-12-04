@@ -132,6 +132,98 @@ void main() {
   Future<void> login(AssignmentStore s, String dest) => s.loginChaoxing(
       account: dest, password: 'fixture', agreementAccepted: true);
 
+  for (final editAfterReturn in [false, true]) {
+    test(
+        'a failed marker removal preserves the only copy across later switches (edit=$editAfterReturn)',
+        () async {
+      SharedPreferences.setMockInitialValues(mixed());
+      final native = _SwitchingNative();
+      final store = await openStore(native: native);
+      final original = SharedPreferencesStorePlatform.instance;
+      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+      final backend = _ReviewFailure(await original.getAll())
+        ..rejectMarkerRemoval = true;
+      SharedPreferencesStorePlatform.instance = backend;
+      await login(store, 'B');
+      expect(store.account, 'B');
+      final copyKey = 'flutter.$unverifiedPrefix$a';
+      final copy = (await backend.getAll())[copyKey];
+      expect(copy, contains('active-mixed'));
+      backend.rejectMarkerRemoval = false;
+      await login(store, 'A');
+      expect(store.account, 'A');
+      expect(
+          (await store.repository.loadNotebook()).entries.single.id, 'only-A');
+      if (editAfterReturn) {
+        await save(store, [_entry('only-A'), _entry('edited-after-return')]);
+      }
+      await login(store, 'B');
+      final disk = await backend.getAll();
+      expect(store.accountHash, b);
+      expect(native.active, b);
+      expect(disk[copyKey], copy);
+      if (editAfterReturn) {
+        expect(
+            disk['flutter.$archivePrefix$a'], contains('edited-after-return'));
+      }
+    });
+  }
+
+  test('logout clears other local records when the marker deletion fails',
+      () async {
+    SharedPreferences.setMockInitialValues(mixed());
+    final store = await openStore(native: _SwitchingNative());
+    final original = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+    final backend = _ReviewFailure(await original.getAll())
+      ..rejectMarkerRemoval = true;
+    SharedPreferencesStorePlatform.instance = backend;
+    await login(store, 'B');
+    expect(store.account, 'B');
+    expect((await backend.getAll())['flutter.$unverifiedPrefix$a'], isNotNull);
+    await store.logout();
+    final disk = await backend.getAll();
+    expect(await store.sessionStore.readChaoxingAccount(), isNull);
+    expect(disk['flutter.$recoveryOwner'], a);
+    expect(disk['flutter.$ownerKey'], isNull);
+    expect(
+        disk.keys.where((key) =>
+            key.startsWith('flutter.$archivePrefix') ||
+            key.startsWith('flutter.$unverifiedPrefix')),
+        isEmpty);
+    expect((await openStore()).isAuthenticated, isFalse);
+  });
+
+  test('a failed pin decode during import cannot overwrite a peer repair',
+      () async {
+    final repo = _ReviewHooks();
+    final store = await openStore(repository: repo);
+    final x = _entry('pin-x'), y = _entry('pin-y');
+    await save(store, [x, y]);
+    expect(await store.toggleManualPin(x), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    final good = prefs.getString(_pinV2)!;
+    const damaged = '{unreadable';
+    repo.afterImport = () => prefs.setString(_pinV2, damaged);
+    final backup = BackupSnapshot.create(
+        owner: BackupSnapshot.ownerFor(_account),
+        records: const [],
+        hidden: const {},
+        courses: const [],
+        unfollowed: const {},
+        reminderOffsets: const [10],
+        autoSyncIntervalMinutes: 30,
+        createdAt: _now);
+    expect(await store.restoreLocalBackup(backup), isTrue);
+    expect(prefs.getString('${_pinV2}_recovery_backup'), damaged);
+    final peer = LocalAssignmentRepository();
+    await peer.savePinnedAssignments(PinnedAssignments.decode(good), _account);
+    expect((await peer.loadPinnedAssignments(_account)).keys, ['manual:pin-x']);
+    await store.toggleManualPin(y);
+    expect((await peer.loadPinnedAssignments(_account)).keys,
+        contains('manual:pin-x'));
+  });
+
   for (final damagedJournal in [true, false]) {
     test(
         'an unrelated recovery warning does not reject import edits (journal=$damagedJournal)',
@@ -413,13 +505,14 @@ void main() {
         await restarted.clearCloudCheckpointRecoveryBackup(
             restarted.accountEpoch,
             restarted.cloudCheckpointRecoveryFingerprint!),
-        isTrue);
+        isFalse);
     final disk = await backend.getAll();
     expect(disk['flutter.$backupKey'], isNull);
     expect(disk['flutter.$_checkpoint'], '{interrupted');
     expect(restarted.repository.syncCheckpointNeedsRecovery, isTrue);
     await login(restarted, 'B');
     expect(restarted.account, 'A');
+    expect(restarted.error, contains('未能保存账号本机记录，原记录已保留'));
     expect((await backend.getAll())['flutter.$ownerKey'], a);
     expect((await backend.getAll())['flutter.$archivePrefix$a'],
         arc(a, book('only-A')));

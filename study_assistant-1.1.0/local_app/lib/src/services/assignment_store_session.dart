@@ -1028,8 +1028,14 @@ extension _AssignmentStoreSession on AssignmentStore {
     Future<void> stage(String name, Future<void> Function() action,
         {bool critical = false}) async {
       stageNumber++;
+      final recoveryRevision = repository.accountReloadRecoveryRevision;
       try {
         await action();
+        if (critical &&
+            afterBackupImport &&
+            repository.accountReloadRecoveryRevision != recoveryRevision) {
+          allRead = false;
+        }
       } catch (error) {
         if (critical) allRead = false;
         debugPrint(
