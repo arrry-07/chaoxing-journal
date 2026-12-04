@@ -62,6 +62,7 @@ class ManualCloudSyncEngine {
     required CloudSyncKeyMaterial keys,
     required bool Function() ownsSession,
     required CloudSyncCommit commit,
+    Future<void> Function()? beforePush,
     bool requireExistingVault = false,
     Future<bool> Function()? probeSettingsVault,
   }) async {
@@ -129,6 +130,8 @@ class ManualCloudSyncEngine {
         var sawConflict = false;
         for (var start = 0; start < pushCount; start += _pushLimit) {
           final batch = prepared.skip(start).take(_pushLimit).toList();
+          checkSession();
+          await beforePush?.call();
           checkSession();
           final response = await transport.push(
             keys: keys,

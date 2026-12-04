@@ -58,6 +58,20 @@ extension _AssignmentStoreSession on AssignmentStore {
   CloudSyncResult _cloudResult(CloudSyncStatus status) =>
       CloudSyncResult(status, pendingCount: cloudSyncState.pendingCount);
 
+  Future<void> _checkCloudPush(
+      String account, Future<bool> Function() canCommit) async {
+    final bool allowed;
+    try {
+      allowed =
+          await repository.cloudPushIsAllowed(account, canCommit: canCommit);
+    } on StaleSessionWriteException {
+      throw const CloudSyncTransportException(CloudSyncStatus.sessionChanged);
+    }
+    if (!allowed) {
+      throw const CloudSyncTransportException(CloudSyncStatus.invalidLocalData);
+    }
+  }
+
   Future<({Uint8List masterKey, CloudSyncKeyMaterial material})?>
       _readCloudSyncKey(String accountHash, CloudSyncSettings settings) async {
     final masterKey = await sessionStore.readCloudSyncMasterKey(
@@ -241,6 +255,7 @@ extension _AssignmentStoreSession on AssignmentStore {
         metadata: metadata,
         keys: keys,
         ownsSession: () => _ownsCloudSession(session, revision),
+        beforePush: () => _checkCloudPush(account, canCommit),
         requireExistingVault: requireExistingVault,
         probeSettingsVault: _settingsCloudSync.transport.isConfigured
             ? () async {
@@ -312,7 +327,9 @@ extension _AssignmentStoreSession on AssignmentStore {
       if (!await canCommit()) return CloudSyncStatus.sessionChanged;
       if (_pinsNeedSave) {
         final persisted = await _savePins(_pinned, account, session.generation,
-            canCommit: canCommit, requireMirror: true);
+            canCommit: () async =>
+                await canCommit() && !repository.syncCheckpointNeedsRecovery,
+            requireMirror: true);
         if (!await canCommit()) return CloudSyncStatus.sessionChanged;
         if (!persisted) return CloudSyncStatus.invalidLocalData;
         _pinsNeedSave = false;
@@ -355,10 +372,11 @@ extension _AssignmentStoreSession on AssignmentStore {
         metadataRaw: snapshot.metadataRaw,
         readCoursework: readVerifiedCoursework,
         courseworkAliases: workAliases,
-        onConflictingCourseworkAliases: () => assignmentStoreLogWarning?.call(
+        onConflictingCourseworkAliases: (count) =>
+            assignmentStoreLogWarning?.call(
           'sync',
           'coursework_alias_conflict',
-          'Legacy coursework aliases hold conflicting local values',
+          'Retained conflicting legacy aliases for $count coursework entries',
           null,
         ),
         onCourseworkLimit: (limits) {
@@ -386,6 +404,7 @@ extension _AssignmentStoreSession on AssignmentStore {
               account, snapshot, raw,
               canCommit: canCommit);
         },
+        beforePush: () => _checkCloudPush(account, canCommit),
         commit: (pins, courses, changes, raw) async {
           final coursesChanged = courses != _courseTermPreferences;
           if (coursesChanged || changes.isNotEmpty) {
@@ -702,6 +721,9 @@ extension _AssignmentStoreSession on AssignmentStore {
       );
       return false;
     }
+    if (pending.refreshAll || pending.previousNotebook != null) {
+      _reminderReplanAccountHash = pending.accountHash;
+    }
     try {
       if (pending.previousNotebook case final previous?) {
         await _afterManualNotebookSaved(previous, session,
@@ -715,6 +737,10 @@ extension _AssignmentStoreSession on AssignmentStore {
       if (_isSessionCurrent(session)) {
         _warningBuckets.addServiceWarning('云同步记录已载入，提醒或小组件未能更新');
       }
+    }
+    if (_isSessionCurrent(session) &&
+        _reminderReplanAccountHash == pending.accountHash) {
+      _reminderReplanAccountHash = null;
     }
     return true;
   }
@@ -921,6 +947,9 @@ extension _AssignmentStoreSession on AssignmentStore {
   }
 
   void _resetAccountMemoryState() {
+    if (_reminderReplanAccountHash != _accountHash) {
+      _reminderReplanAccountHash = null;
+    }
     _clearHomePreview();
     homeFilters = const HomeFilters();
     notebook = StudyNotebook();
@@ -973,17 +1002,21 @@ extension _AssignmentStoreSession on AssignmentStore {
     _cloudPublication = pendingPublication;
     var stageNumber = 0;
     var allRead = true;
-    Future<void> stage(String name, Future<void> Function() action) async {
+    Future<void> stage(String name, Future<void> Function() action,
+        {bool critical = false}) async {
       stageNumber++;
       try {
         await action();
       } catch (error) {
-        allRead = false;
+        if (critical) allRead = false;
         debugPrint(
             '[AssignmentStore] restoreStage$stageNumber: ${error.runtimeType}');
         _recoveryWarnings.add('$name恢复未完成，请重新同步或保存设置');
       }
     }
+
+    Future<void> requiredStage(String name, Future<void> Function() action) =>
+        stage(name, action, critical: true);
 
     await stage('通知隐私', () async {
       final prefs = await SharedPreferences.getInstance();
@@ -1018,19 +1051,19 @@ extension _AssignmentStoreSession on AssignmentStore {
     await stage('首页筛选', () async {
       if (_authenticated) homeFilters = await repository.loadHomeFilters();
     });
-    await stage('置顶课业', () async {
+    await requiredStage('置顶课业', () async {
       final account = _account;
       if (_manageBackgroundSchedule && _authenticated && account != null) {
         _pinned = await repository.loadPinnedAssignments(account);
       }
     });
-    await stage('个人课业状态', () async {
+    await requiredStage('个人课业状态', () async {
       final account = _account;
       if (_authenticated && account != null) {
         _courseworkState = await repository.loadCourseworkState(account);
       }
     });
-    await stage('课程学期设置', () async {
+    await requiredStage('课程学期设置', () async {
       final account = _account;
       if (_authenticated && account != null) {
         _courseTermPreferences =
@@ -1212,7 +1245,6 @@ extension _AssignmentStoreSession on AssignmentStore {
         try {
           durableFullAt = await repository.lastSyncAt();
         } catch (error) {
-          allRead = false;
           // The independent data timestamp is still useful if the journal
           // cannot currently be read. Do not let a damaged repository hide
           // evidence that a partial sync had already saved records.
@@ -1234,17 +1266,17 @@ extension _AssignmentStoreSession on AssignmentStore {
       final prefs = await SharedPreferences.getInstance();
       _unfollowed.addAll(prefs.getStringList('unfollowed_courses') ?? []);
     });
-    await stage('课程资料', () async {
+    await requiredStage('课程资料', () async {
       _courses = await repository.loadCourses(account: _account);
     });
-    await stage('个人计划与记录', () async {
+    await requiredStage('个人计划与记录', () async {
       personal = await repository.loadPersonalWorkspace();
     });
-    await stage('个人待办与学期归档', () async {
+    await requiredStage('个人待办与学期归档', () async {
       notebook = await repository.loadNotebook();
       _invalidatePinnableKeys();
     });
-    await stage('待办云同步', () async {
+    await requiredStage('待办云同步', () async {
       final session = _captureSession();
       if (_cloudSettingsAccountHash != session.accountHash) {
         _lastCloudResult = null;
@@ -1314,7 +1346,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     await stage('章节进度', () async {
       _courseChapters = await repository.loadCourseChapters();
     });
-    await stage('作业记录', () async {
+    await requiredStage('作业记录', () async {
       try {
         await _reloadJournal(updateDependents: pendingPublication == null);
         _journalRestoreFailed = false;
@@ -1349,7 +1381,7 @@ extension _AssignmentStoreSession on AssignmentStore {
         ));
       }
     }
-    return allRead;
+    return allRead && !repository.publicationDataNeedsRecovery;
   }
 
   Future<void> _loginChaoxing({
@@ -1631,6 +1663,19 @@ extension _AssignmentStoreSession on AssignmentStore {
       if (_cloudPublication != null) {
         await _enqueueOperation(_republishCloudStateIfPending);
       }
+      if (_reminderReplanAccountHash != null) {
+        await _enqueueOperation(() async {
+          if (!_authenticated ||
+              _accountHash != _reminderReplanAccountHash ||
+              _cloudPublication != null ||
+              _loginRunning) {
+            return;
+          }
+          final session = _captureSession();
+          await _afterAssignmentsChanged();
+          if (_isSessionCurrent(session)) _reminderReplanAccountHash = null;
+        });
+      }
     }
     final plan = syncPlan;
     if (plan != null &&
@@ -1726,21 +1771,27 @@ extension _AssignmentStoreSession on AssignmentStore {
         canCommit: canCommit,
         syncedCourseworkKeys: (raw) => _syncedCourseworkKeys(session, raw),
       );
-      if (restored) {
-        _markCloudPublication(session.accountHash,
-            refreshAll: true, reloadAccount: true, previousNotebook: notebook);
-      }
+      if (!restored) return;
+      final previousNotebook = notebook;
       if (!_isSessionStateCurrent(
         epoch: generation,
         account: account,
         checkAccount: true,
       )) {
+        _markCloudPublication(session.accountHash,
+            refreshAll: true,
+            reloadAccount: true,
+            previousNotebook: previousNotebook);
         return;
       }
-      if (restored) {
-        _visitedAssignment = null;
-        returnCheckMessage = null;
-        await _republishCloudStateIfPending();
+      _visitedAssignment = null;
+      returnCheckMessage = null;
+      await _restoreAccountData();
+      if (!_isSessionCurrent(session)) {
+        _markCloudPublication(session.accountHash,
+            refreshAll: true,
+            reloadAccount: true,
+            previousNotebook: previousNotebook);
       }
     });
     return restored;

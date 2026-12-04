@@ -36,7 +36,14 @@ void main() {
         'notebookTransaction': true,
         'settingsTransaction': true,
         'owner': AccountIdentity.hash(owner),
-        'values': {'cloud_sync_settings_meta_v1': null},
+        'values': {
+          'cloud_sync_settings_meta_v1': null,
+          'notebook_v1': null,
+          'cloud_sync_meta_v1': null,
+          'pinned_assignments_v2': null,
+          'pinned_assignment_ids_v1': null,
+          'course_term_preferences_v1': null,
+        },
       }),
       'cloud_sync_settings_meta_v1': '{"unfinished":true}',
     });
@@ -204,53 +211,103 @@ void main() {
     expect(repo.syncCheckpointNeedsRecovery, isTrue);
   });
 
-  test('damaged checkpoint preserves active data and existing archives',
-      () async {
-    const other = 'another-student';
-    const unreadable = '{interrupted switch';
-    const notebookKey = 'notebook_v1';
-    final ownerHash = AccountIdentity.hash(owner);
-    final otherHash = AccountIdentity.hash(other);
-    final owned = StudyNotebook(entries: [
-      ManualEntry(id: 'owned', title: 'Owned', kind: ManualEntry.kindTodo),
-    ]);
-    final otherNotebook = StudyNotebook(entries: [
-      ManualEntry(id: 'other', title: 'Other', kind: ManualEntry.kindTodo),
-    ]);
-    final ownerArchive = jsonEncode({
-      'owner': ownerHash,
-      'values': {notebookKey: owned.encode()},
+  for (final hasOldArchive in [false, true]) {
+    test(
+        'fused account round trip keeps local-only data (old archive=$hasOldArchive)',
+        () async {
+      const other = 'another-student';
+      const unreadable = '{interrupted switch';
+      const notebookKey = 'notebook_v1';
+      final ownerHash = AccountIdentity.hash(owner);
+      final otherHash = AccountIdentity.hash(other);
+      final owned = StudyNotebook(entries: [
+        ManualEntry(id: 'owned', title: 'Owned', kind: ManualEntry.kindTodo),
+      ]);
+      final otherNotebook = StudyNotebook(entries: [
+        ManualEntry(id: 'other', title: 'Other', kind: ManualEntry.kindTodo),
+      ]);
+      final ownerArchive = jsonEncode({
+        'owner': ownerHash,
+        'values': {notebookKey: owned.encode()},
+      });
+      final otherArchive = jsonEncode({
+        'owner': otherHash,
+        'values': {notebookKey: otherNotebook.encode()},
+      });
+      SharedPreferences.setMockInitialValues({
+        'journal_account_owner': ownerHash,
+        notebookKey: owned.encode(),
+        if (hasOldArchive)
+          'journal_account_archive_$ownerHash': jsonEncode({
+            'owner': ownerHash,
+            'values': {notebookKey: StudyNotebook().encode()},
+          }),
+        'journal_account_archive_$otherHash': otherArchive,
+        checkpointKey: unreadable,
+      });
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount(owner);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.get(notebookKey), owned.encode());
+      expect(prefs.get('journal_account_owner'), ownerHash);
+      expect(prefs.get('${checkpointKey}_recovery_backup'), unreadable);
+      expect(prefs.get('journal_account_archive_$otherHash'), otherArchive);
+      final restarted = LocalAssignmentRepository();
+      await restarted.activateAccount(owner);
+      expect(restarted.syncCheckpointNeedsRecovery, isTrue);
+      await restarted.activateAccount(other, previousAccount: owner);
+      expect((await restarted.loadNotebook()).encode(), otherNotebook.encode());
+      await restarted.activateAccount(owner, previousAccount: other);
+      expect((await restarted.loadNotebook()).encode(), owned.encode());
+      expect(prefs.get('journal_account_archive_$ownerHash'), ownerArchive);
+      expect(prefs.get('journal_account_archive_$otherHash'), otherArchive);
+      expect(restarted.syncCheckpointNeedsRecovery, isTrue);
+      expect(
+          await restarted.clearCloudCheckpointRecoveryBackup(owner,
+              fingerprint: restarted.checkpointRecoveryFingerprint!,
+              canCommit: () async => true),
+          isTrue);
+      await restarted.activateAccount(other, previousAccount: owner);
+      await restarted.activateAccount(owner, previousAccount: other);
+      expect((await restarted.loadNotebook()).encode(), owned.encode());
     });
-    final otherArchive = jsonEncode({
-      'owner': otherHash,
-      'values': {notebookKey: otherNotebook.encode()},
+  }
+
+  for (final marker in [
+    {},
+    {'notebookTransaction': true}
+  ]) {
+    test('an incomplete checkpoint cannot erase notebook or coursework',
+        () async {
+      final book = StudyNotebook(entries: [
+        ManualEntry(id: 'local', title: 'Local', kind: ManualEntry.kindTodo),
+      ]).encode();
+      final data = LocalCourseworkState()
+          .withLocallyCompleted(work, const [], true)
+          .encode();
+      final pending = jsonEncode({
+        ...marker,
+        'owner': AccountIdentity.hash(owner),
+        'values': {
+          'notebook_v1': null,
+          if (marker.isEmpty) 'cloud_sync_meta_v1': null,
+        },
+      });
+      SharedPreferences.setMockInitialValues({
+        'journal_account_owner': AccountIdentity.hash(owner),
+        'notebook_v1': book,
+        courseworkKey: data,
+        checkpointKey: pending,
+      });
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount(owner);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.get('notebook_v1'), book);
+      expect(prefs.get(courseworkKey), data);
+      expect(prefs.get('${checkpointKey}_recovery_backup'), pending);
+      expect(repo.syncCheckpointNeedsRecovery, isTrue);
     });
-    SharedPreferences.setMockInitialValues({
-      'journal_account_owner': ownerHash,
-      notebookKey: otherNotebook.encode(),
-      'journal_account_archive_$ownerHash': ownerArchive,
-      'journal_account_archive_$otherHash': otherArchive,
-      checkpointKey: unreadable,
-    });
-    final repo = LocalAssignmentRepository();
-    await repo.activateAccount(owner);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.get(notebookKey), otherNotebook.encode());
-    expect(prefs.get('journal_account_owner'), ownerHash);
-    expect(prefs.get('${checkpointKey}_recovery_backup'), unreadable);
-    expect(prefs.get('journal_account_archive_$ownerHash'), ownerArchive);
-    expect(prefs.get('journal_account_archive_$otherHash'), otherArchive);
-    final restarted = LocalAssignmentRepository();
-    await restarted.activateAccount(owner);
-    expect(restarted.syncCheckpointNeedsRecovery, isTrue);
-    await restarted.activateAccount(other, previousAccount: owner);
-    expect((await restarted.loadNotebook()).encode(), otherNotebook.encode());
-    await restarted.activateAccount(owner, previousAccount: other);
-    expect((await restarted.loadNotebook()).encode(), owned.encode());
-    expect(prefs.get('journal_account_archive_$ownerHash'), ownerArchive);
-    expect(prefs.get('journal_account_archive_$otherHash'), otherArchive);
-    expect(restarted.syncCheckpointNeedsRecovery, isTrue);
-  });
+  }
 
   for (final invalid in ['{"values":{}}', '{"notebookTransaction":true,']) {
     test(

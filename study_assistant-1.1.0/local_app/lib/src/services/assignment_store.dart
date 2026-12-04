@@ -275,6 +275,7 @@ class AssignmentStore extends ChangeNotifier {
       _clearCloudCheckpointRecoveryBackup(expectedEpoch, fingerprint);
   _PendingCloudPublication? _cloudPublication;
   Future<bool>? _republishInFlight;
+  String? _reminderReplanAccountHash;
   ({
     int accountEpoch,
     int revision,
@@ -492,7 +493,7 @@ class AssignmentStore extends ChangeNotifier {
   bool get isLoading => _loading;
   bool get agreementAccepted => _agreementAccepted;
   final ReminderWarningBuckets _warningBuckets = ReminderWarningBuckets();
-  final List<String> _recoveryWarnings = [];
+  final Set<String> _recoveryWarnings = {};
   List<String> get serviceWarnings => _warningBuckets.serviceWarnings;
   List<String> get manualSaveWarnings => _warningBuckets.manualSaveWarnings;
   String? get recoveryWarning => repository.recoveryWarning;

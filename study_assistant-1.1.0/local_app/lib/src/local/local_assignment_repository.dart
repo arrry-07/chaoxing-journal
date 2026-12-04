@@ -797,7 +797,7 @@ class LocalAssignmentRepository {
         final pins = await _readPinnedAssignments(prefs);
         final courses = await _readCourseTermPreferences(prefs);
         final coursework = await _readCourseworkState(prefs);
-        if (recoveryWarning != null) {
+        if (publicationDataNeedsRecovery) {
           throw const LocalStorageWriteException('本机记录待恢复，已跳过云同步状态重载');
         }
         return (
@@ -1729,12 +1729,7 @@ class LocalAssignmentRepository {
         final archivedValues =
             Map<String, dynamic>.of(before['values'] as Map<String, dynamic>)
               ..remove(_syncWatermarkKey);
-        final sourceArchive =
-            '$_archivePrefix${before['owner'] ?? 'unclaimed'}';
-        // Keep existing archives intact while the active scope is unverified.
-        final archiveKey = syncCheckpointNeedsRecovery
-            ? '${_switchRecoveryKey}_scope_${before['owner'] ?? 'unclaimed'}_${AccountIdentity.hash(checkpoint)}'
-            : sourceArchive;
+        final archiveKey = '$_archivePrefix${before['owner'] ?? 'unclaimed'}';
         await _require(prefs.setString(archiveKey,
             jsonEncode({'owner': before['owner'], 'values': archivedValues})));
         await _require(prefs.setString(_switchKey, checkpoint));
@@ -1822,16 +1817,17 @@ class LocalAssignmentRepository {
       throw const FormatException('本机检查点值格式无效');
     }
     if (sync) {
-      final allowed = {
+      final required = {
         ..._notebookCheckpointKeys,
         if (settings) ..._settingsCheckpointKeys,
-        if (settings) _courseworkStateKey,
       };
       if (owner is! String ||
           prefs.getString(_ownerKey) != owner ||
+          !required.every(raw.containsKey) ||
           raw.entries.any((entry) {
             final value = entry.value;
-            return !allowed.contains(entry.key) ||
+            return !(required.contains(entry.key) ||
+                    (settings && entry.key == _courseworkStateKey)) ||
                 (value != null &&
                     value is! String &&
                     !(entry.key == _pinnedKey &&
@@ -1841,15 +1837,15 @@ class LocalAssignmentRepository {
           })) {
         throw const FormatException('云同步检查点账号或字段不匹配');
       }
-    } else if (raw.entries.any((entry) {
-      final value = entry.value;
-      return _scopedKeys.contains(entry.key) &&
-          value != null &&
-          value is! String &&
-          value is! int &&
-          value is! bool &&
-          !(value is List && value.every((item) => item is String));
-    })) {
+    } else if (raw.containsValue(null) ||
+        raw.entries.any((entry) {
+          final value = entry.value;
+          return _scopedKeys.contains(entry.key) &&
+              value is! String &&
+              value is! int &&
+              value is! bool &&
+              !(value is List && value.every((item) => item is String));
+        })) {
       throw const FormatException('本机账号检查点字段格式无效');
     }
     return (sync: sync, values: raw);
@@ -1888,10 +1884,29 @@ class LocalAssignmentRepository {
   }
 
   final Map<String, String> _recoveryStatusByKey = {};
+  bool get publicationDataNeedsRecovery => const {
+        _notebookKey,
+        _personalKey,
+        _pinnedV2Key,
+        _pinnedKey,
+        _courseworkStateKey,
+        _courseTermPreferencesKey,
+        _cloudSyncMetaKey,
+        _cloudSettingsMetaKey,
+        _key,
+        'course_refs',
+      }.any(_recoveryStatusByKey.containsKey);
   bool get syncCheckpointNeedsRecovery =>
       _recoveryStatusByKey.containsKey(_switchRecoveryKey);
   String? _checkpointRecoveryFingerprint;
   String? get checkpointRecoveryFingerprint => _checkpointRecoveryFingerprint;
+
+  Future<bool> cloudPushIsAllowed(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) =>
+      runScopedWrite((_) async => !syncCheckpointNeedsRecovery,
+          account: account, canCommit: canCommit);
 
   void _refreshCheckpointRecovery(SharedPreferences prefs) {
     final backup = prefs.get(_switchRecoveryKey);

@@ -97,6 +97,7 @@ class SettingsCloudSyncEngine {
     required Map<String, String> aliasToCanonical,
     required Future<bool> Function() canCommit,
     required Future<void> Function(String metadata) saveProgress,
+    Future<void> Function()? beforePush,
     required Future<LocalCourseworkState> Function() readCoursework,
     required Future<bool> Function(
       PinnedAssignments pins,
@@ -109,7 +110,7 @@ class SettingsCloudSyncEngine {
         prunePins,
     Map<String, Set<String>> courseworkAliases = const {},
     void Function(({int cloudDropped, int localUnabsorbed}))? onCourseworkLimit,
-    void Function()? onConflictingCourseworkAliases,
+    void Function(int count)? onConflictingCourseworkAliases,
   }) async {
     try {
       await _check(canCommit);
@@ -125,6 +126,8 @@ class SettingsCloudSyncEngine {
         remote[edit.key] = edit.value.record;
       }
       Future<bool> sendBatch(_Batch batch, {bool replaying = false}) async {
+        await _check(canCommit);
+        await beforePush?.call();
         try {
           return await _send(keys, batch, metadata, remote, canCommit,
               replaying: replaying);
@@ -177,16 +180,12 @@ class SettingsCloudSyncEngine {
             if (LocalCourseworkState.isSyncedKey(entry.key))
               keys.workEntryId(entry.key): _workValue(entry.key, entry.value),
         };
+        final conflictedAliases = <String>{};
         for (final id in {...localWork.keys, ...remote.keys}) {
           final cloud = remote[id]?.value;
           final localValue = localWork[id];
           final identity = localValue ?? cloud;
-          if (identity is! _Work ||
-              (metadata.hasTrustedLineage &&
-                  (metadata.applied.containsKey(id) ||
-                      metadata.ancestors.containsKey(id)))) {
-            continue;
-          }
+          if (identity is! _Work) continue;
           final aliases = [
             for (final key
                 in courseworkAliases[identity.key] ?? const <String>{})
@@ -195,21 +194,30 @@ class SettingsCloudSyncEngine {
                 _workValue(identity.key, entry),
           ];
           if (aliases.isEmpty) continue;
+          final completions =
+              aliases.map((alias) => alias.completed).nonNulls.toSet();
+          final deadlines =
+              aliases.map((alias) => alias.deadline).nonNulls.toSet();
+          if (completions.length > 1 || deadlines.length > 1) {
+            conflictedAliases.add(id);
+            continue;
+          }
+          if (metadata.hasTrustedLineage &&
+              (metadata.applied.containsKey(id) ||
+                  metadata.ancestors.containsKey(id))) {
+            continue;
+          }
           final remoteWork = cloud as _Work?;
           final before = localValue ??
               _workValue(identity.key, const LocalCourseworkEntry());
           localWork[id] = (
             key: before.key,
-            completed: _retainAliasOpinion(
-                before.completed,
-                remoteWork?.completed,
-                aliases.map((alias) => alias.completed),
-                onConflictingCourseworkAliases),
-            deadline: _retainAliasOpinion(
-                before.deadline,
-                remoteWork?.deadline,
-                aliases.map((alias) => alias.deadline),
-                onConflictingCourseworkAliases),
+            completed: before.completed ??
+                (remoteWork?.completed == null
+                    ? completions.firstOrNull
+                    : null),
+            deadline: before.deadline ??
+                (remoteWork?.deadline == null ? deadlines.firstOrNull : null),
           );
         }
 
@@ -221,6 +229,7 @@ class SettingsCloudSyncEngine {
           ...localWork.keys,
           ...remote.keys
         }) {
+          if (conflictedAliases.contains(id)) continue;
           final cloud = remote[id];
           final applied = metadata.applied[id];
           final ancestor = applied?.record ?? metadata.ancestors[id];
@@ -434,13 +443,20 @@ class SettingsCloudSyncEngine {
 
         final next = _SettingsMetadata(binding)
           // Revisit unabsorbed rows when local capacity becomes available.
-          ..cursor = unabsorbed.isEmpty ? cursor : 0
+          ..cursor =
+              unabsorbed.isEmpty && !conflictedAliases.any(remote.containsKey)
+                  ? cursor
+                  : 0
           ..v2Pulled = true
-          ..ancestors.addEntries(
-              remote.entries.where((entry) => !unabsorbed.contains(entry.key)));
+          ..ancestors.addEntries(remote.entries.where((entry) =>
+              !unabsorbed.contains(entry.key) &&
+              !conflictedAliases.contains(entry.key)));
         await _check(canCommit);
         if (!await commit(nextPins, nextCourses, changes, next.encode())) {
           continue;
+        }
+        if (conflictedAliases.isNotEmpty) {
+          onConflictingCourseworkAliases?.call(conflictedAliases.length);
         }
         onCourseworkLimit?.call((
           cloudDropped: dropped.length,
@@ -597,7 +613,6 @@ class SettingsCloudSyncEngine {
     Future<bool> Function() canCommit, {
     bool replaying = false,
   }) async {
-    await _check(canCommit);
     final response =
         await transport.push(keys: keys, operations: batch.operations);
     await _check(canCommit);
@@ -727,17 +742,6 @@ class SettingsCloudSyncEngine {
             ? (at: value.manualDeadlineAt?.toUtc())
             : null,
       );
-
-  static T? _retainAliasOpinion<T>(
-      T? local, T? remote, Iterable<T?> aliases, void Function()? onConflict) {
-    final opinions = aliases.whereType<T>().toSet();
-    if (opinions.length > 1) {
-      onConflict?.call();
-      throw const CloudSyncTransportException(CloudSyncStatus.invalidLocalData);
-    }
-    if (local != null || remote != null) return local;
-    return opinions.firstOrNull;
-  }
 
   static Object _decodeValue(CloudSyncKeyMaterial keys, String id, Object? raw,
       {bool shard = false}) {

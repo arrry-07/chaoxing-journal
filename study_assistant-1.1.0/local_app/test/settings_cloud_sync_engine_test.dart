@@ -440,8 +440,7 @@ void main() {
     expect(a.coursework.entries[work]?.manualDeadlineAt?.toUtc(), deadline);
   });
 
-  test(
-      'conflicting legacy aliases stop the join and preserve both local values',
+  test('conflicting coursework stays local while pins and courses sync',
       () async {
     const work = 'cx:work:1:2:82';
     const first = 'old-work-82';
@@ -457,12 +456,16 @@ void main() {
         work: {first, second}
       }
       ..coursework = local;
-    final pushes = server.batches.length;
-    expect(await b.sync(), CloudSyncStatus.invalidLocalData);
+    b.pins = PinnedAssignments(keys: ['test-pin']);
+    b.setCourse('1:2', _archived);
+    final originalWork = server.rows[keys.workEntryId(work)];
+    expect(await b.sync(), CloudSyncStatus.synced);
     expect(b.coursework, local);
-    expect(b.commits, 0);
     expect(b.aliasConflicts, 1);
-    expect(server.batches, hasLength(pushes));
+    expect(server.rows[keys.workEntryId(work)], same(originalWork));
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(a.pins.keys, ['test-pin']);
+    expect(a.courses.entryFor('1:2'), _archived);
   });
 
   test('first v2 replays the verified outbox and keeps its ancestors',
@@ -988,7 +991,7 @@ class _Device {
         saveProgress: (metadata) async => raw = metadata,
         readCoursework: () async => coursework,
         courseworkAliases: courseworkAliases,
-        onConflictingCourseworkAliases: () => aliasConflicts++,
+        onConflictingCourseworkAliases: (count) => aliasConflicts += count,
         onCourseworkLimit: (limits) =>
             dropped = limits.cloudDropped + limits.localUnabsorbed,
         commit: (pins, courses, changes, metadata) async {

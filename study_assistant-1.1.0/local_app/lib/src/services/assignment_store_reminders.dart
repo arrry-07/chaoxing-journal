@@ -540,6 +540,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
             SyncTimingStage.remindersNative,
             _reconcileBackgroundControls,
           );
+          if (!_isSessionCurrent(snap)) return false;
           if (!controlsApplied) {
             // Fail closed: publishing a plan while showDetails/schedule settings
             // were not applied would activate the previous native settings.
@@ -554,7 +555,8 @@ extension _AssignmentStoreReminders on AssignmentStore {
             );
           } else {
             try {
-              if (await _ensureLegacyAssignmentVerified()) {
+              if (await _ensureLegacyAssignmentVerified() &&
+                  _isSessionCurrent(snap)) {
                 await SyncTimingRecorder.measure(
                   SyncTimingStage.remindersNative,
                   () => _applyNativeReminderPlan(

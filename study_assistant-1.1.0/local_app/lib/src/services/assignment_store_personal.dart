@@ -1095,15 +1095,25 @@ extension _AssignmentStorePersonal on AssignmentStore {
           : null,
     );
     if (retained == _pinned && !_pinsNeedSave) return;
+    final beforePrune = _pinned;
+    final previousPending = _pinsNeedSave;
     _pinned = retained;
     _pinsNeedSave = true;
     final session = _captureSession();
     final generation = session.generation;
+    final gate = _scopedWriteGateFor(session);
     try {
       final persisted = await _savePins(_pinned, account, generation,
-          canCommit: _scopedWriteGateFor(session), requireMirror: syncing);
-      if (persisted && _ownsAuthenticatedSession(generation, account)) {
-        _pinsNeedSave = false;
+          canCommit: () async =>
+              await gate() && repository.recoveryWarning == null,
+          requireMirror: syncing);
+      if (_ownsAuthenticatedSession(generation, account)) {
+        if (persisted) {
+          _pinsNeedSave = false;
+        } else if (repository.recoveryWarning != null) {
+          _pinned = beforePrune;
+          _pinsNeedSave = previousPending;
+        }
       }
     } catch (_, stack) {
       assignmentStoreLogWarning?.call('storage', 'pin_prune',
