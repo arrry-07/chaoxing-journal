@@ -374,7 +374,13 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                       ),
                       if (state.enabled)
                         Text(
-                          '置顶与课程设置：${_settingsStatusText(state.settingsStatus)}',
+                          '置顶、课程设置、课业完成与手动截止：${_settingsStatusText(state.settingsStatus)}',
+                          style: inkMetadata,
+                        ),
+                      if (state.enabled &&
+                          widget.store.courseworkCloudSyncDropped > 0)
+                        Text(
+                          '课业完成与手动截止同步已达上限，新增的只保存在本机',
                           style: inkMetadata,
                         ),
                       if (state.lastResult case final result?

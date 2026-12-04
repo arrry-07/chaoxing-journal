@@ -8,12 +8,121 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:study_assistant_mobile/src/models/account_identity.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
+import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
+import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
 
 void main() {
+  const work = 'cx:work:1:2:3';
+  const otherWork = 'cx:work:1:2:4';
+  const owner = 'fixture-student';
+  const courseworkKey = 'local_coursework_state_v1';
+  const checkpointKey = 'journal_account_switch';
+
+  test('restoring a 1.99.0 settings checkpoint never touches absent coursework',
+      () async {
+    final completed = LocalCourseworkState().withLocallyCompleted(
+      work,
+      const [],
+      true,
+    );
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      courseworkKey: completed.encode(),
+      checkpointKey: jsonEncode({
+        'notebookTransaction': true,
+        'settingsTransaction': true,
+        'owner': AccountIdentity.hash(owner),
+        'values': {'cloud_sync_settings_meta_v1': null},
+      }),
+      'cloud_sync_settings_meta_v1': '{"unfinished":true}',
+    });
+    final repo = LocalAssignmentRepository();
+    expect(await repo.loadCourseworkState(owner), completed);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.get(checkpointKey), isNull);
+    expect(prefs.get('cloud_sync_settings_meta_v1'), isNull);
+    expect(repo.recoveryWarning, isNull);
+  });
+
+  test('invalid sync checkpoint is backed up before removing the lock',
+      () async {
+    final completed =
+        LocalCourseworkState().withLocallyCompleted(work, const [], true);
+    final invalid = jsonEncode({
+      'notebookTransaction': true,
+      'settingsTransaction': true,
+      'owner': AccountIdentity.hash(owner),
+      'values': {courseworkKey: null, 'unexpected': 'fixture'},
+    });
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      courseworkKey: completed.encode(),
+      checkpointKey: invalid,
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(owner);
+    expect(await repo.loadCourseworkState(owner), completed);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.get(checkpointKey), isNull);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), invalid);
+    expect(repo.recoveryWarning, isNotNull);
+    await expectLater(
+        repo.loadCloudSettingsSnapshot(owner, canCommit: () async => true),
+        throwsA(isA<LocalStorageWriteException>()));
+  });
+
+  test('coursework CAS rejects touched changes yet preserves unrelated edits',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(owner);
+    Future<bool> canCommit() async => true;
+    final snapshot =
+        await repo.loadCloudSettingsSnapshot(owner, canCommit: canCommit);
+    final peer = LocalAssignmentRepository();
+    await peer.saveCourseworkState(
+      LocalCourseworkState().withLocallyCompleted(otherWork, const [], true),
+      owner,
+    );
+    final after = LocalCourseworkState()
+        .withLocallyCompleted(work, const [], true)
+        .entries[work];
+    Future<bool> apply() => repo.commitCloudSettingsSnapshot(
+          owner,
+          snapshot,
+          const PinnedAssignments.empty(),
+          const CourseTermPreferences.empty(),
+          '{"fixture":true}',
+          canCommit: canCommit,
+          courseworkChanges: {work: (before: null, after: after)},
+        );
+    expect(await apply(), isTrue);
+    final merged = await peer.loadCourseworkState(owner);
+    expect(merged.entries.keys, {work, otherWork});
+    final newSnapshot =
+        await repo.loadCloudSettingsSnapshot(owner, canCommit: canCommit);
+    expect(
+        await repo.commitCloudSettingsSnapshot(
+          owner,
+          newSnapshot,
+          const PinnedAssignments.empty(),
+          const CourseTermPreferences.empty(),
+          '{"fixture":false}',
+          canCommit: canCommit,
+          courseworkChanges: {work: (before: null, after: null)},
+        ),
+        isFalse);
+    expect(await peer.loadCourseworkState(owner), merged);
+    expect(
+        (await repo.loadCloudSettingsSnapshot(owner, canCommit: canCommit))
+            .metadataRaw,
+        '{"fixture":true}');
+  });
+
   test('switch and logout discard retired sweep state without re-archiving it',
       () async {
     final alice = AccountIdentity.hash('alice');

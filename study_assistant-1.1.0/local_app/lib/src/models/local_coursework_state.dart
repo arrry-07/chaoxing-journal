@@ -4,6 +4,11 @@ import 'package:flutter/foundation.dart';
 
 import 'assignment.dart';
 
+typedef CourseworkSyncChange = ({
+  LocalCourseworkEntry? before,
+  LocalCourseworkEntry? after,
+});
+
 /// Account-scoped local state for individual coursework items.
 ///
 /// Official server observations remain authoritative in [Assignment]; entries
@@ -15,19 +20,29 @@ class LocalCourseworkEntry {
     this.manualDeadlineAt,
     this.officialTakenOver = false,
     this.locallyCompleted = false,
+    this.completionCleared = false,
+    this.manualDeadlineCleared = false,
   });
 
   final DateTime? manualDeadlineAt;
   final bool officialTakenOver;
   final bool locallyCompleted;
+  final bool completionCleared;
+  final bool manualDeadlineCleared;
 
-  bool get isEmpty => manualDeadlineAt == null && !locallyCompleted;
+  bool get isEmpty =>
+      manualDeadlineAt == null &&
+      !locallyCompleted &&
+      !completionCleared &&
+      !manualDeadlineCleared;
 
   LocalCourseworkEntry copyWith({
     DateTime? manualDeadlineAt,
     bool clearManualDeadlineAt = false,
     bool? officialTakenOver,
     bool? locallyCompleted,
+    bool? completionCleared,
+    bool? manualDeadlineCleared,
   }) {
     final nextManual = clearManualDeadlineAt
         ? null
@@ -38,13 +53,18 @@ class LocalCourseworkEntry {
           ? false
           : (officialTakenOver ?? this.officialTakenOver),
       locallyCompleted: locallyCompleted ?? this.locallyCompleted,
+      completionCleared: completionCleared ?? this.completionCleared,
+      manualDeadlineCleared:
+          manualDeadlineCleared ?? this.manualDeadlineCleared,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'manualDeadlineAt': manualDeadlineAt?.toUtc().toIso8601String(),
         'officialTakenOver': manualDeadlineAt != null && officialTakenOver,
-        if (locallyCompleted) 'locallyCompleted': true,
+        if (locallyCompleted || completionCleared)
+          'locallyCompleted': locallyCompleted,
+        if (manualDeadlineCleared) 'manualDeadlineCleared': true,
       };
 
   static LocalCourseworkEntry fromJson(dynamic raw, {bool strict = false}) {
@@ -54,8 +74,13 @@ class LocalCourseworkEntry {
     if (strict) {
       final hasBase = raw.containsKey('manualDeadlineAt') &&
           raw.containsKey('officialTakenOver');
-      final hasLocalDone = raw.containsKey('locallyCompleted');
-      if (!hasBase || raw.length != (hasLocalDone ? 3 : 2)) {
+      if (!hasBase ||
+          raw.keys.any((key) => !const {
+                'manualDeadlineAt',
+                'officialTakenOver',
+                'locallyCompleted',
+                'manualDeadlineCleared',
+              }.contains(key))) {
         throw const FormatException('课业本地状态字段校验失败');
       }
     }
@@ -64,10 +89,15 @@ class LocalCourseworkEntry {
       throw const FormatException('官方接管标记类型无效');
     }
     final rawCompleted = raw['locallyCompleted'];
-    if (rawCompleted != null && rawCompleted is! bool) {
+    if (raw.containsKey('locallyCompleted') && rawCompleted is! bool) {
       throw const FormatException('本机完成标记类型无效');
     }
     final manualRaw = raw['manualDeadlineAt'];
+    final clearDeadline = raw['manualDeadlineCleared'];
+    if (raw.containsKey('manualDeadlineCleared') &&
+        (clearDeadline != true || manualRaw != null || rawTakenOver)) {
+      throw const FormatException('手动截止清空标记无效');
+    }
     DateTime? manualDeadlineAt;
     if (manualRaw != null) {
       if (manualRaw is! String ||
@@ -88,6 +118,8 @@ class LocalCourseworkEntry {
       manualDeadlineAt: manualDeadlineAt,
       officialTakenOver: manualDeadlineAt != null && rawTakenOver,
       locallyCompleted: rawCompleted == true,
+      completionCleared: rawCompleted == false,
+      manualDeadlineCleared: clearDeadline == true,
     );
   }
 
@@ -99,12 +131,14 @@ class LocalCourseworkEntry {
     final rightUtc = other.manualDeadlineAt?.toUtc();
     return leftUtc == rightUtc &&
         officialTakenOver == other.officialTakenOver &&
-        locallyCompleted == other.locallyCompleted;
+        locallyCompleted == other.locallyCompleted &&
+        completionCleared == other.completionCleared &&
+        manualDeadlineCleared == other.manualDeadlineCleared;
   }
 
   @override
-  int get hashCode => Object.hash(
-      manualDeadlineAt?.toUtc(), officialTakenOver, locallyCompleted);
+  int get hashCode => Object.hash(manualDeadlineAt?.toUtc(), officialTakenOver,
+      locallyCompleted, completionCleared, manualDeadlineCleared);
 }
 
 @immutable
@@ -122,8 +156,17 @@ class LocalCourseworkState {
 
   static final RegExp _forbiddenKeyPattern =
       RegExp(r'(?:https?:|[\x00-\x1f])', caseSensitive: false);
-  static const int _maxEntries = 5000;
+  static const int maxEntries = 5000;
   static const int _maxKeyLength = 300;
+  static final _courseworkKey = RegExp(
+    r'^(?:cx:(?:work|activity):[^:]+:[^:]+:[^:]+|exam:[0-9]+:[0-9]+:[0-9]+)$',
+  );
+
+  static bool isSyncedKey(String key) =>
+      key.length <= _maxKeyLength &&
+      key.trim() == key &&
+      !_forbiddenKeyPattern.hasMatch(key) &&
+      _courseworkKey.hasMatch(key);
 
   final Map<String, LocalCourseworkEntry> entries;
 
@@ -132,9 +175,14 @@ class LocalCourseworkState {
 
   LocalCourseworkEntry? entryForAliases(Iterable<String> aliases) {
     if (entries.isEmpty) return null;
+    final canonicalKey = aliases.firstOrNull?.trim();
+    final canonicalSyncs = canonicalKey != null && isSyncedKey(canonicalKey);
     for (final raw in aliases) {
       final key = raw.trim();
-      if (key.isEmpty) continue;
+      if (key.isEmpty ||
+          (canonicalSyncs && key != canonicalKey && isSyncedKey(key))) {
+        continue;
+      }
       final found = entries[key];
       if (found != null) return found;
     }
@@ -151,7 +199,7 @@ class LocalCourseworkState {
     final aliasSet = <String>{
       cleanKey,
       for (final raw in aliases)
-        if (raw.trim().isNotEmpty) raw.trim(),
+        if (raw.trim().isNotEmpty && !isSyncedKey(raw.trim())) raw.trim(),
     };
     final next = <String, LocalCourseworkEntry>{
       for (final item in entries.entries)
@@ -174,6 +222,7 @@ class LocalCourseworkState {
       final cleared = existing.copyWith(
         clearManualDeadlineAt: true,
         officialTakenOver: false,
+        manualDeadlineCleared: isSyncedKey(canonicalKey),
       );
       return withEntry(
         canonicalKey,
@@ -187,6 +236,7 @@ class LocalCourseworkState {
       (existing ?? const LocalCourseworkEntry()).copyWith(
         manualDeadlineAt: deadlineAt.toLocal(),
         officialTakenOver: false,
+        manualDeadlineCleared: false,
       ),
     );
   }
@@ -198,18 +248,30 @@ class LocalCourseworkState {
   ) {
     final existing = entryForAliases([canonicalKey, ...aliases]);
     if (!completed && existing == null) return this;
-    final next = (existing ?? const LocalCourseworkEntry())
-        .copyWith(locallyCompleted: completed);
+    final next = (existing ?? const LocalCourseworkEntry()).copyWith(
+      locallyCompleted: completed,
+      completionCleared: !completed && isSyncedKey(canonicalKey),
+    );
     return withEntry(canonicalKey, aliases, next.isEmpty ? null : next);
   }
 
   /// Non-destructively merges imported backup entries: local entries win per key.
-  LocalCourseworkState mergeBackup(LocalCourseworkState imported) {
+  LocalCourseworkState mergeBackup(
+    LocalCourseworkState imported, {
+    Set<String> syncedCanonicalKeys = const {},
+  }) {
     if (imported.isEmpty) return this;
-    if (isEmpty) return imported;
     final merged = <String, LocalCourseworkEntry>{...entries};
     for (final entry in imported.entries.entries) {
-      merged.putIfAbsent(entry.key, () => entry.value);
+      if (!syncedCanonicalKeys.contains(entry.key)) {
+        final local = merged[entry.key];
+        // Older versions removed a locally cleared entry entirely. Preserve
+        // the ability to restore it from a backup until cloud lineage exists.
+        if (local == null ||
+            (!local.locallyCompleted && local.manualDeadlineAt == null)) {
+          merged[entry.key] = entry.value;
+        }
+      }
     }
     return LocalCourseworkState(entries: merged);
   }
@@ -238,8 +300,7 @@ class LocalCourseworkState {
       throw const FormatException('课业本地状态顶层字段校验失败');
     }
     final entriesRaw = raw['entries'];
-    if (entriesRaw is! Map<String, dynamic> ||
-        entriesRaw.length > _maxEntries) {
+    if (entriesRaw is! Map<String, dynamic> || entriesRaw.length > maxEntries) {
       throw const FormatException('课业本地状态列表无效');
     }
     final parsed = <String, LocalCourseworkEntry>{};

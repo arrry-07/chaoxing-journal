@@ -30,6 +30,68 @@ Assignment _sortRecord(
     );
 
 void main() {
+  test('an alternate coursework key cannot replace or erase another sync key',
+      () {
+    const activity = 'cx:activity:1:2:3';
+    const work = 'cx:work:1:2:4';
+    final item = Assignment(
+      id: work,
+      courseName: 'Fixture',
+      title: 'Activity with a retained identity',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: DateTime.utc(2026),
+      source: AssignmentSource.classroomActivity,
+      persistedCourseTaskKey: activity,
+      activityType: 42,
+    );
+    expect(CourseworkDeadline.keyFor(item), activity);
+    final state =
+        LocalCourseworkState().withLocallyCompleted(work, const [], true);
+    expect(CourseworkDeadline.entryFor(item, state), isNull);
+    expect(CourseworkDeadline.reconcileWithAssignments(state, [item]), state);
+    final edited = state.withLocallyCompleted(activity, [work], true);
+    expect(edited.entries.keys, unorderedEquals([activity, work]));
+    expect(edited.withLocallyCompleted(activity, [work], false).entries[work],
+        state.entries[work]);
+  });
+
+  test(
+      'a synced canonical key discards later aliases while unknown lineage preserves them',
+      () {
+    const alias = 'retained-local-activity';
+    const canonical = 'cx:activity:1:2:5';
+    final item = Assignment(
+      id: alias,
+      courseName: 'Fixture',
+      title: 'Cached activity',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: DateTime.utc(2026),
+      source: AssignmentSource.classroomActivity,
+      persistedCourseTaskKey: canonical,
+      activityType: 42,
+    );
+    expect(CourseworkDeadline.keyFor(item), canonical);
+    final old =
+        LocalCourseworkState().withLocallyCompleted(alias, const [], true);
+    expect(
+        CourseworkDeadline.reconcileWithAssignments(old, [item],
+            syncedCanonicalKeys: null),
+        old);
+    expect(
+        CourseworkDeadline.reconcileWithAssignments(old, [item],
+            syncedCanonicalKeys: {canonical}).entries,
+        isEmpty);
+    final fresh = CourseworkDeadline.reconcileWithAssignments(old, [item]);
+    expect(fresh.entries[canonical]?.locallyCompleted, isTrue);
+    expect(fresh.entries.containsKey(alias), isFalse);
+  });
+
   test(
       'next recommendation selects trusted future pending independently of sorting',
       () {

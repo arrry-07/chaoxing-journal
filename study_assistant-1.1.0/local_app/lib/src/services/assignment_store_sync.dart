@@ -10,6 +10,7 @@ class _SyncRequest {
     required this.scope,
     required this.targetedCourseKeys,
     required this.skipTaskEngineProbe,
+    required this.verificationResume,
   });
 
   final bool forceDetailRevalidation;
@@ -18,11 +19,13 @@ class _SyncRequest {
   final bool skipTaskEngineProbe;
   bool cancelled = false;
   final bool manual;
+  final bool verificationResume;
 
   bool canServe(_SyncRequest request) =>
       forceDetailRevalidation == request.forceDetailRevalidation &&
       scope == request.scope &&
       skipTaskEngineProbe == request.skipTaskEngineProbe &&
+      verificationResume == request.verificationResume &&
       setEquals(targetedCourseKeys, request.targetedCourseKeys);
 }
 
@@ -612,6 +615,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     AssignmentSyncScope? scope,
     Set<String>? targetedCourseKeys,
     SyncTimingRecorder? loginTiming,
+    bool verificationResume = false,
   }) async {
     await _syncForTrigger(
       trigger,
@@ -620,6 +624,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       scope: scope,
       targetedCourseKeys: targetedCourseKeys,
       loginTiming: loginTiming,
+      verificationResume: verificationResume,
     );
   }
 
@@ -630,6 +635,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     AssignmentSyncScope? scope,
     Set<String>? targetedCourseKeys,
     SyncTimingRecorder? loginTiming,
+    bool verificationResume = false,
   }) {
     if (!_authenticated || _disposed) return Future.value();
     final request = _SyncRequest(
@@ -641,11 +647,12 @@ extension _AssignmentStoreSync on AssignmentStore {
           : scope ?? AssignmentSyncScope.current,
       targetedCourseKeys: Set.unmodifiable(targetedCourseKeys ?? const {}),
       skipTaskEngineProbe: skipTaskEngineProbe,
+      verificationResume: verificationResume,
     );
     final existing = _syncInFlight;
     if (existing != null) {
       final activeRequest = _syncRequests[existing]!;
-      if (trigger != BackgroundSyncTrigger.manual ||
+      if ((!request.manual && !verificationResume) ||
           (activeRequest.canServe(request) && activeRequest.manual)) {
         return existing;
       }
@@ -671,6 +678,7 @@ extension _AssignmentStoreSync on AssignmentStore {
           scope: request.scope,
           targetedCourseKeys: request.targetedCourseKeys,
           loginTiming: loginTiming,
+          verificationResume: verificationResume,
         );
       }
 
@@ -838,6 +846,19 @@ extension _AssignmentStoreSync on AssignmentStore {
               'Assignment sync finished with warnings', null);
         }
       }, automaticSync: trigger != BackgroundSyncTrigger.manual);
+      if (_isSessionCurrent(session) &&
+          SyncTimingRecorder.current?.reportStarted == true) {
+        _verificationRetry = syncReport.issues.any(
+                (issue) => issue.kind == SyncIssueKind.verificationRequired)
+            ? (
+                generation: generation,
+                report: syncReport,
+                trigger: trigger,
+                request: request,
+                preferIncrementalDetails: preferIncrementalDetails,
+              )
+            : null;
+      }
       if (_syncSkipReasonOperation == operation &&
           _syncSkipReasonGeneration == generation) {
         return _syncSkipReason;
@@ -1224,17 +1245,15 @@ extension _AssignmentStoreSync on AssignmentStore {
     required _SyncRequest request,
     required bool preferIncrementalDetails,
   }) async {
+    if (!await _republishCloudStateIfPending()) {
+      throw const LocalStorageWriteException('云同步已保存的数据暂未载入，请重试');
+    }
     final timing = SyncTimingRecorder.current;
     final preflightStart = timing?.elapsedMs ?? 0;
     final requestedScope = request.scope;
     final targetedKeys = request.targetedCourseKeys;
     final manualSync = trigger == BackgroundSyncTrigger.manual;
     final quickManual = manualSync && preferIncrementalDetails;
-    if (trigger == BackgroundSyncTrigger.manual) {
-      _lastRequestedSyncScope = requestedScope;
-      _lastTargetedCourseKeys = targetedKeys;
-      _lastManualSyncWasQuick = quickManual;
-    }
     final priorCurrentSuccessAt = syncReport.lastCurrentSuccessAt;
     final priorFullSuccessAt = _lastSyncAt ?? syncReport.lastFullSuccessAt;
     _lastSyncSourceResults = const [];
@@ -1254,7 +1273,16 @@ extension _AssignmentStoreSync on AssignmentStore {
       await _reconcileBackgroundControls(now: startedAt);
       return;
     }
-    if (automatic && (_serverBackoffUntil?.isAfter(startedAt) ?? false)) {
+    // A user returning from verification may retry the interrupted scope
+    // during the automatic challenge hold. Keep explicit server backoff.
+    final explicitBackoff = syncReport.issues.any(
+      (issue) =>
+          issue.kind == SyncIssueKind.rateLimited ||
+          (issue.retryAfterSeconds ?? 0) > 0,
+    );
+    if (automatic &&
+        (!request.verificationResume || explicitBackoff) &&
+        (_serverBackoffUntil?.isAfter(startedAt) ?? false)) {
       await _reconcileBackgroundControls(now: startedAt);
       return;
     }

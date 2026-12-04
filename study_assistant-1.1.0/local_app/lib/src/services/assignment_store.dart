@@ -262,6 +262,10 @@ class AssignmentStore extends ChangeNotifier {
   int _cloudRevision = 0;
   CloudSyncResult? _lastCloudResult;
   CloudSyncStatus? _lastCloudSettingsStatus;
+  int get courseworkCloudSyncDropped => _courseworkCloudSyncDropped;
+  var _courseworkCloudSyncDropped = 0;
+  String? _cloudPublishPendingAccountHash;
+  bool _republishingCloudState = false;
   ({
     int accountEpoch,
     int revision,
@@ -423,9 +427,13 @@ class AssignmentStore extends ChangeNotifier {
 
   SyncReport syncReport = const SyncReport();
   SyncEvidenceProbes _lastSyncEvidence = const SyncEvidenceProbes.empty();
-  AssignmentSyncScope _lastRequestedSyncScope = AssignmentSyncScope.current;
-  Set<String> _lastTargetedCourseKeys = const {};
-  bool _lastManualSyncWasQuick = false;
+  ({
+    int generation,
+    SyncReport report,
+    BackgroundSyncTrigger trigger,
+    _SyncRequest request,
+    bool preferIncrementalDetails,
+  })? _verificationRetry;
   List<SyncSourceResult> _lastSyncSourceResults = const [];
   int _generation = 0;
   bool _disposed = false, _loginRunning = false;
@@ -839,12 +847,22 @@ class AssignmentStore extends ChangeNotifier {
         targetedCourseKeys: courseKeys,
       );
 
-  Future<void> retryLastSyncAfterVerification() => syncAssignmentsForTrigger(
-        BackgroundSyncTrigger.manual,
-        preferIncrementalDetails: _lastManualSyncWasQuick,
-        scope: _lastRequestedSyncScope,
-        targetedCourseKeys: _lastTargetedCourseKeys,
-      );
+  Future<void> retryLastSyncAfterVerification() {
+    final retry = _verificationRetry;
+    if (retry == null ||
+        retry.generation != _generation ||
+        !identical(retry.report, syncReport)) {
+      return syncAssignments();
+    }
+    return _syncAssignmentsForTrigger(
+      retry.trigger,
+      skipTaskEngineProbe: retry.request.skipTaskEngineProbe,
+      preferIncrementalDetails: retry.preferIncrementalDetails,
+      scope: retry.request.scope,
+      targetedCourseKeys: retry.request.targetedCourseKeys,
+      verificationResume: true,
+    );
+  }
 
   Future<bool> verifySessionInBrowser({bool courseInspection = false}) =>
       chaoxingClient.verifyInBrowser(courseInspection: courseInspection);
