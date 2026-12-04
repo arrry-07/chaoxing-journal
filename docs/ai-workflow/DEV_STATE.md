@@ -7,8 +7,8 @@
 ## 2026-12-04 · v2.0.0+166 正式冻结
 
 - 已完成改动。冻结版本元数据、安装说明与变更记录，归档已完成方案和滑出发布窗口的 1.98.0 记录，架构锚定已含 1.99.0 主线的集成提交。
-- 当前提交与状态。业务证据绑定集成 SHA `216cc8411d7467303cbeb0ae06e10eb9eb4dbf77`，正式冻结沿用 [PR #93](https://github.com/arrry-07/chaoxing-journal/pull/93)。
-- 下一步。完成冻结 PR 和最终主线的 CI，从最终主线打签名正式包并验收后再打 Tag 与公开发布。
+- 当前提交与状态。[PR #93](https://github.com/arrry-07/chaoxing-journal/pull/93) 与最终主线 `af81f15c3180b0a7391188b1a9a38fcc45d13dce` 的 CI 通过。该提交的双 ABI 原签正式包经 MuMu 与华为保数据验收和 GitHub 草稿回下载，SHA-256 `282ad5d7345f1ee6ba2daa523ca0cdb201b71d6bbf6eebabab02c0b81d5bd89a`，见 `D:/campus-tools/build-work/cx-v1991/evidence/l12/`。
+- 下一步。`v2.0.0` 自动与手动 Tag CI 均在全量取标签时遇到浅检出引用冲突。先合入 CI 修复，保留已生成的注解 Tag 与草稿，由维护者确认本版 Tag CI 的恢复路径。
 
 ## 2026-12-04 · v1.99.2+165 候选收口
 

@@ -22,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          # Check out the event SHA without creating a local tag pointing to a peeled commit.
+          ref: ${{ github.ref_type == 'tag' && github.sha || '' }}
           fetch-depth: 2
       - name: Detect CI scope (fail-closed)
         id: scope
@@ -262,6 +264,13 @@ jobs:
             git fetch --unshallow --tags origin
           else
             git fetch --tags origin
+          fi
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag_commit="$(git rev-parse --verify "${GITHUB_REF}^{commit}")"
+            if [[ "$tag_commit" != "$(git rev-parse HEAD)" ]]; then
+              echo "::error::The fetched release tag does not match the tested commit."
+              exit 1
+            fi
           fi
           python3 scripts/check_docs_freshness.py
       - name: Run synthetic JVM checks
