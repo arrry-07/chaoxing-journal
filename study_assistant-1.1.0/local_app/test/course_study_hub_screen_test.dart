@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
+import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/course_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/course_study_hub_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
@@ -1288,5 +1289,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('course-hub-course-slice')), findsNothing);
     expect(store.courseNotices.items, isEmpty);
+  });
+
+  testWidgets(
+      'dark segmented tab bar uses segmentThumbBorder and subtle unselected text',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = AssignmentStore(
+      sessionStore: _TestSessionStore(),
+      notificationService: _TestNotificationService(),
+      widgetSnapshotService: _TestWidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+
+    for (final (label, theme) in [
+      ('light', StudyAssistantTheme.light),
+      ('dark', StudyAssistantTheme.dark),
+    ]) {
+      final palette = theme.extension<JournalPalette>()!;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          themeAnimationDuration: Duration.zero,
+          home: CourseStudyHubScreen(store: store),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final activeTab = tester.widget<AnimatedContainer>(
+        find
+            .ancestor(
+              of: find.text('课程通知 (0)'),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      final activeDecoration = activeTab.decoration! as BoxDecoration;
+      expect(activeDecoration.color, palette.segmentThumb, reason: label);
+      expect(activeDecoration.border, palette.segmentThumbBorder,
+          reason: label);
+
+      final inactiveTabText = tester.widget<Text>(find.text('章节任务点 (0)'));
+      expect(inactiveTabText.style?.color, palette.subtle, reason: label);
+    }
   });
 }
