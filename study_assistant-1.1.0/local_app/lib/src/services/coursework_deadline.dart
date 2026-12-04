@@ -193,30 +193,75 @@ class CourseworkDeadline {
     LocalCourseworkState state,
     Iterable<Assignment> records, {
     Set<String>? syncedCanonicalKeys = const {},
+    void Function()? onAliasConflict,
   }) {
     if (state.isEmpty) return state;
-    final canonicalKeys = records.map(keyFor).toSet();
-    var next = state;
+    final byCanonical = <String, List<Assignment>>{};
     for (final assignment in records) {
-      final canonicalKey = keyFor(assignment);
+      final key = keyFor(assignment);
+      if (key.isNotEmpty) {
+        byCanonical.putIfAbsent(key, () => []).add(assignment);
+      }
+    }
+    var next = state;
+    for (final group in byCanonical.entries) {
+      final canonicalKey = group.key;
       final syncedKey = LocalCourseworkState.isSyncedKey(canonicalKey);
       final aliases = {
-        for (final key in aliasesFor(assignment))
+        for (final key in group.value.expand(aliasesFor))
           if (key != canonicalKey &&
-              !canonicalKeys.contains(key) &&
+              !byCanonical.containsKey(key) &&
               LocalCourseworkState.canMergeAlias(canonicalKey, key) &&
               (!syncedKey || syncedCanonicalKeys != null))
             key,
       };
       final existing = next.entries[canonicalKey];
-      final resolved = existing ??
-          ((syncedCanonicalKeys?.contains(canonicalKey) ?? false)
-              ? null
-              : next.entryForAliases([canonicalKey, ...aliases]));
+      LocalCourseworkEntry? resolved = existing;
+      if (aliases.isNotEmpty &&
+          !(syncedCanonicalKeys?.contains(canonicalKey) ?? false)) {
+        final completion = <bool>{};
+        final deadlines = <DateTime?>{};
+        var takenOver = false;
+        for (final alias in aliases) {
+          final value = next.entries[alias];
+          if (value == null) continue;
+          if (value.locallyCompleted || value.completionCleared) {
+            completion.add(value.locallyCompleted);
+          }
+          if (value.manualDeadlineAt != null || value.manualDeadlineCleared) {
+            deadlines.add(value.manualDeadlineAt?.toUtc());
+            takenOver |= value.officialTakenOver;
+          }
+        }
+        if (completion.length > 1 || deadlines.length > 1) {
+          onAliasConflict?.call();
+          continue;
+        }
+        final own = existing ?? const LocalCourseworkEntry();
+        final completed = own.locallyCompleted || own.completionCleared
+            ? own.locallyCompleted
+            : completion.firstOrNull;
+        final hasOwnDeadline =
+            own.manualDeadlineAt != null || own.manualDeadlineCleared;
+        final deadline =
+            hasOwnDeadline ? own.manualDeadlineAt : deadlines.firstOrNull;
+        final combined = LocalCourseworkEntry(
+          locallyCompleted: completed == true,
+          completionCleared: completed == false,
+          manualDeadlineAt: deadline,
+          manualDeadlineCleared: hasOwnDeadline
+              ? own.manualDeadlineCleared
+              : deadlines.contains(null),
+          officialTakenOver: deadline != null &&
+              (hasOwnDeadline ? own.officialTakenOver : takenOver),
+        );
+        resolved = combined.isEmpty ? null : combined;
+      }
       final replacement = resolved?.manualDeadlineAt != null &&
-              !assignment.isExam &&
-              assignment.deadlineTrusted &&
-              !assignment.deadlineReadFailed
+              group.value.any((assignment) =>
+                  !assignment.isExam &&
+                  assignment.deadlineTrusted &&
+                  !assignment.deadlineReadFailed)
           ? resolved!.copyWith(officialTakenOver: true)
           : resolved;
       if (replacement != existing || aliases.any(next.entries.containsKey)) {

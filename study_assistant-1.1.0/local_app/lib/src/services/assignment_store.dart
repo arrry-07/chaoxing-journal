@@ -268,8 +268,11 @@ class AssignmentStore extends ChangeNotifier {
   var _courseworkCloudSyncUnabsorbed = 0;
   bool get hasCloudCheckpointRecoveryBackup =>
       isAuthenticated && repository.syncCheckpointNeedsRecovery;
-  Future<bool> clearCloudCheckpointRecoveryBackup(int expectedEpoch) =>
-      _clearCloudCheckpointRecoveryBackup(expectedEpoch);
+  String? get cloudCheckpointRecoveryFingerprint =>
+      repository.checkpointRecoveryFingerprint;
+  Future<bool> clearCloudCheckpointRecoveryBackup(
+          int expectedEpoch, String fingerprint) =>
+      _clearCloudCheckpointRecoveryBackup(expectedEpoch, fingerprint);
   _PendingCloudPublication? _cloudPublication;
   Future<bool>? _republishInFlight;
   ({

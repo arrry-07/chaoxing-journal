@@ -31,6 +31,46 @@ Assignment _sortRecord(
     );
 
 void main() {
+  test(
+      'reconcile keeps conflicting alias fields, and preserves canonical clears',
+      () {
+    const work = 'cx:activity:1:2:45';
+    const first = 'legacy-first-45';
+    const second = 'legacy-second-45';
+    final item = Assignment(
+      id: first,
+      source: AssignmentSource.classroomActivity,
+      activityType: 42,
+      persistedCourseTaskKey: work,
+      courseName: 'Fixture',
+      title: 'Activity',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: DateTime.utc(2026),
+    );
+    final deadline = DateTime.utc(2026, 12, 20);
+    final cleared = LocalCourseworkState()
+        .withManualDeadline(work, const [], deadline)
+        .withManualDeadline(work, const [], null);
+    final withAlias = cleared.withManualDeadline(first, const [], deadline);
+    final conflicting = withAlias.withManualDeadline(
+        second, const [], deadline.add(const Duration(days: 1)));
+    var reported = 0;
+    expect(
+      CourseworkDeadline.reconcileWithAssignments(
+        conflicting,
+        [item, item.copyWith(id: second)],
+        onAliasConflict: () => reported++,
+      ),
+      conflicting,
+    );
+    expect(reported, 1);
+    expect(CourseworkDeadline.reconcileWithAssignments(withAlias, [item]),
+        cleared);
+  });
+
   test('a legacy record cannot use an exam key as its primary state key', () {
     const examKey = 'exam:1:2:3';
     final legacy = Assignment(

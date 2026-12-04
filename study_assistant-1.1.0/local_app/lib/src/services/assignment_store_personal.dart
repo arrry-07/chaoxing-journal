@@ -420,16 +420,23 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
-      final previous = personal;
-      final next = update(previous);
-      await repository.savePersonalWorkspace(next, account);
+      final session = _captureSession();
+      if (!await _republishCloudStateIfPending() ||
+          !_isSessionCurrent(session)) {
+        return;
+      }
+      final (:previous, :next) = await repository.updatePersonalWorkspace(
+        account,
+        update,
+        canCommit: _scopedWriteGateFor(session),
+      );
       if (!_isSessionStateCurrent(
         epoch: expectedEpoch,
         requireNotDisposed: false,
       )) {
         return;
       }
-      personal = PersonalWorkspace.decode(next.encode());
+      personal = next;
       saved = true;
       final summarySettingsChanged =
           previous.summaryEnabled != personal.summaryEnabled ||
@@ -862,12 +869,18 @@ extension _AssignmentStorePersonal on AssignmentStore {
         snap.account!,
         canCommit: _scopedWriteGateFor(snap),
         transform: (current, raw) async {
-          reconciled = current.isEmpty
+          reconciled = current.isEmpty || repository.syncCheckpointNeedsRecovery
               ? current
               : CourseworkDeadline.reconcileWithAssignments(
                   current,
                   [..._assignments, ..._hiddenAssignments],
                   syncedCanonicalKeys: await _syncedCourseworkKeys(snap, raw),
+                  onAliasConflict: () => assignmentStoreLogWarning?.call(
+                    'sync',
+                    'coursework_alias_conflict',
+                    'Legacy coursework aliases hold conflicting local values',
+                    null,
+                  ),
                 );
           return reconciled;
         },

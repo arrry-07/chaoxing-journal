@@ -394,7 +394,9 @@ class SettingsCloudSyncEngine {
         for (final entry in orderedCourses) {
           final value = entry.value as _Course;
           if (value.override.isEmpty ||
-              courseEntries.containsKey(value.courseKey)) continue;
+              courseEntries.containsKey(value.courseKey)) {
+            continue;
+          }
           if (courseEntries.length < CourseTermPreferences.maxEntries) {
             courseEntries[value.courseKey] = value.override;
           } else {

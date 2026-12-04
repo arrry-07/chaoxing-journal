@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show debugPrint, listEquals;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -260,7 +260,6 @@ class LocalAssignmentRepository {
   static const _ownerKey = 'journal_account_owner';
   static const _switchKey = 'journal_account_switch';
   static const _switchRecoveryKey = '${_switchKey}_recovery_backup';
-  static const _unreadableSwitchBackupKey = '${_switchKey}_unreadable_backup';
   static const _switchRecoveryWarning = '云同步检查点无法读取，原记录已备份，云同步和备份导出暂缓。';
   static const _archivePrefix = 'journal_account_archive_';
   static const _scopedKeys = [
@@ -286,7 +285,6 @@ class LocalAssignmentRepository {
     _notebookKey,
     _cloudSyncMetaKey,
     _cloudSettingsMetaKey,
-    _switchRecoveryKey,
     _homeFiltersKey,
     _pinnedKey,
     _pinnedV2Key,
@@ -1174,40 +1172,28 @@ class LocalAssignmentRepository {
     }
   }
 
-  Future<void> _recoverNotebookCheckpoint(SharedPreferences p) async {
-    if (p.containsKey(_switchRecoveryKey)) {
-      _recoveryStatusByKey[_switchRecoveryKey] = _switchRecoveryWarning;
-    }
+  Future<void> _recoverNotebookCheckpoint(SharedPreferences p,
+      {bool includeAccountSwitch = false}) async {
+    _refreshCheckpointRecovery(p);
     final pending = p.get(_switchKey);
     if (pending == null) return;
-    Object? decoded;
+    Map<String, dynamic>? snapshot;
     try {
-      if (pending is String) decoded = jsonDecode(pending);
-    } on FormatException {
-      // An unreadable marker could be a partially applied account switch.
-    }
-    if (decoded is! Map<String, dynamic>) {
-      await _writeVerified(p, _unreadableSwitchBackupKey,
-          pending is String ? pending : jsonEncode(pending), '切号检查点备份失败');
-      _lastVerifiedRawByKey.clear();
-      await _restoreScope(p, {'owner': null, 'values': <String, dynamic>{}});
-      await _removeVerified(p, _switchKey);
-      const warning = '本机账号切换记录已隔离，请重新登录恢复已归档数据';
-      _recoveryStatusByKey[_unreadableSwitchBackupKey] = warning;
-      throw const LocalStorageWriteException(warning);
-    }
-    final snapshot = decoded;
-    try {
-      if (!snapshot.containsKey(_notebookCheckpointMarker) &&
-          !snapshot.containsKey(_settingsCheckpointMarker)) {
-        return;
+      final decoded = pending is String ? jsonDecode(pending) : null;
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('本机检查点格式无效');
       }
-      _lastVerifiedRawByKey.clear();
-      await _restoreScope(p, snapshot);
+      final scope = _validateScope(p, decoded);
+      if (!scope.sync && !includeAccountSwitch) return;
+      snapshot = decoded;
     } on FormatException {
       await _writeVerified(p, _switchRecoveryKey,
           pending is String ? pending : jsonEncode(pending), '同步检查点备份失败');
-      _recoveryStatusByKey[_switchRecoveryKey] = _switchRecoveryWarning;
+      _refreshCheckpointRecovery(p);
+    }
+    if (snapshot != null) {
+      _lastVerifiedRawByKey.clear();
+      await _restoreScope(p, snapshot);
     }
     await _removeVerified(p, _switchKey);
   }
@@ -1251,6 +1237,34 @@ class LocalAssignmentRepository {
         _checkOwner(p, account);
         await _writeVerified(p, _personalKey, raw, '个人计划与记录保存失败');
       });
+
+  Future<({PersonalWorkspace previous, PersonalWorkspace next})>
+      updatePersonalWorkspace(
+    String account,
+    PersonalWorkspace Function(PersonalWorkspace) update, {
+    required Future<bool> Function() canCommit,
+  }) =>
+          runScopedWrite((prefs) async {
+            final previous = await _readProtected(
+              prefs,
+              _personalKey,
+              PersonalWorkspace.decode,
+              PersonalWorkspace.new,
+              '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
+            );
+            if (_recoveryStatusByKey.containsKey(_personalKey)) {
+              throw const LocalStorageWriteException('个人计划尚未恢复，已停止保存');
+            }
+            await _checkSyncCommit(canCommit);
+            final raw = await _encodeVerifiedPayload(
+              update(previous).toJson(),
+              _encodeAndVerifyPersonalStatic,
+            );
+            await _checkSyncCommit(canCommit);
+            _checkOwner(prefs, account);
+            await _writeVerified(prefs, _personalKey, raw, '个人计划与记录保存失败');
+            return (previous: previous, next: PersonalWorkspace.decode(raw));
+          }, account: account, canCommit: canCommit);
 
   Future<CourseNoticeCollection> loadCourseNotices() => _serialized(() async {
         final p = await SharedPreferences.getInstance();
@@ -1410,6 +1424,7 @@ class LocalAssignmentRepository {
   Future<BackupSnapshot> createBackupSnapshot(String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
+        await _recoverNotebookCheckpoint(prefs);
         _checkOwner(prefs, account, message: '当前账号已变化，请重新打开备份页面');
         if (recoveryWarning != null) {
           throw StateError('检测到本机数据恢复警告，当前数据不完整，已阻止导出。原始损坏数据仍保留在本机。');
@@ -1651,6 +1666,9 @@ class LocalAssignmentRepository {
               ),
               state.byId.values,
               syncedCanonicalKeys: known,
+              onAliasConflict: () => debugPrint(
+                '[Coursework] Conflicting backup aliases retained',
+              ),
             );
             await _checkSyncCommit(canCommit);
             await writeCourseworkStateInPrefs(prefs, mergedCoursework);
@@ -1684,21 +1702,11 @@ class LocalAssignmentRepository {
         recoveryWarning = null;
         _lastVerifiedRawByKey.clear();
         final prefs = await SharedPreferences.getInstance();
-        await _recoverNotebookCheckpoint(prefs);
-        final pending = prefs.getString(_switchKey);
-        if (pending != null) {
-          await _restoreScope(
-              prefs, jsonDecode(pending) as Map<String, dynamic>);
-          await _require(prefs.remove(_switchKey));
-        }
+        await _recoverNotebookCheckpoint(prefs, includeAccountSwitch: true);
         final target = _owner(account);
         final current = prefs.getString(_ownerKey);
-        final quarantined =
-            current == null && prefs.containsKey(_unreadableSwitchBackupKey);
         if (current == target) return;
-        if (!quarantined &&
-            current == null &&
-            previousAccount?.trim() == account.trim()) {
+        if (current == null && previousAccount?.trim() == account.trim()) {
           await _require(prefs.setString(_ownerKey, target));
           return;
         }
@@ -1721,12 +1729,14 @@ class LocalAssignmentRepository {
         final archivedValues =
             Map<String, dynamic>.of(before['values'] as Map<String, dynamic>)
               ..remove(_syncWatermarkKey);
-        if (!quarantined) {
-          await _require(prefs.setString(
-              '$_archivePrefix${before['owner'] ?? 'unclaimed'}',
-              jsonEncode(
-                  {'owner': before['owner'], 'values': archivedValues})));
-        }
+        final sourceArchive =
+            '$_archivePrefix${before['owner'] ?? 'unclaimed'}';
+        // Keep existing archives intact while the active scope is unverified.
+        final archiveKey = syncCheckpointNeedsRecovery
+            ? '${_switchRecoveryKey}_scope_${before['owner'] ?? 'unclaimed'}_${AccountIdentity.hash(checkpoint)}'
+            : sourceArchive;
+        await _require(prefs.setString(archiveKey,
+            jsonEncode({'owner': before['owner'], 'values': archivedValues})));
         await _require(prefs.setString(_switchKey, checkpoint));
         try {
           await _restoreScope(prefs, after);
@@ -1735,10 +1745,7 @@ class LocalAssignmentRepository {
           }
           await _require(prefs.remove(_switchKey));
           _lastVerifiedRawByKey.clear();
-          _recoveryStatusByKey.remove(_switchRecoveryKey);
-          if (prefs.containsKey(_switchRecoveryKey)) {
-            _recoveryStatusByKey[_switchRecoveryKey] = _switchRecoveryWarning;
-          }
+          _refreshCheckpointRecovery(prefs);
         } catch (_) {
           // Keep the checkpoint if rollback itself fails; next activation will
           // retry it before exposing or merging any active records.
@@ -1797,8 +1804,8 @@ class LocalAssignmentRepository {
     throw LocalStorageWriteException('$failureMessage，原记录已保留：$writeError');
   }
 
-  static Future<void> _restoreScope(
-      SharedPreferences prefs, Map<String, dynamic> snapshot) async {
+  static ({bool sync, Map<String, dynamic> values}) _validateScope(
+      SharedPreferences prefs, Map<String, dynamic> snapshot) {
     final settings = snapshot.containsKey(_settingsCheckpointMarker);
     final sync = settings || snapshot.containsKey(_notebookCheckpointMarker);
     if (sync &&
@@ -1807,11 +1814,14 @@ class LocalAssignmentRepository {
       throw const FormatException('云同步检查点事务标记无效');
     }
     final raw = snapshot['values'];
-    if (raw is! Map<String, dynamic> || (sync && raw.isEmpty)) {
+    final owner = snapshot['owner'];
+    if (!snapshot.containsKey('owner') ||
+        (owner != null && owner is! String) ||
+        raw is! Map<String, dynamic> ||
+        (sync && raw.isEmpty)) {
       throw const FormatException('本机检查点值格式无效');
     }
     if (sync) {
-      final owner = snapshot['owner'];
       final allowed = {
         ..._notebookCheckpointKeys,
         if (settings) ..._settingsCheckpointKeys,
@@ -1831,7 +1841,23 @@ class LocalAssignmentRepository {
           })) {
         throw const FormatException('云同步检查点账号或字段不匹配');
       }
+    } else if (raw.entries.any((entry) {
+      final value = entry.value;
+      return _scopedKeys.contains(entry.key) &&
+          value != null &&
+          value is! String &&
+          value is! int &&
+          value is! bool &&
+          !(value is List && value.every((item) => item is String));
+    })) {
+      throw const FormatException('本机账号检查点字段格式无效');
     }
+    return (sync: sync, values: raw);
+  }
+
+  static Future<void> _restoreScope(
+      SharedPreferences prefs, Map<String, dynamic> snapshot) async {
+    final (sync: sync, values: raw) = _validateScope(prefs, snapshot);
     final keys = sync ? raw.keys : _scopedKeys;
     for (final key in keys) {
       // Old archives and account checkpoints can still contain retired state.
@@ -1864,15 +1890,31 @@ class LocalAssignmentRepository {
   final Map<String, String> _recoveryStatusByKey = {};
   bool get syncCheckpointNeedsRecovery =>
       _recoveryStatusByKey.containsKey(_switchRecoveryKey);
+  String? _checkpointRecoveryFingerprint;
+  String? get checkpointRecoveryFingerprint => _checkpointRecoveryFingerprint;
 
-  Future<void> clearCloudCheckpointRecoveryBackup(
+  void _refreshCheckpointRecovery(SharedPreferences prefs) {
+    final backup = prefs.get(_switchRecoveryKey);
+    _checkpointRecoveryFingerprint =
+        backup == null ? null : AccountIdentity.hash(jsonEncode(backup));
+    if (backup != null) {
+      _recoveryStatusByKey[_switchRecoveryKey] = _switchRecoveryWarning;
+    } else {
+      _recoveryStatusByKey.remove(_switchRecoveryKey);
+    }
+  }
+
+  Future<bool> clearCloudCheckpointRecoveryBackup(
     String account, {
+    required String fingerprint,
     required Future<bool> Function() canCommit,
   }) =>
       runScopedWrite((prefs) async {
         await _checkSyncCommit(canCommit);
+        if (checkpointRecoveryFingerprint != fingerprint) return false;
         await _removeVerified(prefs, _switchRecoveryKey);
-        _recoveryStatusByKey.remove(_switchRecoveryKey);
+        _refreshCheckpointRecovery(prefs);
+        return true;
       }, account: account, canCommit: canCommit);
   String? get recoveryWarning => _recoveryStatusByKey.isEmpty
       ? null

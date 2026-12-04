@@ -70,15 +70,32 @@ void main() {
     expect(prefs.get(checkpointKey), isNull);
     expect(prefs.get('${checkpointKey}_recovery_backup'), invalid);
     expect(repo.recoveryWarning, isNotNull);
+    final observer = LocalAssignmentRepository();
+    await expectLater(
+        observer.loadCloudSettingsSnapshot(owner, canCommit: () async => true),
+        throwsA(isA<LocalStorageWriteException>()));
+    expect(observer.syncCheckpointNeedsRecovery, isTrue);
     await expectLater(
         repo.loadCloudSettingsSnapshot(owner, canCommit: () async => true),
         throwsA(isA<LocalStorageWriteException>()));
+    final fingerprint = repo.checkpointRecoveryFingerprint!;
+    final replacing = jsonEncode({'notebookTransaction': false});
+    await prefs.setString(checkpointKey, replacing);
+    expect(
+        await repo.clearCloudCheckpointRecoveryBackup(owner,
+            fingerprint: fingerprint, canCommit: () async => true),
+        isFalse);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), replacing);
     await repo.clearCloudCheckpointRecoveryBackup(owner,
+        fingerprint: repo.checkpointRecoveryFingerprint!,
         canCommit: () async => true);
     expect(prefs.get('${checkpointKey}_recovery_backup'), isNull);
     expect(repo.syncCheckpointNeedsRecovery, isFalse);
     expect(await repo.loadCourseworkState(owner), completed);
     await repo.loadCloudSettingsSnapshot(owner, canCommit: () async => true);
+    await observer.loadCloudSettingsSnapshot(owner,
+        canCommit: () async => true);
+    expect(observer.syncCheckpointNeedsRecovery, isFalse);
   });
 
   test('present malformed transaction markers never restore an account scope',
@@ -187,7 +204,7 @@ void main() {
     expect(repo.syncCheckpointNeedsRecovery, isTrue);
   });
 
-  test('an unreadable switch checkpoint never exposes mixed active data',
+  test('damaged checkpoint preserves active data and existing archives',
       () async {
     const other = 'another-student';
     const unreadable = '{interrupted switch';
@@ -216,18 +233,43 @@ void main() {
       checkpointKey: unreadable,
     });
     final repo = LocalAssignmentRepository();
-    await expectLater(repo.activateAccount(owner),
-        throwsA(isA<LocalStorageWriteException>()));
+    await repo.activateAccount(owner);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.get(notebookKey), isNull);
-    expect(prefs.get('journal_account_owner'), isNull);
-    expect(prefs.get('${checkpointKey}_unreadable_backup'), unreadable);
+    expect(prefs.get(notebookKey), otherNotebook.encode());
+    expect(prefs.get('journal_account_owner'), ownerHash);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), unreadable);
     expect(prefs.get('journal_account_archive_$ownerHash'), ownerArchive);
     expect(prefs.get('journal_account_archive_$otherHash'), otherArchive);
-    await repo.activateAccount(owner, previousAccount: owner);
-    expect((await repo.loadNotebook()).encode(), owned.encode());
+    final restarted = LocalAssignmentRepository();
+    await restarted.activateAccount(owner);
+    expect(restarted.syncCheckpointNeedsRecovery, isTrue);
+    await restarted.activateAccount(other, previousAccount: owner);
+    expect((await restarted.loadNotebook()).encode(), otherNotebook.encode());
+    await restarted.activateAccount(owner, previousAccount: other);
+    expect((await restarted.loadNotebook()).encode(), owned.encode());
     expect(prefs.get('journal_account_archive_$ownerHash'), ownerArchive);
+    expect(prefs.get('journal_account_archive_$otherHash'), otherArchive);
+    expect(restarted.syncCheckpointNeedsRecovery, isTrue);
   });
+
+  for (final invalid in ['{"values":{}}', '{"notebookTransaction":true,']) {
+    test(
+        'invalid first-account checkpoint leaves the active notebook untouched',
+        () async {
+      final book = StudyNotebook(entries: [
+        ManualEntry(id: 'local', title: 'Local', kind: ManualEntry.kindTodo),
+      ]);
+      SharedPreferences.setMockInitialValues({
+        'journal_account_owner': AccountIdentity.hash(owner),
+        'notebook_v1': book.encode(),
+        checkpointKey: invalid,
+      });
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount(owner, previousAccount: owner);
+      expect((await repo.loadNotebook()).encode(), book.encode());
+      expect(repo.syncCheckpointNeedsRecovery, isTrue);
+    });
+  }
 
   test('switch and logout discard retired sweep state without re-archiving it',
       () async {

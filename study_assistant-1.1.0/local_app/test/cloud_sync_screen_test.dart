@@ -691,7 +691,13 @@ class _Store extends AssignmentStore {
   int get courseworkCloudSyncUnabsorbed => localUnabsorbed;
 
   @override
-  Future<bool> clearCloudCheckpointRecoveryBackup(int expectedEpoch) async {
+  String? get cloudCheckpointRecoveryFingerprint =>
+      checkpointBackupPresent ? 'fixture-fingerprint' : null;
+
+  @override
+  Future<bool> clearCloudCheckpointRecoveryBackup(
+      int expectedEpoch, String fingerprint) async {
+    expect(fingerprint, 'fixture-fingerprint');
     checkpointClearCalls++;
     checkpointBackupPresent = false;
     notifyListeners();

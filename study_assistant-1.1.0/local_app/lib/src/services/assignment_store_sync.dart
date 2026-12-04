@@ -809,6 +809,14 @@ extension _AssignmentStoreSync on AssignmentStore {
           !DaytimeCheckPolicy.isInWindow(_clock())) {
         return BackgroundCheckResult.outsideWindowSkipReason;
       }
+      final publication = _republishInFlight;
+      if (publication != null && !await publication) {
+        if (_isSessionCurrent(session)) {
+          _error = '云同步已保存的数据暂未载入，请重试';
+          this._notify();
+        }
+        return null;
+      }
       await _run(() async {
         if (!_isSessionStateCurrent(
           epoch: generation,
@@ -907,6 +915,7 @@ extension _AssignmentStoreSync on AssignmentStore {
   }
 
   Future<void> _reloadJournal({
+    bool updateDependents = true,
     bool completeSync = false,
     bool detectNewAssignments = false,
     bool syncCompleted = false,
@@ -987,6 +996,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       timing!.recordStage(
           SyncTimingStage.reloadJournal, timing.elapsedMs - readStarted);
     }
+    if (!updateDependents) return;
     await _afterAssignmentsChanged(
       completeSync: completeSync,
       detectNewAssignments: detectNewAssignments,

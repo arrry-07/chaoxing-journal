@@ -13,8 +13,11 @@ import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/backup_snapshot.dart';
 import 'package:study_assistant_mobile/src/models/cloud_sync_state.dart';
 import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
+import 'package:study_assistant_mobile/src/models/course_chapter_progress.dart';
+import 'package:study_assistant_mobile/src/models/course_notice.dart';
 import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/models/manual_attachment.dart';
+import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/account_identity.dart';
@@ -1369,6 +1372,113 @@ void main() {
     expect(notifications.reschedules, schedules + 1);
   });
 
+  test(
+      'a failed personal read after backup commit cannot erase an existing plan',
+      () async {
+    const x = DailyPlanItem('plan-x', '2026-12-01', 25);
+    const y = DailyPlanItem('plan-y', '2026-12-01', 30);
+    final repo = _CloudPublicationFailureRepository();
+    final client = core.Client();
+    final store = await openStore(client: client, repository: repo);
+    expect(
+        await store.savePersonal(
+            (_) => PersonalWorkspace(plans: [x]), store.accountEpoch),
+        isTrue);
+    final backup = BackupSnapshot.create(
+      owner: BackupSnapshot.ownerFor(_account),
+      records: const [],
+      hidden: const {},
+      courses: const [],
+      unfollowed: const {},
+      reminderOffsets: const [10],
+      autoSyncIntervalMinutes: 30,
+      createdAt: _now,
+      notebook: StudyNotebook(entries: [_entry('from-backup')]),
+    );
+    Future<void>? login;
+    repo.afterBackupCommit = () {
+      repo.rejectPersonalRead = true;
+      client.failLogin = true;
+      login = store.loginChaoxing(
+          account: _account, password: 'fixture', agreementAccepted: true);
+    };
+    expect(await store.restoreLocalBackup(backup), isTrue);
+    expect(login, isNotNull);
+    await login;
+    PersonalWorkspace addPlan(PersonalWorkspace book) =>
+        PersonalWorkspace(plans: [...book.plans, y]);
+    expect(await store.savePersonal(addPlan, store.accountEpoch), isFalse);
+    expect(
+        (await LocalAssignmentRepository().loadPersonalWorkspace())
+            .plans
+            .map((item) => item.assignmentId),
+        ['plan-x']);
+    repo.rejectPersonalRead = false;
+    expect(await store.savePersonal(addPlan, store.accountEpoch), isTrue);
+    expect(store.personal.plans.map((item) => item.assignmentId),
+        ['plan-x', 'plan-y']);
+  });
+
+  test(
+      'before first settings sync, reconcile keeps canonical completion and alias deadline',
+      () async {
+    const key = 'cx:activity:7:8:55';
+    const alias = 'cached-activity-55';
+    final deadline = _now.add(const Duration(days: 2));
+    final item = Assignment(
+      id: alias,
+      source: AssignmentSource.classroomActivity,
+      activityType: 42,
+      persistedCourseTaskKey: key,
+      courseName: 'Fixture',
+      title: 'Legacy activity',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: _now,
+    );
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(_account);
+    await repo.mergeAndSave([item]);
+    await repo.saveCourseworkState(
+      LocalCourseworkState()
+          .withLocallyCompleted(key, const [], true)
+          .withManualDeadline(alias, const [], deadline),
+      _account,
+    );
+    final settings = SettingsServer();
+    final store = await openStore(settings: settings, repository: repo);
+    await store.enableCloudSyncWithNewKey();
+    final current = store.findAssignment(alias) ?? item;
+    expect(store.isLocallyCompleted(current), isTrue);
+    expect(store.manualDeadlineFor(current)?.toUtc(), deadline);
+    final written = await repo.loadCourseworkState(_account);
+    expect(written.entries.keys, [key]);
+    expect(written.entries[key]?.manualDeadlineAt?.toUtc(), deadline);
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final keys = await _keys(code);
+    LocalCourseworkEntry? peerEntry;
+    final received = await SettingsCloudSyncEngine(settings).sync(
+      keys: keys,
+      binding: 'a' * 64,
+      pins: const PinnedAssignments.empty(),
+      courses: const CourseTermPreferences.empty(),
+      metadataRaw: null,
+      aliasToCanonical: const {},
+      canCommit: () async => true,
+      saveProgress: (_) async {},
+      readCoursework: () async => const LocalCourseworkState.empty(),
+      commit: (_, __, changes, ___) async {
+        peerEntry = changes[key]?.after;
+        return true;
+      },
+    );
+    expect(received, CloudSyncStatus.synced);
+    expect(peerEntry?.locallyCompleted, isTrue);
+    expect(peerEntry?.manualDeadlineAt?.toUtc(), deadline);
+  });
+
   test('backup import rolls back when the account session changes mid-write',
       () async {
     final client = core.Client();
@@ -1986,13 +2096,79 @@ void main() {
         reason: '${store.serviceWarnings}; $diagnostics');
   });
 
-  test('failed assignment reminders do not clear pending publication',
+  for (final approximate in [true, false]) {
+    test(
+        'reminder health warning does not block editing, export or pause (approximate=$approximate)',
+        () async {
+      final settings = SettingsServer();
+      final client = core.Client();
+      final store = await openStore(settings: settings, client: client);
+      await store.enableCloudSyncWithNewKey();
+      final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+      await settings.seedCourse(keys, '1:1', _archived);
+      final original = SharedPreferencesStorePlatform.instance;
+      final backend = _CommitTailPrefs(await original.getAll());
+      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+      SharedPreferencesStorePlatform.instance = backend;
+      Future<void>? login;
+      backend.onSettingsCheckpointCleared = () {
+        if (login != null) return;
+        notifications.failAssignments = !approximate;
+        notifications.approximateAssignments = approximate;
+        client.failLogin = true;
+        login = store.loginChaoxing(
+          account: _account,
+          password: 'fixture',
+          agreementAccepted: true,
+        );
+      };
+      await store.syncManualEntriesNow();
+      await login;
+      expect(store.courseTermPreferences.entryFor('1:1'), _archived);
+      StudyNotebook edit(StudyNotebook book) =>
+          book.withEntries([...book.entries, _entry('after-reminder-failure')]);
+      expect(store.serviceWarnings.any((warning) => warning.contains('提醒')),
+          isTrue);
+      expect(await store.saveNotebook(edit, store.accountEpoch), isTrue);
+      final exported = await store.exportCloudSyncRecoveryCode();
+      final paused = await store.disableCloudSync();
+      expect(exported != null, isTrue);
+      expect(paused.status, CloudSyncStatus.disabled);
+    });
+  }
+
+  test(
+      'settings cannot push after manual data committed but publication failed',
       () async {
+    final repo = _CloudPublicationFailureRepository();
     final settings = SettingsServer();
-    final client = core.Client();
-    final store = await openStore(settings: settings, client: client);
+    final store = await openStore(settings: settings, repository: repo);
     await store.enableCloudSyncWithNewKey();
     final keys = await _keys((await store.exportCloudSyncRecoveryCode())!);
+    await _Remote(server, keys).edit(_entry('peer-before-settings'));
+    await repo.saveCourseTermPreferences(
+        CourseTermPreferences(entries: {'8:9': _archived}), _account);
+    repo.rejectPublication = true;
+    final count = settings.batches.length;
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
+    expect(
+        store.cloudSyncState.settingsStatus, CloudSyncStatus.invalidLocalData);
+    expect(settings.batches, hasLength(count));
+    expect((await repo.loadNotebook()).entries.map((entry) => entry.id),
+        contains('peer-before-settings'));
+  });
+
+  test(
+      'a matching recovery code repairs the missing key through pending publication',
+      () async {
+    final native = _AndroidKeys();
+    final settings = SettingsServer();
+    final client = core.Client();
+    final store =
+        await openStore(settings: settings, client: client, androidKeys: true);
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    final keys = await _keys(code);
     await settings.seedCourse(keys, '1:1', _archived);
     final original = SharedPreferencesStorePlatform.instance;
     final backend = _CommitTailPrefs(await original.getAll());
@@ -2001,29 +2177,26 @@ void main() {
     Future<void>? login;
     backend.onSettingsCheckpointCleared = () {
       if (login != null) return;
-      notifications.failAssignments = true;
+      native.slots.clear();
       client.failLogin = true;
       login = store.loginChaoxing(
-        account: _account,
-        password: 'fixture',
-        agreementAccepted: true,
-      );
+          account: _account, password: 'fixture', agreementAccepted: true);
     };
     await store.syncManualEntriesNow();
+    expect(login, isNotNull);
     await login;
-    expect(store.courseTermPreferences.entryFor('1:1'), _archived);
-    final edit = (StudyNotebook book) =>
-        book.withEntries([...book.entries, _entry('after-reminder-failure')]);
-    expect(await store.saveNotebook(edit, store.accountEpoch), isFalse);
-    expect(store.notebook.entries, isEmpty);
-    final exported = await store.exportCloudSyncRecoveryCode();
-    final paused = await store.disableCloudSync();
-    final reset = await store.disableCloudSync(forgetKey: true);
-    expect(exported == null, isTrue);
-    expect(paused.status, CloudSyncStatus.invalidLocalData);
-    expect(reset.status, CloudSyncStatus.invalidLocalData);
-    notifications.failAssignments = false;
-    expect(await store.saveNotebook(edit, store.accountEpoch), isTrue);
+    expect(
+        await store.saveNotebook((book) => book, store.accountEpoch), isFalse);
+    expect((await store.enableCloudSyncWithRecoveryCode(code)).status,
+        CloudSyncStatus.synced);
+    expect((await store.exportCloudSyncRecoveryCode()) == code, isTrue);
+    expect(
+        await store.saveNotebook(
+            (book) =>
+                book.withEntries([...book.entries, _entry('after-key-repair')]),
+            store.accountEpoch),
+        isTrue);
+    expect((await store.syncManualEntriesNow()).status, CloudSyncStatus.synced);
   });
 
   for (final recovery in ['retry', 'logout', 'switch']) {
@@ -2066,6 +2239,28 @@ void main() {
       }, store.accountEpoch);
       expect(wrote, isFalse);
       expect(evaluated, isFalse);
+      final notice = CourseNotice(
+          id: 'cx:notice:fixture',
+          courseName: 'Fixture',
+          title: 'Notice',
+          lastSyncedAt: _now);
+      const node = ChapterNode(
+          sectionId: 'cx:chapter:fixture',
+          level: 1,
+          code: '1.1',
+          title: 'Chapter',
+          state: ChapterTaskState.pendingPoints,
+          pendingPoints: 1);
+      final chapters = CourseChapterSnapshot(
+          courseId: '1',
+          clazzId: '2',
+          courseName: 'Fixture',
+          nodes: [node],
+          lastSyncedAt: _now);
+      final reminderAt = _now.add(const Duration(days: 1));
+      expect(await store.createReminderFromNotice(notice, remindAt: reminderAt),
+          isNull);
+      expect(await store.createTodoFromChapterNode(chapters, node), isNull);
       expect((await repo.loadNotebook()).entries.map((entry) => entry.id),
           [peer.id]);
 
@@ -2100,26 +2295,52 @@ void main() {
             ['new-account-only']);
         return;
       }
-      repo.rejectPublication = false;
       final block = _Block();
       repo.beforePublication = block.pause;
-      final refreshing = store.syncAssignments();
+      final attemptsBeforeFlight = repo.publicationAttempts;
+      final remindersBeforeFlight = notifications.reschedules;
+      final refreshing = store.exportCloudSyncRecoveryCode();
       await block.entered.future.timeout(const Duration(seconds: 2));
-      var retriedEditEvaluated = false;
-      final retried = store.saveNotebook((book) {
-        retriedEditEvaluated = true;
-        return book.withEntries([...book.entries, _entry('added-locally')]);
-      }, store.accountEpoch);
-      await Future<void>.delayed(Duration.zero);
-      final evaluatedDuringPublication = retriedEditEvaluated;
-      block.release.complete();
-      await refreshing;
-      expect(await retried, isTrue);
-      expect(evaluatedDuringPublication, isFalse);
+      final outsideQueue = store.syncAssignments();
+      try {
+        await Future<void>.delayed(Duration.zero);
+        expect(repo.publicationAttempts - attemptsBeforeFlight, 1);
+        expect(notifications.reschedules, remindersBeforeFlight);
+        block.release.complete();
+        expect((await refreshing) == null, isTrue);
+        await outsideQueue;
+        expect(repo.publicationAttempts - attemptsBeforeFlight, 1);
+        expect(notifications.reschedules - remindersBeforeFlight, 0);
+      } finally {
+        if (!block.release.isCompleted) block.release.complete();
+      }
+      repo.rejectPublication = false;
+      expect((await store.exportCloudSyncRecoveryCode()) != null, isTrue);
+      expect(repo.publicationAttempts - attemptsBeforeFlight, 2);
+      expect(notifications.reschedules - remindersBeforeFlight, 1);
+      expect(
+          await store.saveNotebook(
+            (book) =>
+                book.withEntries([...book.entries, _entry('added-locally')]),
+            store.accountEpoch,
+          ),
+          isTrue);
       expect(
         (await repo.loadNotebook()).entries.map((entry) => entry.id),
         unorderedEquals([peer.id, 'added-locally']),
       );
+      final external = LocalAssignmentRepository();
+      for (final entry in ['external-for-notice', 'external-for-chapter']) {
+        await external.saveTrackedNotebook(_account,
+            (book) => book.withEntries([...book.entries, _entry(entry)]),
+            now: _now, canCommit: () async => true);
+        final created = entry.endsWith('notice')
+            ? await store.createReminderFromNotice(notice, remindAt: reminderAt)
+            : await store.createTodoFromChapterNode(chapters, node);
+        expect(created, isNotNull);
+        expect((await external.loadNotebook()).entries.map((item) => item.id),
+            containsAll([peer.id, entry, created!.id]));
+      }
     });
   }
 
@@ -2311,6 +2532,28 @@ void main() {
 /// settings commit is durable but before the store publishes it in memory.
 class _CloudPublicationFailureRepository extends LocalAssignmentRepository {
   bool rejectPublication = false;
+  bool rejectPersonalRead = false;
+  void Function()? afterBackupCommit;
+
+  @override
+  Future<PersonalWorkspace> loadPersonalWorkspace() async {
+    if (rejectPersonalRead) throw StateError('fixture personal read failed');
+    return super.loadPersonalWorkspace();
+  }
+
+  @override
+  Future<bool> restoreBackupSnapshot(
+    BackupSnapshot snapshot,
+    String account, {
+    Future<Set<String>?> Function(Object?)? syncedCourseworkKeys,
+    Future<bool> Function()? canCommit,
+  }) async {
+    final saved = await super.restoreBackupSnapshot(snapshot, account,
+        syncedCourseworkKeys: syncedCourseworkKeys, canCommit: canCommit);
+    if (saved) afterBackupCommit?.call();
+    return saved;
+  }
+
   int publicationAttempts = 0;
   Future<void> Function()? beforePublication;
 
@@ -2329,8 +2572,9 @@ class _CloudPublicationFailureRepository extends LocalAssignmentRepository {
     final hold = beforePublication;
     beforePublication = null;
     await hold?.call();
-    if (rejectPublication)
+    if (rejectPublication) {
       throw const LocalStorageWriteException('read failed');
+    }
     return super.loadCloudPublication(account, canCommit: canCommit);
   }
 }
@@ -2581,12 +2825,14 @@ class _Notifications extends core.Notifications {
   var reschedules = 0;
   List<String> lastManual = [];
   bool failAssignments = false;
+  bool approximateAssignments = false;
 
   @override
   Future<void> rescheduleAssignments(List<Assignment> items,
       {List<int>? offsetsMinutes}) async {
     if (failAssignments) throw StateError('fixture assignment schedule failed');
     await super.rescheduleAssignments(items, offsetsMinutes: offsetsMinutes);
+    lastWarning = approximateAssignments ? '未开启精确闹钟，已安排近似提醒' : null;
   }
 
   @override

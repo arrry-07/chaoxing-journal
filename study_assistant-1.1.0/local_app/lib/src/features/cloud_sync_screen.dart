@@ -313,6 +313,8 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
   Future<void> _clearCheckpointBackup() async {
     final session = _session;
     final epoch = widget.store.accountEpoch;
+    final fingerprint = widget.store.cloudCheckpointRecoveryFingerprint;
+    if (fingerprint == null) return;
     final confirmed = await _confirm(
       title: '清除检查点备份？',
       message: '核对本机待办、置顶和课程记录后，可以清除损坏的检查点备份并恢复云同步。清除后无法再查看这份备份。',
@@ -322,8 +324,8 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     if (!confirmed || !mounted || session != _session || _busy) return;
     setState(() => _busy = true);
     try {
-      final cleared =
-          await widget.store.clearCloudCheckpointRecoveryBackup(epoch);
+      final cleared = await widget.store
+          .clearCloudCheckpointRecoveryBackup(epoch, fingerprint);
       if (!mounted || session != _session) return;
       setState(() {
         _notice = cleared ? '检查点备份已清除，可以重新同步。' : '未能清除检查点备份，请重试。';
