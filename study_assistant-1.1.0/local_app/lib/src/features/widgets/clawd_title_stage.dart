@@ -131,6 +131,9 @@ class ClawdTitleStage extends StatefulWidget {
     return 34.0;
   }
 
+  static double hitWidthFor(double buddySize) =>
+      math.max(buddySize + 6.0, 44.0);
+
   static double roofHeadroomFor({
     required bool allowStageMotion,
     required double buddySize,
@@ -340,8 +343,53 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     _reconcileStage(allowNotify: true);
   }
 
+  void _returnToRestForBubble() {
+    if (!mounted ||
+        !_hasLayout ||
+        !widget.showBuddy ||
+        !widget.allowStageMotion ||
+        !_appResumed ||
+        !_tickerEnabled ||
+        _reducedMotion ||
+        _isDragging ||
+        _isPetting ||
+        _dropController.isAnimating) {
+      return;
+    }
+    final maxX = math.max(0.0, _stageWidth - widget.buddySize);
+    final safeMinX = _safeMinX(maxX);
+    final restX = _restPos.dx.clamp(safeMinX, maxX).toDouble();
+    final target = Offset(restX, _restPos.dy);
+    final startPos = _clampSafePosition(_currentPos);
+    _patrolTimer?.cancel();
+    _patrolTimer = null;
+    if ((startPos - target).distance <= 1.0) {
+      if (_choreoController.isAnimating || _activeChoreo != null) {
+        _choreoController.stop();
+        _activeChoreo = null;
+        _currentPos = target;
+        _publishAnchorNow();
+      }
+      return;
+    }
+    if (_activeChoreo == _StageChoreoKind.returnRest &&
+        _choreoController.isAnimating) {
+      return;
+    }
+    _activeChoreo = _StageChoreoKind.returnRest;
+    _choreoStart = startPos;
+    _choreoEnd = target;
+    _choreoArcHeight = 4.0;
+    _activeFacing = _choreoEnd.dx >= _choreoStart.dx ? 1 : -1;
+    _choreoController.duration = const Duration(milliseconds: 360);
+    _choreoController.forward(from: 0.0);
+  }
+
   void _onControllerChanged() {
     if (!mounted) return;
+    if (widget.controller.activeBubble != null) {
+      _returnToRestForBubble();
+    }
     if (widget.controller.transientPose != ClawdTransientPose.none) {
       _patrolTimer?.cancel();
       _patrolTimer = null;
@@ -409,7 +457,7 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     _patrolTimer = Timer(Duration(milliseconds: delayMs), _runNextChoreo);
   }
 
-  double get _hitWidth => math.max(widget.buddySize + 6.0, 44.0);
+  double get _hitWidth => ClawdTitleStage.hitWidthFor(widget.buddySize);
 
   double get _hitHalfPad => (_hitWidth - widget.buddySize) * 0.5;
 
@@ -942,8 +990,8 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
         }
         _publishAnchorPostFrame();
 
-        final hitW = math.max(widget.buddySize + 6.0, 44.0);
-        final hitH = math.max(widget.buddySize + 6.0, 44.0);
+        final hitW = _hitWidth;
+        final hitH = _hitWidth;
         final hitLeft = (_currentPos.dx + (widget.buddySize - hitW) * 0.5)
             .clamp(0.0, math.max(0.0, maxW - hitW))
             .toDouble();

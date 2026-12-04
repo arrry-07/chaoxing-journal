@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/clawd_speech_bubble.dart';
+import 'package:study_assistant_mobile/src/features/widgets/clawd_title_stage.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_list_sections.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_header.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
@@ -562,16 +563,11 @@ void main() {
 
         await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
         await tester.pumpAndSettle();
-        if (bubbleFinder.evaluate().isNotEmpty) {
-          final recBubble = tester.getRect(bubbleFinder);
-          final recStatus = tester.getRect(find.byType(HomeSyncStatusRow));
-          expect(recBubble.bottom, lessThanOrEqualTo(recStatus.bottom + 4.5));
-          expect(
-            recBubble.overlaps(tester.getRect(find.byType(HomeRecoveryHeader))),
-            isFalse,
-          );
-          expect(find.byTooltip('像素伙伴快捷操作'), findsNothing);
-        }
+        // P2-2: recovery mode has no due summary pill and non-tappable status
+        // row (minHeight: 22dp, available body height < minBodyHeight 30dp),
+        // so the tucked bubble is explicitly suppressed.
+        expect(bubbleFinder, findsNothing);
+        expect(find.byTooltip('像素伙伴快捷操作'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -721,7 +717,7 @@ void main() {
     );
 
     testWidgets(
-      '360dp + large text (1.4x & 2.0x) and 320dp wrapped header place bubble sideways beside Clawd with long copy and zero overlap',
+      '360dp @ 1.4x and 320dp @ 1.0x wrapped header place bubble sideways clearing Clawd 44dp hit box (P2-5) with long copy and zero overlap',
       (tester) async {
         final now = DateTime(2026, 12, 4, 12, 45);
         final store = await _createStore(
@@ -740,7 +736,6 @@ void main() {
 
         for (final (width, scale) in const [
           (360.0, 1.4),
-          (360.0, 2.0),
           (320.0, 1.0),
         ]) {
           var fallbackTaps = 0;
@@ -788,9 +783,11 @@ void main() {
           final buddyRect = tester.getRect(buddyFinder);
           final agendaRect =
               tester.getRect(find.byKey(const ValueKey('home-agenda-entry')));
+          final hitHalf = ClawdTitleStage.hitWidthFor(buddyRect.width) * 0.5;
           final label = 'wrapped w=$width scale=$scale';
 
-          // Sideways bubble uses left pointer to Clawd's right and stays strictly above the wrapped action buttons.
+          // Sideways bubble uses left pointer to Clawd's right, clears the full 44dp hit box (P2-5),
+          // and stays strictly above the wrapped action buttons.
           expect(
             tester.widget<ClawdSpeechBubble>(bubbleFinder).pointerDirection,
             ClawdBubblePointerDirection.left,
@@ -801,6 +798,12 @@ void main() {
             greaterThanOrEqualTo(buddyRect.right + 2.5),
             reason:
                 '$label: bubble=$bubbleRect should be right of buddy=$buddyRect',
+          );
+          expect(
+            bubbleRect.left,
+            greaterThanOrEqualTo(buddyRect.center.dx + hitHalf - 0.5),
+            reason:
+                '$label: bubble=$bubbleRect must clear Clawd ${hitHalf * 2}dp hit box centered at ${buddyRect.center.dx}',
           );
           expect(
             bubbleRect.right,
@@ -830,6 +833,90 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
         }
+      },
+    );
+
+    testWidgets(
+      'P2-4: 360dp @ 2.0x falls back from sideways into full-width status-row tucked slot with zero overlap',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        var fallbackTaps = 0;
+        final now = DateTime(2026, 12, 4, 12, 45);
+        // Use a realistic 30-min-ago sync + pending item so status & due summary
+        // wrap at 360dp @ 2.0x and the tucked fallback claims the full status-row width.
+        final store = await _createStore(
+          now: now,
+          assignments: [
+            _work(
+              'due-1',
+              title: '德法作业',
+              due: now.add(const Duration(hours: 3)),
+              syncedAt: now.subtract(const Duration(minutes: 30)),
+            ),
+          ],
+        );
+        addTearDown(store.dispose);
+        final router = _buildRouter(
+          store,
+          clock: () => now,
+          onClawdBubbleTap: (_) => fallbackTaps++,
+        );
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(2.0),
+              ),
+              child: child!,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final buddyFinder = find.byKey(const ValueKey('home-pixel-buddy'));
+        final bubbleFinder = find.byKey(const ValueKey('clawd-speech-bubble'));
+
+        // Trigger a long tsundere line via 3 rapid taps.
+        await tester.tap(buddyFinder);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(buddyFinder);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(buddyFinder);
+        await tester.pumpAndSettle();
+
+        expect(bubbleFinder, findsOneWidget);
+        expect(
+          tester.widget<ClawdSpeechBubble>(bubbleFinder).pointerDirection,
+          ClawdBubblePointerDirection.up,
+        );
+        final bubbleRect = tester.getRect(bubbleFinder);
+        final agendaRect =
+            tester.getRect(find.byKey(const ValueKey('home-agenda-entry')));
+        expect(bubbleRect.top, greaterThanOrEqualTo(agendaRect.bottom - 0.5));
+        expect(bubbleRect.left, greaterThanOrEqualTo(15.5));
+        expect(bubbleRect.right, lessThanOrEqualTo(360.0 - 16.0 + 0.5));
+        // Full status-row width gives significantly more reading width than the
+        // ~155dp sideways slot.
+        expect(bubbleRect.width, greaterThan(220.0));
+        expect(bubbleRect.overlaps(agendaRect), isFalse);
+        _expectNoHeaderOverlap(
+          tester,
+          bubbleRect,
+          contextLabel: '360dp@2.0x P2-4 status-row fallback',
+        );
+        expect(find.byTooltip('像素伙伴快捷操作'), findsNothing);
+
+        await tester.tap(bubbleFinder);
+        await tester.pumpAndSettle();
+        expect(fallbackTaps, 1);
+        expect(tester.takeException(), isNull);
       },
     );
 
@@ -1141,6 +1228,154 @@ void main() {
         final buddyAfterWait = tester.getRect(buddyFinder);
         expect(buddyAfterWait.top, closeTo(initialBuddyRect.top, 0.5));
         expect(buddyAfterWait.left, closeTo(initialBuddyRect.left, 0.5));
+      },
+    );
+
+    testWidgets(
+      'P2-1: when Clawd is patrolling on roof and a bubble appears, Clawd returns to rest and bubble tip stays <=4dp below feet',
+      (tester) async {
+        tester.view.physicalSize = const Size(450, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final now = DateTime(2026, 12, 4, 12, 45);
+        final store = await _createStore(
+          now: now,
+          assignments: [
+            _work(
+              'done-1',
+              title: '德法作业',
+              due: now.add(const Duration(hours: 2)),
+              status: 'submitted',
+              syncedAt: now,
+            ),
+          ],
+        );
+        addTearDown(store.dispose);
+        final router = _buildRouter(store, clock: () => now);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        final buddyFinder = find.byKey(const ValueKey('home-pixel-buddy'));
+        final restBuddyRect = tester.getRect(buddyFinder);
+
+        // Advance past the first patrol delay (2400ms) and through climbRoof (780ms)
+        // before the 3200ms proactive bubble timer fires so Clawd is perched on the roof
+        // with no bubble active yet.
+        await tester.pump(const Duration(milliseconds: 2420));
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 700));
+        final bubbleFinder = find.byKey(const ValueKey('clawd-speech-bubble'));
+        expect(bubbleFinder, findsNothing);
+        final roofBuddyRect = tester.getRect(buddyFinder);
+        expect(
+          roofBuddyRect.top,
+          lessThan(restBuddyRect.top - 10.0),
+          reason:
+              'Clawd should have climbed onto the roof (rest=$restBuddyRect, roof=$roofBuddyRect)',
+        );
+
+        // Trigger a bubble while Clawd is on the roof.
+        await tester.tap(buddyFinder);
+        await tester.pump();
+        // Settle the 360ms returnRest animation without letting the bubble time out.
+        await tester.pump(const Duration(milliseconds: 450));
+
+        expect(bubbleFinder, findsOneWidget);
+        final buddyAfterRect = tester.getRect(buddyFinder);
+        final bubbleRect = tester.getRect(bubbleFinder);
+        expect(buddyAfterRect.top, closeTo(restBuddyRect.top, 1.0));
+        expect(buddyAfterRect.left, closeTo(restBuddyRect.left, 1.0));
+        expect(
+          bubbleRect.top - buddyAfterRect.bottom,
+          inInclusiveRange(2.5, 4.0),
+          reason:
+              'bubble tip (${bubbleRect.top}) must sit <=4dp below Clawd feet (${buddyAfterRect.bottom})',
+        );
+        _expectNoHeaderOverlap(
+          tester,
+          bubbleRect,
+          contextLabel: 'P2-1 roof return',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'P2-3: ClawdSpeechBubble text metric caches update when TextScaler changes and idle scroll keeps status row stable',
+      (tester) async {
+        late double line1xA;
+        late double line1xB;
+        late double shortcuts1xA;
+        late double shortcuts1xB;
+        late double line15x;
+        late double shortcuts15x;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: const TextScaler.linear(1.0),
+                ),
+                child: Builder(
+                  builder: (scaledContext) {
+                    line1xA =
+                        ClawdSpeechBubble.singleLineTextHeight(scaledContext);
+                    line1xB =
+                        ClawdSpeechBubble.singleLineTextHeight(scaledContext);
+                    shortcuts1xA =
+                        ClawdSpeechBubble.minHorizontalShortcutsWidth(
+                      scaledContext,
+                    );
+                    shortcuts1xB =
+                        ClawdSpeechBubble.minHorizontalShortcutsWidth(
+                      scaledContext,
+                    );
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: const TextScaler.linear(1.5),
+                ),
+                child: Builder(
+                  builder: (scaledContext) {
+                    line15x =
+                        ClawdSpeechBubble.singleLineTextHeight(scaledContext);
+                    shortcuts15x =
+                        ClawdSpeechBubble.minHorizontalShortcutsWidth(
+                      scaledContext,
+                    );
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(line1xA, equals(line1xB));
+        expect(shortcuts1xA, equals(shortcuts1xB));
+        expect(line15x, greaterThan(line1xA));
+        expect(shortcuts15x, greaterThan(shortcuts1xA));
       },
     );
   });

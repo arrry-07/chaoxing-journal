@@ -1493,7 +1493,6 @@ void main() {
         await tester.pumpAndSettle();
 
         final buddyFinder = find.byKey(const ValueKey('home-pixel-buddy'));
-        final syncStatusFinder = find.byKey(const ValueKey('home-sync-status'));
         final dueSummaryFinder = find.byKey(const ValueKey('home-due-summary'));
         final bubbleFinder = find.byKey(const ValueKey('clawd-speech-bubble'));
         final agendaFinder = find.byKey(const ValueKey('home-agenda-entry'));
@@ -1544,8 +1543,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 2600));
         await tester.pumpAndSettle();
 
-        // 320dp @ 2x large text -> wrapped header places sideways left-pointer bubble
-        // beside Clawd with zero overflow and zero overlap with wrapped actions / status.
+        // 320dp @ 2x large text -> sideways slot cannot fit 2 lines so P2-4 falls
+        // back to the full-width tucked status-row slot below wrapped actions with
+        // zero overflow and zero overlap with wrapped actions / due summary / filter row.
         tester.view.physicalSize = const Size(320, 720);
         await tester.pumpWidget(
           MaterialApp.router(
@@ -1567,16 +1567,26 @@ void main() {
         expect(bubbleFinder, findsOneWidget);
         expect(
           tester.widget<ClawdSpeechBubble>(bubbleFinder).pointerDirection,
-          ClawdBubblePointerDirection.left,
+          ClawdBubblePointerDirection.up,
         );
         bubbleRect = tester.getRect(bubbleFinder);
-        buddyRect = tester.getRect(buddyFinder);
-        final statusRect = tester.getRect(syncStatusFinder);
         final wrappedAgendaRect = tester.getRect(agendaFinder);
-        expect(bubbleRect.left, greaterThanOrEqualTo(buddyRect.right + 2.5));
+        summaryRect = tester.getRect(dueSummaryFinder);
+        filterRect = tester.getRect(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('home-filter-pill-label')),
+                matching: find.byType(InkWell),
+              )
+              .first,
+        );
+        expect(bubbleRect.top,
+            greaterThanOrEqualTo(wrappedAgendaRect.bottom - 0.5));
+        expect(bubbleRect.left, greaterThanOrEqualTo(15.5));
         expect(bubbleRect.right, lessThanOrEqualTo(320.0 - 16.0 + 0.5));
         expect(bubbleRect.overlaps(wrappedAgendaRect), isFalse);
-        expect(bubbleRect.overlaps(statusRect), isFalse);
+        expect(bubbleRect.overlaps(summaryRect), isFalse);
+        expect(bubbleRect.overlaps(filterRect), isFalse);
         expect(find.byTooltip('像素伙伴快捷操作'), findsNothing);
         expect(tester.takeException(), isNull);
 

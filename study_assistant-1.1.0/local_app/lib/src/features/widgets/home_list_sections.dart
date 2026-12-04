@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
@@ -741,12 +742,11 @@ class HomeSyncStatusRow extends StatelessWidget {
                 : syncPhase == SyncPhase.partial
                     ? journal.ochre
                     : journal.muted;
-        final VoidCallback? onSyncTap =
-            sync.gentle && sync.action == HomeSyncAction.retry
-                ? (busy ? null : onRetrySync)
-                : sync.action == HomeSyncAction.none
-                    ? null
-                    : onOpenSyncIssues;
+        final VoidCallback? onSyncTap = !isStatusTappable(sync, busy: busy)
+            ? null
+            : sync.gentle && sync.action == HomeSyncAction.retry
+                ? onRetrySync
+                : onOpenSyncIssues;
         final showChevron = sync.action != HomeSyncAction.none && !sync.gentle;
 
         final effectiveStatusText = syncBusyWithBuddy
@@ -1227,7 +1227,6 @@ class HomeHeaderSection extends StatelessWidget {
     this.statusControlKey,
     this.summaryKey,
     this.speechCoveringListenable,
-    this.resolveSpeechCovering,
     required this.sync,
     required this.syncPhase,
     required this.statusText,
@@ -1283,8 +1282,7 @@ class HomeHeaderSection extends StatelessWidget {
   final GlobalKey statusRowKey;
   final GlobalKey? statusControlKey;
   final GlobalKey? summaryKey;
-  final Listenable? speechCoveringListenable;
-  final bool Function(BuildContext context)? resolveSpeechCovering;
+  final ValueListenable<bool>? speechCoveringListenable;
   final HomeSyncPresentation sync;
   final SyncPhase syncPhase;
   final String statusText;
@@ -1363,14 +1361,14 @@ class HomeHeaderSection extends StatelessWidget {
           onOpenMoreMenu: onOpenMoreMenu,
         ),
         const SizedBox(height: 2),
-        if (speechCoveringListenable != null && resolveSpeechCovering != null)
-          AnimatedBuilder(
-            animation: speechCoveringListenable!,
-            builder: (context, _) => HomeSyncStatusRow(
+        if (speechCoveringListenable != null)
+          ValueListenableBuilder<bool>(
+            valueListenable: speechCoveringListenable!,
+            builder: (context, speechCovering, _) => HomeSyncStatusRow(
               statusRowKey: statusRowKey,
               statusControlKey: statusControlKey,
               summaryKey: summaryKey,
-              speechCovering: resolveSpeechCovering!(context),
+              speechCovering: speechCovering,
               sync: sync,
               syncPhase: syncPhase,
               statusText: statusText,

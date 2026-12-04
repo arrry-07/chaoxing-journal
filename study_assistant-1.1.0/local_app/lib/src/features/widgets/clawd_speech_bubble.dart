@@ -64,13 +64,80 @@ class ClawdSpeechBubble extends StatelessWidget {
     (ClawdBubbleActionKind.quiet, '安静一会'),
   ];
 
+  static (
+    TextScaler,
+    TextDirection,
+    String?,
+    double?,
+    double?
+  )? _cachedHorizShortcutsKey;
+  static double? _cachedHorizShortcutsWidth;
+  static (
+    TextScaler,
+    TextDirection,
+    String?,
+    double?,
+    double?
+  )? _cachedSingleLineKey;
+  static double? _cachedSingleLineHeight;
+
+  /// Cached single-line speech text height keyed by [TextScaler],
+  /// [TextDirection], and typography metrics so scroll/animation frames do not
+  /// re-run [TextPainter.layout].
+  static double singleLineTextHeight(BuildContext context) {
+    final journal = Journal.of(context);
+    final style = journal.metadata.copyWith(
+      fontSize: 12.5,
+      height: 1.32,
+      color: journal.ink,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final key = (
+      scaler,
+      direction,
+      style.fontFamily,
+      style.fontSize,
+      style.height,
+    );
+    if (_cachedSingleLineKey == key && _cachedSingleLineHeight != null) {
+      return _cachedSingleLineHeight!;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: '汉', style: style),
+      textScaler: scaler,
+      textDirection: direction,
+      maxLines: 1,
+    )..layout();
+    final height = painter.height;
+    painter.dispose();
+    _cachedSingleLineKey = key;
+    _cachedSingleLineHeight = height;
+    return height;
+  }
+
+  /// Minimum body height needed to render 2 lines of speech copy without clipping.
+  static double minTwoLineBodyHeight(BuildContext context) =>
+      singleLineTextHeight(context) * 2.0 + 8.0;
+
   /// Minimum body width required to display all 3 shortcut buttons side by side
   /// at [shortcutRowHeight] height with >= 48dp width and zero label truncation.
+  /// Cached by [TextScaler], [TextDirection], and typography metrics.
   static double minHorizontalShortcutsWidth(BuildContext context) {
     final journal = Journal.of(context);
     final style = journal.metadata.copyWith(fontSize: 12.5);
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
+    final key = (
+      scaler,
+      direction,
+      style.fontFamily,
+      style.fontSize,
+      style.height,
+    );
+    if (_cachedHorizShortcutsKey == key && _cachedHorizShortcutsWidth != null) {
+      return _cachedHorizShortcutsWidth!;
+    }
     var widest = 0.0;
     for (final (_, label) in shortcutItems) {
       final painter = TextPainter(
@@ -83,7 +150,10 @@ class ClawdSpeechBubble extends StatelessWidget {
       painter.dispose();
     }
     final perButton = math.max(48.0, widest.ceilToDouble() + 10.0);
-    return perButton * shortcutItems.length + 2.0;
+    final width = perButton * shortcutItems.length + 2.0;
+    _cachedHorizShortcutsKey = key;
+    _cachedHorizShortcutsWidth = width;
+    return width;
   }
 
   /// Computes the clamped pointer tip X within `[minCenter, max(minCenter, actualWidth - 14.0)]`.
@@ -140,19 +210,12 @@ class ClawdSpeechBubble extends StatelessWidget {
       height: 1.32,
       color: journal.ink,
     );
-    final linePainter = TextPainter(
-      text: TextSpan(text: '汉', style: speechStyle),
-      textScaler: MediaQuery.textScalerOf(context),
-      textDirection: Directionality.of(context),
-      maxLines: 1,
-    )..layout();
-    final singleLineHeight = linePainter.height;
-    linePainter.dispose();
+    final singleLineHeight = singleLineTextHeight(context);
 
     final boundedH = maxBodyHeight;
     double verticalPad = 6.0;
     if (boundedH != null && boundedH < singleLineHeight + 12.0) {
-      verticalPad = math.max(2.0, (boundedH - singleLineHeight) * 0.5);
+      verticalPad = math.max(0.0, (boundedH - singleLineHeight) * 0.5);
     } else if (boundedH != null &&
         boundedH >= singleLineHeight * 2.0 + 8.0 &&
         boundedH < singleLineHeight * 2.0 + 12.0) {
