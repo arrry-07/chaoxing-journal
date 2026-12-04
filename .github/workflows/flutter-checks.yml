@@ -6,6 +6,16 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Annotated release tag to revalidate
+        type: string
+      release_tag_object:
+        description: Expected annotated tag object SHA
+        type: string
+      release_commit:
+        description: Expected peeled release commit SHA
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -23,8 +33,32 @@ jobs:
       - uses: actions/checkout@v5
         with:
           # Check out the event SHA without creating a local tag pointing to a peeled commit.
-          ref: ${{ github.ref_type == 'tag' && github.sha || '' }}
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || (github.ref_type == 'tag' && github.sha) || '' }}
           fetch-depth: 2
+      - name: Verify requested release tag before tests
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.release_tag || inputs.release_tag_object || inputs.release_commit) }}
+        working-directory: ${{ github.workspace }}
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          EXPECTED_TAG_OBJECT: ${{ inputs.release_tag_object }}
+          EXPECTED_COMMIT: ${{ inputs.release_commit }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ||
+                ! "$EXPECTED_TAG_OBJECT" =~ ^[a-f0-9]{40}$ || ! "$EXPECTED_COMMIT" =~ ^[a-f0-9]{40}$ ]]; then
+            echo '::error::Strict revalidation requires a canonical tag and both expected SHAs.'
+            exit 1
+          fi
+          tag_ref="refs/tags/$RELEASE_TAG"
+          tag_object="$(git rev-parse --verify "${tag_ref}^{tag}")"
+          tag_commit="$(git rev-parse --verify "${tag_ref}^{commit}")"
+          tested_head="$(git rev-parse HEAD)"
+          if [[ "$tag_object" != "$EXPECTED_TAG_OBJECT" || "$tag_commit" != "$EXPECTED_COMMIT" ||
+                "$tested_head" != "$EXPECTED_COMMIT" ]]; then
+            echo '::error::Requested tag, peeled commit, and tested checkout must match the supplied pins.'
+            exit 1
+          fi
+          printf 'Workflow ref: %s\nWorkflow SHA: %s\nRequested Tag: %s\nTag object: %s\nTested HEAD: %s\n' \
+            "$GITHUB_WORKFLOW_REF" "$GITHUB_WORKFLOW_SHA" "$tag_ref" "$tag_object" "$tested_head"
       - name: Detect CI scope (fail-closed)
         id: scope
         working-directory: ${{ github.workspace }}
@@ -233,8 +267,11 @@ jobs:
       - name: Check release metadata and changed Dart formatting
         env:
           PUSH_BEFORE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before || '' }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" || "$GITHUB_REF" == refs/tags/* ]]; then
+          if [[ -n "$RELEASE_TAG" ]]; then
+            python3 tool/check_release_metadata.py --tag "$RELEASE_TAG"
+          elif [[ "$GITHUB_REF_TYPE" == "tag" || "$GITHUB_REF" == refs/tags/* ]]; then
             tag_name="${GITHUB_REF_NAME:-${GITHUB_REF#refs/tags/}}"
             python3 tool/check_release_metadata.py --tag "$tag_name"
           else
