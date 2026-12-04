@@ -276,6 +276,7 @@ class AssignmentStore extends ChangeNotifier {
   _PendingCloudPublication? _cloudPublication;
   Future<bool>? _republishInFlight;
   String? _reminderReplanAccountHash;
+  (int, Set<String>)? _reportedCourseworkAliasConflicts;
   ({
     int accountEpoch,
     int revision,

@@ -22,6 +22,139 @@ void main() {
   const courseworkKey = 'local_coursework_state_v1';
   const checkpointKey = 'journal_account_switch';
 
+  test(
+      'ASTRA damaged interrupted switch must preserve the verified archive of the source',
+      () async {
+    final a = AccountIdentity.hash('A'), b = AccountIdentity.hash('B');
+    String book(String id) => StudyNotebook(entries: [
+          ManualEntry(id: id, title: id, kind: ManualEntry.kindTodo)
+        ]).encode();
+    String archive(String owner, String raw) => jsonEncode({
+          'owner': owner,
+          'values': {'notebook_v1': raw}
+        });
+    final onlyA = book('only-A'), onlyB = book('only-B');
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'journal_account_archive_$a': archive(a, onlyA),
+      'journal_account_archive_$b': archive(b, onlyB),
+      'notebook_v1': onlyB,
+      'journal_account_switch': '{damaged-switch',
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('A');
+    expect(repo.syncCheckpointNeedsRecovery, isTrue);
+    await repo.activateAccount('B', previousAccount: 'A');
+    expect((await repo.loadNotebook()).entries.single.id, 'only-B');
+    await repo.activateAccount('A', previousAccount: 'B');
+    final prefs = await SharedPreferences.getInstance();
+    expect((await repo.loadNotebook()).entries.single.id, 'only-A');
+    expect(prefs.getString('journal_account_archive_$a'), archive(a, onlyA));
+  });
+
+  test('ambiguous active data and the official archive both survive a switch',
+      () async {
+    final a = AccountIdentity.hash('A');
+    final b = AccountIdentity.hash('B');
+    String book(String id) => StudyNotebook(entries: [
+          ManualEntry(id: id, title: id, kind: ManualEntry.kindTodo)
+        ]).encode();
+    final archived = jsonEncode({
+      'owner': a,
+      'values': {'notebook_v1': book('known-A')},
+    });
+    final uncertain = book('unknown-origin');
+    const original = '{damaged';
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'journal_account_archive_$a': archived,
+      'notebook_v1': uncertain,
+      checkpointKey: original,
+    });
+    await LocalAssignmentRepository().activateAccount('A');
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('A');
+    final beforeSwitch = repo.checkpointRecoveryFingerprint!;
+    await repo.activateAccount('B', previousAccount: 'A');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('journal_account_archive_$a'), archived);
+    expect(prefs.getString('${checkpointKey}_recovery_backup'), original);
+    final recovered = jsonDecode(
+        prefs.getStringList('${checkpointKey}_recovery_scopes')!.single);
+    expect(recovered['active']['values']['notebook_v1'], uncertain);
+    expect(recovered['archive'], archived);
+    expect(
+        await repo.clearCloudCheckpointRecoveryBackup('B',
+            fingerprint: beforeSwitch, canCommit: () async => true),
+        isFalse);
+    final fingerprint = repo.checkpointRecoveryFingerprint!;
+    expect(
+        await repo.clearCloudCheckpointRecoveryBackup('B',
+            fingerprint: fingerprint, canCommit: () async => true),
+        isTrue);
+    expect(prefs.getString('journal_account_owner'), b);
+    expect(
+        prefs
+            .getKeys()
+            .where((key) => key.startsWith('${checkpointKey}_recovery_')),
+        isEmpty);
+  });
+
+  test('unknown source without an archive retains the active notebook',
+      () async {
+    final a = AccountIdentity.hash('A');
+    final book = StudyNotebook(entries: [
+      ManualEntry(id: 'only-A', title: 'A', kind: ManualEntry.kindTodo)
+    ]).encode();
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'notebook_v1': book,
+      checkpointKey: '{damaged',
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('B', previousAccount: 'A');
+    await repo.activateAccount('A', previousAccount: 'B');
+    expect((await repo.loadNotebook()).encode(), book);
+  });
+
+  test('a full scope recovery history leaves both original scopes intact',
+      () async {
+    final a = AccountIdentity.hash('A');
+    final archived = jsonEncode({'owner': a, 'values': <String, Object>{}});
+    final active = StudyNotebook(entries: [
+      ManualEntry(id: 'local', title: 'Local', kind: ManualEntry.kindTodo)
+    ]).encode();
+    const copies = ['first', 'second', 'third'];
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      'journal_account_archive_$a': archived,
+      'notebook_v1': active,
+      checkpointKey: '{damaged',
+      '${checkpointKey}_recovery_scopes': copies,
+    });
+    final repo = LocalAssignmentRepository();
+    await expectLater(repo.activateAccount('B', previousAccount: 'A'),
+        throwsA(isA<LocalStorageWriteException>()));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('journal_account_owner'), a);
+    expect(prefs.getString('journal_account_archive_$a'), archived);
+    expect(prefs.getString('notebook_v1'), active);
+    expect(prefs.getStringList('${checkpointKey}_recovery_scopes'), copies);
+  });
+
+  test('a damaged coursework key blocks publication of partial state',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      courseworkKey: '{damaged',
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(owner);
+    await expectLater(
+        repo.loadCloudPublication(owner, canCommit: () async => true),
+        throwsA(isA<LocalStorageWriteException>()));
+  });
+
   test('restoring a 1.99.0 settings checkpoint never touches absent coursework',
       () async {
     final completed = LocalCourseworkState().withLocallyCompleted(
@@ -92,7 +225,9 @@ void main() {
         await repo.clearCloudCheckpointRecoveryBackup(owner,
             fingerprint: fingerprint, canCommit: () async => true),
         isFalse);
-    expect(prefs.get('${checkpointKey}_recovery_backup'), replacing);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), invalid);
+    expect(
+        prefs.getStringList('${checkpointKey}_recovery_backups'), [replacing]);
     await repo.clearCloudCheckpointRecoveryBackup(owner,
         fingerprint: repo.checkpointRecoveryFingerprint!,
         canCommit: () async => true);
@@ -216,10 +351,14 @@ void main() {
         'fused account round trip keeps local-only data (old archive=$hasOldArchive)',
         () async {
       const other = 'another-student';
-      const unreadable = '{interrupted switch';
       const notebookKey = 'notebook_v1';
       final ownerHash = AccountIdentity.hash(owner);
       final otherHash = AccountIdentity.hash(other);
+      final unreadable = jsonEncode({
+        'notebookTransaction': true,
+        'owner': ownerHash,
+        'values': <String, String>{},
+      });
       final owned = StudyNotebook(entries: [
         ManualEntry(id: 'owned', title: 'Owned', kind: ManualEntry.kindTodo),
       ]);

@@ -58,6 +58,14 @@ extension _AssignmentStoreSession on AssignmentStore {
   CloudSyncResult _cloudResult(CloudSyncStatus status) =>
       CloudSyncResult(status, pendingCount: cloudSyncState.pendingCount);
 
+  Set<String> _courseworkAliasConflictsForSession() {
+    final previous = _reportedCourseworkAliasConflicts;
+    if (previous != null && previous.$1 == _generation) return previous.$2;
+    final keys = <String>{};
+    _reportedCourseworkAliasConflicts = (_generation, keys);
+    return keys;
+  }
+
   Future<void> _checkCloudPush(
       String account, Future<bool> Function() canCommit) async {
     final bool allowed;
@@ -67,7 +75,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     } on StaleSessionWriteException {
       throw const CloudSyncTransportException(CloudSyncStatus.sessionChanged);
     }
-    if (!allowed) {
+    if (!allowed || await repository.readCloudPushFuse()) {
       throw const CloudSyncTransportException(CloudSyncStatus.invalidLocalData);
     }
   }
@@ -280,7 +288,9 @@ extension _AssignmentStoreSession on AssignmentStore {
           manualResult.status == CloudSyncStatus.conflictsPending ||
           manualResult.status == CloudSyncStatus.recoveredPending) {
         final status = await _syncCloudSettings(session, keys,
-            canCommit: canCommit, recoveryPull: recoveryPull);
+            canCommit: canCommit,
+            ownsSession: () => _ownsCloudSession(session, revision),
+            recoveryPull: recoveryPull);
         if (await canCommit()) _lastCloudSettingsStatus = status;
       }
       return manualResult;
@@ -303,6 +313,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _SessionSnapshot session,
     CloudSyncKeyMaterial keys, {
     required Future<bool> Function() canCommit,
+    required bool Function() ownsSession,
     CloudSettingsPull? recoveryPull,
   }) async {
     if (!await canCommit()) return CloudSyncStatus.sessionChanged;
@@ -372,6 +383,7 @@ extension _AssignmentStoreSession on AssignmentStore {
         metadataRaw: snapshot.metadataRaw,
         readCoursework: readVerifiedCoursework,
         courseworkAliases: workAliases,
+        reportedCourseworkAliasConflicts: _courseworkAliasConflictsForSession(),
         onConflictingCourseworkAliases: (count) =>
             assignmentStoreLogWarning?.call(
           'sync',
@@ -405,6 +417,7 @@ extension _AssignmentStoreSession on AssignmentStore {
               canCommit: canCommit);
         },
         beforePush: () => _checkCloudPush(account, canCommit),
+        ownsSession: ownsSession,
         commit: (pins, courses, changes, raw) async {
           final coursesChanged = courses != _courseTermPreferences;
           if (coursesChanged || changes.isNotEmpty) {
@@ -946,7 +959,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     this._notify();
   }
 
-  void _resetAccountMemoryState() {
+  void _resetAccountMemoryState({bool preserveQueuedPins = false}) {
     if (_reminderReplanAccountHash != _accountHash) {
       _reminderReplanAccountHash = null;
     }
@@ -964,7 +977,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _hiddenAssignments = [];
     _courses = [];
     _unfollowed.clear();
-    _pendingPinChanges.clear();
+    if (!preserveQueuedPins) _pendingPinChanges.clear();
     _pinned = const PinnedAssignments.empty();
     _courseworkState = const LocalCourseworkState.empty();
     _courseTermPreferences = const CourseTermPreferences.empty();
@@ -998,7 +1011,10 @@ extension _AssignmentStoreSession on AssignmentStore {
 
   Future<bool> _restoreAccountData(
       {_PendingCloudPublication? pendingPublication}) async {
-    _resetAccountMemoryState();
+    _resetAccountMemoryState(
+      preserveQueuedPins: pendingPublication != null &&
+          pendingPublication.accountHash == _accountHash,
+    );
     _cloudPublication = pendingPublication;
     var stageNumber = 0;
     var allRead = true;
@@ -1381,7 +1397,7 @@ extension _AssignmentStoreSession on AssignmentStore {
         ));
       }
     }
-    return allRead && !repository.publicationDataNeedsRecovery;
+    return allRead && !repository.accountReloadDataNeedsRecovery;
   }
 
   Future<void> _loginChaoxing({
@@ -1786,8 +1802,8 @@ extension _AssignmentStoreSession on AssignmentStore {
       }
       _visitedAssignment = null;
       returnCheckMessage = null;
-      await _restoreAccountData();
-      if (!_isSessionCurrent(session)) {
+      final reloaded = await _restoreAccountData();
+      if (!reloaded || !_isSessionCurrent(session)) {
         _markCloudPublication(session.accountHash,
             refreshAll: true,
             reloadAccount: true,

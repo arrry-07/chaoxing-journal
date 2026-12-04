@@ -108,6 +108,144 @@ void main() {
   }
 
   test(
+      'ASTRA normal restore must preserve an existing pin after its reload fails',
+      () async {
+    final repo = _ReviewHooks();
+    final store = await openStore(repository: repo);
+    final x = _entry('pin-x'), y = _entry('pin-y');
+    await save(store, [x, y]);
+    expect(await store.toggleManualPin(x), isTrue);
+    repo.afterImport = () => repo.rejectPinLoad = true;
+    final backup = BackupSnapshot.create(
+        owner: BackupSnapshot.ownerFor(_account),
+        records: const [],
+        hidden: const {},
+        courses: const [],
+        unfollowed: const {},
+        reminderOffsets: const [10],
+        autoSyncIntervalMinutes: 30,
+        createdAt: _now);
+    expect(await store.restoreLocalBackup(backup), isTrue);
+    final observer = LocalAssignmentRepository();
+    expect((await observer.loadPinnedAssignments(_account)).keys,
+        ['manual:pin-x']);
+    final saved = await store.toggleManualPin(y);
+    final keys = (await observer.loadPinnedAssignments(_account)).keys;
+    expect(saved, isFalse);
+    expect(keys, ['manual:pin-x']);
+    repo.rejectPinLoad = false;
+    expect(await store.toggleManualPin(y), isTrue);
+    expect((await observer.loadPinnedAssignments(_account)).keys,
+        unorderedEquals(['manual:pin-x', 'manual:pin-y']));
+  });
+
+  test(
+      'ASTRA partial journal warning must not lock a notebook-only publication',
+      () async {
+    final store = await openStore();
+    await store.enableCloudSyncWithNewKey();
+    final code = (await store.exportCloudSyncRecoveryCode())!;
+    await _Remote(server, await _keys(code)).edit(_entry('remote-only'));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'chaoxing_journal_v2',
+        jsonEncode({
+          'schemaVersion': 2,
+          'records': [false],
+          'hidden': [],
+          'lastSync': null
+        }));
+    await store.repository.loadJournal();
+    expect(store.repository.recoveryWarning, isNotNull);
+    final result = await store.syncManualEntriesNow();
+    expect((await store.repository.loadNotebook()).entries.map((e) => e.id),
+        contains('remote-only'));
+    final write = await store.saveNotebook(
+        (book) => book.withEntries([...book.entries, _entry('after')]),
+        store.accountEpoch);
+    await prefs.setString(
+        'chaoxing_journal_v2',
+        jsonEncode({
+          'schemaVersion': 2,
+          'records': [],
+          'hidden': [],
+          'lastSync': null
+        }));
+    await store.repository.loadJournal();
+    final second = await store.saveNotebook(
+        (book) => book.withEntries([...book.entries, _entry('retry')]),
+        store.accountEpoch);
+    expect(result.status, CloudSyncStatus.synced);
+    expect([write, second], [true, true]);
+    expect((await store.repository.loadNotebook()).entries.map((e) => e.id),
+        containsAll(['remote-only', 'after', 'retry']));
+  });
+
+  test(
+      'ASTRA pause at last settings write lease release must prevent outbound batch',
+      () async {
+    final native = _NativeSession();
+    final repo = _ReviewHooks(native);
+    final settings = SettingsServer();
+    final store =
+        await openStore(native: native, settings: settings, repository: repo);
+    await store.enableCloudSyncWithNewKey();
+    await repo.saveCourseTermPreferences(
+        CourseTermPreferences(entries: {'7:8': _archived}), _account);
+    final before = settings.batches.length;
+    Future<CloudSyncResult>? pause;
+    var sentAfterPause = false;
+    settings.beforePush = () async {
+      sentAfterPause = pause != null;
+    };
+    repo.armDuringProgress = () {
+      native.onWriteRelease = () {
+        pause = store.disableCloudSync();
+      };
+    };
+    await store.syncManualEntriesNow();
+    expect(pause, isNotNull);
+    await pause;
+    expect(settings.batches.length, before);
+    expect(sentAfterPause, isFalse);
+  });
+
+  for (final manual in [true, false]) {
+    test('ASTRA final lease / peer fuse manual=$manual', () async {
+      final native = _PeerRelease();
+      final repo = _ArmLastCheck(native);
+      final peer = LocalAssignmentRepository(backgroundReminderGateway: native)
+        ..crossEngineLockEnabled = true;
+      final settings = SettingsServer();
+      final store =
+          await openStore(repository: repo, native: native, settings: settings);
+      await store.enableCloudSyncWithNewKey();
+      if (manual) {
+        await save(store, [_entry('unsent')]);
+      } else {
+        await repo.saveCourseTermPreferences(
+            CourseTermPreferences(entries: {'7:8': _archived}), _account);
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final initial = manual ? server.pushCalls : settings.batches.length;
+      var interleaved = false;
+      repo.arm = () {
+        native.afterUnlock = () async {
+          await prefs.setString(_checkpoint, '{damaged');
+          await peer.loadNotebook();
+          expect(peer.syncCheckpointNeedsRecovery, isTrue);
+          interleaved = true;
+        };
+      };
+      await store.syncManualEntriesNow();
+      expect(interleaved, isTrue);
+      expect(prefs.getString('${_checkpoint}_recovery_backup'), '{damaged');
+      final extra =
+          (manual ? server.pushCalls : settings.batches.length) - initial;
+      expect(extra, 0);
+    });
+  }
+  test(
     'first push waits for the Android key receipt and a lost acknowledgment can be retried',
     () async {
       final native = _AndroidKeys();
@@ -3078,4 +3216,64 @@ class _Attachments extends ManualAttachmentService {
 
   @override
   Future<bool> deleteAllAttachments() async => true;
+}
+
+class _ReviewHooks extends LocalAssignmentRepository {
+  _ReviewHooks(
+      [BackgroundReminderGateway native = const BackgroundReminderGateway()])
+      : super(backgroundReminderGateway: native);
+  bool rejectPinLoad = false;
+  void Function()? afterImport;
+  void Function()? armDuringProgress;
+  @override
+  Future<PinnedAssignments> loadPinnedAssignments(String account) async {
+    if (rejectPinLoad) throw StateError('controlled read error');
+    return super.loadPinnedAssignments(account);
+  }
+
+  @override
+  Future<bool> restoreBackupSnapshot(BackupSnapshot snapshot, String account,
+      {Future<Set<String>?> Function(Object?)? syncedCourseworkKeys,
+      Future<bool> Function()? canCommit}) async {
+    final ok = await super.restoreBackupSnapshot(snapshot, account,
+        syncedCourseworkKeys: syncedCourseworkKeys, canCommit: canCommit);
+    if (ok) afterImport?.call();
+    return ok;
+  }
+
+  @override
+  Future<CloudSettingsLocalSnapshot> saveCloudSettingsProgress(
+      String account, CloudSettingsLocalSnapshot expected, String metadata,
+      {required Future<bool> Function() canCommit}) async {
+    final saved = await super.saveCloudSettingsProgress(
+        account, expected, metadata,
+        canCommit: canCommit);
+    armDuringProgress?.call();
+    armDuringProgress = null;
+    return saved;
+  }
+}
+
+class _PeerRelease extends _NativeSession {
+  Future<void> Function()? afterUnlock;
+  @override
+  Future<void> releaseWriteLease(String owner) async {
+    await super.releaseWriteLease(owner);
+    final interleave = afterUnlock;
+    afterUnlock = null;
+    await interleave?.call();
+  }
+}
+
+class _ArmLastCheck extends LocalAssignmentRepository {
+  _ArmLastCheck(_PeerRelease native) : super(backgroundReminderGateway: native);
+  void Function()? arm;
+  @override
+  Future<bool> cloudPushIsAllowed(String account,
+      {required Future<bool> Function() canCommit}) {
+    final next = arm;
+    arm = null;
+    next?.call();
+    return super.cloudPushIsAllowed(account, canCommit: canCommit);
+  }
 }

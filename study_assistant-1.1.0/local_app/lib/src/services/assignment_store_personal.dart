@@ -875,12 +875,17 @@ extension _AssignmentStorePersonal on AssignmentStore {
                   current,
                   [..._assignments, ..._hiddenAssignments],
                   syncedCanonicalKeys: await _syncedCourseworkKeys(snap, raw),
-                  onAliasConflict: () => assignmentStoreLogWarning?.call(
-                    'sync',
-                    'coursework_alias_conflict',
-                    'Legacy coursework aliases hold conflicting local values',
-                    null,
-                  ),
+                  onAliasConflict: (key) {
+                    if (_isSessionCurrent(snap) &&
+                        _courseworkAliasConflictsForSession().add(key)) {
+                      assignmentStoreLogWarning?.call(
+                        'sync',
+                        'coursework_alias_conflict',
+                        'Legacy coursework aliases hold conflicting local values',
+                        null,
+                      );
+                    }
+                  },
                 );
           return reconciled;
         },

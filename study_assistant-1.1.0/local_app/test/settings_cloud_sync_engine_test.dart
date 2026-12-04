@@ -37,6 +37,38 @@ void main() {
     b = _Device(server, keys);
   });
 
+  test(
+      'ASTRA conflicting delayed aliases must not freeze a trusted canonical row',
+      () async {
+    const w = 'cx:work:1:2:82', old = 'old-82', older = 'older-82';
+    final deadline = DateTime.utc(2030, 1, 2);
+    a.coursework = a.coursework.withManualDeadline(w, const [], deadline);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    final id = keys.workEntryId(w);
+    expect(jsonDecode(a.raw!)['ancestors'], contains(id));
+    expect(await b.sync(), CloudSyncStatus.synced);
+    b.coursework = b.coursework.withManualDeadline(w, const [], null);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    a.courseworkAliases = {
+      w: {old, older}
+    };
+    a.coursework = a.coursework
+        .withManualDeadline(
+            old, const [], deadline.add(const Duration(days: 1)))
+        .withManualDeadline(
+            older, const [], deadline.add(const Duration(days: 2)));
+    server.pullCursors.clear();
+    for (var i = 0; i < 3; i++) {
+      expect(await a.sync(), CloudSyncStatus.synced);
+    }
+    final state = jsonDecode(a.raw!);
+    expect(a.coursework.entries[w]?.manualDeadlineAt, isNull);
+    expect(a.coursework.entries[w]?.manualDeadlineCleared, isTrue);
+    expect(state['cursor'], greaterThan(0));
+    expect(state['ancestors'], contains(id));
+    expect(server.pullCursors.skip(1), everyElement(greaterThan(0)));
+    expect(a.aliasConflicts, 0);
+  });
   test('alias migration preserves a removal made by the other device',
       () async {
     a.pins = PinnedAssignments(keys: ['alias', 'b']);
@@ -466,6 +498,74 @@ void main() {
     expect(await a.sync(), CloudSyncStatus.synced);
     expect(a.pins.keys, ['test-pin']);
     expect(a.courses.entryFor('1:2'), _archived);
+  });
+
+  test('deferred coursework advances the cursor and merges its latest version',
+      () async {
+    const work = 'cx:work:1:2:83', first = 'old-83', second = 'older-83';
+    final id = keys.workEntryId(work);
+    final deadline = DateTime.utc(2030, 1, 2);
+    a.coursework = a.coursework.withManualDeadline(work, const [], deadline);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    b
+      ..courseworkAliases = {
+        work: {first, second}
+      }
+      ..coursework = b.coursework
+          .withManualDeadline(
+              first, const [], deadline.add(const Duration(days: 1)))
+          .withManualDeadline(
+              second, const [], deadline.add(const Duration(days: 2)));
+    expect(await b.sync(), CloudSyncStatus.synced);
+    final firstCursor = (jsonDecode(b.raw!) as Map)['cursor'] as int;
+    expect(firstCursor, greaterThan(0));
+    expect(jsonDecode(b.raw!)['ancestors'], isNot(contains(id)));
+    expect(jsonDecode(b.raw!)['deferred'], contains(id));
+    a.coursework = a.coursework.withLocallyCompleted(work, const [], true);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    server.pullCursors.clear();
+    expect(await b.sync(), CloudSyncStatus.synced);
+    final laterCursor = (jsonDecode(b.raw!) as Map)['cursor'] as int;
+    expect(laterCursor, greaterThan(firstCursor));
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(server.pullCursors, [firstCursor, laterCursor]);
+    expect(b.aliasConflicts, 1);
+
+    final restarted = _Device(server, keys)
+      ..raw = b.raw
+      ..coursework = b.coursework.withEntry(second, const [], null)
+      ..courseworkAliases = b.courseworkAliases;
+    server.pullCursors.clear();
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(server.pullCursors, [laterCursor]);
+    expect(restarted.coursework.entries[work]?.locallyCompleted, isTrue);
+    expect(restarted.coursework.entries[work]?.manualDeadlineAt?.toUtc(),
+        deadline);
+    expect(jsonDecode(restarted.raw!)['ancestors'], contains(id));
+    expect(jsonDecode(restarted.raw!)['deferred'] ?? {}, isEmpty);
+  });
+
+  test('completion on a trusted coursework row reaches the other device',
+      () async {
+    const work = 'cx:work:1:2:84', first = 'old-84', second = 'older-84';
+    final deadline = DateTime.utc(2030, 1, 2);
+    b.coursework = b.coursework.withManualDeadline(work, const [], deadline);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    b
+      ..courseworkAliases = {
+        work: {first, second}
+      }
+      ..coursework = b.coursework
+          .withManualDeadline(
+              first, const [], deadline.add(const Duration(days: 1)))
+          .withManualDeadline(
+              second, const [], deadline.add(const Duration(days: 2)))
+          .withLocallyCompleted(work, const [], true);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(a.coursework.entries[work]?.locallyCompleted, isTrue);
+    expect(b.aliasConflicts, 0);
   });
 
   test('first v2 replays the verified outbox and keeps its ancestors',
@@ -974,6 +1074,7 @@ class _Device {
   int commits = 0;
   int dropped = 0;
   int aliasConflicts = 0;
+  final reportedAliasConflicts = <String>{};
   bool rejectCommit = false;
 
   void setCourse(String key, CourseTermOverride value) {
@@ -992,6 +1093,7 @@ class _Device {
         readCoursework: () async => coursework,
         courseworkAliases: courseworkAliases,
         onConflictingCourseworkAliases: (count) => aliasConflicts += count,
+        reportedCourseworkAliasConflicts: reportedAliasConflicts,
         onCourseworkLimit: (limits) =>
             dropped = limits.cloudDropped + limits.localUnabsorbed,
         commit: (pins, courses, changes, metadata) async {

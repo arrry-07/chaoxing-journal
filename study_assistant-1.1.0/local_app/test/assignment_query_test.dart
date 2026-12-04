@@ -31,6 +31,39 @@ Assignment _sortRecord(
     );
 
 void main() {
+  test('ASTRA trusted official deadline takeover survives two delayed aliases',
+      () {
+    const key = 'cx:activity:1:2:45',
+        first = 'legacy-first',
+        second = 'legacy-second';
+    final manual = DateTime.utc(2030, 1, 1),
+        official = DateTime.utc(2030, 2, 1);
+    final record = Assignment(
+        id: first,
+        source: AssignmentSource.classroomActivity,
+        activityType: 42,
+        persistedCourseTaskKey: key,
+        courseName: 'fixture',
+        title: 'activity',
+        deadlineAt: official,
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.utc(2029));
+    final local = LocalCourseworkState()
+        .withManualDeadline(key, const [], manual)
+        .withManualDeadline(first, const [], DateTime.utc(2030, 1, 2))
+        .withManualDeadline(second, const [], DateTime.utc(2030, 1, 3));
+    final seen = CourseworkDeadline.reconcileWithAssignments(
+        local, [record, record.copyWith(id: second)],
+        syncedCanonicalKeys: {key});
+    expect(CourseworkDeadline.resolveFor(record, seen)?.at, official);
+    final degraded = record.copyWith(deadlineReadFailed: true);
+    final after = CourseworkDeadline.resolveFor(degraded, seen);
+    expect(after, isNull);
+    expect(seen.entries[key]?.officialTakenOver, isTrue);
+    expect(seen.entries.keys, [key]);
+  });
   test(
       'reconcile keeps conflicting alias fields, and preserves canonical clears',
       () {
@@ -62,7 +95,7 @@ void main() {
       CourseworkDeadline.reconcileWithAssignments(
         conflicting,
         [item, item.copyWith(id: second)],
-        onAliasConflict: () => reported++,
+        onAliasConflict: (_) => reported++,
       ),
       conflicting,
     );

@@ -98,6 +98,7 @@ class SettingsCloudSyncEngine {
     required Future<bool> Function() canCommit,
     required Future<void> Function(String metadata) saveProgress,
     Future<void> Function()? beforePush,
+    bool Function()? ownsSession,
     required Future<LocalCourseworkState> Function() readCoursework,
     required Future<bool> Function(
       PinnedAssignments pins,
@@ -111,6 +112,7 @@ class SettingsCloudSyncEngine {
     Map<String, Set<String>> courseworkAliases = const {},
     void Function(({int cloudDropped, int localUnabsorbed}))? onCourseworkLimit,
     void Function(int count)? onConflictingCourseworkAliases,
+    Set<String>? reportedCourseworkAliasConflicts,
   }) async {
     try {
       await _check(canCommit);
@@ -121,13 +123,19 @@ class SettingsCloudSyncEngine {
         await _check(canCommit);
       }
 
-      final remote = Map<String, _Record>.of(metadata.ancestors);
+      final remote = {...metadata.ancestors, ...metadata.deferred};
       for (final edit in metadata.applied.entries) {
         remote[edit.key] = edit.value.record;
       }
       Future<bool> sendBatch(_Batch batch, {bool replaying = false}) async {
         await _check(canCommit);
         await beforePush?.call();
+        if (ownsSession == null) {
+          await _check(canCommit);
+        } else if (!ownsSession()) {
+          throw const CloudSyncTransportException(
+              CloudSyncStatus.sessionChanged);
+        }
         try {
           return await _send(keys, batch, metadata, remote, canCommit,
               replaying: replaying);
@@ -180,12 +188,17 @@ class SettingsCloudSyncEngine {
             if (LocalCourseworkState.isSyncedKey(entry.key))
               keys.workEntryId(entry.key): _workValue(entry.key, entry.value),
         };
-        final conflictedAliases = <String>{};
+        final conflictedAliases = <String, String>{};
         for (final id in {...localWork.keys, ...remote.keys}) {
           final cloud = remote[id]?.value;
           final localValue = localWork[id];
           final identity = localValue ?? cloud;
-          if (identity is! _Work) continue;
+          if (identity is! _Work ||
+              (metadata.hasTrustedLineage &&
+                  (metadata.applied.containsKey(id) ||
+                      metadata.ancestors.containsKey(id)))) {
+            continue;
+          }
           final aliases = [
             for (final key
                 in courseworkAliases[identity.key] ?? const <String>{})
@@ -199,12 +212,7 @@ class SettingsCloudSyncEngine {
           final deadlines =
               aliases.map((alias) => alias.deadline).nonNulls.toSet();
           if (completions.length > 1 || deadlines.length > 1) {
-            conflictedAliases.add(id);
-            continue;
-          }
-          if (metadata.hasTrustedLineage &&
-              (metadata.applied.containsKey(id) ||
-                  metadata.ancestors.containsKey(id))) {
+            conflictedAliases[id] = identity.key;
             continue;
           }
           final remoteWork = cloud as _Work?;
@@ -229,7 +237,7 @@ class SettingsCloudSyncEngine {
           ...localWork.keys,
           ...remote.keys
         }) {
-          if (conflictedAliases.contains(id)) continue;
+          if (conflictedAliases.containsKey(id)) continue;
           final cloud = remote[id];
           final applied = metadata.applied[id];
           final ancestor = applied?.record ?? metadata.ancestors[id];
@@ -443,20 +451,36 @@ class SettingsCloudSyncEngine {
 
         final next = _SettingsMetadata(binding)
           // Revisit unabsorbed rows when local capacity becomes available.
-          ..cursor =
-              unabsorbed.isEmpty && !conflictedAliases.any(remote.containsKey)
-                  ? cursor
-                  : 0
+          ..cursor = unabsorbed.isEmpty ? cursor : 0
           ..v2Pulled = true
           ..ancestors.addEntries(remote.entries.where((entry) =>
               !unabsorbed.contains(entry.key) &&
-              !conflictedAliases.contains(entry.key)));
+              !conflictedAliases.containsKey(entry.key)));
+        var deferredSlots = _maxCoursework -
+            next.ancestors.keys
+                .where((id) => _kind(id) == CloudSettingsEntryKind.coursework)
+                .length;
+        for (final id in conflictedAliases.keys) {
+          final row = remote[id];
+          if (row == null) continue;
+          if (deferredSlots > 0) {
+            next.deferred[id] = row;
+            deferredSlots--;
+          } else {
+            // An uncached row must remain reachable on the next pull.
+            next.cursor = 0;
+          }
+        }
         await _check(canCommit);
         if (!await commit(nextPins, nextCourses, changes, next.encode())) {
           continue;
         }
-        if (conflictedAliases.isNotEmpty) {
-          onConflictingCourseworkAliases?.call(conflictedAliases.length);
+        if (onConflictingCourseworkAliases != null) {
+          final count = conflictedAliases.values
+              .where(
+                  (key) => reportedCourseworkAliasConflicts?.add(key) ?? true)
+              .length;
+          if (count > 0) onConflictingCourseworkAliases(count);
         }
         onCourseworkLimit?.call((
           cloudDropped: dropped.length,
@@ -972,6 +996,25 @@ class SettingsCloudSyncEngine {
       metadata.v2Pulled = false;
       metadata.ancestors.clear();
     }
+    if (decoded.containsKey('deferred')) {
+      try {
+        final deferred = decoded['deferred'];
+        if (deferred is! Map<String, Object?> ||
+            deferred.keys.any((id) =>
+                _kind(id) != CloudSettingsEntryKind.coursework ||
+                metadata.ancestors.containsKey(id)) ||
+            !_withinDomainLimits(
+                {...metadata.ancestors.keys, ...deferred.keys})) {
+          PersonalWorkspace.bad();
+        }
+        metadata.deferred.addAll({
+          for (final item in deferred.entries)
+            item.key: readRecord(item.key, item.value),
+        });
+      } on FormatException {
+        metadata.cursor = 0;
+      }
+    }
     if (!decoded.containsKey('outbox')) return metadata;
     try {
       final outbox =
@@ -1056,6 +1099,7 @@ class _SettingsMetadata {
   bool v2Pulled = false;
   bool hasTrustedLineage = true;
   final ancestors = <String, _Record>{};
+  final deferred = <String, _Record>{};
   final applied = <String, _Edit>{};
   final superseded = <String, _Edit>{};
   _Batch? outbox;
@@ -1080,6 +1124,10 @@ class _SettingsMetadata {
       'ancestors': {
         for (final item in ancestors.entries) item.key: record(item.value)
       },
+      if (deferred.isNotEmpty)
+        'deferred': {
+          for (final item in deferred.entries) item.key: record(item.value),
+        },
       'applied': edits(applied),
       if (superseded.isNotEmpty) 'superseded': edits(superseded),
       if (batch != null)
