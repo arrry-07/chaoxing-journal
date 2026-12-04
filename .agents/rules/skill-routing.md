@@ -12,7 +12,7 @@ trigger: always_on
 | **1. 模糊新需求探讨 / 多方案路线权衡**（“想加个…怎么设计好”“先聊下思路”） | `C:/Users/Administrator/.gemini/config/skills/brainstorming/SKILL.md`（或宿主内置 `superpowers:brainstorming`） | 需严苛挑刺盘问隐含假设时改读 `grilling`；**需求明确的小步修改/单点修复直接按门禁施工，不触发本项** |
 | **2. 整理用户口语反馈 / 群聊吐槽进台账**（“把这段吐槽整理成问题单”） | `feedback-to-md` | 仅提取现象、诉求与 `FB-xxx` 编号，不读源码、不混写技术方案 |
 | **3. 疑难 Bug / 偶现异步交错 / 同步或时间信任状态异常排查** | `diagnosing-bugs` | 先建立离线合成夹具或最小确定性红灯复现回路再改代码；单行拼写/明显编译报错豁免 |
-| **4. 明确要求修改视觉 UI / 浅深色主题 / 排版与交互精修** | `impeccable` | 检索色板/对比度配 `ui-ux-pro-max`；按压/过渡手感配 `emil-design-eng`；UI 模型路由遵守 `model-routing-and-review.md`（优先 Gemini 4 系列，禁派 DeepSeek）；无 UI 修改要求时只做最小状态改动 |
+| **4. 明确要求修改视觉 UI / 浅深色主题 / 排版与交互精修** | `impeccable` | 改版前 AI 主动自抓已连接 MuMu/华为真机浅深色现状图（不让用户手传，验完 `device_close(shutdown=false)`）；核心页面大重构先由 Opus 5.5（`high`，可配 Neon 对照）只读出可点可听单文件 HTML 原型 + `DESIGN.md` + 感官反馈表拍板再改 Flutter；配色配 `ui-ux-pro-max`，按压/弹簧手感配 `emil-design-eng`；UI 路由遵守 `model-routing-and-review.md`（常规落地优先 Gemini 4，高杠杆 UI/动效/手感按额度或点名可派 Opus 5.5 干净执行窗，禁派 DeepSeek）；无 UI 修改要求时只做最小状态改动 |
 | **5. Flutter 布局溢出 / 约束报错 / 窄屏大字截断适配**（`RenderFlex overflowed`、括号截断） | 反重力宿主可见时用 `flutter-fix-layout-issues`（跨宽度配 `flutter-build-responsive-layout`） | 其他宿主根因不明用 `diagnosing-bugs`、明确改版用 `impeccable`；原因明确的局部修复沿用相邻 Flutter 组件与测试到目标宽度/字号验证（勿套用 Web CSS 的 `animate`/`mobile-native`） |
 | **6. 核心解析 / 时间信任 / 首页排序（FB-005）回归单测与组件测试** | `tdd`（逻辑接缝回归） | 组件交互在反重力可见时配 `flutter-add-widget-test`，其他宿主沿用仓库相邻 Widget 测试；模块接口收敛读 `codebase-design` |
 | **7. 第三方 Flutter/Dart 依赖 API 核对与升级** | 查 `study_assistant-1.1.0/local_app/pubspec.lock` 锁定版本后，用 Context7 或锁定版本官方文档核对 | 本仓内部逻辑直接读本地源码与测试，不搜外部猜测 |
