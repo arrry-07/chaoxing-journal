@@ -258,6 +258,11 @@ jobs:
             python3 "$test_script"
           done
           python3 scripts/run_android_tests.py --verify-manifest-only
+          if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+            git fetch --unshallow --tags origin
+          else
+            git fetch --tags origin
+          fi
           python3 scripts/check_docs_freshness.py
       - name: Run synthetic JVM checks
         if: ${{ steps.scope.outputs.full_ci == 'true' }}

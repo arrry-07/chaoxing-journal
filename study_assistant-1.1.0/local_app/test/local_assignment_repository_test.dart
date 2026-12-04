@@ -73,6 +73,51 @@ void main() {
     await expectLater(
         repo.loadCloudSettingsSnapshot(owner, canCommit: () async => true),
         throwsA(isA<LocalStorageWriteException>()));
+    await repo.clearCloudCheckpointRecoveryBackup(owner,
+        canCommit: () async => true);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), isNull);
+    expect(repo.syncCheckpointNeedsRecovery, isFalse);
+    expect(await repo.loadCourseworkState(owner), completed);
+    await repo.loadCloudSettingsSnapshot(owner, canCommit: () async => true);
+  });
+
+  test('present malformed transaction markers never restore an account scope',
+      () async {
+    final saved = <String, Object>{
+      'notebook_v1': StudyNotebook().encode(),
+      'pinned_assignment_ids_v1': [work],
+      'course_term_preferences_v1': '{"version":1,"entries":{}}',
+      courseworkKey: LocalCourseworkState()
+          .withLocallyCompleted(work, const [], true)
+          .encode(),
+      'chaoxing_journal_v2': '{"fixture":"saved journal"}',
+    };
+    for (final markers in [
+      {'notebookTransaction': false},
+      {'notebookTransaction': 'true'},
+      {'notebookTransaction': true, 'settingsTransaction': false},
+      {'settingsTransaction': true},
+    ]) {
+      final invalid = jsonEncode({
+        ...markers,
+        'owner': AccountIdentity.hash(owner),
+        'values': {'notebook_v1': null},
+      });
+      SharedPreferences.setMockInitialValues({
+        ...saved,
+        'journal_account_owner': AccountIdentity.hash(owner),
+        checkpointKey: invalid,
+      });
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount(owner);
+      final prefs = await SharedPreferences.getInstance();
+      for (final entry in saved.entries) {
+        expect(prefs.get(entry.key), entry.value, reason: '$markers');
+      }
+      expect(prefs.get(checkpointKey), isNull);
+      expect(prefs.get('${checkpointKey}_recovery_backup'), invalid);
+      expect(repo.syncCheckpointNeedsRecovery, isTrue);
+    }
   });
 
   test('coursework CAS rejects touched changes yet preserves unrelated edits',
@@ -121,6 +166,67 @@ void main() {
         (await repo.loadCloudSettingsSnapshot(owner, canCommit: canCommit))
             .metadataRaw,
         '{"fixture":true}');
+  });
+
+  test('an empty settings checkpoint remains as a recovery backup', () async {
+    final invalid = jsonEncode({
+      'owner': AccountIdentity.hash(owner),
+      'notebookTransaction': true,
+      'settingsTransaction': true,
+      'values': <String, Object?>{},
+    });
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': AccountIdentity.hash(owner),
+      checkpointKey: invalid,
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount(owner);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.get(checkpointKey), isNull);
+    expect(prefs.get('${checkpointKey}_recovery_backup'), invalid);
+    expect(repo.syncCheckpointNeedsRecovery, isTrue);
+  });
+
+  test('an unreadable switch checkpoint never exposes mixed active data',
+      () async {
+    const other = 'another-student';
+    const unreadable = '{interrupted switch';
+    const notebookKey = 'notebook_v1';
+    final ownerHash = AccountIdentity.hash(owner);
+    final otherHash = AccountIdentity.hash(other);
+    final owned = StudyNotebook(entries: [
+      ManualEntry(id: 'owned', title: 'Owned', kind: ManualEntry.kindTodo),
+    ]);
+    final otherNotebook = StudyNotebook(entries: [
+      ManualEntry(id: 'other', title: 'Other', kind: ManualEntry.kindTodo),
+    ]);
+    final ownerArchive = jsonEncode({
+      'owner': ownerHash,
+      'values': {notebookKey: owned.encode()},
+    });
+    final otherArchive = jsonEncode({
+      'owner': otherHash,
+      'values': {notebookKey: otherNotebook.encode()},
+    });
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': ownerHash,
+      notebookKey: otherNotebook.encode(),
+      'journal_account_archive_$ownerHash': ownerArchive,
+      'journal_account_archive_$otherHash': otherArchive,
+      checkpointKey: unreadable,
+    });
+    final repo = LocalAssignmentRepository();
+    await expectLater(repo.activateAccount(owner),
+        throwsA(isA<LocalStorageWriteException>()));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.get(notebookKey), isNull);
+    expect(prefs.get('journal_account_owner'), isNull);
+    expect(prefs.get('${checkpointKey}_unreadable_backup'), unreadable);
+    expect(prefs.get('journal_account_archive_$ownerHash'), ownerArchive);
+    expect(prefs.get('journal_account_archive_$otherHash'), otherArchive);
+    await repo.activateAccount(owner, previousAccount: owner);
+    expect((await repo.loadNotebook()).encode(), owned.encode());
+    expect(prefs.get('journal_account_archive_$ownerHash'), ownerArchive);
   });
 
   test('switch and logout discard retired sweep state without re-archiving it',

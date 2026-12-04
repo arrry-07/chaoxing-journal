@@ -847,7 +847,7 @@ void main() {
       'Phase 3D sync scopes separate current vs full timestamps, keep skipped course data intact, bootstrap ungrouped first sync, and preserve verification scope',
       () async {
     SharedPreferences.setMockInitialValues({});
-    final now = DateTime(2026, 11, 20, 12);
+    var now = DateTime(2026, 11, 20, 12);
     final requestedCourseIds = <String>[];
     var accountExamRequests = 0;
     var triggerVerificationOnAll = false;
@@ -1045,7 +1045,10 @@ void main() {
         isTrue);
     triggerCurrentVerification = false;
     requestedCourseIds.clear();
+    final daytime = now;
+    now = DateTime(2026, 11, 20, 3);
     await store.retryLastSyncAfterVerification();
+    now = daytime;
     expect(store.syncReport.syncScope, AssignmentSyncScope.current);
     expect(store.syncReport.timingSummary?.mode.name, 'foregroundDue');
     expect(
@@ -1054,6 +1057,7 @@ void main() {
         ),
         isFalse);
     expect(requestedCourseIds.any((item) => item.endsWith(':2')), isFalse);
+    expect(requestedCourseIds.any((item) => item.endsWith(':1')), isTrue);
 
     // Full scan touches both courses and advances both timestamps; verification retry preserves 'all' scope.
     triggerVerificationOnAll = true;

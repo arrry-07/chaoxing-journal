@@ -339,6 +339,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       final session = _captureSession();
+      if (!await _republishCloudStateIfPending() ||
+          !_isSessionCurrent(session)) {
+        return;
+      }
       final next = await _saveLocalNotebook(session, update);
       if (!_isSessionStateCurrent(
         epoch: expectedEpoch,
@@ -360,11 +364,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
     StudyNotebook Function(StudyNotebook) update,
   ) async {
     final account = session.account!;
-    if (_cloudSettings.metadata == null) {
-      final next = update(notebook);
-      await repository.saveNotebook(next, account);
-      return StudyNotebook.decode(next.encode());
-    }
     final (next, settings) = await repository.saveTrackedNotebook(
       account,
       update,
@@ -537,6 +536,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
+      final session = _captureSession();
+      if (!await _republishCloudStateIfPending() ||
+          !_isSessionCurrent(session)) {
+        return;
+      }
       final currentNotice = _courseNotices.items
           .where((item) => item.id == notice.id)
           .firstOrNull;
@@ -571,7 +575,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
         remind: true,
         updatedAt: _clock(),
       );
-      final session = _captureSession();
       final nextNotebook = await _saveLocalNotebook(session,
           (current) => current.withEntries([...current.entries, entry]));
       if (!_isSessionStateCurrent(
@@ -627,6 +630,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
+      final session = _captureSession();
+      if (!await _republishCloudStateIfPending() ||
+          !_isSessionCurrent(session)) {
+        return;
+      }
       final currentNode = _courseChapters.byCourse[snapshot.courseKey]?.nodes
           .where((item) => item.sectionId == node.sectionId)
           .firstOrNull;
@@ -661,7 +669,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
         minutes: minutes.clamp(0, 1440),
         updatedAt: _clock(),
       );
-      final session = _captureSession();
       final nextNotebook = await _saveLocalNotebook(session,
           (current) => current.withEntries([...current.entries, entry]));
       if (!_isSessionStateCurrent(

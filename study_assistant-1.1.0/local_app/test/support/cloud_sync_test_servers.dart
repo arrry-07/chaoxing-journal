@@ -99,6 +99,7 @@ class SettingsServer implements CloudSyncTransport {
       _vaults.isEmpty ? {} : _vaults.values.first;
   final batches = <List<CloudSyncPushOperation>>[];
   final events = <String>[];
+  final pullCursors = <int>[];
   Future<void> Function()? beforePull;
   Future<void> Function()? beforePush;
   void Function()? afterPush;
@@ -108,6 +109,20 @@ class SettingsServer implements CloudSyncTransport {
 
   @override
   bool get isConfigured => true;
+
+  Future<void> seedEmptyCoursework(
+      CloudSyncKeyMaterial keys, String key) async {
+    final id = keys.workEntryId(key);
+    final vault = _vaults.putIfAbsent(keys.vaultId, () => {});
+    vault[id] = CloudSyncRemoteItem(
+      entryId: id,
+      version: 1,
+      seq: ++_seq,
+      deleted: false,
+      envelope: await _crypto.encryptSettingsPayload(
+          keys: keys, entryId: id, recordVersion: 1, payload: {'key': key}),
+    );
+  }
 
   Future<void> seedCourse(
     CloudSyncKeyMaterial keys,
@@ -140,6 +155,7 @@ class SettingsServer implements CloudSyncTransport {
     required int limit,
   }) async {
     events.add('pull');
+    pullCursors.add(sinceSeq);
     await beforePull?.call();
     if (pullFailure case final status?) {
       throw CloudSyncTransportException(status);

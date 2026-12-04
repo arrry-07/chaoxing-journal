@@ -11,6 +11,7 @@ class _SyncRequest {
     required this.targetedCourseKeys,
     required this.skipTaskEngineProbe,
     required this.verificationResume,
+    required this.initialAllTerms,
   });
 
   final bool forceDetailRevalidation;
@@ -20,12 +21,14 @@ class _SyncRequest {
   bool cancelled = false;
   final bool manual;
   final bool verificationResume;
+  final bool initialAllTerms;
 
   bool canServe(_SyncRequest request) =>
       forceDetailRevalidation == request.forceDetailRevalidation &&
       scope == request.scope &&
       skipTaskEngineProbe == request.skipTaskEngineProbe &&
       verificationResume == request.verificationResume &&
+      initialAllTerms == request.initialAllTerms &&
       setEquals(targetedCourseKeys, request.targetedCourseKeys);
 }
 
@@ -619,6 +622,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     Set<String>? targetedCourseKeys,
     SyncTimingRecorder? loginTiming,
     bool verificationResume = false,
+    bool initialAllTerms = false,
   }) async {
     await _syncForTrigger(
       trigger,
@@ -628,6 +632,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       targetedCourseKeys: targetedCourseKeys,
       loginTiming: loginTiming,
       verificationResume: verificationResume,
+      initialAllTerms: initialAllTerms,
     );
   }
 
@@ -639,6 +644,7 @@ extension _AssignmentStoreSync on AssignmentStore {
     Set<String>? targetedCourseKeys,
     SyncTimingRecorder? loginTiming,
     bool verificationResume = false,
+    bool initialAllTerms = false,
   }) {
     if (!_authenticated || _disposed) return Future.value();
     final request = _SyncRequest(
@@ -651,6 +657,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       targetedCourseKeys: Set.unmodifiable(targetedCourseKeys ?? const {}),
       skipTaskEngineProbe: skipTaskEngineProbe,
       verificationResume: verificationResume,
+      initialAllTerms: initialAllTerms,
     );
     final existing = _syncInFlight;
     if (existing != null) {
@@ -682,6 +689,7 @@ extension _AssignmentStoreSync on AssignmentStore {
           targetedCourseKeys: request.targetedCourseKeys,
           loginTiming: loginTiming,
           verificationResume: verificationResume,
+          initialAllTerms: request.initialAllTerms,
         );
       }
 
@@ -797,6 +805,7 @@ extension _AssignmentStoreSync on AssignmentStore {
         return null;
       }
       if (trigger != BackgroundSyncTrigger.manual &&
+          !request.verificationResume &&
           !DaytimeCheckPolicy.isInWindow(_clock())) {
         return BackgroundCheckResult.outsideWindowSkipReason;
       }
@@ -1269,7 +1278,8 @@ extension _AssignmentStoreSync on AssignmentStore {
         ? _lastSyncAttemptAt!
         : _clock();
     final automatic = trigger != BackgroundSyncTrigger.manual;
-    if (automatic && !DaytimeCheckPolicy.isInWindow(startedAt)) {
+    final enforceWindow = automatic && !request.verificationResume;
+    if (enforceWindow && !DaytimeCheckPolicy.isInWindow(startedAt)) {
       _syncSkipReason = BackgroundCheckResult.outsideWindowSkipReason;
       _syncSkipReasonOperation = operation;
       _syncSkipReasonGeneration = generation;
@@ -1290,6 +1300,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       return;
     }
     if (trigger == BackgroundSyncTrigger.notificationSignal &&
+        !request.verificationResume &&
         notificationRemoteStart != null) {
       final authorization =
           await backgroundReminderGateway.authorizeNotificationRemoteStart(
@@ -1373,7 +1384,7 @@ extension _AssignmentStoreSync on AssignmentStore {
         .toSet();
     List<Assignment> incoming;
     final stopCheck =
-        automatic ? () => !DaytimeCheckPolicy.isInWindow(_clock()) : null;
+        enforceWindow ? () => !DaytimeCheckPolicy.isInWindow(_clock()) : null;
     chaoxingClient.shouldStop = stopCheck;
     final showPreview = manualSync;
     void attachProgress() {
@@ -1410,9 +1421,7 @@ extension _AssignmentStoreSync on AssignmentStore {
           collectCourseNotices:
               manualSync && requestedScope != AssignmentSyncScope.targeted,
           quickManual: quickManual,
-          initialAllTerms: timing?.mode == SyncTimingMode.postLoginAll &&
-              requestedScope == AssignmentSyncScope.all &&
-              request.forceDetailRevalidation,
+          initialAllTerms: request.initialAllTerms,
           requiredCourseKeys: targetedKeys,
           knownNoticeIds:
               quickManual && requestedScope != AssignmentSyncScope.targeted

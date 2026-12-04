@@ -175,4 +175,29 @@ void main() {
     final timing = clipped['syncTiming'] as Map<String, dynamic>;
     expect(timing.keys, containsAll(['m', 't', 's', 'ml']));
   });
+
+  test('all verification enum values survive projection and Dart redaction',
+      () async {
+    final fields = jsonDecode(await File(
+      'test/fixtures/sync_diagnostics_verification_enums.json',
+    ).readAsString()) as Map<String, dynamic>;
+    final fixture = jsonDecode(
+      await File('test/fixtures/sync_diagnostics_w8.json').readAsString(),
+    ) as Map<String, dynamic>;
+    final base = (fixture['probes'] as Map)['verify9010'] as Map;
+    for (final field in fields.entries) {
+      for (final value in field.value as List<dynamic>) {
+        final raw = {
+          'verify9010': {...base, field.key: value},
+        };
+        final projected = SyncEvidenceProbes.fromJson(raw).toJson();
+        expect(projected, raw, reason: '${field.key}=$value');
+        expect(
+            PrivacyRedactor.hasSensitiveText(jsonEncode({'probes': projected}),
+                forDiagnostics: true),
+            isFalse,
+            reason: '${field.key}=$value');
+      }
+    }
+  });
 }

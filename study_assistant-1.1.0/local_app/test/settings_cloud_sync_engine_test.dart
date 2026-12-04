@@ -4,12 +4,15 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/cloud_sync_state.dart';
 import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
 import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
+import 'package:study_assistant_mobile/src/services/assignment_reminder_planner.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_crypto.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
+import 'package:study_assistant_mobile/src/services/coursework_deadline.dart';
 import 'package:study_assistant_mobile/src/services/settings_cloud_sync_engine.dart';
 
 const _archived = CourseTermOverride(archiveMode: CourseArchiveMode.archived);
@@ -384,6 +387,252 @@ void main() {
     expect(jsonDecode(b.raw!)['v2Pulled'], isTrue);
   });
 
+  test('an unfinished first v2 pull starts from zero again after restart',
+      () async {
+    const work = 'cx:work:1:2:88';
+    a.coursework = a.coursework.withLocallyCompleted(work, const [], true);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    await server.seedCourse(keys, '1:2', _allowed);
+    final legacy = jsonEncode({
+      'binding': 'a' * 64,
+      'cursor': server.rows[keys.courseEntryId('1:2')]!.seq,
+      'ancestors': {},
+      'applied': {},
+    });
+    b
+      ..raw = legacy
+      ..rejectCommit = true;
+    server.pullCursors.clear();
+    expect(await b.sync(), CloudSyncStatus.conflictsPending);
+    expect(b.raw, legacy);
+    expect(b.coursework.entries[work], isNull);
+    expect(server.pullCursors.first, 0);
+    server.pullCursors.clear();
+    final restarted = _Device(server, keys)..raw = b.raw;
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(server.pullCursors.first, 0);
+    expect(restarted.coursework.entries[work]?.locallyCompleted, isTrue);
+    expect(jsonDecode(restarted.raw!)['v2Pulled'], isTrue);
+  });
+
+  test(
+      'untrusted lineage keeps the only local deadline when joining a cloud row',
+      () async {
+    const work = 'cx:activity:1:2:81';
+    const alias = 'old-activity-81';
+    final deadline = DateTime.utc(2030, 1, 3);
+    a.coursework = a.coursework.withLocallyCompleted(work, const [], true);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    b
+      ..raw = '{damaged lineage'
+      ..courseworkAliases = {
+        work: {alias}
+      }
+      ..coursework = b.coursework.withManualDeadline(alias, const [], deadline);
+
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(b.coursework.entries[work]?.locallyCompleted, isTrue);
+    expect(b.coursework.entries[work]?.manualDeadlineAt?.toUtc(), deadline);
+    expect(b.coursework.entries, isNot(contains(alias)));
+    final restarted = _Device(server, keys)..raw = b.raw;
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(a.coursework.entries[work]?.manualDeadlineAt?.toUtc(), deadline);
+  });
+
+  test(
+      'conflicting legacy aliases stop the join and preserve both local values',
+      () async {
+    const work = 'cx:work:1:2:82';
+    const first = 'old-work-82';
+    const second = 'older-work-82';
+    a.coursework = a.coursework
+        .withManualDeadline(work, const [], DateTime.utc(2030, 1, 2));
+    expect(await a.sync(), CloudSyncStatus.synced);
+    final local = LocalCourseworkState()
+        .withManualDeadline(first, const [], DateTime.utc(2030, 1, 3))
+        .withManualDeadline(second, const [], DateTime.utc(2030, 1, 4));
+    b
+      ..courseworkAliases = {
+        work: {first, second}
+      }
+      ..coursework = local;
+    final pushes = server.batches.length;
+    expect(await b.sync(), CloudSyncStatus.invalidLocalData);
+    expect(b.coursework, local);
+    expect(b.commits, 0);
+    expect(b.aliasConflicts, 1);
+    expect(server.batches, hasLength(pushes));
+  });
+
+  test('first v2 replays the verified outbox and keeps its ancestors',
+      () async {
+    const work = 'cx:work:1:2:90';
+    a.setCourse('1:2', _archived);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    a.setCourse('1:2', _restored);
+    server.beforePush = () async {
+      throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+    };
+    expect(await a.sync(), CloudSyncStatus.unavailable);
+    final batch = server.batches.last.map((op) => op.toJson()).toList();
+    final legacy = jsonDecode(a.raw!) as Map<String, dynamic>;
+    legacy.remove('v2Pulled');
+    expect(legacy['ancestors'], contains(keys.courseEntryId('1:2')));
+    expect(legacy['outbox'], isNotNull);
+    server.beforePush = null;
+    b.coursework = b.coursework.withLocallyCompleted(work, const [], true);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    final index = server.batches.length;
+    server.events.clear();
+    server.pullCursors.clear();
+    final restarted = _Device(server, keys)
+      ..raw = jsonEncode(legacy)
+      ..courses = CourseTermPreferences.decode(a.courses.encode());
+    expect(await restarted.sync(), CloudSyncStatus.synced);
+    expect(server.events.first, 'push');
+    expect(server.batches[index].map((op) => op.toJson()), batch);
+    expect(server.pullCursors.first, 0);
+    expect(restarted.courses.entryFor('1:2'), _restored);
+    expect(restarted.coursework.entries[work]?.locallyCompleted, isTrue);
+  });
+
+  test('same-minute takeover leaves peer reminders until explicit clear',
+      () async {
+    const id = 'cx:work:1:2:91';
+    final now = DateTime.utc(2030, 1, 1, 12);
+    final manual = now.add(const Duration(days: 1));
+    final unknown = Assignment(
+      id: id,
+      courseName: 'Fixture',
+      title: 'Homework',
+      deadlineAt: null,
+      deadlineTrusted: false,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: now,
+    );
+    List<AssignmentReminderEvent> peerReminders() =>
+        AssignmentReminderPlanner.planAfterSync(
+          accountHash: 'a' * 64,
+          sessionEpoch: 1,
+          assignments: [unknown],
+          hiddenAssignmentIds: const {},
+          unfollowedCourseKeys: const {},
+          knownAssignmentIds: const {},
+          sentNewAssignmentIds: const {},
+          baselineCompleted: true,
+          completeSync: true,
+          detectNewAssignments: false,
+          newAssignmentReminderEnabled: false,
+          reminderOffsetsMinutes: const [60],
+          now: now,
+          courseworkState: b.coursework,
+        ).deadlineEvents;
+    a.coursework = a.coursework.withManualDeadline(id, const [], manual);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(peerReminders(), isNotEmpty);
+    a.coursework = CourseworkDeadline.reconcileWithAssignments(a.coursework, [
+      unknown.copyWith(
+          deadlineAt: manual.add(const Duration(seconds: 30)),
+          deadlineTrusted: true),
+    ], syncedCanonicalKeys: {
+      id
+    });
+    expect(a.coursework.entries[id]?.officialTakenOver, isTrue);
+    final initialBatches = server.batches.length;
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(server.batches, hasLength(initialBatches));
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(peerReminders(), isNotEmpty);
+    a.coursework = a.coursework.withManualDeadline(id, const [], null);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(b.coursework.entries[id]?.manualDeadlineCleared, isTrue);
+    expect(peerReminders(), isEmpty);
+  });
+
+  for (final kind in CloudSettingsEntryKind.values) {
+    test('${kind.name} covers pull, ACK, conflict and exact outbox replay',
+        () async {
+      const work = 'cx:work:1:2:92';
+      const course = '1:2';
+      final id = switch (kind) {
+        CloudSettingsEntryKind.pins => 'pins',
+        CloudSettingsEntryKind.course => keys.courseEntryId(course),
+        CloudSettingsEntryKind.coursework => keys.workEntryId(work),
+      };
+      void edit(_Device device, int index) {
+        switch (kind) {
+          case CloudSettingsEntryKind.pins:
+            device.pins = PinnedAssignments(keys: ['pin-$index']);
+          case CloudSettingsEntryKind.course:
+            device.setCourse(course, [_archived, _restored, _allowed][index]);
+          case CloudSettingsEntryKind.coursework:
+            device.coursework = device.coursework.withManualDeadline(
+                work, const [], DateTime.utc(2030, 1, index + 1));
+        }
+      }
+
+      edit(a, 0);
+      expect(await a.sync(), CloudSyncStatus.synced);
+      expect(await b.sync(), CloudSyncStatus.synced);
+      edit(a, 1);
+      server.beforePush = () async {
+        throw const CloudSyncTransportException(CloudSyncStatus.unavailable);
+      };
+      expect(await a.sync(), CloudSyncStatus.unavailable);
+      final batch = server.batches.last.map((op) => op.toJson()).toList();
+      server.beforePush = null;
+      edit(b, 2);
+      expect(await b.sync(), CloudSyncStatus.synced);
+      final index = server.batches.length;
+      final restarted = _Device(server, keys)
+        ..raw = a.raw
+        ..pins = PinnedAssignments.decode(a.pins.encode())
+        ..courses = CourseTermPreferences.decode(a.courses.encode())
+        ..coursework = LocalCourseworkState.decode(a.coursework.encode());
+      expect(await restarted.sync(), CloudSyncStatus.synced);
+      expect(server.batches[index].map((op) => op.toJson()), batch);
+      expect(await b.sync(), CloudSyncStatus.synced);
+      expect(restarted.pins, b.pins);
+      expect(restarted.courses, b.courses);
+      expect(restarted.coursework, b.coursework);
+      final metadata = jsonDecode(restarted.raw!) as Map<String, dynamic>;
+      expect(metadata['outbox'], isNull);
+      expect(metadata['ancestors'], contains(id));
+    });
+  }
+
+  test('quota chooses new coursework by key and still syncs existing clears',
+      () async {
+    const existing = 'cx:work:1:2:0';
+    for (var index = 0; index < 1999; index++) {
+      await server.seedEmptyCoursework(keys, 'cx:work:1:2:$index');
+    }
+    a.coursework = a.coursework
+        .withLocallyCompleted(existing, const [], true)
+        .withManualDeadline(existing, const [], DateTime.utc(2030, 1, 2));
+    expect(await a.sync(), CloudSyncStatus.synced);
+    const first = 'cx:activity:1:2:a';
+    const second = 'cx:activity:1:2:z';
+    a.coursework = a.coursework
+        .withLocallyCompleted(second, const [], true)
+        .withLocallyCompleted(first, const [], true)
+        .withLocallyCompleted(existing, const [], false)
+        .withManualDeadline(existing, const [], null);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(a.dropped, 1);
+    expect(a.coursework.entries[second]?.locallyCompleted, isTrue);
+    expect(server.rows.containsKey(keys.workEntryId(first)), isTrue);
+    expect(server.rows.containsKey(keys.workEntryId(second)), isFalse);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(b.coursework.entries[existing]?.completionCleared, isTrue);
+    expect(b.coursework.entries[existing]?.manualDeadlineCleared, isTrue);
+  });
+
   test(
       'full local coursework skips new remote keys and retries them after capacity is freed',
       () async {
@@ -430,6 +679,35 @@ void main() {
     expect(server.rows[keys.workEntryId(work)]?.version, 1);
   });
 
+  test('two devices contending for the last coursework slot retain local edits',
+      () async {
+    const previous = 'cx:work:1:2:0';
+    const left = 'cx:activity:1:2:left';
+    const right = 'cx:activity:1:2:right';
+    for (var index = 0; index < 1999; index++) {
+      await server.seedEmptyCoursework(keys, 'cx:work:1:2:$index');
+    }
+    a.coursework = a.coursework.withLocallyCompleted(previous, const [], true);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    a.coursework = a.coursework
+        .withLocallyCompleted(previous, const [], false)
+        .withLocallyCompleted(left, const [], true);
+    b.coursework = b.coursework.withLocallyCompleted(right, const [], true);
+    server.beforePush = () async {
+      server.beforePush = null;
+      expect(await b.sync(), CloudSyncStatus.synced);
+      throw const CloudSyncTransportException.courseworkCapacity();
+    };
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(a.dropped, 1);
+    expect(a.coursework.entries[left]?.locallyCompleted, isTrue);
+    expect(server.rows.containsKey(keys.workEntryId(left)), isFalse);
+    expect(server.rows.containsKey(keys.workEntryId(right)), isTrue);
+    expect(await b.sync(), CloudSyncStatus.synced);
+    expect(b.coursework.entries[previous]?.completionCleared, isTrue);
+  });
+
   test('429 after first batch keeps disk values and retries both batches',
       () async {
     for (var i = 1; i <= 51; i++) {
@@ -456,25 +734,39 @@ void main() {
     expect(b.courses.entries, hasLength(50));
   });
 
-  test('a rejected new course does not block later updates to existing IDs',
+  test('a rejected new course cannot block other edits after a restart',
       () async {
+    const work = 'cx:work:1:2:9';
     await server.seedCourse(keys, '1:1', _archived);
-    await a.sync();
+    for (var index = 2; index < CourseTermPreferences.maxEntries; index++) {
+      await server.seedCourse(keys, '$index:1', const CourseTermOverride());
+    }
+    a.coursework = a.coursework.withLocallyCompleted(work, const [], true);
+    expect(await a.sync(), CloudSyncStatus.synced);
     a.setCourse('2:2', _allowed);
+    a.coursework = a.coursework.withLocallyCompleted(work, const [], false);
     final newCourse = keys.courseEntryId('2:2');
     server.beforePush = () async {
       if (server.batches.last.any((op) => op.entryId == newCourse)) {
+        server.beforePush = null;
+        await server.seedCourse(keys, '9999:1', const CourseTermOverride());
         throw const CloudSyncTransportException(
             CloudSyncStatus.capacityExceeded);
       }
     };
-    expect(await a.sync(), CloudSyncStatus.capacityExceeded);
+    expect(await a.sync(), CloudSyncStatus.synced);
+    expect(server.rows[keys.workEntryId(work)]?.version, 2);
     final restarted = _Device(server, keys)
       ..raw = a.raw
+      ..courses = CourseTermPreferences.decode(a.courses.encode())
+      ..coursework = LocalCourseworkState.decode(a.coursework.encode())
+      ..pins = PinnedAssignments(keys: ['retained-pin'])
       ..setCourse('1:1', _restored);
     expect(await restarted.sync(), CloudSyncStatus.synced);
-    expect(server.rows.values.single.version, 2);
-    expect(restarted.courses.entryFor('2:2'), isNull);
+    expect(server.rows[keys.courseEntryId('1:1')]?.version, 2);
+    expect(server.rows[newCourse], isNull);
+    expect(restarted.courses.entryFor('2:2'), _allowed);
+    expect(restarted.pins.keys, ['retained-pin']);
   });
 
   test('an intervening seq between pull and ACK is consumed on the next sync',
@@ -673,10 +965,13 @@ class _Device {
   var pins = const PinnedAssignments.empty();
   var courses = const CourseTermPreferences.empty();
   var coursework = const LocalCourseworkState.empty();
+  Map<String, Set<String>> courseworkAliases = {};
   Map<String, String> aliases = {};
   String? raw;
   int commits = 0;
   int dropped = 0;
+  int aliasConflicts = 0;
+  bool rejectCommit = false;
 
   void setCourse(String key, CourseTermOverride value) {
     courses = CourseTermPreferences(entries: {...courses.entries, key: value});
@@ -692,8 +987,12 @@ class _Device {
         canCommit: () async => true,
         saveProgress: (metadata) async => raw = metadata,
         readCoursework: () async => coursework,
-        onCourseworkLimit: (count) => dropped = count,
+        courseworkAliases: courseworkAliases,
+        onConflictingCourseworkAliases: () => aliasConflicts++,
+        onCourseworkLimit: (limits) =>
+            dropped = limits.cloudDropped + limits.localUnabsorbed,
         commit: (pins, courses, changes, metadata) async {
+          if (rejectCommit) return false;
           final entries = {...coursework.entries};
           for (final entry in changes.entries) {
             expect(entries[entry.key], entry.value.before);

@@ -30,6 +30,7 @@ class ReminderWarningBuckets {
 
   bool get isEmpty => _serviceWarnings.isEmpty;
   bool get isNotEmpty => _serviceWarnings.isNotEmpty;
+  bool hasWarning(ReminderWarningBucket bucket) => _buckets[bucket]!.isNotEmpty;
 
   bool any(bool Function(String warning) test) => _serviceWarnings.any(test);
 

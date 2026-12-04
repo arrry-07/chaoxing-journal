@@ -84,6 +84,39 @@ bool _buttonEnabled(WidgetTester tester, String label) {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('clearing a sync checkpoint backup requires confirmation',
+      (tester) async {
+    final store = _Store()..checkpointBackupPresent = true;
+    addTearDown(store.dispose);
+    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    final button = find.text('已核对，清除检查点备份');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(store.checkpointClearCalls, 0);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(store.checkpointClearCalls, 0);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清除备份'));
+    await tester.pumpAndSettle();
+    expect(store.checkpointClearCalls, 1);
+    expect(button, findsNothing);
+  });
+
+  testWidgets('coursework limits explain the two different directions',
+      (tester) async {
+    final store = _Store()
+      ..cloudDropped = 1
+      ..localUnabsorbed = 2
+      ..set(_on);
+    addTearDown(store.dispose);
+    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    expect(find.textContaining('新增的课业状态只保存在本机'), findsOneWidget);
+    expect(find.textContaining('云端新增的课业状态没能存到本机'), findsOneWidget);
+  });
+
   testWidgets('old settings endpoint has a separate result from manual sync',
       (tester) async {
     final store = _Store()
@@ -647,6 +680,24 @@ class _Store extends AssignmentStore {
   Completer<String?>? exportGate;
   Completer<CloudSyncResult>? newKeyGate, syncGate, pauseGate;
   bool throwStorage = false;
+  bool checkpointBackupPresent = false;
+  int checkpointClearCalls = 0;
+  int cloudDropped = 0, localUnabsorbed = 0;
+  @override
+  bool get hasCloudCheckpointRecoveryBackup => checkpointBackupPresent;
+  @override
+  int get courseworkCloudSyncDropped => cloudDropped;
+  @override
+  int get courseworkCloudSyncUnabsorbed => localUnabsorbed;
+
+  @override
+  Future<bool> clearCloudCheckpointRecoveryBackup(int expectedEpoch) async {
+    checkpointClearCalls++;
+    checkpointBackupPresent = false;
+    notifyListeners();
+    return true;
+  }
+
   CloudSyncStatus nextStatus = CloudSyncStatus.synced;
   int nextPending = 0, nextConflicts = 0, nextDeleteConflicts = 0;
   int newKeyCalls = 0, syncCalls = 0, resumeCalls = 0, pauseCalls = 0;

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/services/assignment_query.dart';
+import 'package:study_assistant_mobile/src/services/assignment_personal_state_coordinator.dart';
 import 'package:study_assistant_mobile/src/services/coursework_deadline.dart';
 
 Assignment _sortRecord(
@@ -30,6 +31,28 @@ Assignment _sortRecord(
     );
 
 void main() {
+  test('a legacy record cannot use an exam key as its primary state key', () {
+    const examKey = 'exam:1:2:3';
+    final legacy = Assignment(
+      id: examKey,
+      source: AssignmentSource.legacyUnknown,
+      courseName: 'Fixture',
+      title: 'Legacy imported record',
+      deadlineAt: null,
+      requirementsText: '',
+      status: 'unknown',
+      lastSyncedAt: DateTime.utc(2026),
+    );
+    final local =
+        LocalCourseworkState().withLocallyCompleted(examKey, const [], true);
+    expect(CourseworkDeadline.entryFor(legacy, local), isNull);
+    expect(
+      AssignmentPersonalStateCoordinator.computeLocallyCompletedState(
+          currentState: local, target: legacy, completed: false),
+      local,
+    );
+  });
+
   test('an alternate coursework key cannot replace or erase another sync key',
       () {
     const activity = 'cx:activity:1:2:3';

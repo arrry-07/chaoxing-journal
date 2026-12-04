@@ -19,20 +19,31 @@ class CourseworkDeadline {
   bool get isManual => source == CourseworkDeadlineSource.manual;
   bool get isOfficial => source == CourseworkDeadlineSource.official;
 
-  static String keyFor(Assignment assignment) =>
-      AssignmentGrouping.examKey(assignment) ??
-      assignment.courseTaskKey ??
-      assignment.id;
+  static String keyFor(Assignment assignment) {
+    final canonical =
+        AssignmentGrouping.examKey(assignment) ?? assignment.courseTaskKey;
+    if (canonical != null) return canonical;
+    final id = assignment.id;
+    if (!assignment.isExam &&
+        (LocalCourseworkState.isExamAlias(id) ||
+            LocalCourseworkState.isSyncedKey(id))) {
+      return '';
+    }
+    return id;
+  }
 
-  static Set<String> aliasesFor(Assignment assignment) => {
-        keyFor(assignment),
-        if (assignment.isExam ||
-            !LocalCourseworkState.isExamAlias(assignment.id))
-          assignment.id,
-        if (assignment.courseTaskKey case final key?
-            when assignment.isExam || !LocalCourseworkState.isExamAlias(key))
-          key,
-      };
+  static Set<String> aliasesFor(Assignment assignment) {
+    final canonical = keyFor(assignment);
+    if (canonical.isEmpty) return const {};
+    return {
+      canonical,
+      if (assignment.isExam || !LocalCourseworkState.isExamAlias(assignment.id))
+        assignment.id,
+      if (assignment.courseTaskKey case final key?
+          when assignment.isExam || !LocalCourseworkState.isExamAlias(key))
+        key,
+    };
+  }
 
   static bool sameUtcMinute(DateTime left, DateTime right) {
     final a = left.toUtc();

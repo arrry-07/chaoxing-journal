@@ -263,9 +263,15 @@ class AssignmentStore extends ChangeNotifier {
   CloudSyncResult? _lastCloudResult;
   CloudSyncStatus? _lastCloudSettingsStatus;
   int get courseworkCloudSyncDropped => _courseworkCloudSyncDropped;
+  int get courseworkCloudSyncUnabsorbed => _courseworkCloudSyncUnabsorbed;
   var _courseworkCloudSyncDropped = 0;
-  String? _cloudPublishPendingAccountHash;
-  bool _republishingCloudState = false;
+  var _courseworkCloudSyncUnabsorbed = 0;
+  bool get hasCloudCheckpointRecoveryBackup =>
+      isAuthenticated && repository.syncCheckpointNeedsRecovery;
+  Future<bool> clearCloudCheckpointRecoveryBackup(int expectedEpoch) =>
+      _clearCloudCheckpointRecoveryBackup(expectedEpoch);
+  _PendingCloudPublication? _cloudPublication;
+  Future<bool>? _republishInFlight;
   ({
     int accountEpoch,
     int revision,
@@ -861,6 +867,7 @@ class AssignmentStore extends ChangeNotifier {
       scope: retry.request.scope,
       targetedCourseKeys: retry.request.targetedCourseKeys,
       verificationResume: true,
+      initialAllTerms: retry.request.initialAllTerms,
     );
   }
 

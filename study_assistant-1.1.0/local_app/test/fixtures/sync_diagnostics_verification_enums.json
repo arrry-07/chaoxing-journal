@@ -1,0 +1,6 @@
+{
+  "stage": ["login", "courses", "coursePage", "workList", "detail", "exam", "examAccount", "examNotice", "courseNotice", "chapters", "taskEnginePlan", "classroom", "request"],
+  "signal": ["code9010", "jsonMsg", "htmlText", "antispider"],
+  "browser": ["none", "ok", "cancel", "noTarget", "error", "stale"],
+  "retry": ["none", "ok", "partial", "verifyAgain", "authExpired", "failed", "cancel"]
+}

@@ -483,8 +483,12 @@ extension _AssignmentStoreReminders on AssignmentStore {
     bool updateSummary = true,
     bool updateManual = true,
     bool updateWidget = true,
+    Set<ReminderWarningBucket>? confirmed,
   }) async {
     final snap = _captureSession();
+    if (!await _republishCloudStateIfPending() || !_isSessionCurrent(snap)) {
+      return false;
+    }
     if (updateAssignmentReminders) {
       await _prunePins();
       if (!_isSessionCurrent(snap)) {
@@ -532,6 +536,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
         : LocalNotificationService.assignmentV3Channel;
     if (!_privacyCleanupPending) {
       if (updateAssignmentReminders) {
+        var verifiedForScheduling = true;
         if (_nativeReminderAvailable && _authenticated) {
           final controlsApplied = await SyncTimingRecorder.measure(
             SyncTimingStage.remindersNative,
@@ -563,6 +568,8 @@ extension _AssignmentStoreReminders on AssignmentStore {
                     completedAt: completedAt,
                   ),
                 );
+              } else {
+                verifiedForScheduling = false;
               }
             } catch (error, stack) {
               unawaited(_logRecorder.recordError(
@@ -610,6 +617,10 @@ extension _AssignmentStoreReminders on AssignmentStore {
             );
           }
         }
+        if (verifiedForScheduling &&
+            !_warningBuckets.hasWarning(ReminderWarningBucket.deadline)) {
+          confirmed?.add(ReminderWarningBucket.deadline);
+        }
       }
       if (_manageBackgroundSchedule && updateSummary) {
         try {
@@ -651,6 +662,10 @@ extension _AssignmentStoreReminders on AssignmentStore {
           notificationService.lastScheduleOutcomes,
         );
       }
+      if (updateSummary &&
+          !_warningBuckets.hasWarning(ReminderWarningBucket.summary)) {
+        confirmed?.add(ReminderWarningBucket.summary);
+      }
       if (_manageBackgroundSchedule && updateManual) {
         try {
           await SyncTimingRecorder.measure(
@@ -689,6 +704,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
           notificationService.lastScheduleOutcomes,
         );
       }
+      if (updateManual &&
+          (!_manageBackgroundSchedule || manualRescheduleSucceeded) &&
+          !_warningBuckets.hasWarning(ReminderWarningBucket.manual)) {
+        confirmed?.add(ReminderWarningBucket.manual);
+      }
     }
     if (!_isSessionCurrent(snap) || !updateWidget) {
       return manualRescheduleSucceeded;
@@ -718,6 +738,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
             },
           ),
         );
+        confirmed?.add(ReminderWarningBucket.widget);
       } on StaleSessionWriteException {
         return manualRescheduleSucceeded;
       } catch (_) {
@@ -746,6 +767,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
             },
           ),
         );
+        confirmed?.add(ReminderWarningBucket.widget);
       } on StaleSessionWriteException {
         return manualRescheduleSucceeded;
       } catch (error) {
@@ -766,17 +788,17 @@ extension _AssignmentStoreReminders on AssignmentStore {
     );
   }
 
-  Future<void> _recordPluginScheduleOutcomes(
+  Future<bool> _recordPluginScheduleOutcomes(
     List<ReminderScheduleOutcome> outcomes,
   ) async {
     if (!_nativeReminderAvailable ||
         !_reminderHistoryReady ||
         outcomes.isEmpty) {
-      return;
+      return true;
     }
     final accountHash = _accountHash;
     final epoch = _nativeSessionEpoch;
-    if (accountHash == null || epoch <= 0) return;
+    if (accountHash == null || epoch <= 0) return false;
     try {
       final context =
           await backgroundReminderGateway.acquireReminderObservationContext(
@@ -791,14 +813,16 @@ extension _AssignmentStoreReminders on AssignmentStore {
       if (result.warning != null) {
         _warningBuckets.addServiceWarning(result.warning!);
       }
+      return result.warning == null;
     } on ReminderHistoryException catch (error) {
       _warningBuckets.addServiceWarning('提醒记录未能写入：${error.message}');
     } catch (error) {
       _warningBuckets.addServiceWarning('提醒记录未能写入：$error');
     }
+    return false;
   }
 
-  Future<void> _recordManualCancellationOutcomes(
+  Future<bool> _recordManualCancellationOutcomes(
     StudyNotebook previous,
     StudyNotebook current, {
     required bool rescheduleSucceeded,
@@ -806,7 +830,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
     if (!_nativeReminderAvailable ||
         !_reminderHistoryReady ||
         !_authenticated) {
-      return;
+      return true;
     }
     final outcomes =
         AssignmentReminderCoordinator.buildManualCancellationOutcomes(
@@ -815,7 +839,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
       rescheduleSucceeded: rescheduleSucceeded,
       now: _clock(),
     );
-    await _recordPluginScheduleOutcomes(outcomes);
+    return _recordPluginScheduleOutcomes(outcomes);
   }
 
   ReminderObservationContext _historyReadContext() {

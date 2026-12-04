@@ -44,6 +44,10 @@ const timingDiagnostics = JSON.stringify(JSON.parse(await readFile(new URL(
   "../../study_assistant-1.1.0/local_app/test/fixtures/sync_diagnostics_w8.json",
   import.meta.url,
 ))));
+const verificationEnums = JSON.parse(await readFile(new URL(
+  "../../study_assistant-1.1.0/local_app/test/fixtures/sync_diagnostics_verification_enums.json",
+  import.meta.url,
+)));
 
 const sql = (text, values) => pool.query(text, values);
 const stateOf = async (id) =>
@@ -400,4 +404,18 @@ test("feedback guards share the recovery-code boundaries and accept structural d
       from public.feedback_reports where report_id=$1
   `, [reportId(2100)]);
   assert.deepEqual(result, { diagnostics: timingDiagnostics, sensitive: false });
+});
+
+test("the shared verification enum values pass server-side diagnostic redaction", async () => {
+  const base = JSON.parse(timingDiagnostics).probes.verify9010;
+  for (const [field, examples] of Object.entries(verificationEnums)) {
+    for (const example of examples) {
+      const payload = JSON.stringify({ probes: { verify9010: { ...base, [field]: example } } });
+      const { rows: [{ sensitive }] } = await sql(
+        "select feedback_private.has_sensitive_diagnostics($1) as sensitive",
+        [payload],
+      );
+      assert.equal(sensitive, false, `${field}=${example}`);
+    }
+  }
 });
