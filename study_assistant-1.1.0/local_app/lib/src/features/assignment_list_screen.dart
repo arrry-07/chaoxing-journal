@@ -99,6 +99,132 @@ enum AssignmentRecoveryScope {
   }
 }
 
+enum _HomeBubbleMode { none, tucked, sideways, sliver }
+
+@immutable
+class _HomeSpeechSlot {
+  const _HomeSpeechSlot({
+    required this.rowLeft,
+    required this.rowRight,
+    required this.rowTop,
+    required this.rowBottom,
+    this.statusControlRight,
+    this.summaryLeft,
+    this.summaryTop,
+    required this.summaryWrapped,
+  });
+
+  final double rowLeft;
+  final double rowRight;
+  final double rowTop;
+  final double rowBottom;
+  final double? statusControlRight;
+  final double? summaryLeft;
+  final double? summaryTop;
+  final bool summaryWrapped;
+
+  static bool _near(double? a, double? b) {
+    if (a == null || b == null) return a == b;
+    return (a - b).abs() <= 0.5;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _HomeSpeechSlot &&
+      _near(other.rowLeft, rowLeft) &&
+      _near(other.rowRight, rowRight) &&
+      _near(other.rowTop, rowTop) &&
+      _near(other.rowBottom, rowBottom) &&
+      _near(other.statusControlRight, statusControlRight) &&
+      _near(other.summaryLeft, summaryLeft) &&
+      _near(other.summaryTop, summaryTop) &&
+      other.summaryWrapped == summaryWrapped;
+
+  @override
+  int get hashCode => Object.hash(
+        rowLeft.round(),
+        rowRight.round(),
+        rowTop.round(),
+        rowBottom.round(),
+        statusControlRight?.round(),
+        summaryLeft?.round(),
+        summaryTop?.round(),
+        summaryWrapped,
+      );
+}
+
+@immutable
+class _HomeBubblePlacement {
+  const _HomeBubblePlacement.none()
+      : mode = _HomeBubbleMode.none,
+        anchorX = 0.0,
+        anchorY = null,
+        top = 0.0,
+        minLeft = 0.0,
+        safeRight = 0.0,
+        minTop = null,
+        maxBottom = null,
+        maxWidth = 0.0,
+        maxHeight = null,
+        overlayOpacity = 0.0,
+        coversStatusText = false;
+
+  const _HomeBubblePlacement.sliver()
+      : mode = _HomeBubbleMode.sliver,
+        anchorX = 0.0,
+        anchorY = null,
+        top = 0.0,
+        minLeft = 0.0,
+        safeRight = 0.0,
+        minTop = null,
+        maxBottom = null,
+        maxWidth = 0.0,
+        maxHeight = null,
+        overlayOpacity = 0.0,
+        coversStatusText = false;
+
+  const _HomeBubblePlacement.tucked({
+    required this.anchorX,
+    required this.top,
+    required this.minLeft,
+    required this.safeRight,
+    required this.maxWidth,
+    required this.maxHeight,
+    required this.coversStatusText,
+    required this.overlayOpacity,
+  })  : mode = _HomeBubbleMode.tucked,
+        anchorY = null,
+        minTop = null,
+        maxBottom = null;
+
+  const _HomeBubblePlacement.sideways({
+    required this.anchorX,
+    required this.anchorY,
+    required this.minLeft,
+    required this.safeRight,
+    required this.minTop,
+    required this.maxBottom,
+    required this.maxWidth,
+    required this.maxHeight,
+    required this.overlayOpacity,
+  })  : mode = _HomeBubbleMode.sideways,
+        top = 0.0,
+        coversStatusText = false;
+
+  final _HomeBubbleMode mode;
+  final double anchorX;
+  final double? anchorY;
+  final double top;
+  final double minLeft;
+  final double safeRight;
+  final double? minTop;
+  final double? maxBottom;
+  final double maxWidth;
+  final double? maxHeight;
+  final double overlayOpacity;
+  final bool coversStatusText;
+}
+
 class AssignmentListScreen extends StatefulWidget {
   const AssignmentListScreen({super.key, required this.store, this.clock});
   final AssignmentStore store;
@@ -113,10 +239,12 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
   final _scrollController = ScrollController();
   final _homeStackKey = GlobalKey();
   final _syncStatusRowKey = GlobalKey();
+  final _syncStatusControlKey = GlobalKey();
+  final _dueSummaryKey = GlobalKey();
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0.0);
   final ValueNotifier<double> _bubbleScrollOffset = ValueNotifier<double>(0.0);
-  final ValueNotifier<double?> _syncStatusBottomAtZero =
-      ValueNotifier<double?>(null);
+  final ValueNotifier<_HomeSpeechSlot?> _speechSlotAtZero =
+      ValueNotifier<_HomeSpeechSlot?>(null);
   final ValueNotifier<ClawdStageAnchor> _stageAnchor =
       ValueNotifier<ClawdStageAnchor>(
     const ClawdStageAnchor(centerX: 140.0, bottomY: 42.0, safeWidth: 160.0),
@@ -367,18 +495,57 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           !stackBox.hasSize) {
         return;
       }
-      final bottomLeft = statusBox.localToGlobal(
-        Offset(0, statusBox.size.height),
-        ancestor: stackBox,
-      );
       final scrollOffset = _scrollController.hasClients &&
               _scrollController.positions.length == 1
           ? _scrollController.offset
           : _bubbleScrollOffset.value;
-      final baseBottom = bottomLeft.dy + scrollOffset;
-      final prev = _syncStatusBottomAtZero.value;
-      if (prev == null || (baseBottom - prev).abs() > 0.5) {
-        _syncStatusBottomAtZero.value = baseBottom;
+      final rowTopLeft = statusBox.localToGlobal(
+        Offset.zero,
+        ancestor: stackBox,
+      );
+      final rowBottomRight = statusBox.localToGlobal(
+        Offset(statusBox.size.width, statusBox.size.height),
+        ancestor: stackBox,
+      );
+      double? statusControlRight;
+      double? statusControlBottom;
+      final statusControlBox = _syncStatusControlKey.currentContext
+          ?.findRenderObject() as RenderBox?;
+      if (statusControlBox != null && statusControlBox.hasSize) {
+        final ctrlBottomRight = statusControlBox.localToGlobal(
+          Offset(statusControlBox.size.width, statusControlBox.size.height),
+          ancestor: stackBox,
+        );
+        statusControlRight = ctrlBottomRight.dx;
+        statusControlBottom = ctrlBottomRight.dy + scrollOffset;
+      }
+      double? summaryLeft;
+      double? summaryTop;
+      final summaryBox =
+          _dueSummaryKey.currentContext?.findRenderObject() as RenderBox?;
+      if (summaryBox != null && summaryBox.hasSize) {
+        final sumTopLeft = summaryBox.localToGlobal(
+          Offset.zero,
+          ancestor: stackBox,
+        );
+        summaryLeft = sumTopLeft.dx;
+        summaryTop = sumTopLeft.dy + scrollOffset;
+      }
+      final summaryWrapped = summaryTop != null &&
+          statusControlBottom != null &&
+          summaryTop >= statusControlBottom - 2.0;
+      final next = _HomeSpeechSlot(
+        rowLeft: rowTopLeft.dx,
+        rowRight: rowBottomRight.dx,
+        rowTop: rowTopLeft.dy + scrollOffset,
+        rowBottom: rowBottomRight.dy + scrollOffset,
+        statusControlRight: statusControlRight,
+        summaryLeft: summaryLeft,
+        summaryTop: summaryTop,
+        summaryWrapped: summaryWrapped,
+      );
+      if (_speechSlotAtZero.value != next) {
+        _speechSlotAtZero.value = next;
       }
     });
   }
@@ -448,7 +615,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     _scrollController.dispose();
     _scrollOffset.dispose();
     _bubbleScrollOffset.dispose();
-    _syncStatusBottomAtZero.dispose();
+    _speechSlotAtZero.dispose();
     _stageAnchor.dispose();
     _localClawdController?.dispose();
     _clearCompletingManual();
@@ -1103,17 +1270,140 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         ClawdTransientPose.cheer => JournalPixelBuddyPose.cheer,
       };
 
-  Widget _buildClawdBubbleOverlay(
+  _HomeBubblePlacement _resolveHomeBubblePlacement(
     BuildContext context, {
     required ClawdCompanionController controller,
-    required JournalPalette journal,
     required bool showPixelBuddy,
     required bool showSliverBuddy,
     required bool busy,
     required bool syncErrorOrPending,
-    required int headerActionsCount,
+    required bool statusTappable,
+    required bool showDueSummary,
     required double topPadding,
     required double roofHeadroom,
+    required double buddySize,
+  }) {
+    final bubble = controller.activeBubble;
+    if (!showPixelBuddy ||
+        busy ||
+        syncErrorOrPending ||
+        bubble == null ||
+        bubble.tab != ClawdPrimaryTab.home) {
+      return const _HomeBubblePlacement.none();
+    }
+    final offset = _scrollOffset.value;
+    final headerProgress =
+        ((offset - (18.0 + roofHeadroom)) / 36.0).clamp(0.0, 1.0);
+    final sliverVisible = offset >= 30.6 + roofHeadroom;
+    final sliverActive =
+        sliverVisible && (bubble.fromSliver || headerProgress >= 0.5);
+    if (sliverActive) {
+      if (!showSliverBuddy) {
+        return const _HomeBubblePlacement.none();
+      }
+      return const _HomeBubblePlacement.sliver();
+    }
+    final overlayOpacity = (1.0 - headerProgress * 2.0).clamp(0.0, 1.0);
+    if (overlayOpacity <= 0.01) {
+      return const _HomeBubblePlacement.none();
+    }
+
+    final actualOffset = _bubbleScrollOffset.value;
+    final anchor = _stageAnchor.value;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final contentWidth = math.max(0.0, screenWidth - 32.0);
+    final wrapped = HomeTitleHeaderRow.wrapsFor(context, contentWidth);
+
+    if (wrapped) {
+      final minLeft = 16.0 + anchor.centerX + buddySize * 0.5 + 3.0;
+      final safeRight = screenWidth - 16.0;
+      final slotWidth = safeRight - minLeft;
+      final bodyWidth = slotWidth - ClawdSpeechBubble.pointerHeight;
+      final stageTop = topPadding - actualOffset;
+      final stageBottom = topPadding - actualOffset + anchor.stageBottomY;
+      final minTop = math.max(0.0, stageTop - 14.0);
+      final maxBottom = stageBottom;
+      final availableHeight = maxBottom - minTop;
+      if (bodyWidth < ClawdSpeechBubble.minSlotWidth ||
+          availableHeight < ClawdSpeechBubble.minBodyHeight) {
+        return const _HomeBubblePlacement.none();
+      }
+      final anchorY =
+          topPadding - actualOffset + anchor.bottomY - buddySize * 0.5;
+      return _HomeBubblePlacement.sideways(
+        anchorX: minLeft,
+        anchorY: anchorY,
+        minLeft: minLeft,
+        safeRight: safeRight,
+        minTop: minTop,
+        maxBottom: maxBottom,
+        maxWidth: math.min(320.0, slotWidth),
+        maxHeight: availableHeight,
+        overlayOpacity: overlayOpacity,
+      );
+    }
+
+    final slot = _speechSlotAtZero.value;
+    final fallbackTop =
+        topPadding + math.max(anchor.bottomY, anchor.stageBottomY) + 2.0;
+    final fallbackBottom = fallbackTop + (showDueSummary ? 48.0 : 22.0);
+    final slotTop = (slot?.rowTop ?? fallbackTop) - actualOffset;
+    final slotBottom = (slot?.rowBottom ?? fallbackBottom) - actualOffset;
+    final slotLeft = (statusTappable && slot?.statusControlRight != null)
+        ? slot!.statusControlRight! + 6.0
+        : (slot?.rowLeft ?? 16.0);
+    final double slotRight;
+    final double maxBodyBottom;
+    if (slot != null && slot.summaryLeft != null && !slot.summaryWrapped) {
+      slotRight = slot.summaryLeft! - 6.0;
+      maxBodyBottom = slotBottom + 4.0;
+    } else if (slot != null && slot.summaryTop != null && slot.summaryWrapped) {
+      slotRight = slot.rowRight;
+      maxBodyBottom = slot.summaryTop! - actualOffset - 2.0;
+    } else if (slot == null && showDueSummary) {
+      slotRight = screenWidth - 16.0 - 104.0;
+      maxBodyBottom = slotBottom + 4.0;
+    } else {
+      slotRight = slot?.rowRight ?? (screenWidth - 16.0);
+      maxBodyBottom = slotBottom + 4.0;
+    }
+
+    final slotWidth = slotRight - slotLeft;
+    final feetY = topPadding - actualOffset + anchor.bottomY;
+    final tip = math.max(
+      0.0,
+      math.max(feetY + 3.0, slotTop - ClawdSpeechBubble.pointerHeight),
+    );
+    final bodyTop = tip + ClawdSpeechBubble.pointerHeight;
+    final availableBodyHeight = maxBodyBottom - bodyTop;
+    if (slotWidth < ClawdSpeechBubble.minSlotWidth ||
+        availableBodyHeight < ClawdSpeechBubble.minBodyHeight) {
+      return const _HomeBubblePlacement.none();
+    }
+    return _HomeBubblePlacement.tucked(
+      anchorX: 16.0 + anchor.centerX,
+      top: tip,
+      minLeft: slotLeft,
+      safeRight: slotRight,
+      maxWidth: math.min(320.0, slotWidth),
+      maxHeight: availableBodyHeight + ClawdSpeechBubble.pointerHeight,
+      coversStatusText: !statusTappable && overlayOpacity >= 0.2,
+      overlayOpacity: overlayOpacity,
+    );
+  }
+
+  Widget _buildClawdBubbleOverlay(
+    BuildContext context, {
+    required ClawdCompanionController controller,
+    required bool showPixelBuddy,
+    required bool showSliverBuddy,
+    required bool busy,
+    required bool syncErrorOrPending,
+    required bool statusTappable,
+    required bool showDueSummary,
+    required double topPadding,
+    required double roofHeadroom,
+    required double buddySize,
   }) =>
       Positioned.fill(
         child: AnimatedBuilder(
@@ -1122,82 +1412,55 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             _scrollOffset,
             _bubbleScrollOffset,
             _stageAnchor,
-            _syncStatusBottomAtZero,
+            _speechSlotAtZero,
           ]),
           builder: (context, _) {
-            final bubble = controller.activeBubble;
-            if (!showPixelBuddy ||
-                busy ||
-                syncErrorOrPending ||
-                bubble == null ||
-                bubble.tab != ClawdPrimaryTab.home) {
+            final placement = _resolveHomeBubblePlacement(
+              context,
+              controller: controller,
+              showPixelBuddy: showPixelBuddy,
+              showSliverBuddy: showSliverBuddy,
+              busy: busy,
+              syncErrorOrPending: syncErrorOrPending,
+              statusTappable: statusTappable,
+              showDueSummary: showDueSummary,
+              topPadding: topPadding,
+              roofHeadroom: roofHeadroom,
+              buddySize: buddySize,
+            );
+            if (placement.mode != _HomeBubbleMode.tucked &&
+                placement.mode != _HomeBubbleMode.sideways) {
               return const SizedBox.shrink();
             }
-            final offset = _scrollOffset.value;
-            final actualOffset = _bubbleScrollOffset.value;
-            final anchor = _stageAnchor.value;
-            final anchorBottom = math.max(anchor.bottomY, anchor.stageBottomY);
-            final fallbackBottomAtZero =
-                math.max(114.0, topPadding + anchorBottom + 58.0);
-            final statusBottom =
-                (_syncStatusBottomAtZero.value ?? fallbackBottomAtZero) -
-                    actualOffset;
-            final sliverVisible =
-                showSliverBuddy && offset >= 30.6 + roofHeadroom;
-            final sliverShowing = sliverVisible &&
-                (bubble.fromSliver || offset >= 54.0 + roofHeadroom);
-            final screenWidth = MediaQuery.sizeOf(context).width;
-            final double top;
-            final double minLeft;
-            final double safeRight;
-            final double anchorX;
-            final double maxWidth;
-            if (sliverShowing) {
-              minLeft = 18.0;
-              safeRight = screenWidth - 18.0 - headerActionsCount * 48.0 - 8.0;
-              final availableWidth = math.max(36.0, safeRight - minLeft);
-              maxWidth = math.min(210.0, availableWidth);
-              final titleAvailable = math.max(
-                12.0,
-                screenWidth - 36.0 - headerActionsCount * 48.0 - 5.0 - 26.0,
-              );
-              final measuredTitleWidth = _measureSliverTitleWidth(
-                context,
-                journal.pageTitle.copyWith(fontSize: 19.5),
-              );
-              final titleW = math.min(measuredTitleWidth, titleAvailable);
-              final rawBuddyCenter = 18.0 + titleW + 5.0 + 13.0;
-              anchorX = rawBuddyCenter.clamp(
-                minLeft + 13.0,
-                math.max(minLeft + 13.0, safeRight),
-              );
-              top = math.max(50.0, statusBottom + 2.0);
-            } else {
-              minLeft = 16.0;
-              safeRight = 16.0 + anchor.safeWidth;
-              maxWidth = math.min(
-                210.0,
-                math.max(36.0, anchor.safeWidth),
-              );
-              anchorX = 16.0 + anchor.centerX;
-              final stageBottom = topPadding - actualOffset + anchorBottom;
-              top = math.max(
-                8.0,
-                math.max(stageBottom + 2.0, statusBottom + 2.0),
-              );
-            }
-            return ClawdAnchoredSpeechBubble(
+            final bubble = controller.activeBubble!;
+            final anchored = ClawdAnchoredSpeechBubble(
               bubbleKey: const ValueKey('clawd-speech-bubble'),
               message: bubble,
-              anchorX: anchorX,
-              top: top,
-              minLeft: minLeft,
-              safeRight: safeRight,
-              maxWidth: maxWidth,
-              pointerDirection: ClawdBubblePointerDirection.up,
+              anchorX: placement.anchorX,
+              anchorY: placement.anchorY,
+              top: placement.top,
+              minLeft: placement.minLeft,
+              safeRight: placement.safeRight,
+              minTop: placement.minTop,
+              maxBottom: placement.maxBottom,
+              maxWidth: placement.maxWidth,
+              maxHeight: placement.maxHeight,
+              pointerDirection: placement.mode == _HomeBubbleMode.sideways
+                  ? ClawdBubblePointerDirection.left
+                  : ClawdBubblePointerDirection.up,
+              shortcutsAxis: Axis.horizontal,
               onTap: controller.onBubbleTapped,
               onOpenShortcuts: controller.openShortcuts,
               onShortcut: controller.tapShortcut,
+            );
+            return IgnorePointer(
+              ignoring: placement.overlayOpacity < 0.2,
+              child: placement.overlayOpacity >= 0.99
+                  ? anchored
+                  : Opacity(
+                      opacity: placement.overlayOpacity,
+                      child: anchored,
+                    ),
             );
           },
         ),
@@ -1249,6 +1512,32 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         final syncBusyWithBuddy = busy && showPixelBuddy;
         final epoch = store.accountEpoch;
         final account = store.account;
+        final screenWidth = MediaQuery.sizeOf(context).width;
+        final contentWidth = math.max(0.0, screenWidth - 32.0);
+        final largeText = JournalLayout.isLargeText(context);
+        final allowHomeRoofMotion = showPixelBuddy &&
+            !reduceMotion &&
+            recoveryScope == null &&
+            !largeText &&
+            screenWidth >= 350.0 &&
+            contentWidth >= 316.0;
+        final homeBuddySize = ClawdTitleStage.resolvedBuddySize(context);
+        final homeRoofHeadroom = ClawdTitleStage.roofHeadroomFor(
+          allowStageMotion: allowHomeRoofMotion,
+          buddySize: homeBuddySize,
+        );
+        final homeTopPadding = homeRoofHeadroom > 0.0 ? 6.0 : 14.0;
+        final showSliverBuddy =
+            showPixelBuddy && !largeText && screenWidth >= 330;
+        final statusTappable =
+            HomeSyncStatusRow.isStatusTappable(data.sync, busy: busy);
+        final speechCoveringListenable = Listenable.merge([
+          controller,
+          _scrollOffset,
+          _bubbleScrollOffset,
+          _stageAnchor,
+          _speechSlotAtZero,
+        ]);
 
         final headerBlock = HomeAccountGuardScope(
           currentAccountEpoch: () => store.accountEpoch,
@@ -1268,6 +1557,22 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             homeSnapshot: data.homeSnapshot,
             stageAnchor: _stageAnchor,
             statusRowKey: _syncStatusRowKey,
+            statusControlKey: _syncStatusControlKey,
+            summaryKey: _dueSummaryKey,
+            speechCoveringListenable: speechCoveringListenable,
+            resolveSpeechCovering: (ctx) => _resolveHomeBubblePlacement(
+              ctx,
+              controller: controller,
+              showPixelBuddy: showPixelBuddy,
+              showSliverBuddy: showSliverBuddy,
+              busy: busy,
+              syncErrorOrPending: syncErrorOrPending,
+              statusTappable: statusTappable,
+              showDueSummary: data.showDueSummary,
+              topPadding: homeTopPadding,
+              roofHeadroom: homeRoofHeadroom,
+              buddySize: homeBuddySize,
+            ).coversStatusText,
             sync: data.sync,
             syncPhase: store.syncReport.phase,
             statusText: data.statusText,
@@ -1382,22 +1687,6 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           ),
         );
 
-        final screenWidth = MediaQuery.sizeOf(context).width;
-        final contentWidth = math.max(0.0, screenWidth - 32.0);
-        final largeText = JournalLayout.isLargeText(context);
-        final allowHomeRoofMotion = showPixelBuddy &&
-            !reduceMotion &&
-            recoveryScope == null &&
-            !largeText &&
-            screenWidth >= 350.0 &&
-            contentWidth >= 316.0;
-        final homeBuddySize = ClawdTitleStage.resolvedBuddySize(context);
-        final homeRoofHeadroom = ClawdTitleStage.roofHeadroomFor(
-          allowStageMotion: allowHomeRoofMotion,
-          buddySize: homeBuddySize,
-        );
-        final homeTopPadding = homeRoofHeadroom > 0.0 ? 6.0 : 14.0;
-
         final listView = HomeTimelineList(
           scrollController: _scrollController,
           store: store,
@@ -1456,10 +1745,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           onRefresh: () => refresh(syncAction),
           onCycleTheme: () => _cycleTheme(context),
         );
-        final showSliverBuddy = showPixelBuddy &&
-            !JournalLayout.isLargeText(context) &&
-            MediaQuery.sizeOf(context).width >= 330;
-        final Widget? sliverStatusContent = syncBusyWithBuddy
+        final Widget? sliverSyncStatus = syncBusyWithBuddy
             ? HomeSliverSyncStatus(
                 key: const ValueKey('home-sliver-sync-status'),
                 syncTick: controller.syncTick,
@@ -1509,45 +1795,98 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                 valueListenable: _scrollOffset,
                 builder: (context, offset, _) => AnimatedBuilder(
                   animation: controller,
-                  builder: (context, _) => JournalSliverHeader(
-                    title: '课业手记',
-                    scrollOffset: offset,
-                    scrollThresholdOffset: homeRoofHeadroom,
-                    titleTrailing: showSliverBuddy
-                        ? JournalPixelBuddy(
-                            key: const ValueKey('home-sliver-pixel-buddy'),
-                            mood: data.buddyMood,
-                            mini: true,
-                            size: 20.0,
-                            prop: controller.propFor(data.buddyMood),
-                            onTap: () => controller.registerTap(
-                              snapshot: data.homeSnapshot,
-                              fromSliver: true,
-                            ),
-                            syncTickListenable: controller.syncTick,
-                            celebratePulse: controller.celebratePulse,
-                            allowTapCombo: !busy && !syncErrorOrPending,
-                            poseOverride: _poseForController(controller),
-                            posePulse: controller.transientPulse,
-                          )
-                        : null,
-                    statusContent: sliverStatusContent,
-                    actions: headerActions,
-                  ),
+                  builder: (context, _) {
+                    final placement = _resolveHomeBubblePlacement(
+                      context,
+                      controller: controller,
+                      showPixelBuddy: showPixelBuddy,
+                      showSliverBuddy: showSliverBuddy,
+                      busy: busy,
+                      syncErrorOrPending: syncErrorOrPending,
+                      statusTappable: statusTappable,
+                      showDueSummary: data.showDueSummary,
+                      topPadding: homeTopPadding,
+                      roofHeadroom: homeRoofHeadroom,
+                      buddySize: homeBuddySize,
+                    );
+                    final Widget? effectiveSliverStatus;
+                    if (syncBusyWithBuddy) {
+                      effectiveSliverStatus = sliverSyncStatus;
+                    } else if (placement.mode == _HomeBubbleMode.sliver) {
+                      final titleAvailable = math.max(
+                        12.0,
+                        screenWidth -
+                            36.0 -
+                            headerActions.length * 48.0 -
+                            5.0 -
+                            26.0,
+                      );
+                      final measuredTitleWidth = _measureSliverTitleWidth(
+                        context,
+                        journal.pageTitle.copyWith(fontSize: 19.5),
+                      );
+                      final titleW =
+                          math.min(measuredTitleWidth, titleAvailable);
+                      final sliverMaxWidth =
+                          math.min(320.0, math.max(36.0, screenWidth - 36.0));
+                      effectiveSliverStatus = Align(
+                        alignment: Alignment.centerLeft,
+                        child: ClawdSpeechBubble(
+                          key: const ValueKey('clawd-speech-bubble'),
+                          message: controller.activeBubble!,
+                          maxWidth: sliverMaxWidth,
+                          pointerDirection: ClawdBubblePointerDirection.up,
+                          pointerOffsetFromLeft: titleW + 5.0 + 13.0,
+                          shortcutsAxis: Axis.horizontal,
+                          onTap: controller.onBubbleTapped,
+                          onOpenShortcuts: controller.openShortcuts,
+                          onShortcut: controller.tapShortcut,
+                        ),
+                      );
+                    } else {
+                      effectiveSliverStatus = null;
+                    }
+                    return JournalSliverHeader(
+                      title: '课业手记',
+                      scrollOffset: offset,
+                      scrollThresholdOffset: homeRoofHeadroom,
+                      titleTrailing: showSliverBuddy
+                          ? JournalPixelBuddy(
+                              key: const ValueKey('home-sliver-pixel-buddy'),
+                              mood: data.buddyMood,
+                              mini: true,
+                              size: 20.0,
+                              prop: controller.propFor(data.buddyMood),
+                              onTap: () => controller.registerTap(
+                                snapshot: data.homeSnapshot,
+                                fromSliver: true,
+                              ),
+                              syncTickListenable: controller.syncTick,
+                              celebratePulse: controller.celebratePulse,
+                              allowTapCombo: !busy && !syncErrorOrPending,
+                              poseOverride: _poseForController(controller),
+                              posePulse: controller.transientPulse,
+                            )
+                          : null,
+                      statusContent: effectiveSliverStatus,
+                      actions: headerActions,
+                    );
+                  },
                 ),
               ),
             ),
             _buildClawdBubbleOverlay(
               context,
               controller: controller,
-              journal: journal,
               showPixelBuddy: showPixelBuddy,
               showSliverBuddy: showSliverBuddy,
               busy: busy,
               syncErrorOrPending: syncErrorOrPending,
-              headerActionsCount: headerActions.length,
+              statusTappable: statusTappable,
+              showDueSummary: data.showDueSummary,
               topPadding: homeTopPadding,
               roofHeadroom: homeRoofHeadroom,
+              buddySize: homeBuddySize,
             ),
           ],
         );

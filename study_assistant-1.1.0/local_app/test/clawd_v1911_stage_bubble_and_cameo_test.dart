@@ -16,6 +16,7 @@ import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/clawd_speech_bubble.dart';
 import 'package:study_assistant_mobile/src/features/widgets/clawd_title_stage.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_header.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/display_preferences.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
@@ -309,6 +310,38 @@ void main() {
     expect(AppShell.currentLocationOf(router), '/assignments');
     expect(bubble, findsNothing);
 
+    // At 360dp @ 1.3x with '今日 1 · 3日 1' due summary, slot width cannot fit a
+    // 48dp horizontal 3-button row -> P2-01 hides '···' and tapping bubble falls back.
+    await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 170));
+    expect(bubble, findsOneWidget);
+    expect(find.byTooltip('像素伙伴快捷操作'), findsNothing);
+    await tester.tap(bubble);
+    await tester.pumpAndSettle();
+    expect(bubble, findsNothing);
+
+    // Allow the 1200ms combo window to reset before the next single-tap shortcut test.
+    await tester.pump(const Duration(milliseconds: 1300));
+
+    // When the slot fits 3 horizontal >=48dp shortcut buttons (360dp @ 1.0x with
+    // compact all-clear summary), '···' opens horizontal shortcuts and launches /plan.
+    store.replaceAssignmentsForTest([
+      _work(
+        'done1',
+        course: '课程',
+        title: '已完成作业',
+        due: now.add(const Duration(hours: 2)),
+        status: 'submitted',
+        syncedAt: now,
+      ),
+    ]);
+    store.notifyListeners();
+    await tester.pumpWidget(MaterialApp.router(
+      theme: StudyAssistantTheme.dark,
+      routerConfig: router,
+    ));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 170));
@@ -662,12 +695,23 @@ void main() {
       expect(find.byKey(bubbleFinder), findsOneWidget);
       expect(homeController.activeBubble?.tab, ClawdPrimaryTab.home);
       final homeBubbleRect = tester.getRect(find.byKey(bubbleFinder));
-      final syncStatusRect =
-          tester.getRect(find.byKey(const ValueKey('home-sync-status')));
+      final homeBuddyRect = tester.getRect(homeBuddy);
+      final dueSummaryRect =
+          tester.getRect(find.byKey(const ValueKey('home-due-summary')));
+      final filterPillRect = tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('home-filter-pill-label')),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
       expect(
         homeBubbleRect.top,
-        greaterThanOrEqualTo(syncStatusRect.bottom + 2.0 - 0.1),
+        greaterThanOrEqualTo(homeBuddyRect.bottom + 3.0 - 0.5),
       );
+      expect(homeBubbleRect.overlaps(dueSummaryRect), isFalse);
+      expect(homeBubbleRect.overlaps(filterPillRect), isFalse);
     });
 
     testWidgets(
@@ -799,13 +843,21 @@ void main() {
       expect(find.text('刚刚更新'), findsOneWidget);
       final bubbleFinder = find.byKey(const ValueKey('clawd-speech-bubble'));
       expect(bubbleFinder, findsOneWidget);
-      expect(
-        tester.getRect(bubbleFinder).right,
-        lessThanOrEqualTo(
-          tester.getRect(find.byKey(const ValueKey('home-agenda-entry'))).left -
-              7.5,
-        ),
+      final tuckedRect = tester.getRect(bubbleFinder);
+      final dueSummaryRect =
+          tester.getRect(find.byKey(const ValueKey('home-due-summary')));
+      final filterPillRect = tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('home-filter-pill-label')),
+              matching: find.byType(InkWell),
+            )
+            .first,
       );
+      expect(tuckedRect.left, greaterThanOrEqualTo(16.0 - 0.1));
+      expect(tuckedRect.right, lessThanOrEqualTo(dueSummaryRect.left - 5.5));
+      expect(tuckedRect.overlaps(dueSummaryRect), isFalse);
+      expect(tuckedRect.overlaps(filterPillRect), isFalse);
       await tester.tap(bubbleFinder);
       await tester.pumpAndSettle();
       expect(bubbleFinder, findsNothing);
@@ -1181,14 +1233,24 @@ void main() {
       expect(find.text('噗咚，安全着陆！'), findsOneWidget);
       final landingBubble =
           tester.getRect(find.byKey(const ValueKey('clawd-speech-bubble')));
-      final agendaRect =
-          tester.getRect(find.byKey(const ValueKey('home-agenda-entry')));
+      final landingSummary =
+          tester.getRect(find.byKey(const ValueKey('home-due-summary')));
+      final landingFilter = tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('home-filter-pill-label')),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
       expect(landingBubble.left, greaterThanOrEqualTo(16.0 - 0.1));
-      expect(landingBubble.right, lessThanOrEqualTo(agendaRect.left - 7.5));
+      expect(landingBubble.right, lessThanOrEqualTo(landingSummary.left - 5.5));
+      expect(landingBubble.overlaps(landingSummary), isFalse);
+      expect(landingBubble.overlaps(landingFilter), isFalse);
       await tester.pump(const Duration(milliseconds: 2000));
       await tester.pumpAndSettle();
 
-      // 4) 330dp narrow screen sliver bubble stays strictly <= safeRight (330 - 18 - 4*48 - 8 = 112.0).
+      // 4) 330dp narrow screen sliver bubble lives inside JournalSliverHeader below the 52dp title bar.
       tester.view.physicalSize = const Size(330, 720);
       await tester.pumpWidget(
         MaterialApp.router(
@@ -1201,10 +1263,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('home-sliver-pixel-buddy')));
       await tester.pump();
-      final sliverBubbleRect =
-          tester.getRect(find.byKey(const ValueKey('clawd-speech-bubble')));
+      final sliverBubbleFinder = find.descendant(
+        of: find.byType(JournalSliverHeader),
+        matching: find.byKey(const ValueKey('clawd-speech-bubble')),
+      );
+      expect(sliverBubbleFinder, findsOneWidget);
+      final sliverBubbleRect = tester.getRect(sliverBubbleFinder);
       expect(sliverBubbleRect.left, greaterThanOrEqualTo(18.0 - 0.1));
-      expect(sliverBubbleRect.right, lessThanOrEqualTo(112.0 + 0.1));
+      expect(sliverBubbleRect.right, lessThanOrEqualTo(330.0 - 18.0 + 0.1));
+      expect(sliverBubbleRect.top, greaterThanOrEqualTo(50.0));
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(milliseconds: 2600));
       await tester.pumpAndSettle();
@@ -1427,19 +1494,29 @@ void main() {
 
         final buddyFinder = find.byKey(const ValueKey('home-pixel-buddy'));
         final syncStatusFinder = find.byKey(const ValueKey('home-sync-status'));
+        final dueSummaryFinder = find.byKey(const ValueKey('home-due-summary'));
         final bubbleFinder = find.byKey(const ValueKey('clawd-speech-bubble'));
         final agendaFinder = find.byKey(const ValueKey('home-agenda-entry'));
 
-        // Single-line bubble.
+        // Single-line tucked bubble stays clear of due summary and filter row.
         await tester.tap(buddyFinder);
         await tester.pumpAndSettle();
         expect(bubbleFinder, findsOneWidget);
         var bubbleRect = tester.getRect(bubbleFinder);
-        var statusRect = tester.getRect(syncStatusFinder);
-        var agendaRect = tester.getRect(agendaFinder);
-        expect(bubbleRect.overlaps(statusRect), isFalse);
-        expect(bubbleRect.top, greaterThanOrEqualTo(statusRect.bottom + 1.5));
-        expect(bubbleRect.right, lessThanOrEqualTo(agendaRect.left - 7.5));
+        var buddyRect = tester.getRect(buddyFinder);
+        var summaryRect = tester.getRect(dueSummaryFinder);
+        var filterRect = tester.getRect(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('home-filter-pill-label')),
+                matching: find.byType(InkWell),
+              )
+              .first,
+        );
+        expect(bubbleRect.top, greaterThanOrEqualTo(buddyRect.bottom + 2.5));
+        expect(bubbleRect.overlaps(summaryRect), isFalse);
+        expect(bubbleRect.overlaps(filterRect), isFalse);
+        expect(bubbleRect.right, lessThanOrEqualTo(summaryRect.left - 5.5));
 
         // 3+ rapid combo triggers long 2-line tsundere bubble -> still zero overlap.
         await tester.tap(buddyFinder);
@@ -1451,16 +1528,24 @@ void main() {
           isTrue,
         );
         bubbleRect = tester.getRect(bubbleFinder);
-        statusRect = tester.getRect(syncStatusFinder);
-        agendaRect = tester.getRect(agendaFinder);
-        expect(bubbleRect.overlaps(statusRect), isFalse);
-        expect(bubbleRect.top, greaterThanOrEqualTo(statusRect.bottom + 1.5));
-        expect(bubbleRect.right, lessThanOrEqualTo(agendaRect.left - 7.5));
+        summaryRect = tester.getRect(dueSummaryFinder);
+        filterRect = tester.getRect(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('home-filter-pill-label')),
+                matching: find.byType(InkWell),
+              )
+              .first,
+        );
+        expect(bubbleRect.overlaps(summaryRect), isFalse);
+        expect(bubbleRect.overlaps(filterRect), isFalse);
+        expect(bubbleRect.right, lessThanOrEqualTo(summaryRect.left - 5.5));
 
         await tester.pump(const Duration(milliseconds: 2600));
         await tester.pumpAndSettle();
 
-        // 320dp @ 2x large text -> zero overflow and zero overlap with home-sync-status.
+        // 320dp @ 2x large text -> wrapped header places sideways left-pointer bubble
+        // beside Clawd with zero overflow and zero overlap with wrapped actions / status.
         tester.view.physicalSize = const Size(320, 720);
         await tester.pumpWidget(
           MaterialApp.router(
@@ -1480,11 +1565,19 @@ void main() {
         await tester.tap(buddyFinder);
         await tester.pumpAndSettle();
         expect(bubbleFinder, findsOneWidget);
+        expect(
+          tester.widget<ClawdSpeechBubble>(bubbleFinder).pointerDirection,
+          ClawdBubblePointerDirection.left,
+        );
         bubbleRect = tester.getRect(bubbleFinder);
-        statusRect = tester.getRect(syncStatusFinder);
+        buddyRect = tester.getRect(buddyFinder);
+        final statusRect = tester.getRect(syncStatusFinder);
+        final wrappedAgendaRect = tester.getRect(agendaFinder);
+        expect(bubbleRect.left, greaterThanOrEqualTo(buddyRect.right + 2.5));
+        expect(bubbleRect.right, lessThanOrEqualTo(320.0 - 16.0 + 0.5));
+        expect(bubbleRect.overlaps(wrappedAgendaRect), isFalse);
         expect(bubbleRect.overlaps(statusRect), isFalse);
-        expect(bubbleRect.top, greaterThanOrEqualTo(statusRect.bottom + 1.5));
-        expect(bubbleRect.right, lessThanOrEqualTo(320.0));
+        expect(find.byTooltip('像素伙伴快捷操作'), findsNothing);
         expect(tester.takeException(), isNull);
 
         await tester.pump(const Duration(milliseconds: 2600));
@@ -1878,7 +1971,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Home micro-scroll 24dp keeps bubble below home-sync-status.
+      // Home micro-scroll 24dp keeps tucked bubble clear of due summary and filter row.
       await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
       await tester.pump();
       await tester.dragFrom(const Offset(180, 420), const Offset(0, -42));
@@ -1888,49 +1981,52 @@ void main() {
       expect(homeScroll.pixels, inInclusiveRange(20.0, 28.0));
       final homeBubbleRect =
           tester.getRect(find.byKey(const ValueKey('clawd-speech-bubble')));
-      final homeStatusRect =
-          tester.getRect(find.byKey(const ValueKey('home-sync-status')));
-      expect(homeBubbleRect.overlaps(homeStatusRect), isFalse);
-      expect(homeBubbleRect.top, greaterThanOrEqualTo(homeStatusRect.bottom));
+      final homeSummaryRect =
+          tester.getRect(find.byKey(const ValueKey('home-due-summary')));
+      final homeFilterRect = tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('home-filter-pill-label')),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
+      expect(homeBubbleRect.overlaps(homeSummaryRect), isFalse);
+      expect(homeBubbleRect.overlaps(homeFilterRect), isFalse);
       await tester.tap(find.byKey(const ValueKey('clawd-speech-bubble')));
       await tester.pumpAndSettle();
 
-      // Home sliver tap in transition band (~34dp + 31dp roofHeadroom) and
-      // immediate scroll back to top both keep bubble clear of home-sync-status.
+      // Home sliver tap in transition band (~34dp + 31dp roofHeadroom) hosts
+      // bubble inside JournalSliverHeader, and immediate scroll back to top
+      // returns it tucked cleanly clear of due summary and filter row.
       homeScroll.jumpTo(65.0);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('home-sliver-pixel-buddy')));
       await tester.pump();
-      final sliverTransitionBubble =
-          tester.getRect(find.byKey(const ValueKey('clawd-speech-bubble')));
-      final sliverTransitionStatus =
-          tester.getRect(find.byKey(const ValueKey('home-sync-status')));
-      expect(
-        sliverTransitionBubble.overlaps(sliverTransitionStatus),
-        isFalse,
-        reason:
-            'sliver transition bubble=$sliverTransitionBubble overlaps status=$sliverTransitionStatus',
+      final sliverTransitionFinder = find.descendant(
+        of: find.byType(JournalSliverHeader),
+        matching: find.byKey(const ValueKey('clawd-speech-bubble')),
       );
-      expect(
-        sliverTransitionBubble.top,
-        greaterThanOrEqualTo(sliverTransitionStatus.bottom),
-      );
+      expect(sliverTransitionFinder, findsOneWidget);
+      final sliverTransitionBubble = tester.getRect(sliverTransitionFinder);
+      expect(sliverTransitionBubble.top, greaterThanOrEqualTo(50.0));
       homeScroll.jumpTo(0.0);
       await tester.pump();
+      expect(sliverTransitionFinder, findsNothing);
       final backToTopBubble =
           tester.getRect(find.byKey(const ValueKey('clawd-speech-bubble')));
-      final backToTopStatus =
-          tester.getRect(find.byKey(const ValueKey('home-sync-status')));
-      expect(
-        backToTopBubble.overlaps(backToTopStatus),
-        isFalse,
-        reason:
-            'sliver-to-top bubble=$backToTopBubble overlaps status=$backToTopStatus',
+      final backToTopSummary =
+          tester.getRect(find.byKey(const ValueKey('home-due-summary')));
+      final backToTopFilter = tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('home-filter-pill-label')),
+              matching: find.byType(InkWell),
+            )
+            .first,
       );
-      expect(
-        backToTopBubble.top,
-        greaterThanOrEqualTo(backToTopStatus.bottom),
-      );
+      expect(backToTopBubble.overlaps(backToTopSummary), isFalse);
+      expect(backToTopBubble.overlaps(backToTopFilter), isFalse);
       await tester.tap(find.byKey(const ValueKey('clawd-speech-bubble')));
       await tester.pumpAndSettle();
 

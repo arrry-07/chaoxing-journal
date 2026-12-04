@@ -399,6 +399,7 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
 
   void _schedulePatrolIfNeeded() {
     if (!_canRunChoreography ||
+        widget.controller.activeBubble != null ||
         _patrolTimer != null ||
         _choreoController.isAnimating ||
         _dropController.isAnimating) {
@@ -442,7 +443,11 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
 
   void _runNextChoreo() {
     _patrolTimer = null;
-    if (!_canRunChoreography || !_hasLayout) return;
+    if (!_canRunChoreography ||
+        !_hasLayout ||
+        widget.controller.activeBubble != null) {
+      return;
+    }
 
     final step = _choreoStep++;
     final maxX = math.max(0.0, _stageWidth - widget.buddySize);

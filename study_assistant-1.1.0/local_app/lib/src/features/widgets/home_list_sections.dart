@@ -462,6 +462,9 @@ class HomeEmptyStateCard extends StatelessWidget {
 }
 
 class HomeTitleHeaderRow extends StatelessWidget {
+  static bool wrapsFor(BuildContext context, double maxWidth) =>
+      JournalLayout.isLargeText(context) || maxWidth < 300.0;
+
   const HomeTitleHeaderRow({
     super.key,
     required this.controller,
@@ -636,7 +639,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
             ),
           ),
         );
-        if (!largeText && constraints.maxWidth >= 300) {
+        if (!wrapsFor(context, constraints.maxWidth)) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -666,9 +669,20 @@ class HomeTitleHeaderRow extends StatelessWidget {
 }
 
 class HomeSyncStatusRow extends StatelessWidget {
+  static bool isStatusTappable(
+    HomeSyncPresentation sync, {
+    required bool busy,
+  }) =>
+      sync.gentle && sync.action == HomeSyncAction.retry
+          ? !busy
+          : sync.action != HomeSyncAction.none;
+
   const HomeSyncStatusRow({
     super.key,
     required this.statusRowKey,
+    this.statusControlKey,
+    this.summaryKey,
+    this.speechCovering = false,
     required this.sync,
     required this.syncPhase,
     required this.statusText,
@@ -686,6 +700,9 @@ class HomeSyncStatusRow extends StatelessWidget {
   });
 
   final GlobalKey statusRowKey;
+  final GlobalKey? statusControlKey;
+  final GlobalKey? summaryKey;
+  final bool speechCovering;
   final HomeSyncPresentation sync;
   final SyncPhase syncPhase;
   final String statusText;
@@ -920,15 +937,39 @@ class HomeSyncStatusRow extends StatelessWidget {
                 ),
               );
 
+        final coverStatus = speechCovering && onSyncTap == null;
+        final wrappedStatusControl = KeyedSubtree(
+          key: statusControlKey,
+          child: IgnorePointer(
+            ignoring: coverStatus,
+            child: ExcludeSemantics(
+              excluding: coverStatus,
+              child: AnimatedOpacity(
+                opacity: coverStatus ? 0.0 : 1.0,
+                duration: JournalLayout.motionDuration(
+                  context,
+                  const Duration(milliseconds: 120),
+                ),
+                child: statusControl,
+              ),
+            ),
+          ),
+        );
+        final wrappedSummaryControl = summaryControl == null
+            ? null
+            : summaryKey == null
+                ? summaryControl
+                : KeyedSubtree(key: summaryKey, child: summaryControl);
+
         if (fitsSingleRow) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Flexible(fit: FlexFit.loose, child: statusControl),
-              if (summaryControl != null) ...[
+              Flexible(fit: FlexFit.loose, child: wrappedStatusControl),
+              if (wrappedSummaryControl != null) ...[
                 const SizedBox(width: 6),
-                summaryControl,
+                wrappedSummaryControl,
               ],
             ],
           );
@@ -937,8 +978,8 @@ class HomeSyncStatusRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            statusControl,
-            if (summaryControl != null) summaryControl,
+            wrappedStatusControl,
+            if (wrappedSummaryControl != null) wrappedSummaryControl,
           ],
         );
       }),
@@ -1183,6 +1224,10 @@ class HomeHeaderSection extends StatelessWidget {
     required this.homeSnapshot,
     required this.stageAnchor,
     required this.statusRowKey,
+    this.statusControlKey,
+    this.summaryKey,
+    this.speechCoveringListenable,
+    this.resolveSpeechCovering,
     required this.sync,
     required this.syncPhase,
     required this.statusText,
@@ -1236,6 +1281,10 @@ class HomeHeaderSection extends StatelessWidget {
   final ClawdPageContextSnapshot homeSnapshot;
   final ValueNotifier<ClawdStageAnchor> stageAnchor;
   final GlobalKey statusRowKey;
+  final GlobalKey? statusControlKey;
+  final GlobalKey? summaryKey;
+  final Listenable? speechCoveringListenable;
+  final bool Function(BuildContext context)? resolveSpeechCovering;
   final HomeSyncPresentation sync;
   final SyncPhase syncPhase;
   final String statusText;
@@ -1314,23 +1363,51 @@ class HomeHeaderSection extends StatelessWidget {
           onOpenMoreMenu: onOpenMoreMenu,
         ),
         const SizedBox(height: 2),
-        HomeSyncStatusRow(
-          statusRowKey: statusRowKey,
-          sync: sync,
-          syncPhase: syncPhase,
-          statusText: statusText,
-          syncStage: syncStage,
-          syncBusyWithBuddy: syncBusyWithBuddy,
-          reduceMotion: reduceMotion,
-          busy: busy,
-          showDueSummary: showDueSummary,
-          dueSummary: dueSummary,
-          nearDueActive: deadlineFilter == AssignmentDeadlineFilter.next7Days,
-          controller: controller,
-          onRetrySync: onRetrySync,
-          onOpenSyncIssues: onOpenSyncIssues,
-          onToggleNearDueFilter: onToggleNearDueFilter,
-        ),
+        if (speechCoveringListenable != null && resolveSpeechCovering != null)
+          AnimatedBuilder(
+            animation: speechCoveringListenable!,
+            builder: (context, _) => HomeSyncStatusRow(
+              statusRowKey: statusRowKey,
+              statusControlKey: statusControlKey,
+              summaryKey: summaryKey,
+              speechCovering: resolveSpeechCovering!(context),
+              sync: sync,
+              syncPhase: syncPhase,
+              statusText: statusText,
+              syncStage: syncStage,
+              syncBusyWithBuddy: syncBusyWithBuddy,
+              reduceMotion: reduceMotion,
+              busy: busy,
+              showDueSummary: showDueSummary,
+              dueSummary: dueSummary,
+              nearDueActive:
+                  deadlineFilter == AssignmentDeadlineFilter.next7Days,
+              controller: controller,
+              onRetrySync: onRetrySync,
+              onOpenSyncIssues: onOpenSyncIssues,
+              onToggleNearDueFilter: onToggleNearDueFilter,
+            ),
+          )
+        else
+          HomeSyncStatusRow(
+            statusRowKey: statusRowKey,
+            statusControlKey: statusControlKey,
+            summaryKey: summaryKey,
+            sync: sync,
+            syncPhase: syncPhase,
+            statusText: statusText,
+            syncStage: syncStage,
+            syncBusyWithBuddy: syncBusyWithBuddy,
+            reduceMotion: reduceMotion,
+            busy: busy,
+            showDueSummary: showDueSummary,
+            dueSummary: dueSummary,
+            nearDueActive: deadlineFilter == AssignmentDeadlineFilter.next7Days,
+            controller: controller,
+            onRetrySync: onRetrySync,
+            onOpenSyncIssues: onOpenSyncIssues,
+            onToggleNearDueFilter: onToggleNearDueFilter,
+          ),
         if (recoveryLabel != null) ...[
           const SizedBox(height: 6),
           HomeRecoveryHeader(
