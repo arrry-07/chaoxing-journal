@@ -310,7 +310,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
               title: const Text('个人待办与考试'),
             ),
             body: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                padding: JournalLayout.subpagePadding(context),
                 children: [
                   if (widget.store.recoveryWarning case final warning?) ...[
                     DataRecoveryWarning(warning: warning),

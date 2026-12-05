@@ -846,4 +846,51 @@ void main() {
     expect(store.personal.plans, isEmpty);
     expect(find.textContaining('保存失败'), findsOneWidget);
   });
+
+  testWidgets('planner sheet lifts above soft keyboard via viewInsets.bottom (UI-022)',
+      (tester) async {
+    final store = await _setup(f.Session());
+    addTearDown(store.dispose);
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            viewInsets: const EdgeInsets.only(bottom: 280),
+          ),
+          child: child!,
+        ),
+        home: DailyPlanScreen(store: store),
+      ),
+    );
+    final openPlannerTile = find.text('安排学习时间');
+    await tester.scrollUntilVisible(
+      openPlannerTile,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(openPlannerTile);
+    await tester.pumpAndSettle();
+
+    final saveBtn = find.byKey(const ValueKey('planning-save'));
+    await tester.scrollUntilVisible(
+      saveBtn,
+      200,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .last,
+    );
+    await tester.pumpAndSettle();
+    expect(saveBtn, findsOneWidget);
+    final saveRect = tester.getRect(saveBtn);
+    // Above the 280dp keyboard inset on an 800dp viewport -> bottom <= 520dp
+    expect(saveRect.bottom, lessThanOrEqualTo(520.0));
+  });
 }

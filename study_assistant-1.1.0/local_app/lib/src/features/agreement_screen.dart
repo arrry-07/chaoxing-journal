@@ -28,12 +28,7 @@ class AgreementScreen extends StatelessWidget {
         title: Text(kind.title),
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          10,
-          16,
-          28 + MediaQuery.paddingOf(context).bottom,
-        ),
+        padding: JournalLayout.subpagePadding(context),
         children: [
           for (var i = 0; i < sections.length; i++) ...[
             if (i > 0) const SizedBox(height: 12),

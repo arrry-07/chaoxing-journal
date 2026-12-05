@@ -36,7 +36,7 @@ class DisplaySettingsScreen extends StatelessWidget {
               title: const Text('显示与小组件'),
             ),
             body: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              padding: JournalLayout.subpagePadding(context, top: 12),
               children: [
                 JournalGroupedCard(
                   title: '首页显示',

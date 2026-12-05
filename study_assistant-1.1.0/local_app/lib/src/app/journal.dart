@@ -744,6 +744,25 @@ class JournalLayout {
     );
   }
 
+  static double subpageBottomPadding(
+    BuildContext context, [
+    double base = 24.0,
+  ]) =>
+      base + MediaQuery.paddingOf(context).bottom;
+
+  static EdgeInsets subpagePadding(
+    BuildContext context, {
+    double horizontal = 16.0,
+    double top = 10.0,
+    double bottom = 24.0,
+  }) =>
+      EdgeInsets.fromLTRB(
+        horizontal,
+        top,
+        horizontal,
+        subpageBottomPadding(context, bottom),
+      );
+
   static bool isLargeText(BuildContext context) =>
       MediaQuery.textScalerOf(context).scale(14) >= 19.5;
 

@@ -55,7 +55,7 @@ class HelpFeedbackScreen extends StatelessWidget {
         title: const Text('帮助中心'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        padding: JournalLayout.subpagePadding(context),
         children: [
           JournalGroupedCard(
             title: '常见问题',
@@ -114,8 +114,8 @@ class HelpFeedbackScreen extends StatelessWidget {
   void _detail(BuildContext c, String title, String body) =>
       Navigator.of(c).push(
         MaterialPageRoute<void>(
-          builder: (_) {
-            final journal = Journal.of(c);
+          builder: (pageContext) {
+            final journal = Journal.of(pageContext);
             return Scaffold(
               backgroundColor: journal.paper,
               appBar: AppBar(
@@ -123,12 +123,12 @@ class HelpFeedbackScreen extends StatelessWidget {
                 leading: IconButton(
                   tooltip: '返回',
                   icon: const Icon(Icons.arrow_back_rounded),
-                  onPressed: () => Navigator.of(c).maybePop(),
+                  onPressed: () => Navigator.of(pageContext).maybePop(),
                 ),
                 title: Text(title),
               ),
               body: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                padding: JournalLayout.subpagePadding(pageContext),
                 children: [
                   JournalGroupedCard(
                     padding: const EdgeInsets.all(18),
@@ -759,12 +759,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       ),
       body: SingleChildScrollView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.fromLTRB(
-          16,
-          8,
-          16,
-          28 + MediaQuery.paddingOf(context).bottom,
-        ),
+        padding: JournalLayout.subpagePadding(context, top: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

@@ -371,7 +371,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          padding: JournalLayout.subpagePadding(context, top: 12),
           children: [
             if (!state.isConfigured)
               JournalGroupedCard(

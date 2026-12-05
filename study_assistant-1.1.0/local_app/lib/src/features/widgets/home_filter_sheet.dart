@@ -134,7 +134,12 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
               ),
               clipBehavior: Clip.antiAlias,
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+                padding: JournalLayout.subpagePadding(
+                  context,
+                  horizontal: 20,
+                  top: 14,
+                  bottom: 20,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,

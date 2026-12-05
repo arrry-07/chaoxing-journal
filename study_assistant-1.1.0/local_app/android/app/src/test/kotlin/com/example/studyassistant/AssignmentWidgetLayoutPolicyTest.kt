@@ -102,10 +102,13 @@ class AssignmentWidgetLayoutPolicyTest {
     }
 
     @Test
-    fun isUrgentDetectsCriticalOrExpiredEntries() {
+    fun isUrgentDetectsOnlyUpcomingCriticalEntriesAndMutesOverdueOrExpired() {
         assertTrue(AssignmentWidgetLayoutPolicy.isUrgent("critical", "2小时"))
-        assertTrue(AssignmentWidgetLayoutPolicy.isUrgent("normal", "已逾期"))
-        assertTrue(AssignmentWidgetLayoutPolicy.isUrgent("unknown", "已截止"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("critical", "已逾期"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("critical", "已逾期 3天"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("normal", "已逾期"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("unknown", "已截止"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("critical", "已截止"))
         assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("critical", "已开考"))
         assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("normal", "已开考"))
         assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("soon", "5小时"))

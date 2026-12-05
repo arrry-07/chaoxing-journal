@@ -1000,4 +1000,51 @@ void main() {
       expect(inactiveText.style?.color, palette.subtle, reason: label);
     }
   });
+
+  testWidgets(
+      'switching filter from larger to smaller total never flashes done > total and exposes bar semantics (UI-018)',
+      (t) async {
+    final semantics = t.ensureSemantics();
+    final now = DateTime.utc(2026, 11, 10, 2);
+    final store = AssignmentStore(
+      sessionStore: SecureSessionStore(),
+      notificationService: LocalNotificationService(),
+      widgetSnapshotService: WidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+    store.replaceAssignmentsForTest([
+      for (var i = 0; i < 40; i++)
+        work(i * 2, i < 30 ? 'submitted' : 'pending',
+            due: now.add(Duration(days: i < 4 ? 2 : 12))),
+    ]);
+
+    await t.pumpWidget(MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: Scaffold(body: StatsScreen(store: store, clock: () => now)),
+    ));
+    await t.pumpAndSettle();
+
+    // Switch to 未来 7 天 (4 total items) and pump intermediate animation frames.
+    await t.tap(find.text('未来 7 天'));
+    for (var frame = 0; frame < 6; frame++) {
+      await t.pump(const Duration(milliseconds: 40));
+      final heroText = t
+          .widgetList<RichText>(find.descendant(
+            of: find.byKey(const ValueKey('stats-overview-card')),
+            matching: find.byType(RichText),
+          ))
+          .map((r) => r.text.toPlainText())
+          .firstWhere((s) => s.startsWith('已完成 '), orElse: () => '');
+      final m = RegExp(r'已完成 (\d+) / (\d+)').firstMatch(heroText);
+      if (m != null) {
+        final done = int.parse(m.group(1)!);
+        final tot = int.parse(m.group(2)!);
+        expect(done, lessThanOrEqualTo(tot),
+            reason: 'Ratio flashed invalid $done / $tot');
+      }
+    }
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp(r'^完成进度：已完成 \d+ 份')), findsOneWidget);
+    semantics.dispose();
+  });
 }

@@ -18,6 +18,8 @@ class AssignmentChange {
     this.changeId,
     this.beforeDeadlineUtc,
     this.afterDeadlineUtc,
+    this.beforeNoDeadline,
+    this.afterNoDeadline,
   });
 
   final String assignmentId, title, courseName, before, after;
@@ -26,6 +28,8 @@ class AssignmentChange {
   final String? changeId;
   final DateTime? beforeDeadlineUtc;
   final DateTime? afterDeadlineUtc;
+  final bool? beforeNoDeadline;
+  final bool? afterNoDeadline;
 
   DateTime? get effectiveBeforeUtc =>
       beforeDeadlineUtc ??
@@ -97,6 +101,8 @@ class AssignmentChange {
           'beforeUtc': effectiveBeforeUtc!.toIso8601String(),
         if (effectiveAfterUtc != null)
           'afterUtc': effectiveAfterUtc!.toIso8601String(),
+        if (beforeNoDeadline != null) 'beforeNoDeadline': beforeNoDeadline,
+        if (afterNoDeadline != null) 'afterNoDeadline': afterNoDeadline,
       };
 
   static DateTime? _parseOptionalUtc(dynamic value) =>
@@ -118,6 +124,12 @@ class AssignmentChange {
             : null,
         beforeDeadlineUtc: _parseOptionalUtc(j['beforeUtc']),
         afterDeadlineUtc: _parseOptionalUtc(j['afterUtc']),
+        beforeNoDeadline: j['beforeNoDeadline'] is bool
+            ? j['beforeNoDeadline'] as bool
+            : null,
+        afterNoDeadline: j['afterNoDeadline'] is bool
+            ? j['afterNoDeadline'] as bool
+            : null,
       );
 
   static List<AssignmentChange> compare(List<Assignment> previous,
@@ -132,6 +144,8 @@ class AssignmentChange {
         String after, {
         DateTime? beforeDeadlineUtc,
         DateTime? afterDeadlineUtc,
+        bool? beforeNoDeadline,
+        bool? afterNoDeadline,
       }) =>
           changes.add(AssignmentChange(
             assignmentId: a.id,
@@ -152,6 +166,8 @@ class AssignmentChange {
             ),
             beforeDeadlineUtc: beforeDeadlineUtc,
             afterDeadlineUtc: afterDeadlineUtc,
+            beforeNoDeadline: beforeNoDeadline,
+            afterNoDeadline: afterNoDeadline,
           ));
       if (prior == null) {
         add(AssignmentChangeKind.published, '', '新读取到作业');
@@ -177,6 +193,8 @@ class AssignmentChange {
           after?.toUtc().toIso8601String() ?? '',
           beforeDeadlineUtc: before?.toUtc(),
           afterDeadlineUtc: after?.toUtc(),
+          beforeNoDeadline: before == null,
+          afterNoDeadline: after == null,
         );
       } else if (!isBackupPlaceholder &&
           (!prior.deadlineTrusted || prior.deadlineReadFailed) &&
@@ -198,6 +216,8 @@ class AssignmentChange {
             afterUtc.toIso8601String(),
             beforeDeadlineUtc: null,
             afterDeadlineUtc: afterUtc,
+            beforeNoDeadline: false,
+            afterNoDeadline: false,
           );
         }
       }

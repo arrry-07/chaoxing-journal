@@ -323,7 +323,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
               ],
             ),
             body: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+              padding: JournalLayout.subpagePadding(context),
               children: [
                 Text(
                   '关注课程影响首页、日历、提醒、小组件和统计；已归档或往期课程仍可在统计与本地记录查看。',

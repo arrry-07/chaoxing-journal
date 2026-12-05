@@ -332,7 +332,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('home deadline picker keeps three choices with all first',
+  testWidgets('home deadline picker includes 7-day window after all',
       (tester) async {
     final store = makeStore(Session());
     addTearDown(store.dispose);
@@ -350,9 +350,8 @@ void main() {
             (widget.key as ValueKey<String>).value.startsWith('deadline-')))
         .map((chip) => (chip.label as Text).data)
         .toList();
-    expect(chips, ['全部', '未逾期', '已逾期']);
+    expect(chips, ['全部', '7天内', '未逾期', '已逾期']);
     expect(find.text('未截止'), findsNothing);
-    expect(find.text('7天内'), findsNothing);
     expect(find.text('30天内'), findsNothing);
     expect(find.text('期限待确认'), findsNothing);
     expect(find.text('无截止日期'), findsNothing);
@@ -761,6 +760,28 @@ void main() {
     await tapSheetOption(t, '应用');
     expect(s.homeFilters.courseKey, '1:1');
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('next7Days deadline filter shows selected chip inside filter sheet (UI-015)',
+      (t) async {
+    final s = makeStore(Session());
+    addTearDown(s.dispose);
+    await s.restoreSession();
+    await s.saveHomeFilters(
+      const HomeFilters(deadline: AssignmentDeadlineFilter.next7Days),
+      s.accountEpoch,
+    );
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: AssignmentListScreen(store: s))),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
+    await t.pumpAndSettle();
+    final next7Chip = t.widget<ChoiceChip>(
+      find.byKey(const ValueKey('deadline-next7Days')),
+    );
+    expect(next7Chip.selected, isTrue);
     await t.pumpWidget(const SizedBox.shrink());
   });
 }

@@ -1045,7 +1045,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             title: const Text('提醒与通知'),
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            padding: JournalLayout.subpagePadding(context, top: 12),
             children: [
               _buildHealthSummaryCard(journal),
               const SizedBox(height: 14),

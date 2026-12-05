@@ -13,11 +13,12 @@ class AssignmentChangesScreen extends StatelessWidget {
   const AssignmentChangesScreen({super.key, required this.store});
   final AssignmentStore store;
 
-  String _deadline(String raw) {
+  String _deadline(String raw, {bool? noDeadline}) {
     final at = DateTime.tryParse(raw);
-    return at == null
-        ? '未设置截止'
-        : DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(at));
+    if (at != null) {
+      return DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(at));
+    }
+    return noDeadline == true ? '未设置截止' : '待确认';
   }
 
   ({String label, IconData icon, Color color, Color pillBg}) _meta(
@@ -83,7 +84,7 @@ class AssignmentChangesScreen extends StatelessWidget {
               ],
             ),
             body: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+              padding: JournalLayout.subpagePadding(context),
               children: [
                 if (events.isEmpty)
                   JournalGroupedCard(
@@ -118,7 +119,7 @@ class AssignmentChangesScreen extends StatelessWidget {
     final summary = switch (event.kind) {
       AssignmentChangeKind.published => event.after,
       AssignmentChangeKind.deadline =>
-        '截止：${_deadline(event.before)} → ${_deadline(event.after)}',
+        '截止：${_deadline(event.before, noDeadline: event.beforeNoDeadline)} → ${_deadline(event.after, noDeadline: event.afterNoDeadline)}',
       AssignmentChangeKind.status => '${event.before} → ${event.after}',
     };
     return Material(

@@ -580,6 +580,8 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                                             fit: BoxFit.scaleDown,
                                             alignment: Alignment.centerLeft,
                                             child: _AnimatedRatioHero(
+                                              key: ValueKey(
+                                                  'stats-ratio-${_termScope.name}-${_range.name}'),
                                               completed: stats.completed,
                                               total: stats.total,
                                               journal: journal,
@@ -1416,6 +1418,7 @@ class _StatsRangeSegmentedBar extends StatelessWidget {
 
 class _AnimatedRatioHero extends StatelessWidget {
   const _AnimatedRatioHero({
+    super.key,
     required this.completed,
     required this.total,
     required this.journal,
@@ -1429,14 +1432,17 @@ class _AnimatedRatioHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final dur = JournalMotion.duration(
       context,
-      const Duration(milliseconds: 300),
+      const Duration(milliseconds: 220),
     );
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: completed.toDouble()),
+    return TweenAnimationBuilder<Offset>(
+      tween: Tween<Offset>(
+        end: Offset(completed.toDouble(), total.toDouble()),
+      ),
       duration: dur,
       curve: JournalMotion.easeOut,
-      builder: (context, animatedDone, _) {
-        final doneVal = animatedDone.round();
+      builder: (context, animatedRatio, _) {
+        final totalVal = animatedRatio.dy.round().clamp(0, 1 << 30);
+        final doneVal = animatedRatio.dx.round().clamp(0, totalVal);
         return Text.rich(
           TextSpan(
             children: [
@@ -1450,7 +1456,7 @@ class _AnimatedRatioHero extends StatelessWidget {
               ),
               TextSpan(text: '$doneVal', style: journal.statHero),
               TextSpan(
-                text: ' / $total',
+                text: ' / $totalVal',
                 style: journal.entryTitle.copyWith(
                   fontSize: 17,
                   color: journal.muted,
@@ -1462,6 +1468,21 @@ class _AnimatedRatioHero extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+class _StatsWeightsTween extends Tween<List<double>> {
+  _StatsWeightsTween({required List<double> begin, required List<double> end})
+      : super(begin: begin, end: end);
+
+  @override
+  List<double> lerp(double t) {
+    final a = begin ?? end!;
+    final b = end!;
+    final len = math.min(a.length, b.length);
+    return [
+      for (var i = 0; i < len; i++) a[i] + (b[i] - a[i]) * t,
+    ];
   }
 }
 
@@ -1483,68 +1504,93 @@ class _MultiSegmentStatsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final total = counts.fold<int>(0, (s, c) => s + c);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth;
-        if (total <= 0 || maxWidth <= 0) {
-          return Container(
-            height: 10,
-            decoration: BoxDecoration(
-              color: trackColor,
-              borderRadius: BorderRadius.circular(5),
-            ),
-          );
-        }
-        final active = <({int index, int count})>[
-          for (var i = 0; i < counts.length; i++)
-            if (counts[i] > 0) (index: i, count: counts[i]),
-        ];
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(5),
-          child: SizedBox(
-            height: 10,
-            width: maxWidth,
-            child: ColoredBox(
-              color: trackColor,
-              child: Row(
-                children: [
-                  for (var i = 0; i < active.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 2.5),
-                    Expanded(
-                      flex: math.max(1, active[i].count),
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween<double>(begin: 0.0, end: 1.0),
-                        duration: animateDuration,
-                        curve: JournalMotion.easeOut,
-                        builder: (context, factor, _) => FractionallySizedBox(
-                          widthFactor: factor,
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            key: ValueKey('stats-bar-seg-${active[i].index}'),
-                            height: 10,
-                            color: colors[active[i].index],
-                            child: active[i].index == 2
-                                ? ClipRect(
-                                    child: CustomPaint(
-                                      key: const ValueKey(
-                                          'stats-bar-overdue-stripes'),
-                                      painter: _DiagonalStripePainter(
-                                        stripeColor: overdueStripeColor,
-                                      ),
-                                    ),
-                                  )
-                                : null,
+    final weights = total <= 0
+        ? List<double>.filled(counts.length, 0.0)
+        : [for (final c in counts) c / total];
+    final semanticSummary = total <= 0
+        ? '暂无统计数据'
+        : [
+            '完成进度：已完成 ${counts.elementAtOrNull(0) ?? 0} 份',
+            '待完成 ${counts.elementAtOrNull(1) ?? 0} 份',
+            '已逾期 ${counts.elementAtOrNull(2) ?? 0} 份',
+            if ((counts.elementAtOrNull(3) ?? 0) > 0)
+              '待确认 ${counts[3]} 份',
+          ].join('，');
+
+    return Semantics(
+      container: true,
+      label: semanticSummary,
+      excludeSemantics: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.maxWidth;
+          if (total <= 0 || maxWidth <= 0) {
+            return Container(
+              height: 10,
+              decoration: BoxDecoration(
+                color: trackColor,
+                borderRadius: BorderRadius.circular(5),
+              ),
+            );
+          }
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: SizedBox(
+              height: 10,
+              width: maxWidth,
+              child: ColoredBox(
+                color: trackColor,
+                child: TweenAnimationBuilder<List<double>>(
+                  tween: _StatsWeightsTween(
+                    begin: List<double>.filled(counts.length, 0.0),
+                    end: weights,
+                  ),
+                  duration: animateDuration,
+                  curve: JournalMotion.easeOut,
+                  builder: (context, animatedWeights, _) {
+                    final active = <({int index, int flex})>[
+                      for (var i = 0; i < animatedWeights.length; i++)
+                        if (animatedWeights[i] > 0.001)
+                          (
+                            index: i,
+                            flex: math.max(
+                                1, (animatedWeights[i] * 1000).round()),
                           ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+                    ];
+                    if (active.isEmpty) return const SizedBox.expand();
+                    return Row(
+                      children: [
+                        for (var i = 0; i < active.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 2.5),
+                          Expanded(
+                            flex: active[i].flex,
+                            child: Container(
+                              key: ValueKey('stats-bar-seg-${active[i].index}'),
+                              height: 10,
+                              color: colors[active[i].index],
+                              child: active[i].index == 2
+                                  ? ClipRect(
+                                      child: CustomPaint(
+                                        key: const ValueKey(
+                                            'stats-bar-overdue-stripes'),
+                                        painter: _DiagonalStripePainter(
+                                          stripeColor: overdueStripeColor,
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

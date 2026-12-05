@@ -296,7 +296,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
 
                 return ListView(
                   controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+                  padding: JournalLayout.subpagePadding(
+                    context,
+                    horizontal: 18,
+                    top: 12,
+                    bottom: 24,
+                  ),
                   children: [
                     Center(
                       child: Container(
@@ -563,7 +568,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           body: CustomScrollView(
             slivers: [
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                padding: JournalLayout.subpagePadding(context),
                 sliver: SliverMainAxisGroup(
                   slivers: [
                     SliverList.list(
@@ -894,8 +899,15 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
 
     String formatSliceTime(Assignment item) {
       if (hiddenIds.contains(item.id)) return '已在本机隐藏';
-      if (CourseworkDeadline.isEffectivelyCompleted(item, coursework)) {
+      if (item.isCompleted) {
         return item.isExam ? '已完成考试' : '已完成作业';
+      }
+      if (!item.isExam &&
+          CourseworkDeadline.isLocallyCompletedEntry(
+            item,
+            CourseworkDeadline.entryFor(item, coursework),
+          )) {
+        return '本机已完成（未同步线上）';
       }
       if (item.isExam) {
         final at = item.timelineAt;

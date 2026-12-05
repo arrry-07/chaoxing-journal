@@ -211,6 +211,9 @@ void main() {
       expect(t.widget<TextButton>(hide).onPressed, isNotNull);
       await t.tap(hide);
       await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await t.tap(find.text('确认隐藏'));
+      await t.pumpAndSettle();
       if (mode == 'false' || mode == 'throw') {
         expect(store.findAssignment(a.id), same(a),
             reason:
@@ -229,6 +232,8 @@ void main() {
         expect(store.findAssignment(n.id), same(n));
         expect(store.reloads, 0);
         expect(find.textContaining('尚未在当前账号的本机记录中找到'), findsNothing);
+        await Scrollable.ensureVisible(t.element(hide), alignment: 0.5);
+        await t.pumpAndSettle();
         expect(hide.hitTestable(), findsOneWidget);
         expect(t.widget<TextButton>(hide).onPressed, isNotNull);
         if (mode != 'account') {
@@ -236,6 +241,8 @@ void main() {
           store.failBatch = false;
           store.throwBatch = false;
           await t.tap(hide);
+          await t.pumpAndSettle();
+          await t.tap(find.text('确认隐藏'));
           await t.pumpAndSettle();
           expect(store.batches, [expectedSources, expectedSources]);
           expect(store.hidden, expectedSources);

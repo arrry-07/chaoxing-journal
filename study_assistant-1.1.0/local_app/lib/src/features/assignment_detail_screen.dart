@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
+import '../app/transient_feedback.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
@@ -158,12 +159,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   bool _opening = false, _hiding = false, _refreshing = false;
   bool _togglingPin = false;
   bool _savingManualDeadline = false;
+  bool _acknowledgingDeadlineAlert = false;
   String? _actionMessage;
   _DetailNoticeTarget? _actionMessageTarget;
   Timer? _clock;
   late DateTime _now;
-  AssignmentChange? _presentedDeadlineAlert;
-  final Set<String> _attemptedAckChangeIds = <String>{};
 
   @override
   void initState() {
@@ -189,8 +189,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.assignmentId != widget.assignmentId ||
         oldWidget.store != widget.store) {
-      _presentedDeadlineAlert = null;
-      _attemptedAckChangeIds.clear();
+      _acknowledgingDeadlineAlert = false;
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -488,7 +487,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     final routeId = widget.assignmentId;
     setState(() {
       _savingManualDeadline = true;
-      if (_actionMessageTarget == _DetailNoticeTarget.records) {
+      if (_actionMessageTarget == _DetailNoticeTarget.tools ||
+          _actionMessageTarget == _DetailNoticeTarget.records) {
         _actionMessage = null;
         _actionMessageTarget = null;
       }
@@ -517,31 +517,104 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       _actionMessage = saved
           ? (completed ? '已标记为本机已完成，待办提醒已暂停并退顶。' : '已撤销本机完成标记。')
           : '本机完成状态更新失败，请稍后重试。';
-      _actionMessageTarget = _DetailNoticeTarget.records;
+      _actionMessageTarget = _DetailNoticeTarget.tools;
+    });
+  }
+
+  Future<void> _acknowledgeDeadlineAlert(AssignmentChange alert) async {
+    if (_acknowledgingDeadlineAlert) return;
+    final store = widget.store;
+    final epoch = store.accountEpoch;
+    final routeId = widget.assignmentId;
+    setState(() => _acknowledgingDeadlineAlert = true);
+    var saved = false;
+    try {
+      saved = await store.acknowledgeDeadlineAlert(alert.effectiveChangeId);
+    } catch (_) {
+      saved = false;
+    }
+    if (!mounted) return;
+    final current = widget.store == store &&
+        store.accountEpoch == epoch &&
+        widget.assignmentId == routeId;
+    if (saved && current) {
+      InteractionFeedback.trigger(store.display);
+    }
+    setState(() {
+      _acknowledgingDeadlineAlert = false;
+      if (!current || saved) return;
+      _actionMessage = '警示确认状态未能保存，请稍后重试。';
+      _actionMessageTarget = _DetailNoticeTarget.manual;
     });
   }
 
   Future<void> _hide() async {
     if (_hiding) return;
-    setState(() {
-      _hiding = true;
-      _actionMessage = null;
-      _actionMessageTarget = null;
-    });
+    final journal = Journal.of(context);
     final original = widget.store.findAnyAssignment(widget.assignmentId);
     final group =
         original == null ? null : widget.store.courseworkGroupFor(original.id);
     final sources =
         group?.sources.map((assignment) => assignment.id).toList() ??
             (original == null ? const <String>[] : [original.id]);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('在本机隐藏此$_itemLabel？'),
+        content: Text(
+          sources.length > 1
+              ? '隐藏后将从首页、日历、统计、小组件和提醒中移出（共 ${sources.length} 条合并来源），随时可在「我的 → 学习记录 → 已隐藏作业」恢复。'
+              : '隐藏后将从首页、日历、统计、小组件和提醒中移出，随时可在「我的 → 学习记录 → 已隐藏作业」恢复。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: journal.berry,
+              foregroundColor: journal.onPrimaryFill,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('确认隐藏'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final store = widget.store;
+    final epoch = store.accountEpoch;
+    final labelName =
+        (original?.title.trim().isNotEmpty ?? false) ? original!.title.trim() : _itemLabel;
+    setState(() {
+      _hiding = true;
+      _actionMessage = null;
+      _actionMessageTarget = null;
+    });
     var hidden = false;
     try {
-      hidden = await widget.store.setAssignmentsHidden(sources, true);
+      hidden = await store.setAssignmentsHidden(sources, true);
     } catch (_) {
       hidden = false;
     }
     if (!mounted) return;
     if (hidden) {
+      showJournalMessage(
+        context,
+        '已在本机隐藏「$labelName」',
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () {
+            if (store.accountEpoch != epoch) return;
+            unawaited(
+              group != null
+                  ? store.setCourseworkGroupHidden(group, false)
+                  : store.setAssignmentsHidden(sources, false),
+            );
+          },
+        ),
+      );
       GoRouter.maybeOf(context)?.go('/assignments');
       return;
     }
@@ -750,30 +823,16 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
         final effectivelyCompleted = assignment.isCompleted || localDoneOnly;
         final latestDeadlineChange =
             widget.store.latestDeadlineChangeFor(assignment);
-        final liveDeadlineAlert = effectivelyCompleted
+        final displayDeadlineAlert = effectivelyCompleted
             ? null
             : widget.store.activeDeadlineAlertFor(assignment);
-        final displayDeadlineAlert = effectivelyCompleted ||
-                (_presentedDeadlineAlert != null &&
+        final acknowledgedAdvanceChange =
+            !effectivelyCompleted &&
+                    displayDeadlineAlert == null &&
                     latestDeadlineChange != null &&
-                    latestDeadlineChange.effectiveChangeId !=
-                        _presentedDeadlineAlert!.effectiveChangeId &&
-                    liveDeadlineAlert == null)
-            ? null
-            : (liveDeadlineAlert ?? _presentedDeadlineAlert);
-        if (liveDeadlineAlert != null) {
-          final changeId = liveDeadlineAlert.effectiveChangeId;
-          if (_presentedDeadlineAlert?.effectiveChangeId != changeId ||
-              !_attemptedAckChangeIds.contains(changeId)) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              _presentedDeadlineAlert = liveDeadlineAlert;
-              if (_attemptedAckChangeIds.add(changeId)) {
-                unawaited(widget.store.acknowledgeDeadlineAlert(changeId));
-              }
-            });
-          }
-        }
+                    latestDeadlineChange.isAdvanceDeadlineAlert
+                ? latestDeadlineChange
+                : null;
         final directPersonal = widget.store.personal.work[widget.assignmentId];
         final fallbackPersonal =
             directPersonal == null && assignment.id != widget.assignmentId
@@ -986,6 +1045,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
         final pinned = pinTarget != null && widget.store.isPinned(pinTarget);
         final showOpeningNotice = _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.opening;
+        final showToolsNotice = _actionMessage != null &&
+            _actionMessageTarget == _DetailNoticeTarget.tools;
         final showRecordsNotice = _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.records;
         final showRestoreNotice = _actionMessage != null &&
@@ -1004,7 +1065,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                       18,
                       MediaQuery.paddingOf(context).top + 64,
                       18,
-                      28,
+                      JournalLayout.subpageBottomPadding(context),
                     ),
                     children: [
                       if (_actionMessageTarget == _DetailNoticeTarget.pin &&
@@ -1317,6 +1378,16 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 const SizedBox(height: 12),
                                 _DetailDeadlineAlertBanner(
                                   alert: displayDeadlineAlert,
+                                  acknowledging: _acknowledgingDeadlineAlert,
+                                  onAcknowledge: () =>
+                                      _acknowledgeDeadlineAlert(
+                                    displayDeadlineAlert,
+                                  ),
+                                ),
+                              ] else if (acknowledgedAdvanceChange != null) ...[
+                                const SizedBox(height: 10),
+                                _DetailAcknowledgedChangeSummary(
+                                  alert: acknowledgedAdvanceChange,
                                 ),
                               ],
                               if (verificationNotes.isNotEmpty) ...[
@@ -1686,6 +1757,14 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 label: localDoneOnly ? '撤销本机完成标记' : '标记为本机已完成',
                               ),
                             ),
+                          if (showToolsNotice)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                              child: _DetailActionNotice(
+                                key: const ValueKey('assignment-tools-result'),
+                                message: _actionMessage!,
+                              ),
+                            ),
                           if (!isHidden)
                             Padding(
                               padding: const EdgeInsets.symmetric(
@@ -1759,6 +1838,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                     ? null
                                     : _hide,
                                 icon: Icons.visibility_off_outlined,
+                                color: journal.berry,
+                                showChevron: false,
                                 label: sources.length > 1
                                     ? '在本机隐藏此$_itemLabel（${sources.length} 条来源）'
                                     : '在本机隐藏此$_itemLabel',
@@ -1808,7 +1889,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   }
 }
 
-enum _DetailNoticeTarget { opening, records, restore, pin, manual }
+enum _DetailNoticeTarget { opening, tools, records, restore, pin, manual }
 
 class _DetailActionNotice extends StatelessWidget {
   const _DetailActionNotice({super.key, required this.message});
@@ -1842,60 +1923,66 @@ class _DetailToolButton extends StatelessWidget {
     required this.icon,
     required this.label,
     this.iconSize = 18,
+    this.color,
+    this.showChevron = true,
   });
 
   final VoidCallback? onPressed;
   final IconData icon;
   final String label;
   final double iconSize;
+  final Color? color;
+  final bool showChevron;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-        width: double.infinity,
-        child: TextButton(
-          style: TextButton.styleFrom(
-            alignment: Alignment.centerLeft,
-            minimumSize: const Size(0, 48),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            foregroundColor: Journal.of(context).ink,
-            tapTargetSize: MaterialTapTargetSize.padded,
-          ),
-          onPressed: onPressed,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(icon, size: iconSize),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  style: Journal.of(context).metadata.copyWith(
-                        color: onPressed == null
-                            ? Journal.of(context).muted
-                            : Journal.of(context).ink,
-                        fontWeight: FontWeight.w500,
-                        height: 1.35,
-                      ),
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final fg = onPressed == null ? journal.muted : (color ?? journal.ink);
+    return SizedBox(
+      width: double.infinity,
+      child: TextButton(
+        style: TextButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          foregroundColor: color ?? journal.ink,
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
+        onPressed: onPressed,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(icon, size: iconSize, color: fg),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: journal.metadata.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w500,
+                  height: 1.35,
                 ),
               ),
+            ),
+            if (showChevron) ...[
               const SizedBox(width: 4),
               Padding(
                 padding: const EdgeInsets.only(top: 1),
                 child: Icon(
                   Icons.chevron_right_rounded,
                   size: 18,
-                  color: onPressed == null
-                      ? Journal.of(context).ruleStrong
-                      : Journal.of(context).muted,
+                  color: onPressed == null ? journal.ruleStrong : journal.muted,
                 ),
               ),
             ],
-          ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _ExamDetailRow extends StatelessWidget {
@@ -1970,9 +2057,15 @@ class _RawNoticeTile extends StatelessWidget {
 }
 
 class _DetailDeadlineAlertBanner extends StatelessWidget {
-  const _DetailDeadlineAlertBanner({required this.alert});
+  const _DetailDeadlineAlertBanner({
+    required this.alert,
+    required this.onAcknowledge,
+    this.acknowledging = false,
+  });
 
   final AssignmentChange alert;
+  final VoidCallback? onAcknowledge;
+  final bool acknowledging;
 
   static String _formatBeijing(DateTime utcTime) =>
       DateFormat('yyyy年M月d日 HH:mm').format(AssignmentQuery.beijing(utcTime));
@@ -1988,7 +2081,7 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
     return Container(
       key: const ValueKey('assignment-detail-deadline-alert'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      padding: const EdgeInsets.fromLTRB(11, 9, 8, 6),
       decoration: BoxDecoration(
         color: journal.ochreBg,
         borderRadius: BorderRadius.circular(10),
@@ -1997,44 +2090,91 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
           width: 0.8,
         ),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(
-              Icons.update_rounded,
-              size: 16,
-              color: journal.ochre,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.update_rounded,
+                  size: 16,
+                  color: journal.ochre,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      headline,
+                      style: journal.metadata.copyWith(
+                        color: journal.ochre,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '原截止：$oldLabel → 新截止：$newLabel（北京时间）',
+                      style: journal.metadata.copyWith(
+                        color: journal.ink,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  headline,
-                  style: journal.metadata.copyWith(
-                    color: journal.ochre,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    height: 1.35,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '原截止：$oldLabel → 新截止：$newLabel（北京时间）',
-                  style: journal.metadata.copyWith(
-                    color: journal.ink,
-                    fontSize: 12.5,
-                    height: 1.4,
-                  ),
-                ),
-              ],
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: const ValueKey('assignment-detail-deadline-alert-ack'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 40),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                foregroundColor: journal.ochre,
+              ),
+              onPressed: acknowledging ? null : onAcknowledge,
+              child: Text(acknowledging ? '确认中…' : '知道了'),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DetailAcknowledgedChangeSummary extends StatelessWidget {
+  const _DetailAcknowledgedChangeSummary({required this.alert});
+
+  final AssignmentChange alert;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final beforeUtc = alert.effectiveBeforeUtc;
+    final afterUtc = alert.effectiveAfterUtc;
+    final oldLabel = beforeUtc == null
+        ? '待确认'
+        : _DetailDeadlineAlertBanner._formatBeijing(beforeUtc);
+    final newLabel = afterUtc == null
+        ? '待确认'
+        : _DetailDeadlineAlertBanner._formatBeijing(afterUtc);
+    return Text(
+      '已确认时间变更：原截止 $oldLabel → 新截止 $newLabel（北京时间）',
+      key: const ValueKey('assignment-detail-deadline-history-summary'),
+      style: journal.metadata.copyWith(
+        color: journal.subtle,
+        fontSize: 12,
+        height: 1.4,
       ),
     );
   }

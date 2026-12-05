@@ -199,7 +199,7 @@ class _BackupScreenState extends State<BackupScreen> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          padding: JournalLayout.subpagePadding(context, top: 12),
           children: [
             JournalGroupedCard(
               title: '备份口令与操作',

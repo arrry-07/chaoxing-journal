@@ -24,7 +24,7 @@ class OpenSourceScreen extends StatelessWidget {
         title: const Text('开源许可'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        padding: JournalLayout.subpagePadding(context),
         children: [
           JournalGroupedCard(
             title: '应用与查询参考',
@@ -116,7 +116,7 @@ class OpenSourceScreen extends StatelessWidget {
                   future: rootBundle.loadString(asset),
                   builder: (context, s) => s.hasData
                       ? ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                          padding: JournalLayout.subpagePadding(context),
                           children: [
                             JournalGroupedCard(
                               padding: const EdgeInsets.all(16),

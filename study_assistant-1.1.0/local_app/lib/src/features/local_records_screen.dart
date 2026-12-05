@@ -543,7 +543,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
             body: CustomScrollView(
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                  padding: JournalLayout.subpagePadding(context, top: 8),
                   sliver: SliverMainAxisGroup(
                     slivers: [
                       SliverToBoxAdapter(child: header),

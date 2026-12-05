@@ -70,6 +70,26 @@ void main() {
         before: now.add(const Duration(days: 1)).toUtc().toIso8601String(),
         after: now.add(const Duration(days: 3)).toUtc().toIso8601String(),
       ),
+      AssignmentChange(
+        assignmentId: 'cx:work:1:2:11',
+        title: '待确认原截止变明确',
+        courseName: '高等数学（一）',
+        kind: AssignmentChangeKind.deadline,
+        at: now,
+        before: '',
+        after: now.add(const Duration(days: 2)).toUtc().toIso8601String(),
+        beforeNoDeadline: false,
+      ),
+      AssignmentChange(
+        assignmentId: 'cx:work:1:2:12',
+        title: '原可信无截止变明确',
+        courseName: '高等数学（一）',
+        kind: AssignmentChangeKind.deadline,
+        at: now,
+        before: '',
+        after: now.add(const Duration(days: 4)).toUtc().toIso8601String(),
+        beforeNoDeadline: true,
+      ),
     ];
     store.replaceAssignmentsForTest([
       Assignment(
@@ -98,7 +118,9 @@ void main() {
         wrap(Scaffold(body: AssignmentChangesScreen(store: store))));
     await tester.pumpAndSettle();
     expect(find.text('作业变化'), findsOneWidget);
-    expect(find.text('截止调整'), findsOneWidget);
+    expect(find.text('截止调整'), findsWidgets);
+    expect(find.textContaining('截止：待确认 →'), findsOneWidget);
+    expect(find.textContaining('截止：未设置截止 →'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     // 2. CourseListScreen displays CourseMark & SwitchListTile

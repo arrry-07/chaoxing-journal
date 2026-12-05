@@ -22,7 +22,7 @@ class ProfileRecordsScreen extends StatelessWidget {
       body: AnimatedBuilder(
         animation: store,
         builder: (context, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+          padding: JournalLayout.subpagePadding(context),
           children: [
             JournalGroupedCard(
               dividerIndent: 52,

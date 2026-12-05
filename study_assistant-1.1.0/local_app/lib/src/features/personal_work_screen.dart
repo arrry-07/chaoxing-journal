@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../app/journal.dart';
+import '../app/transient_feedback.dart';
 import '../app/unsaved_edit_guard.dart';
 import '../models/personal_workspace.dart';
 import '../services/assignment_store.dart';
@@ -75,6 +76,29 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
 
   void _markDirty() {
     if (!_dirty && mounted) setState(() => _dirty = true);
+  }
+
+  void _removeStepWithUndo(int index) {
+    if (index < 0 || index >= steps.length) return;
+    final removed = steps[index];
+    setState(() {
+      steps.removeAt(index);
+      _dirty = true;
+    });
+    showJournalMessage(
+      context,
+      '已移除「${removed.text}」',
+      action: SnackBarAction(
+        label: '撤销',
+        onPressed: () {
+          if (!mounted) return;
+          setState(() {
+            steps.insert(index.clamp(0, steps.length), removed);
+            _dirty = true;
+          });
+        },
+      ),
+    );
   }
 
   Future<bool> _confirmDiscard() async {
@@ -268,7 +292,7 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
             body: ListView(
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                padding: JournalLayout.subpagePadding(context, top: 12),
                 children: [
                   Text(
                     widget.store.findAssignment(widget.assignmentId)?.title ??
@@ -302,19 +326,10 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                     children: [
                       for (var i = 0; i < steps.length; i++)
                         Row(children: [
-                          IconButton(
-                            tooltip: '移除清单项：${steps[i].text}',
-                            onPressed: busy
-                                ? null
-                                : () => setState(() {
-                                      steps.removeAt(i);
-                                      _dirty = true;
-                                    }),
-                            icon: const Icon(Icons.close_rounded, size: 19),
-                          ),
                           Expanded(
                             child: CheckboxListTile(
-                              contentPadding: const EdgeInsets.only(right: 12),
+                              controlAffinity: ListTileControlAffinity.leading,
+                              contentPadding: const EdgeInsets.only(left: 4),
                               value: steps[i].done,
                               onChanged: busy
                                   ? null
@@ -326,6 +341,13 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                               title: Text(steps[i].text,
                                   style: journal.entryTitle),
                             ),
+                          ),
+                          IconButton(
+                            tooltip: '移除清单项：${steps[i].text}',
+                            onPressed: busy
+                                ? null
+                                : () => _removeStepWithUndo(i),
+                            icon: const Icon(Icons.close_rounded, size: 19),
                           ),
                         ]),
                       Align(

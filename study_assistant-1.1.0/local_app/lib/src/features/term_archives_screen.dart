@@ -152,7 +152,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
               ],
             ),
             body: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+              padding: JournalLayout.subpagePadding(context),
               children: [
                 if (terms.isEmpty)
                   JournalGroupedCard(
@@ -274,7 +274,7 @@ class TermArchiveDetail extends StatelessWidget {
                     ),
                   )
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                    padding: JournalLayout.subpagePadding(context),
                     children: [
                       JournalGroupedCard(
                         padding: const EdgeInsets.all(16),

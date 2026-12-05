@@ -1333,4 +1333,52 @@ void main() {
       expect(inactiveTabText.style?.color, palette.subtle, reason: label);
     }
   });
+
+  testWidgets(
+      'course slice card distinguishes local completion from online submission (UI-002)',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.utc(2026, 11, 20, 4);
+    final store = AssignmentStore(
+      sessionStore: _TestSessionStore(),
+      notificationService: _TestNotificationService(),
+      widgetSnapshotService: _TestWidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    final localDone = Assignment(
+      id: 'cx:work:1:10:local-done',
+      courseName: '高等数学',
+      title: '仅本机勾选的作业',
+      deadlineAt: now.add(const Duration(days: 3)),
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: now,
+    );
+    final onlineDone = Assignment(
+      id: 'cx:work:1:10:online-done',
+      courseName: '高等数学',
+      title: '线上已交作业',
+      deadlineAt: now.add(const Duration(days: 2)),
+      requirementsText: '',
+      status: 'submitted',
+      lastSyncedAt: now,
+    );
+    await store.repository.mergeAndSave([localDone, onlineDone], completeSync: true);
+    await store.restoreSession();
+    await store.setLocallyCompleted(localDone, true);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: CourseStudyHubScreen(store: store, initialCourseKey: '1:10'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('course-hub-course-slice')), findsOneWidget);
+    expect(find.text('本机已完成（未同步线上）'), findsOneWidget);
+    expect(find.text('已完成作业'), findsOneWidget);
+  });
 }

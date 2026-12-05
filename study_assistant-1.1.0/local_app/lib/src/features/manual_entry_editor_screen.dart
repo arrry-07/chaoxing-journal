@@ -577,7 +577,7 @@ class _EditorState extends State<ManualEntryEditor> {
           title: const Text('个人安排不存在'),
         ),
         body: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 28),
+          padding: JournalLayout.subpagePadding(context, top: 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -633,7 +633,9 @@ class _EditorState extends State<ManualEntryEditor> {
             body: Form(
                 key: form,
                 child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: JournalLayout.subpagePadding(context),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -646,6 +648,7 @@ class _EditorState extends State<ManualEntryEditor> {
                                     controller: title,
                                     enabled: !busy,
                                     maxLength: 200,
+                                    textInputAction: TextInputAction.next,
                                     decoration:
                                         const InputDecoration(labelText: '标题'),
                                     validator: (s) =>
@@ -669,6 +672,7 @@ class _EditorState extends State<ManualEntryEditor> {
                                     controller: course,
                                     enabled: !busy,
                                     maxLength: 200,
+                                    textInputAction: TextInputAction.next,
                                     decoration: InputDecoration(
                                       labelText: '课程（可选）',
                                       suffixIcon: widget.store.courses.isEmpty
@@ -686,6 +690,7 @@ class _EditorState extends State<ManualEntryEditor> {
                                     controller: location,
                                     enabled: !busy,
                                     maxLength: 200,
+                                    textInputAction: TextInputAction.next,
                                     decoration: const InputDecoration(
                                         labelText: '地点（可选）')),
                               ],
@@ -783,6 +788,7 @@ class _EditorState extends State<ManualEntryEditor> {
                                     controller: minutes,
                                     enabled: !busy,
                                     keyboardType: TextInputType.number,
+                                    textInputAction: TextInputAction.next,
                                     decoration: const InputDecoration(
                                         labelText: '预计分钟（0表示未填写）'),
                                     validator: (s) {

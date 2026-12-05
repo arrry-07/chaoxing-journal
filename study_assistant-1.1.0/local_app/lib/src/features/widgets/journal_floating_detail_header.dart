@@ -291,7 +291,7 @@ class JournalFloatingDetailHeader extends StatelessWidget {
     );
 
     final backdropColor = journal.paper.withValues(alpha: 0.88 * p);
-    final borderColor = journal.divider.withValues(alpha: p);
+    final borderColor = journal.divider.withValues(alpha: journal.divider.a * p);
 
     final Widget backdropLayer = IgnorePointer(
       child: p <= 0.01 || reduced

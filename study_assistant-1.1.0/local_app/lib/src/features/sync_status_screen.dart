@@ -171,7 +171,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
             title: const Text('作业数据同步'),
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+            padding: JournalLayout.subpagePadding(context),
             children: [
               Text(
                 '账号凭据保存在本机安全存储中，同步时直连超星学习通并更新提醒。',

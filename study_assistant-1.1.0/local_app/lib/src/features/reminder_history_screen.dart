@@ -408,11 +408,9 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
                         : RefreshIndicator(
                             onRefresh: () => _load(reset: true),
                             child: ListView(
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                8,
-                                16,
-                                28,
+                              padding: JournalLayout.subpagePadding(
+                                context,
+                                top: 8,
                               ),
                               children: [
                                 JournalGroupedCard(

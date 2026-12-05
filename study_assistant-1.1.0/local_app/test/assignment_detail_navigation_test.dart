@@ -102,6 +102,9 @@ void main() {
     await reveal(tester, hide);
     await tester.tap(hide);
     await tester.pumpAndSettle();
+    expect(find.text('在本机隐藏此作业？'), findsOneWidget);
+    await tester.tap(find.text('确认隐藏'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.byType(AssignmentDetailScreen), findsOneWidget);
     expect(find.textContaining('隐藏失败'), findsOneWidget);

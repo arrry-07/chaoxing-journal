@@ -317,6 +317,7 @@ void main() {
     }
     expect(homeTypeFilterChoices, hasLength(4));
     expect(homeSortOrderChoices, hasLength(3));
-    expect(homeDeadlineFilterChoices, hasLength(3));
+    expect(homeDeadlineFilterChoices, hasLength(4));
+    expect(homeDeadlineFilterChoices, contains(AssignmentDeadlineFilter.next7Days));
   });
 }

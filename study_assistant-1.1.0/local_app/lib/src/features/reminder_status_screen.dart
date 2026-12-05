@@ -252,7 +252,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        padding: JournalLayout.subpagePadding(context),
         children: [
           if (_loading) ...[
             const LinearProgressIndicator(minHeight: 2),

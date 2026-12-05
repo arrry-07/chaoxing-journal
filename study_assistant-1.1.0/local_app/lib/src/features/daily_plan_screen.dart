@@ -219,7 +219,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
               title: const Text('每日计划'),
             ),
             body: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                padding: JournalLayout.subpagePadding(context),
                 children: [
                   if (widget.store.recoveryWarning case final warning?) ...[
                     DataRecoveryWarning(warning: warning),
@@ -748,9 +748,11 @@ class _PlannerSheetState extends State<_PlannerSheet> {
           ),
         );
 
-    return SizedBox(
-      height: availableHeight,
-      child: Column(
+    return Padding(
+      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+      child: SizedBox(
+        height: availableHeight,
+        child: Column(
         children: [
           if (!compact) header(),
           if (!compact) Divider(height: 0.6, color: journal.divider),
@@ -903,6 +905,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
           ),
           if (!compact) footer(),
         ],
+      ),
       ),
     );
   }

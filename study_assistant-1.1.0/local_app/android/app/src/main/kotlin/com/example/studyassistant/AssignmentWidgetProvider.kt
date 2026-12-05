@@ -381,10 +381,13 @@ internal object AssignmentWidgetLayoutPolicy {
     }
 
     fun isUrgent(urgencyLevel: String, remainingText: String): Boolean {
-        if (remainingText == "已开考") return false
-        return urgencyLevel == "critical" ||
+        if (remainingText == "已开考" ||
             remainingText.contains("已逾期") ||
             remainingText.contains("已截止")
+        ) {
+            return false
+        }
+        return urgencyLevel == "critical"
     }
 
     fun formatItemMeta(
