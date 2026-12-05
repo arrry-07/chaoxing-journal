@@ -311,6 +311,7 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
                   expanded: isExpanded,
                   label: isExpanded ? '收起' : '展开',
                   excludeSemantics: true,
+                  onTap: _toggle,
                   child: Material(
                     type: MaterialType.transparency,
                     child: InkWell(

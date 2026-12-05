@@ -896,4 +896,55 @@ void main() {
     // Above the 280dp keyboard inset on an 800dp viewport -> bottom <= 520dp
     expect(saveRect.bottom, lessThanOrEqualTo(520.0));
   });
+
+  testWidgets(
+      'undoing plan removal preserves a newly re-added plan for the same day and assignment',
+      (tester) async {
+    final store = await _setup(f.Session());
+    addTearDown(store.dispose);
+    final day = PersonalWorkspace.dayKey(DateTime.now());
+    await store.savePersonal(
+      (workspace) => workspace.withPlans([
+        DailyPlanItem('cx:work:1:2:shared', day, 30),
+      ]),
+      store.accountEpoch,
+    );
+
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DailyPlanScreen(
+          store: store,
+          focusAssignmentId: 'cx:work:1:2:shared',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('移出计划'));
+    await tester.pumpAndSettle();
+    expect(store.personal.plans, isEmpty);
+    expect(find.text('撤销'), findsOneWidget);
+
+    // Re-add the same assignment on the same day with updated duration and done state.
+    await store.savePersonal(
+      (workspace) => workspace.withPlans([
+        DailyPlanItem('cx:work:1:2:shared', day, 60, done: true),
+      ]),
+      store.accountEpoch,
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+
+    expect(store.personal.plans, hasLength(1));
+    expect(store.personal.plans.single.minutes, 60);
+    expect(store.personal.plans.single.done, isTrue);
+    expect(find.text('该课业已在计划中，保留当前设置'), findsOneWidget);
+  });
 }

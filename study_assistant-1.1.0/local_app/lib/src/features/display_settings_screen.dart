@@ -227,6 +227,7 @@ class _FontChoiceTile extends StatelessWidget {
       selected: selected,
       label: choice.label,
       excludeSemantics: true,
+      onTap: onTap,
       child: Material(
         color: Colors.transparent,
         child: InkWell(

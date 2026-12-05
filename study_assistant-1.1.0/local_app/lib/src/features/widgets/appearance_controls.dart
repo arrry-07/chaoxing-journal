@@ -212,6 +212,7 @@ class _ThemeSwatch extends StatelessWidget {
       selected: selected,
       label: semanticLabel,
       excludeSemantics: true,
+      onTap: onTap,
       child: Material(
         color: Colors.transparent,
         child: InkWell(

@@ -384,8 +384,31 @@ class _EditorState extends State<ManualEntryEditor> {
         label: '撤销',
         onPressed: () {
           if (!mounted || busy) return;
-          if (_attachments
-              .any((item) => item.relativePath == target.relativePath)) {
+          if (_attachments.any((item) =>
+              item.relativePath == target.relativePath ||
+              item.id == target.id)) {
+            return;
+          }
+          if (_remainingTotalSlots <= 0) {
+            setState(() {
+              _attachmentHint =
+                  '已达单条 ${ManualAttachment.maxAttachmentsPerEntry} 个附件上限，请先移除其他附件再恢复';
+            });
+            showJournalMessage(
+              context,
+              '已达单条 ${ManualAttachment.maxAttachmentsPerEntry} 个附件上限，请先腾出位置',
+            );
+            return;
+          }
+          if (target.isImage && _remainingImageSlots <= 0) {
+            setState(() {
+              _attachmentHint =
+                  '图片已达 ${ManualAttachment.maxImagesPerEntry} 张上限，请先移除其他图片再恢复';
+            });
+            showJournalMessage(
+              context,
+              '图片已达 ${ManualAttachment.maxImagesPerEntry} 张上限，请先腾出位置',
+            );
             return;
           }
           setState(() {
@@ -394,6 +417,7 @@ class _EditorState extends State<ManualEntryEditor> {
             restored.insert(insertAt, target);
             _attachments = restored;
             _pendingDeletedDraftPaths.remove(target.relativePath);
+            _attachmentHint = null;
             _dirty = _currentSnapshot() != _initialSnapshot;
           });
         },

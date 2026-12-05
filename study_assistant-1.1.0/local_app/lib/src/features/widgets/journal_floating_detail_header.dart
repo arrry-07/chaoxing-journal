@@ -31,6 +31,7 @@ class JournalFloatingBackButton extends StatelessWidget {
       enabled: onPressed != null,
       label: tooltip,
       excludeSemantics: true,
+      onTap: onPressed,
       child: Tooltip(
         message: tooltip,
         child: SizedBox(
@@ -134,12 +135,15 @@ class JournalFloatingActionCapsule extends StatelessWidget {
             ),
           ];
 
+    final tapAction = isEnabled ? onPressed : null;
+
     return Semantics(
       button: true,
       enabled: isEnabled,
       selected: active,
       label: label,
       excludeSemantics: true,
+      onTap: tapAction,
       child: Tooltip(
         message: label,
         child: ConstrainedBox(
@@ -153,7 +157,7 @@ class JournalFloatingActionCapsule extends StatelessWidget {
                 type: MaterialType.transparency,
                 child: InkWell(
                   key: buttonKey,
-                  onTap: isEnabled ? onPressed : null,
+                  onTap: tapAction,
                   customBorder: iconOnly ? const CircleBorder() : null,
                   borderRadius: iconOnly ? null : BorderRadius.circular(21),
                   child: iconOnly

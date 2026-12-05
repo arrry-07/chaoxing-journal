@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -20,7 +21,9 @@ import 'package:study_assistant_mobile/src/features/widgets/home_manual_sections
 import 'package:study_assistant_mobile/src/features/widgets/journal_buttons.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_context_menu.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_empty_state.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_expansion_tile.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_feature_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_floating_detail_header.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_modal_sheet.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_segmented_control.dart';
@@ -1232,6 +1235,126 @@ JournalGroupedCard(
       final mid = JournalPalette.light.lerp(JournalPalette.dark, 0.5);
       expect(mid.buddyBody, isNot(JournalPalette.light.buddyBody));
       expect(mid.buddyBody, isNot(JournalPalette.dark.buddyBody));
+    });
+
+    test(
+        'Semantics(excludeSemantics: true) wrapping interactive controls always binds onTap',
+        () {
+      final srcDir = Directory('lib/src');
+      final violations = <String>[];
+      final semRe = RegExp(r'\bSemantics\(');
+      final interactiveRe = RegExp(r'\b(?:onTap|onPressed|onChanged)\s*:');
+
+      for (final file in _dartFiles(srcDir)) {
+        final source = file.readAsStringSync();
+        for (final match in semRe.allMatches(source)) {
+          final args = _balancedArgs(source, match.end);
+          final childIdx = args.indexOf('child:');
+          if (childIdx < 0) continue;
+          final head = args.substring(0, childIdx);
+          final child = args.substring(childIdx);
+          if (!head.contains('excludeSemantics: true')) continue;
+          if (head.contains('enabled: false')) continue;
+          if (head.contains('onTap:')) continue;
+          if (interactiveRe.hasMatch(child)) {
+            final line =
+                '\n'.allMatches(source.substring(0, match.start)).length + 1;
+            violations.add('${file.path.replaceAll('\\', '/')}:$line');
+          }
+        }
+      }
+      expect(
+        violations,
+        isEmpty,
+        reason: 'Semantics(excludeSemantics: true) hides child tap action; '
+            'bind onTap on outer Semantics:\n${violations.join('\n')}',
+      );
+    });
+
+    testWidgets(
+        'SemanticsAction.tap activates floating header actions and expansion chevron',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        var backCount = 0;
+        var pinCount = 0;
+        var disabledCount = 0;
+        var expandedState = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  JournalFloatingBackButton(
+                    tooltip: '返回列表',
+                    onPressed: () => backCount++,
+                  ),
+                  JournalFloatingActionCapsule(
+                    label: '置顶作业',
+                    icon: Icons.push_pin_rounded,
+                    onPressed: () => pinCount++,
+                  ),
+                  JournalFloatingActionCapsule(
+                    label: '禁用动作',
+                    icon: Icons.edit_rounded,
+                    enabled: false,
+                    onPressed: () => disabledCount++,
+                  ),
+                  StatefulBuilder(
+                    builder: (context, setInner) => JournalExpansionTile(
+                      title: const Text('可折叠区块'),
+                      trailing: const Text('附属'),
+                      initiallyExpanded: expandedState,
+                      onExpansionChanged: (v) =>
+                          setInner(() => expandedState = v),
+                      children: const [Text('内容区')],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final backNode = tester.getSemantics(find.bySemanticsLabel('返回列表'));
+        expect(
+          backNode.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+        tester.semantics.tap(find.semantics.byLabel('返回列表'));
+        await tester.pump();
+        expect(backCount, 1);
+
+        final pinNode = tester.getSemantics(find.bySemanticsLabel('置顶作业'));
+        expect(
+          pinNode.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+        tester.semantics.tap(find.semantics.byLabel('置顶作业'));
+        await tester.pump();
+        expect(pinCount, 1);
+
+        final disabledNode = tester.getSemantics(find.bySemanticsLabel('禁用动作'));
+        expect(
+          disabledNode.getSemanticsData().hasAction(SemanticsAction.tap),
+          isFalse,
+        );
+        expect(disabledCount, 0);
+
+        final chevronNode = tester.getSemantics(find.bySemanticsLabel('展开'));
+        expect(
+          chevronNode.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+        tester.semantics.tap(find.semantics.byLabel('展开'));
+        await tester.pumpAndSettle();
+        expect(expandedState, isTrue);
+      } finally {
+        handle.dispose();
+      }
     });
   });
 }

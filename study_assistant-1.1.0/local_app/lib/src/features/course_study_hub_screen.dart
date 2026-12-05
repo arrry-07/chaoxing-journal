@@ -1499,22 +1499,28 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                               button: true,
                               label: '查看 ${node.code} ${node.title} 已加待办',
                               excludeSemantics: true,
+                              onTap: () => context.push('/agenda'),
                               child: TextButton(
                                 onPressed: () => context.push('/agenda'),
                                 child: const Text('已加待办'),
                               ),
                             )
-                          : Semantics(
-                              button: true,
-                              label: '为 ${node.code} ${node.title} 设待办',
-                              excludeSemantics: true,
-                              child: TextButton(
-                                onPressed: widget.store.isLoading
-                                    ? null
-                                    : () => _addChapterTodo(snapshot, node),
-                                child: const Text('设待办'),
-                              ),
-                            ))
+                          : () {
+                              final addTodo = widget.store.isLoading
+                                  ? null
+                                  : () => _addChapterTodo(snapshot, node);
+                              return Semantics(
+                                button: true,
+                                enabled: addTodo != null,
+                                label: '为 ${node.code} ${node.title} 设待办',
+                                excludeSemantics: true,
+                                onTap: addTodo,
+                                child: TextButton(
+                                  onPressed: addTodo,
+                                  child: const Text('设待办'),
+                                ),
+                              );
+                            }())
                       : null,
                 ),
         ],

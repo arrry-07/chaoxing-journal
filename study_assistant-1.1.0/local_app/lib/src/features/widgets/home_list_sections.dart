@@ -197,6 +197,7 @@ class HomeOverdueGroupHeading extends StatelessWidget {
       button: true,
       label: '已逾期 $count 项，${expanded ? '收起' : '展开'}',
       excludeSemantics: true,
+      onTap: onToggle,
       // The top margin lines the row up with a day heading; left/right keep
       // the 48dp touch target inside the list padding.
       child: Padding(

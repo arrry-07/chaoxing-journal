@@ -1378,15 +1378,17 @@ class _StatsTermScopeBarState extends State<_StatsTermScopeBar>
                     () {
                       final active = widget.selected == scope;
                       final label = _shortLabel(scope);
+                      void selectScope() => widget.onChanged(scope);
                       return Expanded(
                         child: Semantics(
                           button: true,
                           selected: active,
                           label: label,
                           excludeSemantics: true,
+                          onTap: selectScope,
                           child: InkWell(
                             key: ValueKey('stats-term-scope-${scope.name}'),
-                            onTap: () => widget.onChanged(scope),
+                            onTap: selectScope,
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(minHeight: 48),
                               child: Padding(

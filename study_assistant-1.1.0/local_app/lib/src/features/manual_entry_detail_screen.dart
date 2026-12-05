@@ -100,27 +100,30 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
     JournalPalette journal,
     ManualEntry entry,
   ) {
+    Future<void> copyNote() async {
+      try {
+        await Clipboard.setData(ClipboardData(text: entry.note.trim()));
+        if (context.mounted) {
+          showJournalMessage(context, '已复制备注');
+        }
+      } catch (_) {
+        if (context.mounted) {
+          showJournalMessage(context, '无法写入剪贴板，请手动长按复制');
+        }
+      }
+    }
+
     return Semantics(
       button: true,
       label: '复制备注',
       excludeSemantics: true,
+      onTap: copyNote,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
           key: const ValueKey('manual-detail-copy-note'),
           borderRadius: BorderRadius.circular(999),
-          onTap: () async {
-            try {
-              await Clipboard.setData(ClipboardData(text: entry.note.trim()));
-              if (context.mounted) {
-                showJournalMessage(context, '已复制备注');
-              }
-            } catch (_) {
-              if (context.mounted) {
-                showJournalMessage(context, '无法写入剪贴板，请手动长按复制');
-              }
-            }
-          },
+          onTap: copyNote,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             child: Center(

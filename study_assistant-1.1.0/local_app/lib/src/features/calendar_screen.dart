@@ -1138,6 +1138,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                               button: true,
                               label: '回今天',
                               excludeSemantics: true,
+                              onTap: _goToday,
                               child: Material(
                                 type: MaterialType.transparency,
                                 child: InkWell(
@@ -1173,20 +1174,23 @@ class _CalendarScreenState extends State<CalendarScreen>
                               ),
                             );
 
+                      void selectWholeMonth() {
+                        JournalMotion.tap(widget.store.display);
+                        setState(() => selected = null);
+                        _syncClawdEnvironment(notify: false);
+                      }
+
                       final monthPill = Semantics(
                         button: true,
                         selected: selected == null,
                         label: '本月',
                         excludeSemantics: true,
+                        onTap: selectWholeMonth,
                         child: Material(
                           type: MaterialType.transparency,
                           child: InkWell(
                             borderRadius: BorderRadius.circular(14),
-                            onTap: () {
-                              JournalMotion.tap(widget.store.display);
-                              setState(() => selected = null);
-                              _syncClawdEnvironment(notify: false);
-                            },
+                            onTap: selectWholeMonth,
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(
                                   minWidth: 48, minHeight: 48),
