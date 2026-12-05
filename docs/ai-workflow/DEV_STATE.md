@@ -7,8 +7,8 @@
 ## 2026-12-05 · UI/UX 全面重构 137/137 项完工、Stage 1 全量 UTC 门禁与 Codex 终审闭环（准备进入 Stage 2 v2.1.0+168 正式发版）
 
 - 已完成改动。完成 Batch 5 Wave 5C（`481be304`：`UI-040`/`UI-118` Android 桌面小组件《纸墨·轻陶》浅/深色板与 `themeMode` 锁定、`≥48dp` 行高/快捷刷新、`≥12sp` 元信息、统一 `dimens.xml` 与 Android 12+ `previewLayout`/`description`）；修复 Stage 1 全量暴露的 3 处代码问题并同步旧测试断言（`215fd88c`：Clawd 离屏休眠保留吸顶小伙伴姿态、登录页协议提示 4dp 对齐、待办已完成箭头 `AnimatedRotation`）；完成 Codex `gpt-6.2-sol` (`high`) 两轮跨厂商只读终审并清零全部 4 项 P1 与 3 项 P2（`e7764ed5`、`cafeb4c1` 及本提交：统一小组件单一高度预算与 110dp 页脚防裁切、前台独占 `assignment_theme_mode` 写盘并在抛错或返回 `false` 时由前台刷新补写、`NavigationRail(scrollable: true)`、稳定 `store.courses` 不可变引用、双栏日历固定顶栏 Clawd 滚动不休眠）。
-- 当前提交与状态。全量 137/137 项已入仓；Android 本地快检（`:app:testDebugUnitTest` + `:app:compileDebugAndroidTestKotlin` + `:app:lintDebug`）与 `TZ=UTC` 全量门禁（`verify_local_gate.py --mode full`、Flutter `2,803` 项测试、`dart analyze --fatal-infos` 0 问题）均已通过，Codex 终审确认 0 P0 / 0 P1 且最后 1 项 P2 返回值检查已当场补齐；设备锁为空（`open: []`），已推送 `origin/dev`。
-- 下一步。在干净 0k 接力线程按 `release-chaoxing-journal` 进入 Stage 2 `v2.1.0+168` 正式发版：冻结 PR 合入 `main` → 打注解 Tag `v2.1.0` → 原签名双 ABI 正式包 → MuMu + 华为真机双端保数据终验（验完释放锁）→ GitHub Release 公开与匿名回下载 → Gitee Step A+B 与官网核验 → 验收与复盘归档收口 PR。
+- 当前提交与状态。全量 137/137 项已入仓至 `fae6ca6dfc8e15211050897386003ec2d11e6765`；Android 本地快检（`:app:testDebugUnitTest` + `:app:compileDebugAndroidTestKotlin` + `:app:lintDebug`）在相同原生源码 `cafeb4c1` 通过，`TZ=UTC` 全量门禁（`verify_local_gate.py --mode full`，`+2803 ~1`，`dart analyze --fatal-infos` 0 问题，本地日志 `C:/Users/Administrator/.t3/userdata/providers/antigravity/91ef503058ff645eb3711f63444bc8f8d472d62fa747c71e5c7a85bbb4c7a0d6/antigravity-acp/brain/6e614615-167c-4549-8e1b-507e3c3e4cee/.system_generated/tasks/task-444.log`）在 `fae6ca6d` 全绿；Codex `gpt-6.2-sol` (`high`) 跨厂商终审 `fae6ca6d` 返回 `Verdict: PASS`（0 P0 / 0 P1）；设备锁为空（`open: []`），已推送 `origin/dev`。
+- 下一步。进入 Stage 2 `v2.1.0+168` 正式发版：在 `dev` 冻结版本并通过 `--mode full --release` → 单次 `dev → main` 冻结 PR 合入并打注解 Tag `v2.1.0` → 原签名双 ABI 正式包 → MuMu + 华为真机双端保数据终验（验完释放锁）→ GitHub Release 公开与匿名回下载 → Gitee Step A+B 与官网核验 → 验收与复盘归档收口 PR。
 
 ## 2026-12-05 · Batch 4 复审 P1 清零 + Batch 5 Wave 5A/5B 完工（Wave 5C 小组件 → Stage 1 终审 → v2.1.0+168 发版接力）
 
