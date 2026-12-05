@@ -80,7 +80,7 @@ python scripts/verify_local_gate.py --mode full --release
    - 同一阶段的规则更新、验收补记与收尾文档先在本地积累，随下一次阶段推送一起提交。PR 已在跑 CI 时，非紧急文档等到下一次计划中的推送。会改变当前合并、发布或安全判断的更正及时推送，并核对新 HEAD 的必需 CI。
 
 1. **范围与安全检查**：推送前核对 `git status` 与本次提交 Diff，严禁将凭据、Cookie、账号响应、敏感日志、`docs/feedback/`、`scripts/demo-video/`、个人材料或 `.apk` 等大体积二进制产物纳入提交。
-2. **分支与发版边界**。先用 `git symbolic-ref --quiet HEAD` 确认当前分支为 `refs/heads/dev`，用 `git rev-parse HEAD` 核对完整 SHA 与本轮已验提交相同。两项均符合才运行固定命令 `git push origin HEAD:refs/heads/dev` 普通推送。固定来源可避免空变量变成分支删除请求。仓库的 pre-push 钩子会拦下删除 origin/dev 的操作，隔离 Git 回归覆盖正常推送和误删两种情况。成功后运行 `git ls-remote --exit-code origin refs/heads/dev`，逐字核对远端分支名和已验 SHA。命令失败或 SHA 有差异即停止交付，核对差异后重验受影响项。日常集成和正式发布的授权见[两阶段门禁](#集成验收与正式发布)。
+2. **分支与发版边界**。先用 `git symbolic-ref --quiet HEAD` 确认当前分支为 `refs/heads/dev`，用 `git rev-parse HEAD` 核对完整 SHA 与本轮已验提交相同。两项均符合才运行固定命令 `git push origin HEAD:refs/heads/dev` 普通推送。固定来源可避免空变量变成分支删除请求。本仓库的 pre-push 钩子保护所有推送目标的 dev 分支。使用 origin、其他别名或直接指定 URL 时都会拦截删除 dev，其他分支仍可正常清理。成功后运行 `git ls-remote --exit-code origin refs/heads/dev`，逐字核对远端分支名和已验 SHA。命令失败或 SHA 有差异即停止交付，核对差异后重验受影响项。日常集成和正式发布的授权见[两阶段门禁](#集成验收与正式发布)。
 3. **回复末尾固定附带两行**：
    - 最新 `origin/dev` 提交号（完整 SHA 与简短信息）
    - GitHub 对比链接：`https://github.com/arrry-07/chaoxing-journal/compare/main...dev`（以及本次核心修改文件的 `dev` 分支直达链接）
@@ -153,7 +153,7 @@ python scripts/verify_local_gate.py --mode full --release
 
 ### L9 数据库函数指纹预检
 
-按待核对的迁移阶段在隔离库建立可信参考，双方用同一份[采集 SQL](../../scripts/l9_catalog.sql)、相同的 `search_path` 和客户端 UTF-8 编码，在只读事务中各导出一份 JSON。该查询只读系统目录，对函数完整定义和正文分别把 CRLF 转为 LF 后计算 MD5，保留单独的 CR、空白和其余内容。每行保留签名、原文是否含 CRLF，以及 anon、authenticated、service_role、PUBLIC 四项 EXECUTE 权限。
+按待核对的迁移阶段在隔离库建立可信参考，双方用同一份[采集 SQL](../../scripts/l9_catalog.sql)、固定的 `search_path = pg_catalog, public` 和客户端 UTF-8 编码，在只读事务中各导出一份 JSON。该查询只读系统目录，对函数完整定义和正文分别把 CRLF 转为 LF 后计算 MD5，保留单独的 CR、空白和其余内容。快照会记录会话实际的 `search_path`。对比前逐份核对固定值，路径不同或旧快照缺字段时须重新采集。每行保留签名、原文是否含 CRLF，以及 anon、authenticated、service_role、PUBLIC 四项 EXECUTE 权限。
 
 以下示例在仓库根目录运行。将 `$referencePort`、`$candidatePort` 设为两个本机隔离 PG 集群的端口，两边样例数据库均名为 `feedback_test`。将 `$evidenceDir` 设为本轮新建的空证据目录。在线取证另按 L9 授权执行。
 

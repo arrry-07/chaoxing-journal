@@ -48,6 +48,22 @@ test("L9 collector and offline comparison on loopback PostgreSQL 16", async (t) 
   const baseline = snapshot();
   writeFileSync(reference, JSON.stringify(baseline));
 
+  await t.test("search path is captured and required on both sides", () => {
+    assert.equal(baseline.search_path, "pg_catalog, public");
+    const wrong = JSON.parse(psql("-c", "BEGIN READ ONLY", "-c", "SET LOCAL search_path = public, pg_catalog",
+      "-f", collector, "-c", "ROLLBACK"));
+    assert.equal(wrong.search_path, "public, pg_catalog");
+    check(wrong, 1, /search_path/);
+    check({ ...baseline, search_path: undefined }, 1, /search_path/);
+    writeFileSync(reference, JSON.stringify(wrong));
+    try {
+      check(wrong, 1, /search_path/);
+      check(baseline, 1, /search_path/);
+    } finally {
+      writeFileSync(reference, JSON.stringify(baseline));
+    }
+  });
+
   await t.test("CRLF and LF produce identical definition and source fingerprints", () => {
     define("\\r\\n");
     assert.equal(psql("-c", "SELECT strpos(prosrc, chr(13)||chr(10)) > 0 FROM pg_proc WHERE oid='public.keepalive_ping()'::regprocedure"), "t");

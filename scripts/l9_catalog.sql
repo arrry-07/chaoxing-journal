@@ -3,6 +3,7 @@ SELECT jsonb_build_object(
   'fingerprint_format', 'md5-crlf-to-lf-v1',
   'pg_version', current_setting('server_version'),
   'read_only', current_setting('transaction_read_only'),
+  'search_path', current_setting('search_path'),
   'pgcrypto_schema', (SELECT n.nspname
     FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
     WHERE e.extname = 'pgcrypto'),

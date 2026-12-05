@@ -19,7 +19,7 @@ import check_repo_safety as mod  # noqa: E402
 
 
 class CheckRepoSafetyTests(unittest.TestCase):
-    def test_push_hook_protects_origin_dev_from_empty_source(self) -> None:
+    def test_push_hook_protects_dev_for_aliases_and_direct_url(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             local = root / "local"
@@ -39,11 +39,16 @@ class CheckRepoSafetyTests(unittest.TestCase):
             shutil.copy2(SCRIPTS_DIR / "check_repo_safety.py", local / "scripts/check_repo_safety.py")
             git("config", "core.hooksPath", ".githooks")
             git("push", "origin", "HEAD:refs/heads/dev")
-            attempt = git("push", "origin", ":refs/heads/dev", check=False)
-            self.assertNotEqual(attempt.returncode, 0)
-            self.assertIn("Refusing to delete origin/dev", attempt.stderr)
-            self.assertEqual(git("ls-remote", "origin", "refs/heads/dev").stdout.split()[0],
-                             git("rev-parse", "HEAD").stdout.strip())
+            git("remote", "add", "mirror", remote.as_uri())
+            for destination in ("origin", "mirror", remote.as_uri()):
+                with self.subTest(destination=destination):
+                    attempt = git("push", destination, ":refs/heads/dev", check=False)
+                    self.assertNotEqual(attempt.returncode, 0)
+                    self.assertIn("Refusing to delete", attempt.stderr)
+                    self.assertEqual(git("ls-remote", destination, "refs/heads/dev").stdout.split()[0],
+                                     git("rev-parse", "HEAD").stdout.strip())
+            git("push", "mirror", "HEAD:refs/heads/temporary")
+            git("push", "mirror", ":refs/heads/temporary")
 
     def test_blocked_paths_are_rejected(self) -> None:
         blocked = [

@@ -17,8 +17,8 @@ while read -r _local_ref local_sha remote_ref remote_sha; do
   remote_sha=$(printf '%s' "${remote_sha:-}" | tr -d '\r')
   [ -n "$local_sha" ] || continue
   if [ "$local_sha" = "$zero_oid" ]; then
-    if [ "$1" = origin ] && [ "$remote_ref" = refs/heads/dev ]; then
-      echo "[FAIL] Refusing to delete origin/dev." >&2
+    if [ "$remote_ref" = refs/heads/dev ]; then
+      echo "[FAIL] Refusing to delete remote branch dev." >&2
       exit 1
     fi
     continue

@@ -13,6 +13,7 @@ function readCatalog(path) {
   requireField(data?.fingerprint_format === "md5-crlf-to-lf-v1", "fingerprint_format");
   requireField(typeof data.pg_version === "string" && data.pg_version.length > 0, "pg_version");
   requireField(data.read_only === "on", "read_only");
+  requireField(data.search_path === "pg_catalog, public", "search_path (expected pg_catalog, public; recapture this snapshot)");
   requireField(data.pgcrypto_schema === "extensions", "pgcrypto_schema");
   requireField(data.ledger === false, "ledger");
   requireField(typeof data.recent_hashes === "boolean", "recent_hashes");
