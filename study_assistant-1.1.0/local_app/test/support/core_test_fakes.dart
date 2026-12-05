@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/display_preferences.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
@@ -145,6 +146,12 @@ class Notifications extends LocalNotificationService {
 class WidgetService extends WidgetSnapshotService {
   @override
   Future<void> saveAssignments(List<Assignment> items) async {}
+
+  @override
+  Future<void> syncThemeMode(JournalThemeMode mode) async {
+    themeMode = mode;
+    lastSavedThemeMode = mode;
+  }
 }
 
 class BoundaryNotifications extends Notifications {

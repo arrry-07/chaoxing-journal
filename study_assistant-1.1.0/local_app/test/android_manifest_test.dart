@@ -127,23 +127,32 @@ void main() {
   });
 
   test(
-    'widget palettes use Phase 1 paper light and warm dark semantic tokens without hardcoded hexes',
+    'widget palettes use Paper & Ink Terracotta light/dark and locked tokens without hardcoded hexes',
     () {
       const expectedLight = {
-        'surface': '#F5F5F2',
-        'border': '#D6D5CE',
-        'divider': '#ECEBE6',
-        'ink': '#1F2328',
-        'muted': '#4E545C',
-        'urgent': '#B5493A',
+        'surface': '#FAF7F2',
+        'border': '#D4CABD',
+        'divider': '#E4DDD2',
+        'ink': '#221F1C',
+        'muted': '#45403B',
+        'urgent': '#B83227',
+        'accent': '#C53F2B',
       };
       const expectedDark = {
-        'surface': '#23221F',
-        'border': '#403E38',
-        'divider': '#32302B',
-        'ink': '#EAE6DF',
-        'muted': '#BAB5AC',
-        'urgent': '#E27D70',
+        'surface': '#1F1E1B',
+        'border': '#3A3731',
+        'divider': '#2F2D28',
+        'ink': '#F2EEE7',
+        'muted': '#C7C1B8',
+        'urgent': '#EC776A',
+        'accent': '#E56B55',
+      };
+      final expectedValuesAll = <String, String>{
+        ...expectedLight,
+        for (final entry in expectedLight.entries)
+          'light_${entry.key}': entry.value,
+        for (final entry in expectedDark.entries)
+          'dark_${entry.key}': entry.value,
       };
       const res = 'android/app/src/main/res';
       final color = RegExp(
@@ -151,7 +160,7 @@ void main() {
       );
 
       for (final (directory, palette) in [
-        ('values', expectedLight),
+        ('values', expectedValuesAll),
         ('values-night', expectedDark),
       ]) {
         final file = File('$res/$directory/colors.xml');
@@ -166,15 +175,76 @@ void main() {
         'layout/assignment_widget.xml',
         'layout/assignment_widget_medium.xml',
         'layout/assignment_widget_large.xml',
+        'layout/assignment_widget_preview.xml',
         'drawable/assignment_widget_background.xml',
+        'drawable/assignment_widget_background_light.xml',
+        'drawable/assignment_widget_background_dark.xml',
+        'drawable/ic_widget_refresh.xml',
+        'drawable/ic_widget_refresh_light.xml',
+        'drawable/ic_widget_refresh_dark.xml',
       ]) {
-        final markup = File('$res/$path').readAsStringSync();
+        final file = File('$res/$path');
+        expect(file.existsSync(), isTrue, reason: path);
+        final markup = file.readAsStringSync();
         for (final hardcoded in [
           ...expectedLight.values,
           ...expectedDark.values,
         ]) {
           expect(markup, isNot(contains(hardcoded)), reason: path);
         }
+      }
+    },
+  );
+
+  test(
+    'desktop widget declares Android 12+ preview/description, unified dimens, 48dp targets, and >=12sp text',
+    () {
+      const res = 'android/app/src/main/res';
+      final info =
+          File('$res/xml/assignment_widget_info.xml').readAsStringSync();
+      expect(
+        info,
+        contains('android:previewLayout="@layout/assignment_widget_preview"'),
+      );
+      expect(
+        info,
+        contains('android:description="@string/assignment_widget_description"'),
+      );
+
+      final dimens = File('$res/values/dimens.xml').readAsStringSync();
+      expect(
+          dimens, contains('<dimen name="widget_row_min_height">48dp</dimen>'));
+      expect(
+        dimens,
+        contains('<dimen name="widget_refresh_touch_size">48dp</dimen>'),
+      );
+      expect(
+        dimens,
+        contains('<dimen name="widget_padding_horizontal">14dp</dimen>'),
+      );
+      expect(
+          dimens, contains('<dimen name="widget_corner_radius">18dp</dimen>'));
+
+      final strings = File('$res/values/strings.xml').readAsStringSync();
+      expect(strings, contains('name="assignment_widget_description"'));
+      expect(strings, contains('name="assignment_widget_refresh"'));
+
+      for (final layout in [
+        'layout/assignment_widget.xml',
+        'layout/assignment_widget_medium.xml',
+        'layout/assignment_widget_large.xml',
+        'layout/assignment_widget_preview.xml',
+      ]) {
+        final xml = File('$res/$layout').readAsStringSync();
+        expect(xml, contains('@dimen/widget_padding_horizontal'),
+            reason: layout);
+        expect(xml, contains('@dimen/widget_padding_top'), reason: layout);
+        expect(xml, contains('@dimen/widget_padding_bottom'), reason: layout);
+        expect(xml, contains('@dimen/widget_row_min_height'), reason: layout);
+        expect(xml, contains('@dimen/widget_refresh_touch_size'),
+            reason: layout);
+        expect(xml, isNot(contains('android:textSize="11sp"')), reason: layout);
+        expect(xml, isNot(contains('android:textSize="10sp"')), reason: layout);
       }
     },
   );

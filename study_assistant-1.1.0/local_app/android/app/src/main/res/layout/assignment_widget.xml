@@ -5,18 +5,18 @@
     android:layout_height="match_parent"
     android:background="@drawable/assignment_widget_background"
     android:orientation="vertical"
-    android:paddingLeft="12dp"
-    android:paddingTop="10dp"
-    android:paddingRight="12dp"
-    android:paddingBottom="10dp">
+    android:paddingTop="@dimen/widget_padding_top"
+    android:paddingBottom="@dimen/widget_padding_bottom">
 
     <LinearLayout
         android:id="@+id/widget_header_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:minHeight="@dimen/widget_header_min_height"
         android:orientation="horizontal"
-        android:paddingBottom="6dp">
+        android:paddingStart="@dimen/widget_padding_horizontal"
+        android:paddingEnd="@dimen/widget_header_end_padding">
 
         <TextView
             android:id="@+id/widget_header"
@@ -28,33 +28,49 @@
             android:maxLines="1"
             android:text="课业手记"
             android:textColor="@color/widget_ink"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_updated_at"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:ellipsize="end"
             android:fontFeatureSettings="tnum"
             android:maxLines="1"
             android:textColor="@color/widget_muted"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
+
+        <ImageView
+            android:id="@+id/widget_refresh_button"
+            android:layout_width="@dimen/widget_refresh_touch_size"
+            android:layout_height="@dimen/widget_refresh_touch_size"
+            android:contentDescription="@string/assignment_widget_refresh"
+            android:padding="@dimen/widget_refresh_icon_padding"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
     <FrameLayout
+        android:id="@+id/widget_header_divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
+        android:layout_marginStart="@dimen/widget_padding_horizontal"
+        android:layout_marginEnd="@dimen/widget_padding_horizontal"
         android:background="@color/widget_border" />
 
     <LinearLayout
         android:id="@+id/assignment_row_1"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/widget_row_min_height"
         android:orientation="vertical"
-        android:paddingTop="6dp"
-        android:paddingBottom="4dp">
+        android:paddingStart="@dimen/widget_padding_horizontal"
+        android:paddingTop="@dimen/widget_row_padding_vertical"
+        android:paddingEnd="@dimen/widget_padding_horizontal"
+        android:paddingBottom="@dimen/widget_row_padding_vertical">
 
         <TextView
             android:id="@+id/assignment_title_1"
@@ -71,27 +87,35 @@
             android:id="@+id/assignment_meta_1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:fontFeatureSettings="tnum"
             android:maxLines="1"
             android:textColor="@color/widget_muted"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
     </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/assignment_divider_2"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginStart="@dimen/widget_padding_horizontal"
+        android:layout_marginEnd="@dimen/widget_padding_horizontal"
+        android:background="@color/widget_divider"
+        android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/assignment_row_2"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/widget_row_min_height"
         android:orientation="vertical"
-        android:paddingBottom="4dp"
+        android:paddingStart="@dimen/widget_padding_horizontal"
+        android:paddingTop="@dimen/widget_row_padding_vertical"
+        android:paddingEnd="@dimen/widget_padding_horizontal"
+        android:paddingBottom="@dimen/widget_row_padding_vertical"
         android:visibility="gone">
-
-        <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginBottom="4dp"
-            android:background="@color/widget_divider" />
 
         <TextView
             android:id="@+id/assignment_title_2"
@@ -107,23 +131,31 @@
             android:id="@+id/assignment_meta_2"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:fontFeatureSettings="tnum"
             android:maxLines="1"
             android:textColor="@color/widget_muted"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
     </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_bottom_spacer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
 
     <TextView
         android:id="@+id/widget_footer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="@dimen/widget_footer_margin_top"
         android:ellipsize="end"
         android:fontFeatureSettings="tnum"
         android:maxLines="1"
+        android:paddingStart="@dimen/widget_padding_horizontal"
+        android:paddingEnd="@dimen/widget_padding_horizontal"
         android:textColor="@color/widget_muted"
-        android:textSize="11sp"
+        android:textSize="12sp"
         android:visibility="gone" />
 </LinearLayout>

@@ -934,6 +934,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       widgetSnapshotService.courseworkState =
           const LocalCourseworkState.empty();
       widgetSnapshotService.termCatalog = null;
+      widgetSnapshotService.themeMode = display.themeMode;
       if (_manageBackgroundSchedule) {
         try {
           await widgetSnapshotService.saveAssignmentsForContext(
@@ -1076,6 +1077,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       final prefs = await SharedPreferences.getInstance();
       display =
           DisplayPreferences.decode(prefs.getString('display_preferences_v1'));
+      widgetSnapshotService.themeMode = display.themeMode;
     });
     await stage('首页筛选', () async {
       if (_authenticated) homeFilters = await repository.loadHomeFilters();
@@ -1524,6 +1526,7 @@ extension _AssignmentStoreSession on AssignmentStore {
             widgetSnapshotService.courseworkState =
                 const LocalCourseworkState.empty();
             widgetSnapshotService.termCatalog = null;
+            widgetSnapshotService.themeMode = display.themeMode;
             await widgetSnapshotService.saveAssignmentsForContext(
               const [],
               authenticated: false,
@@ -1883,6 +1886,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       widgetSnapshotService.courseworkState =
           const LocalCourseworkState.empty();
       widgetSnapshotService.termCatalog = null;
+      widgetSnapshotService.themeMode = display.themeMode;
       try {
         await repository.runScopedWrite(
           (_) => widgetSnapshotService.saveAssignmentsForContext(

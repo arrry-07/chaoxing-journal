@@ -5,7 +5,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart'
+    show MissingPluginException, PlatformException;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:shared_preferences/shared_preferences.dart';
 

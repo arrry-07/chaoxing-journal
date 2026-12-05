@@ -21,15 +21,20 @@ class WidgetSnapshotService {
   static const _authenticatedKey = 'assignment_authenticated';
   static const _totalCountKey = 'assignment_total_count';
   static const _rangeLabelKey = 'assignment_range_label';
+  static const _themeModeKey = 'assignment_theme_mode';
 
   DateTime Function() clock;
   Future<void>? _snapshotWrites;
   bool _pendingAuthenticated = true;
   WidgetRange _pendingRange = WidgetRange.all;
+  JournalThemeMode? _pendingThemeMode;
   int? _pendingTotalCount;
   LocalCourseworkState? _pendingCoursework;
   CourseTermCatalog? _pendingTermCatalog;
   DateTime? _pendingNow;
+
+  /// App-selected theme mode mirrored to the desktop widget.
+  JournalThemeMode themeMode = JournalThemeMode.system;
 
   /// Account-scoped local coursework overrides applied during widget sync.
   LocalCourseworkState courseworkState = const LocalCourseworkState.empty();
@@ -46,6 +51,9 @@ class WidgetSnapshotService {
   @visibleForTesting
   String lastSavedRangeLabel = '待完成';
 
+  @visibleForTesting
+  JournalThemeMode lastSavedThemeMode = JournalThemeMode.system;
+
   static String rangeLabel(WidgetRange range) => switch (range) {
         WidgetRange.all => '待完成',
         WidgetRange.today => '今日待办',
@@ -56,9 +64,11 @@ class WidgetSnapshotService {
     final authenticated = _pendingAuthenticated;
     final rangeLabelText = rangeLabel(_pendingRange);
     final totalCount = _pendingTotalCount ?? items.length;
+    final effectiveThemeMode = _pendingThemeMode ?? themeMode;
     lastSavedAuthenticated = authenticated;
     lastSavedTotalCount = totalCount;
     lastSavedRangeLabel = rangeLabelText;
+    lastSavedThemeMode = effectiveThemeMode;
 
     await HomeWidget.setAppGroupId(_groupId);
     await HomeWidget.saveWidgetData<String>(
@@ -70,11 +80,37 @@ class WidgetSnapshotService {
     await HomeWidget.saveWidgetData<bool>(_authenticatedKey, authenticated);
     await HomeWidget.saveWidgetData<int>(_totalCountKey, totalCount);
     await HomeWidget.saveWidgetData<String>(_rangeLabelKey, rangeLabelText);
+    await HomeWidget.saveWidgetData<String>(
+      _themeModeKey,
+      effectiveThemeMode.name,
+    );
     await HomeWidget.updateWidget(
       iOSName: 'AssignmentWidget',
       qualifiedAndroidName:
           'com.example.studyassistant.AssignmentWidgetProvider',
     );
+  }
+
+  /// Syncs the app's locked or system-following theme mode to the desktop
+  /// widget without rewriting account coursework items.
+  Future<void> syncThemeMode(JournalThemeMode mode) {
+    themeMode = mode;
+    if (runtimeType != WidgetSnapshotService) {
+      lastSavedThemeMode = mode;
+      return Future<void>.value();
+    }
+    final write = (_snapshotWrites ?? Future<void>.value()).then((_) async {
+      lastSavedThemeMode = mode;
+      await HomeWidget.setAppGroupId(_groupId);
+      await HomeWidget.saveWidgetData<String>(_themeModeKey, mode.name);
+      await HomeWidget.updateWidget(
+        iOSName: 'AssignmentWidget',
+        qualifiedAndroidName:
+            'com.example.studyassistant.AssignmentWidgetProvider',
+      );
+    });
+    _snapshotWrites = write.then<void>((_) {}, onError: (Object _) {});
+    return write;
   }
 
   /// Writes desktop widget snapshot with explicit authentication state and range
@@ -88,10 +124,12 @@ class WidgetSnapshotService {
     final capturedCoursework =
         authenticated ? courseworkState : const LocalCourseworkState.empty();
     final capturedCatalog = authenticated ? termCatalog : null;
+    final capturedThemeMode = themeMode;
     final capturedNow = clock();
     final write = (_snapshotWrites ?? Future<void>.value()).then((_) async {
       _pendingAuthenticated = authenticated;
       _pendingRange = range;
+      _pendingThemeMode = capturedThemeMode;
       _pendingCoursework = capturedCoursework;
       _pendingTermCatalog = capturedCatalog;
       _pendingNow = capturedNow;
@@ -100,6 +138,7 @@ class WidgetSnapshotService {
       } finally {
         _pendingAuthenticated = true;
         _pendingRange = WidgetRange.all;
+        _pendingThemeMode = null;
         _pendingTotalCount = null;
         _pendingCoursework = null;
         _pendingTermCatalog = null;
@@ -138,6 +177,7 @@ class WidgetSnapshotService {
     lastSavedAuthenticated = _pendingAuthenticated;
     lastSavedTotalCount = pending.length;
     lastSavedRangeLabel = rangeLabel(_pendingRange);
+    lastSavedThemeMode = _pendingThemeMode ?? themeMode;
     final items = pending.take(6).map(
       (assignment) {
         final bucket = AssignmentQuery.timelineBucketAt(

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#23221F</color>
-    <color name="widget_border">#403E38</color>
-    <color name="widget_divider">#32302B</color>
-    <color name="widget_ink">#EAE6DF</color>
-    <color name="widget_muted">#BAB5AC</color>
-    <color name="widget_urgent">#E27D70</color>
+    <!-- "Paper & Ink Terracotta" dark semantic tokens -->
+    <color name="widget_surface">#1F1E1B</color>
+    <color name="widget_border">#3A3731</color>
+    <color name="widget_divider">#2F2D28</color>
+    <color name="widget_ink">#F2EEE7</color>
+    <color name="widget_muted">#C7C1B8</color>
+    <color name="widget_urgent">#EC776A</color>
+    <color name="widget_accent">#E56B55</color>
 </resources>

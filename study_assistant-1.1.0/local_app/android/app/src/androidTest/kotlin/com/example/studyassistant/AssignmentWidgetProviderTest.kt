@@ -168,9 +168,9 @@ class AssignmentWidgetProviderTest {
         assertEquals(View.VISIBLE, row3.visibility)
         assertEquals(View.GONE, row4.visibility)
         assertEquals(View.GONE, row6.visibility)
-        assertEquals(android.graphics.Color.parseColor("#B5493A"), meta1.currentTextColor)
-        assertEquals(android.graphics.Color.parseColor("#4E545C"), meta2.currentTextColor)
-        assertEquals(android.graphics.Color.parseColor("#1F2328"), header.currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#B83227"), meta1.currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#45403B"), meta2.currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#221F1C"), header.currentTextColor)
         assertEquals(View.VISIBLE, footer.visibility)
         assertEquals("还有 4 项未展示 · 点击查看全部", footer.text.toString())
     }
@@ -288,12 +288,63 @@ class AssignmentWidgetProviderTest {
         val view = AssignmentWidgetProvider().buildViews(night, Bundle())
             .apply(night, FrameLayout(night))
 
-        assertEquals(android.graphics.Color.parseColor("#EAE6DF"),
+        assertEquals(android.graphics.Color.parseColor("#F2EEE7"),
             view.findViewById<TextView>(R.id.widget_header).currentTextColor)
-        assertEquals(android.graphics.Color.parseColor("#E27D70"),
+        assertEquals(android.graphics.Color.parseColor("#EC776A"),
             view.findViewById<TextView>(R.id.assignment_meta_1).currentTextColor)
-        assertEquals(android.graphics.Color.parseColor("#BAB5AC"),
+        assertEquals(android.graphics.Color.parseColor("#C7C1B8"),
             view.findViewById<TextView>(R.id.assignment_meta_2).currentTextColor)
+    }
+
+    @Test
+    fun lockedThemeModeOverridesLauncherNightConfiguration() {
+        val items = JSONArray().apply {
+            put(sampleItem("w1", "紧急作业", urgency = "critical"))
+            put(sampleItem("w2", "普通作业"))
+        }
+        val prefs = context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("assignment_snapshot", items.toString())
+            .putString("assignment_theme_mode", "light")
+            .commit()
+
+        val night = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    Configuration.UI_MODE_NIGHT_YES
+                fontScale = 1.0f
+            },
+        )
+        val forcedLight = AssignmentWidgetProvider().buildViews(night, Bundle())
+            .apply(night, FrameLayout(night))
+        assertEquals(
+            android.graphics.Color.parseColor("#221F1C"),
+            forcedLight.findViewById<TextView>(R.id.widget_header).currentTextColor,
+        )
+        assertEquals(
+            android.graphics.Color.parseColor("#B83227"),
+            forcedLight.findViewById<TextView>(R.id.assignment_meta_1).currentTextColor,
+        )
+        assertNotNull(forcedLight.findViewById<View>(R.id.widget_refresh_button))
+
+        prefs.edit().putString("assignment_theme_mode", "dark").commit()
+        val day = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    Configuration.UI_MODE_NIGHT_NO
+                fontScale = 1.0f
+            },
+        )
+        val forcedDark = AssignmentWidgetProvider().buildViews(day, Bundle())
+            .apply(day, FrameLayout(day))
+        assertEquals(
+            android.graphics.Color.parseColor("#F2EEE7"),
+            forcedDark.findViewById<TextView>(R.id.widget_header).currentTextColor,
+        )
+        assertEquals(
+            android.graphics.Color.parseColor("#EC776A"),
+            forcedDark.findViewById<TextView>(R.id.assignment_meta_1).currentTextColor,
+        )
     }
 
     @Test
@@ -339,7 +390,7 @@ class AssignmentWidgetProviderTest {
         )
         val examMeta = view.findViewById<TextView>(R.id.assignment_meta_3)
         assertEquals("11月20日 23:59 · 已开考 · 高等数学", examMeta.text.toString())
-        assertEquals(android.graphics.Color.parseColor("#4E545C"), examMeta.currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#45403B"), examMeta.currentTextColor)
     }
 
     @Test

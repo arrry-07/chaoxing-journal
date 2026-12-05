@@ -204,4 +204,24 @@ class AssignmentWidgetLayoutPolicyTest {
         assertEquals("今日待办", explicit.rangeLabel)
         assertEquals(9, explicit.totalCount)
     }
+
+    @Test
+    fun resolveThemeModeHonorsLockedModesAndDefaultsInvalidValuesToSystem() {
+        assertEquals(WidgetThemeMode.LIGHT, AssignmentWidgetLayoutPolicy.resolveThemeMode("light"))
+        assertEquals(WidgetThemeMode.LIGHT, AssignmentWidgetLayoutPolicy.resolveThemeMode(" LIGHT "))
+        assertEquals(WidgetThemeMode.DARK, AssignmentWidgetLayoutPolicy.resolveThemeMode("dark"))
+        assertEquals(WidgetThemeMode.DARK, AssignmentWidgetLayoutPolicy.resolveThemeMode("Dark"))
+        assertEquals(WidgetThemeMode.SYSTEM, AssignmentWidgetLayoutPolicy.resolveThemeMode("system"))
+        assertEquals(WidgetThemeMode.SYSTEM, AssignmentWidgetLayoutPolicy.resolveThemeMode(null))
+        assertEquals(WidgetThemeMode.SYSTEM, AssignmentWidgetLayoutPolicy.resolveThemeMode(""))
+        assertEquals(WidgetThemeMode.SYSTEM, AssignmentWidgetLayoutPolicy.resolveThemeMode("sepia"))
+    }
+
+    @Test
+    fun minimumHeightAccountsFor48dpRowsAndHeaderChrome() {
+        val oneRow = AssignmentWidgetLayoutPolicy.minimumHeightDp(1, 1.0f)
+        val twoRows = AssignmentWidgetLayoutPolicy.minimumHeightDp(2, 1.0f)
+        assertTrue("row delta must cover >=48dp touch row", twoRows - oneRow >= 48f)
+        assertTrue("header + 1 row must exceed 130dp", oneRow >= 130f)
+    }
 }

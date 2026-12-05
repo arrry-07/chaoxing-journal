@@ -1,9 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#F5F5F2</color>
-    <color name="widget_border">#D6D5CE</color>
-    <color name="widget_divider">#ECEBE6</color>
-    <color name="widget_ink">#1F2328</color>
-    <color name="widget_muted">#4E545C</color>
-    <color name="widget_urgent">#B5493A</color>
+    <!-- "Paper & Ink Terracotta" light semantic tokens (auto day/night via values-night) -->
+    <color name="widget_surface">#FAF7F2</color>
+    <color name="widget_border">#D4CABD</color>
+    <color name="widget_divider">#E4DDD2</color>
+    <color name="widget_ink">#221F1C</color>
+    <color name="widget_muted">#45403B</color>
+    <color name="widget_urgent">#B83227</color>
+    <color name="widget_accent">#C53F2B</color>
+
+    <!-- Explicit locked light palette (unaffected by launcher night mode) -->
+    <color name="widget_light_surface">#FAF7F2</color>
+    <color name="widget_light_border">#D4CABD</color>
+    <color name="widget_light_divider">#E4DDD2</color>
+    <color name="widget_light_ink">#221F1C</color>
+    <color name="widget_light_muted">#45403B</color>
+    <color name="widget_light_urgent">#B83227</color>
+    <color name="widget_light_accent">#C53F2B</color>
+
+    <!-- Explicit locked dark palette (unaffected by launcher day mode) -->
+    <color name="widget_dark_surface">#1F1E1B</color>
+    <color name="widget_dark_border">#3A3731</color>
+    <color name="widget_dark_divider">#2F2D28</color>
+    <color name="widget_dark_ink">#F2EEE7</color>
+    <color name="widget_dark_muted">#C7C1B8</color>
+    <color name="widget_dark_urgent">#EC776A</color>
+    <color name="widget_dark_accent">#E56B55</color>
 </resources>

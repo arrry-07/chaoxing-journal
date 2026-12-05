@@ -588,4 +588,55 @@ void main() {
     expect(brokenWidget.lastSavedAuthenticated, isFalse);
     expect(brokenWidget.items, isEmpty);
   });
+
+  test('themeMode persists into HomeWidget preferences and updates on switch',
+      () async {
+    const channel = MethodChannel('home_widget');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final data = <String, Object?>{};
+    var updateCount = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'saveWidgetData') {
+        final args = call.arguments as Map;
+        data[args['id'] as String] = args['data'];
+      } else if (call.method == 'updateWidget') {
+        updateCount++;
+      }
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+
+    final store = AssignmentStore(
+      sessionStore: f.Session(),
+      notificationService: f.Notifications(),
+      widgetSnapshotService: WidgetSnapshotService(clock: () => now),
+      chaoxingClient: f.Client(),
+      clock: () => now,
+    );
+    addTearDown(store.dispose);
+
+    await store.restoreSession();
+    expect(data['assignment_theme_mode'], 'system');
+
+    final updatesBefore = updateCount;
+    expect(
+      await store.saveDisplay(
+        store.display.copyWith(themeMode: JournalThemeMode.dark),
+      ),
+      isNull,
+    );
+    expect(data['assignment_theme_mode'], 'dark');
+    expect(updateCount, updatesBefore + 1);
+
+    expect(
+      await store.saveDisplay(
+        store.display.copyWith(themeMode: JournalThemeMode.light),
+      ),
+      isNull,
+    );
+    expect(data['assignment_theme_mode'], 'light');
+    expect(updateCount, updatesBefore + 2);
+  });
 }

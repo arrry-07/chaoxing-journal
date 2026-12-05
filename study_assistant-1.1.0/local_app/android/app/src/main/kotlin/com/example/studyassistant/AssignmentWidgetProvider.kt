@@ -32,16 +32,50 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
         val containerId: Int,
         val titleId: Int,
         val metaId: Int,
+        val dividerId: Int? = null,
     )
 
     private val rowSlots = listOf(
         WidgetRowIds(R.id.assignment_row_1, R.id.assignment_title_1, R.id.assignment_meta_1),
-        WidgetRowIds(R.id.assignment_row_2, R.id.assignment_title_2, R.id.assignment_meta_2),
-        WidgetRowIds(R.id.assignment_row_3, R.id.assignment_title_3, R.id.assignment_meta_3),
-        WidgetRowIds(R.id.assignment_row_4, R.id.assignment_title_4, R.id.assignment_meta_4),
-        WidgetRowIds(R.id.assignment_row_5, R.id.assignment_title_5, R.id.assignment_meta_5),
-        WidgetRowIds(R.id.assignment_row_6, R.id.assignment_title_6, R.id.assignment_meta_6),
+        WidgetRowIds(
+            R.id.assignment_row_2,
+            R.id.assignment_title_2,
+            R.id.assignment_meta_2,
+            R.id.assignment_divider_2,
+        ),
+        WidgetRowIds(
+            R.id.assignment_row_3,
+            R.id.assignment_title_3,
+            R.id.assignment_meta_3,
+            R.id.assignment_divider_3,
+        ),
+        WidgetRowIds(
+            R.id.assignment_row_4,
+            R.id.assignment_title_4,
+            R.id.assignment_meta_4,
+            R.id.assignment_divider_4,
+        ),
+        WidgetRowIds(
+            R.id.assignment_row_5,
+            R.id.assignment_title_5,
+            R.id.assignment_meta_5,
+            R.id.assignment_divider_5,
+        ),
+        WidgetRowIds(
+            R.id.assignment_row_6,
+            R.id.assignment_title_6,
+            R.id.assignment_meta_6,
+            R.id.assignment_divider_6,
+        ),
     )
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_WIDGET_REFRESH) {
+            refreshAll(context)
+            return
+        }
+        super.onReceive(context, intent)
+    }
 
     override fun onUpdate(
         context: Context,
@@ -75,6 +109,9 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
             rawTotalCount = prefs.all["assignment_total_count"] as? Number,
             snapshotLength = items.length(),
         )
+        val themeMode = AssignmentWidgetLayoutPolicy.resolveThemeMode(
+            prefs.getString(KEY_THEME_MODE, null),
+        )
         val savedAt = prefs.getString("assignment_snapshot_at", null)
         val stamp = try {
             savedAt?.let {
@@ -97,7 +134,7 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
                 val height = if (rows == 1) 0f else {
                     AssignmentWidgetLayoutPolicy.minimumHeightDp(rows, configuration.fontScale)
                 }
-                SizeF(0f, height) to renderViews(context, rows, items, meta, stamp)
+                SizeF(0f, height) to renderViews(context, rows, items, meta, stamp, themeMode)
             }
             return RemoteViews(variants)
         }
@@ -109,7 +146,7 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
         val maxRows = AssignmentWidgetLayoutPolicy.visibleRowCount(
             effectiveHeight, configuration.fontScale,
         )
-        return renderViews(context, maxRows, items, meta, stamp)
+        return renderViews(context, maxRows, items, meta, stamp, themeMode)
     }
 
     private fun renderViews(
@@ -118,6 +155,7 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
         items: JSONArray,
         meta: WidgetSnapshotMeta,
         stamp: String?,
+        themeMode: WidgetThemeMode,
     ): RemoteViews {
         val tier = when {
             maxRows <= 2 -> 2
@@ -130,6 +168,8 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
             else -> R.layout.assignment_widget
         }
         val views = RemoteViews(context.packageName, layoutId)
+        val slots = rowSlots.take(tier)
+        applyThemePalette(context, views, slots, themeMode)
         views.setTextViewText(
             R.id.widget_header,
             AssignmentWidgetLayoutPolicy.headerText(
@@ -148,8 +188,11 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.assignment_widget_root, homePendingIntent)
         views.setOnClickPendingIntent(R.id.widget_header_row, homePendingIntent)
         views.setOnClickPendingIntent(R.id.widget_footer, homePendingIntent)
+        views.setOnClickPendingIntent(
+            R.id.widget_refresh_button,
+            if (meta.authenticated) createRefreshPendingIntent(context) else homePendingIntent,
+        )
 
-        val slots = rowSlots.take(tier)
         if (!meta.authenticated || items.length() == 0) {
             val first = slots[0]
             views.setViewVisibility(first.containerId, View.VISIBLE)
@@ -161,10 +204,10 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
                 first.metaId,
                 if (!meta.authenticated) "打开 App 登录并同步学习通" else "打开 App 同步学习通",
             )
-            applyTextColorRes(context, views, first.metaId, R.color.widget_muted)
+            applyMetaTextColor(context, views, first.metaId, urgent = false, themeMode = themeMode)
             views.setOnClickPendingIntent(first.containerId, homePendingIntent)
             for (index in 1 until slots.size) {
-                views.setViewVisibility(slots[index].containerId, View.GONE)
+                setRowVisibility(views, slots[index], View.GONE)
             }
             views.setViewVisibility(R.id.widget_footer, View.GONE)
             return views
@@ -174,7 +217,7 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
         for (index in slots.indices) {
             val slot = slots[index]
             if (index >= shownCount) {
-                views.setViewVisibility(slot.containerId, View.GONE)
+                setRowVisibility(views, slot, View.GONE)
                 continue
             }
             val item = items.getJSONObject(index)
@@ -183,15 +226,10 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
                 urgencyLevel = item.optString("urgencyLevel"),
                 remainingText = resolvedRemaining,
             )
-            views.setViewVisibility(slot.containerId, View.VISIBLE)
+            setRowVisibility(views, slot, View.VISIBLE)
             views.setTextViewText(slot.titleId, item.optString("title"))
             views.setTextViewText(slot.metaId, itemMeta(item, resolvedRemaining))
-            applyTextColorRes(
-                context,
-                views,
-                slot.metaId,
-                if (urgent) R.color.widget_urgent else R.color.widget_muted,
-            )
+            applyMetaTextColor(context, views, slot.metaId, urgent = urgent, themeMode = themeMode)
             val rowPendingIntent = createPendingIntent(
                 context = context,
                 requestCode = index + 1,
@@ -213,12 +251,139 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
         return views
     }
 
+    private fun setRowVisibility(views: RemoteViews, slot: WidgetRowIds, visibility: Int) {
+        slot.dividerId?.let { views.setViewVisibility(it, visibility) }
+        views.setViewVisibility(slot.containerId, visibility)
+    }
+
+    private fun applyThemePalette(
+        context: Context,
+        views: RemoteViews,
+        slots: List<WidgetRowIds>,
+        themeMode: WidgetThemeMode,
+    ) {
+        when (themeMode) {
+            WidgetThemeMode.SYSTEM -> {
+                views.setInt(
+                    R.id.assignment_widget_root,
+                    "setBackgroundResource",
+                    R.drawable.assignment_widget_background,
+                )
+                views.setImageViewResource(R.id.widget_refresh_button, R.drawable.ic_widget_refresh)
+                applyBackgroundColorRes(context, views, R.id.widget_header_divider, R.color.widget_border)
+                applyTextColorRes(context, views, R.id.widget_header, R.color.widget_ink)
+                applyTextColorRes(context, views, R.id.widget_updated_at, R.color.widget_muted)
+                applyTextColorRes(context, views, R.id.widget_footer, R.color.widget_muted)
+                for (slot in slots) {
+                    applyTextColorRes(context, views, slot.titleId, R.color.widget_ink)
+                    slot.dividerId?.let {
+                        applyBackgroundColorRes(context, views, it, R.color.widget_divider)
+                    }
+                }
+            }
+            WidgetThemeMode.LIGHT -> {
+                views.setInt(
+                    R.id.assignment_widget_root,
+                    "setBackgroundResource",
+                    R.drawable.assignment_widget_background_light,
+                )
+                views.setImageViewResource(
+                    R.id.widget_refresh_button,
+                    R.drawable.ic_widget_refresh_light,
+                )
+                val ink = context.getColor(R.color.widget_light_ink)
+                val muted = context.getColor(R.color.widget_light_muted)
+                val border = context.getColor(R.color.widget_light_border)
+                val divider = context.getColor(R.color.widget_light_divider)
+                views.setInt(R.id.widget_header_divider, "setBackgroundColor", border)
+                views.setTextColor(R.id.widget_header, ink)
+                views.setTextColor(R.id.widget_updated_at, muted)
+                views.setTextColor(R.id.widget_footer, muted)
+                for (slot in slots) {
+                    views.setTextColor(slot.titleId, ink)
+                    slot.dividerId?.let { views.setInt(it, "setBackgroundColor", divider) }
+                }
+            }
+            WidgetThemeMode.DARK -> {
+                views.setInt(
+                    R.id.assignment_widget_root,
+                    "setBackgroundResource",
+                    R.drawable.assignment_widget_background_dark,
+                )
+                views.setImageViewResource(
+                    R.id.widget_refresh_button,
+                    R.drawable.ic_widget_refresh_dark,
+                )
+                val ink = context.getColor(R.color.widget_dark_ink)
+                val muted = context.getColor(R.color.widget_dark_muted)
+                val border = context.getColor(R.color.widget_dark_border)
+                val divider = context.getColor(R.color.widget_dark_divider)
+                views.setInt(R.id.widget_header_divider, "setBackgroundColor", border)
+                views.setTextColor(R.id.widget_header, ink)
+                views.setTextColor(R.id.widget_updated_at, muted)
+                views.setTextColor(R.id.widget_footer, muted)
+                for (slot in slots) {
+                    views.setTextColor(slot.titleId, ink)
+                    slot.dividerId?.let { views.setInt(it, "setBackgroundColor", divider) }
+                }
+            }
+        }
+    }
+
+    private fun applyMetaTextColor(
+        context: Context,
+        views: RemoteViews,
+        viewId: Int,
+        urgent: Boolean,
+        themeMode: WidgetThemeMode,
+    ) {
+        when (themeMode) {
+            WidgetThemeMode.SYSTEM -> applyTextColorRes(
+                context,
+                views,
+                viewId,
+                if (urgent) R.color.widget_urgent else R.color.widget_muted,
+            )
+            WidgetThemeMode.LIGHT -> views.setTextColor(
+                viewId,
+                context.getColor(
+                    if (urgent) R.color.widget_light_urgent else R.color.widget_light_muted,
+                ),
+            )
+            WidgetThemeMode.DARK -> views.setTextColor(
+                viewId,
+                context.getColor(
+                    if (urgent) R.color.widget_dark_urgent else R.color.widget_dark_muted,
+                ),
+            )
+        }
+    }
+
     private fun applyTextColorRes(context: Context, views: RemoteViews, id: Int, color: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             views.setColor(id, "setTextColor", color)
         } else {
             views.setTextColor(id, context.getColor(color))
         }
+    }
+
+    private fun applyBackgroundColorRes(context: Context, views: RemoteViews, id: Int, color: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColor(id, "setBackgroundColor", color)
+        } else {
+            views.setInt(id, "setBackgroundColor", context.getColor(color))
+        }
+    }
+
+    private fun createRefreshPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, AssignmentWidgetProvider::class.java)
+            .setAction(ACTION_WIDGET_REFRESH)
+        return PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_REFRESH,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun createPendingIntent(
@@ -286,6 +451,10 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
     companion object {
         private const val TAG = "AssignmentWidgetProvider"
         private const val PREFS_NAME = "HomeWidgetPreferences"
+        private const val KEY_THEME_MODE = "assignment_theme_mode"
+        private const val REQUEST_CODE_REFRESH = 100
+        internal const val ACTION_WIDGET_REFRESH =
+            "com.example.studyassistant.action.WIDGET_REFRESH"
 
         fun clearForUnauthenticated(context: Context) {
             val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
@@ -318,6 +487,12 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
     }
 }
 
+internal enum class WidgetThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 internal data class WidgetSnapshotMeta(
     val authenticated: Boolean,
     val rangeLabel: String,
@@ -325,6 +500,12 @@ internal data class WidgetSnapshotMeta(
 )
 
 internal object AssignmentWidgetLayoutPolicy {
+    fun resolveThemeMode(rawThemeMode: String?): WidgetThemeMode =
+        when (rawThemeMode?.trim()?.lowercase()) {
+            "light" -> WidgetThemeMode.LIGHT
+            "dark" -> WidgetThemeMode.DARK
+            else -> WidgetThemeMode.SYSTEM
+        }
     fun effectiveHeightDp(isPortrait: Boolean, minHeightDp: Int, maxHeightDp: Int): Int {
         return if (isPortrait) {
             when {
@@ -359,10 +540,11 @@ internal object AssignmentWidgetLayoutPolicy {
 
     fun minimumHeightDp(rows: Int, fontScale: Float): Float {
         val safeScale = safeFontScale(fontScale)
-        // Include CJK font padding for both lines and keep the footer clear
-        // even when the launcher's density rounds each child's size separately.
-        val chromeDp = 35f + 34f * safeScale
-        val rowDp = 10f + 40f * safeScale
+        // Account for the 48dp header/refresh chrome, 48dp minimum touch rows,
+        // 12sp metadata/footer, and CJK line metrics at large font scales.
+        val headerDp = maxOf(48f, 14f + 18f * safeScale)
+        val chromeDp = 23f + headerDp + 18f * safeScale
+        val rowDp = maxOf(49f, 12f + 36f * safeScale)
         return ceil(chromeDp + rows * rowDp)
     }
 
