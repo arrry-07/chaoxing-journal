@@ -99,6 +99,13 @@ class TransientFeedbackController {
       duration: duration,
       behavior: bar.behavior,
       backgroundColor: bar.backgroundColor,
+      margin: bar.margin,
+      padding: bar.padding,
+      shape: bar.shape,
+      elevation: bar.elevation,
+      showCloseIcon: bar.showCloseIcon,
+      closeIconColor: bar.closeIconColor,
+      dismissDirection: bar.dismissDirection,
     ));
     _messenger = messenger;
     _owners[messenger] = this;

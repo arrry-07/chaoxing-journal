@@ -764,10 +764,12 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
               }
             : null);
     final effectiveLabel = actionLabel ?? (details ? '查看详情' : null);
+    final hasFab = AssignmentRecoveryScope.of(context) == null;
     _feedback.show(
       context,
       SnackBar(
         behavior: SnackBarBehavior.floating,
+        margin: hasFab ? const EdgeInsets.fromLTRB(16, 5, 16, 74) : null,
         backgroundColor: journal.ink,
         content: Text(
           message,
@@ -1437,7 +1439,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       final stageTop = inputs.topPadding - actualOffset;
       final stageBottom =
           inputs.topPadding - actualOffset + anchor.stageBottomY;
-      final minTop = math.max(0.0, stageTop - 14.0);
+      final minTop = math.max(
+        2.0,
+        math.min(stageTop - 6.0, stageBottom - inputs.minTwoLineBodyHeight),
+      );
       final maxBottom = stageBottom;
       final availableHeight = maxBottom - minTop;
       if (bodyWidth >= ClawdSpeechBubble.minSlotWidth &&

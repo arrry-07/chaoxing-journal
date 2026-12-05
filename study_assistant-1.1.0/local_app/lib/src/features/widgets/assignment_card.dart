@@ -667,6 +667,7 @@ class AssignmentCard extends StatelessWidget {
               enableFeedback: false,
               constraints: const BoxConstraints.tightFor(width: 48, height: 48),
               padding: EdgeInsets.zero,
+              alignment: const Alignment(0, 0.25),
               icon: Icon(
                 Icons.check_box_outline_blank_rounded,
                 size: 19,
@@ -919,15 +920,18 @@ class AssignmentCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (localCompleteInline != null) ...[
-                      SizedBox(
-                        width: leftRailWidth,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            localCompleteInline,
-                            buildRailWidget(),
-                          ],
+                      Padding(
+                        padding: EdgeInsets.only(bottom: verticalPad),
+                        child: SizedBox(
+                          width: leftRailWidth,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              localCompleteInline,
+                              buildRailWidget(),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(width: railGap),

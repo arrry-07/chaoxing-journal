@@ -278,6 +278,7 @@ class ManualHomeCard extends StatelessWidget {
                 constraints:
                     const BoxConstraints.tightFor(width: 48, height: 48),
                 padding: EdgeInsets.zero,
+                alignment: const Alignment(0, 0.25),
                 icon: Icon(
                   entry.done
                       ? Icons.check_circle_rounded
@@ -403,15 +404,18 @@ class ManualHomeCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (inlineActions) ...[
-                        SizedBox(
-                          width: leftWidth,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              completeButton(),
-                              buildRail(),
-                            ],
+                        Padding(
+                          padding: EdgeInsets.only(bottom: compact ? 5 : 12),
+                          child: SizedBox(
+                            width: leftWidth,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                completeButton(),
+                                buildRail(),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
