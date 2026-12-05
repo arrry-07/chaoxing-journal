@@ -4,6 +4,12 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
+## 2026-12-05 · PG16 证据复用与 L9 函数预检
+
+- 已完成改动。[验证规则](VALIDATION.md#按每项检查的输入决定复用)按套件核对外部夹具、入口和环境，固定 dev 推送命令和 SHA 回读。[构建清理](../guides/开发与贡献.md#工作树与构建产物管理)要求目录与 APK 分开列清单，再逐项核准生成物。
+- 当前提交与状态。开发基线 `a04b4d69`。在回环 PostgreSQL 16.11、Node 24.22.0 上执行[合成回归](../../supabase/tests/l9_catalog_test.mjs)，5 个对比场景通过；两套隔离库应用全部 7 份迁移后，[L9 取证命令](VALIDATION.md#l9-数据库函数指纹预检)核对 18 个签名通过，反馈、手工条目、设置同步三套契约分别通过 13、12、15 项（pg 8.23.1）。
+- 下一步。后续数据库变更按新入口留存本轮证据。本轮本机原始测试日志、两端快照和对比结果在 Git 忽略的 `artifacts/2026-12-05-v2.0.0-L9-门禁回归/`，历史 L9 证据保留原样。
+
 ## 2026-12-04 · v2.0.0+166 正式发布
 
 - 已完成改动。正式课业加密同步已发布，MuMu 和华为保数据覆盖通过。`dev` 文档收口已同步正式状态、使用边界和待补证进度，并建立[文档验收门禁](VALIDATION.md#docs-acceptance)。
@@ -27,12 +33,6 @@
 - 已完成改动。在隔离工作树 `D:/campus-tools/build-work/cx-arch-governance`（分支 `refactor/v1.98.1-arch-governance`）完成 7 轮架构降熵闭环：清零全 `lib/` 4 组文件级循环依赖、`models/` 向上依赖与 35 处 `*_test.dart` 测试互引；统一超星 HTML 实体解码/UTF-16 截断、会话内存重置 SSOT、跨语言 `PlatformChannels`/`DeadlineChannelIds` 与独立 `SupabaseEndpointConfig`；修复课程中心 `/assignments/:id` 路由错误、云同步页同号冻结、每日计划/会话恢复跨账号 `accountEpoch` 隔离、变更日志损坏崩溃、脱敏规则漂移及原生 APK 主线程 I/O 与提醒桥线程归属；落地严格 Lint 与毫秒级 `test/architecture_guard_test.dart` 防回归守卫。
 - 当前提交与状态。`dev` 快进至 `7bb5d011d8a45198a968e499a6017657731ced77`，GPT-6.2 Sol 跨厂商抽检未发现新增阻断，合流后定向测试 72 项通过；核对并复用 `68c148d` 同代码的 UTC 全量（Flutter 2,636 通过、1 项容量基准按配置跳过，Python 12 套通过、静态分析零告警）和 Android 本地快检。原签名双 ABI 预览 [1.98.1+162](<D:/campus-tools/build-work/cx-v1981-preview/chaoxing-journal-1.98.1.apk>) 仅在独立构建目录覆盖版本元数据，SHA-256 `0cc94d6fce88dcbdb06ceee7d13af7f0ca73921cbf2d7d5238a704723dc17499`；两端保数据覆盖和包哈希核对通过，MuMu 五页及一次真实刷新通过，华为首页和四条通知渠道体检通过，设备会话均已释放，原图和安装核验记录位于同目录 `evidence/`。
 - 下一步。已随 `1.99.0+163` 正式发布。当时顺延项见[归档治理方案](../archive/plans/2026-12-03-v1.98.1-系统性架构降熵与模块归一治理方案.md)。本次预览覆盖云同步页渲染与通知渠道状态。后续云同步写入证据见上方正式版记录，自然后台投递仍待补证。
-
-## 2026-12-03 · 发布提速三项改造与跨宿主/T3 工作流优化
-
-- 已完成改动。① 门 1 开工约定默认顺延边界（P0/本轮承诺及新引入无争议 P1 必修，既有问题与 P2 默认记账顺延）；② 双端断网固定走成对隔离 AVD（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性可用单台隔离 AVD，验收后主动 `device_close(shutdown=false)` 释放锁；③ `gitee-release-sync.yml` Step B 改单次有界上传（`--upload-retries 0 --upload-timeout 240` + 低速熔断），`gitee_release_sync.py` 禁用 Windows GCM 阻塞、限定 askpass 仅响应 `https://gitee.com` 并拒绝 `--mode index` 混传补传参数，`flutter-checks.yml` 补纯文档 `--no-renames` fail-closed 快速通道与 Stage 2 直进单冻结 PR，同步跨宿主（Claude/Codex/Antigravity 全 9 实例/Magpie）规则及 `wait_t3_tasks.py` 百分号 ID 兼容修复。
-- 当前提交与状态。首轮双审（Opus 5.5 `high` + GPT-6.2 Sol `xhigh`）拦截与 GPT-6.2 Sol (`high`) 增量复审的跨目录重命名、`--mode index` 防呆、askpass 主机校验（含 `.cmd`/`.sh` 双分支子进程实跑）、worktree 清理顺序及单/双端 AVD 口径对齐均已修复核销；本地门禁、清单 70 项与 T3 调度 68 项全绿并推送 `origin/dev`。
-- 下一步。纯文档快速通道已由上方 #95 的 PR 与主线 CI 证实，Gitee 单次熔断实测见下方 1.99.0 发布样本。
 
 <a id="工作流成效观察"></a>
 

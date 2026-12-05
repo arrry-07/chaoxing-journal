@@ -13,7 +13,7 @@
 
 ## 日常开发与正式发布
 
-- 日常在 `dev` 工作，通过定向快检后提交并轻量推送 `origin/dev`（无需重复确认；阶段收口或停机交接时同步更新 [dev 本地状态](docs/ai-workflow/DEV_STATE.md)，里程碑/打包收口时更新 [PROJECT_STATE.md](docs/ai-workflow/PROJECT_STATE.md)，不必为每个中间小提交重复刷写），细则见[日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)。
+- 日常在 `dev` 工作，通过定向快检并提交后，按[日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)核对已验 SHA，用 `git push origin HEAD:refs/heads/dev` 推送并回读远端 SHA（无需重复确认）。阶段收口或停机交接更新 [dev 本地状态](docs/ai-workflow/DEV_STATE.md)，里程碑/打包收口时更新 [PROJECT_STATE.md](docs/ai-workflow/PROJECT_STATE.md)。
 - 同一阶段的规则更新与验收补记按[日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)集中推送。
 - 推送 `origin/dev` 前必查 `git status` 与提交 Diff，排除凭据、Cookie、账号响应、敏感日志、`docs/feedback/`、`scripts/demo-video/`、个人材料及 APK 等大体积二进制。接到「做到发布前」的执行任务时，先按[两阶段门禁](docs/ai-workflow/VALIDATION.md#集成验收与正式发布)确定 PR、CI 和审查终点。
 - 推送完成后，在最终回复末尾固定附两行供代码走查：最新 `origin/dev` 提交号（完整 SHA 与简短信息），以及对比链接 `https://github.com/arrry-07/chaoxing-journal/compare/main...dev` 与核心修改文件的 `dev` 直达链接。

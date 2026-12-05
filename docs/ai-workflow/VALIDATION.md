@@ -80,7 +80,7 @@ python scripts/verify_local_gate.py --mode full --release
    - 同一阶段的规则更新、验收补记与收尾文档先在本地积累，随下一次阶段推送一起提交。PR 已在跑 CI 时，非紧急文档等到下一次计划中的推送。会改变当前合并、发布或安全判断的更正及时推送，并核对新 HEAD 的必需 CI。
 
 1. **范围与安全检查**：推送前核对 `git status` 与本次提交 Diff，严禁将凭据、Cookie、账号响应、敏感日志、`docs/feedback/`、`scripts/demo-video/`、个人材料或 `.apk` 等大体积二进制产物纳入提交。
-2. **分支与发版边界**。推送前核对本地 `refs/heads/dev` 精确等于已验 SHA，有差异先停下并核对新差异及适用证据。用 `git push origin <已验SHA>:refs/heads/dev` 普通推送，回读 `origin` 的 `refs/heads/dev` 确认同一 SHA。日常集成和正式发布的授权、差异与检查见[两阶段门禁](#集成验收与正式发布)。
+2. **分支与发版边界**。先用 `git symbolic-ref --quiet HEAD` 确认当前分支为 `refs/heads/dev`，用 `git rev-parse HEAD` 核对完整 SHA 与本轮已验提交相同。两项均符合才运行固定命令 `git push origin HEAD:refs/heads/dev` 普通推送。固定来源可避免空变量变成分支删除请求。仓库的 pre-push 钩子会拦下删除 origin/dev 的操作，隔离 Git 回归覆盖正常推送和误删两种情况。成功后运行 `git ls-remote --exit-code origin refs/heads/dev`，逐字核对远端分支名和已验 SHA。命令失败或 SHA 有差异即停止交付，核对差异后重验受影响项。日常集成和正式发布的授权见[两阶段门禁](#集成验收与正式发布)。
 3. **回复末尾固定附带两行**：
    - 最新 `origin/dev` 提交号（完整 SHA 与简短信息）
    - GitHub 对比链接：`https://github.com/arrry-07/chaoxing-journal/compare/main...dev`（以及本次核心修改文件的 `dev` 分支直达链接）
@@ -145,10 +145,31 @@ python scripts/verify_local_gate.py --mode full --release
 | 安装与实际运行 | 测试的 APK 哈希、设备/API、应用数据/权限状态和场景；状态变化时补验相关场景 |
 | CI、Tag、Release、Gitee 索引与 APK 镜像 | 当前提交、Tag 指向、远端对象与状态；本地缓存不能证明远端当前可用 |
 
-- 提交号只是定位符。只改无关文档或合并提交而检查输入字节未变，可查看原日志并记录差异依据后复用；业务调用依赖、测试、锁文件或工具环境变化，则重跑受影响项。不能只比较被修改的单个文件。返工期未改动 `supabase/migrations/` 与 `supabase/tests/` 的 Git tree 哈希时，可直接复用上一轮同树哈希的 PG16 契约证据；L9 生产库预检对比函数指纹前，先将双方换行符统一归一化为 LF（`\n`）再做 MD5 比对，避免 Windows `\r\n` 误报。
+- 提交号用于定位证据。只改无关文档或合并提交时，核对原日志与实际检查输入，记下复用依据。
+- **PG16 契约按套件复用**。逐套核对实际执行的测试入口、启动脚本与参数、迁移及应用顺序、前置 SQL 和所有读取的夹具。两棵 Git tree（`supabase/migrations/`、`supabase/tests/`）只覆盖部分输入。例如[反馈套件](../../supabase/tests/feedback_reports_test.mjs)还读取 `study_assistant-1.1.0/local_app/test/fixtures/` 下的 `feedback_text_cases.json`、`recovery_code_cases.json`、`sync_diagnostics_w8.json`、`sync_diagnostics_verification_enums.json`。对照原日志记录实际输入的内容哈希（含未提交内容）、PG16 小版本、扩展、数据库初态和角色、Node 与实际加载的 `pg` 依赖版本，以及影响行为的环境开关（如 `FB017_TEST_WITHOUT_LOCK`）。任一变化或缺证，重跑受影响套件；例如仅反馈夹具变化时重跑反馈套件，已证明输入与环境一致的云同步套件可复用。共享迁移或环境影响范围无法划清时，重跑所有相关套件。
 - 只在成功、原始日志完整、检查范围与输入可证实的情况下复用；日志缺失、执行期间输入变化、失败、超时和未覆盖项不能算通过。不清楚依赖影响时保守扩大检查，不猜测可复用。
 - 现有缓存脚本按它实际实现的范围判定；本规则不改变缓存键，也不允许伪造指纹。缓存未命中时可以新跑，或另行明确说明经人工核对的旧日志复用，不能谎称工具命中缓存。
 - 记录区分“本轮新跑”“核对后复用”“失败”“未验证/跳过”。同一范围后续节点不再以“进入最终验收”为名重复新跑；新增集成改动、失败或有效性疑问时才补验。
+
+### L9 数据库函数指纹预检
+
+按待核对的迁移阶段在隔离库建立可信参考，双方用同一份[采集 SQL](../../scripts/l9_catalog.sql)、相同的 `search_path` 和客户端 UTF-8 编码，在只读事务中各导出一份 JSON。该查询只读系统目录，对函数完整定义和正文分别把 CRLF 转为 LF 后计算 MD5，保留单独的 CR、空白和其余内容。每行保留签名、原文是否含 CRLF，以及 anon、authenticated、service_role、PUBLIC 四项 EXECUTE 权限。
+
+以下示例在仓库根目录运行。将 `$referencePort`、`$candidatePort` 设为两个本机隔离 PG 集群的端口，两边样例数据库均名为 `feedback_test`。将 `$evidenceDir` 设为本轮新建的空证据目录。在线取证另按 L9 授权执行。
+
+```powershell
+$env:PGCLIENTENCODING = 'UTF8'
+$collect = @('-XqAtw', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'feedback_test',
+  '-c', 'BEGIN READ ONLY', '-c', 'SET LOCAL search_path = pg_catalog, public', '-f', 'scripts/l9_catalog.sql', '-c', 'ROLLBACK')
+psql @collect -p $referencePort -o "$evidenceDir/reference.json"
+if ($LASTEXITCODE -ne 0) { throw '参考快照采集失败' }
+psql @collect -p $candidatePort -o "$evidenceDir/candidate.json"
+if ($LASTEXITCODE -ne 0) { throw '候选快照采集失败' }
+node scripts/compare_l9_catalog.mjs "$evidenceDir/reference.json" "$evidenceDir/candidate.json"
+if ($LASTEXITCODE -ne 0) { throw 'L9 预检未通过' }
+```
+
+[离线对比入口](../../scripts/compare_l9_catalog.mjs)核对每个签名、两种指纹及四项权限，也检查 L9 范围内的 CHECK 约束、扩展位置、迁移账本和 `recent_hashes` 列。差异或无效快照返回非零。旧快照只有原始摘要时须重新采集，不能在 MD5 字符串上补做换行处理。合成回归使用独立的全新回环 PG16 集群，创建空库 `l9_catalog_test`，将其端口设为 `L9_TEST_PGPORT`，确保 `psql` 在 PATH 中，然后运行 `node --test supabase/tests/l9_catalog_test.mjs`。
 
 ## 停止条件与长期维护
 
