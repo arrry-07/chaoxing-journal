@@ -2,6 +2,7 @@
 
 - **基线 Commit**　架构总图与同步数据流锚定 `216cc8411d7467303cbeb0ae06e10eb9eb4dbf77`（含 1.99.0 正式版主线的集成提交）。SQLite v11 物理表图锚定 `48ebea4`，架构漫游锚定 `13d2a94`，两份旧图用于查各自基线。
 - **更新日期** 2026-12-04
+- **图件与发布身份**。总图基线早于 `v2.0.0` 冻结，两者之间 Flutter 运行代码只变更 `AppVersion`，另有应用版本标记与更新策略测试调整。图件保留原始生成基线，线上身份见[正式验收记录](../reviews/2026-12-04-v2.0.0-正式课业加密同步正式发布验收记录.md)。
 - **适用范围**：`study_assistant-1.1.0/local_app/`（Flutter 业务层与 Android 原生宿主/后台层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考
 
 ## 架构与数据流图入口
@@ -90,7 +91,7 @@
    - `SupabaseCloudSyncTransport` 携带 `x-sync-auth` 调用 `cloud_sync_pull`/`cloud_sync_push`；Supabase 私有 schema 仅保存 `vaultId`、`SHA-256(authProof)` 与密文，无法读取明文内容。
    - `SettingsCloudSyncEngine` 在待办同步后走独立 RPC，持久化并重放精确信封。置顶按 39 片整组比较版本，课程设置和课业状态按字段三方合并。`w-` 只用于身份可验证的正式作业和课堂活动。旧 pull 过滤 `w-`，首次 v2 pull 从零补齐。服务端保留每条设置最近 16 个密文哈希，在冲突外层返回 `applied_earlier`。置顶、课程、课业状态及同步元数据用同一个本机检查点提交和恢复；发现检查点损坏时暂停云同步推送与备份导出。
 5. **双源应用更新与口令加密备份链路**
-   - 更新模块在冷启动仅查稳定清单，手动检查则并行合并 Gitee 清单与 GitHub Release，下载后经原生宿主校验包名、原体验签名指纹、递增版本码、SDK 与双 ABI（`arm64-v8a` / `x86_64`）再拉起安装；备份模块经原生 `BackupCrypto` 与系统文件选择器完成口令加密快照导入导出。
+   - 更新模块冷启动先查 Gitee 稳定清单，失败时可回退 GitHub `releases/latest`。手动检查并行合并 Gitee 手动清单与 GitHub Release。原生预检核对包名、与已安装应用的签名一致性、递增版本码和最低 SDK。包含原生库的架构均须有 Flutter 引擎，其中至少一种架构须受本机支持。正式包的 ARM64 / x86_64 双 ABI 在发布时校验。备份模块通过原生 `BackupCrypto` 和系统文件选择器导入导出口令加密快照。
    - GitHub Release 触发 Gitee 小索引同步。镜像 APK 完整回下载并核对签名与哈希后，更新清单才将 Gitee 设为主链。
 
 ---
