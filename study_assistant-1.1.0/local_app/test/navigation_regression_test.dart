@@ -150,6 +150,9 @@ void main() {
 
   testWidgets('profile root route displays floating navigation bar at index 3',
       (tester) async {
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await launch(tester, '/profile', authenticated: true);
     final nav = tester
         .widget<JournalFloatingNavBar>(find.byType(JournalFloatingNavBar));

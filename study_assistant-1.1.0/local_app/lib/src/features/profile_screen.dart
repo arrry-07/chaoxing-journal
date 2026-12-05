@@ -287,15 +287,22 @@ class _ProfileScreenState extends State<ProfileScreen>
                     accountLabel: _maskAccount(store.account),
                     titleRowKey: _titleRowKey,
                     titleTrailing: showCameo
-                        ? KeyedSubtree(
-                            key: _cameoKey,
-                            child: ClawdTabCameo(
-                              key: const ValueKey('profile-pixel-buddy'),
-                              controller: controller,
-                              snapshotBuilder: () {
-                                _measureCameoAnchorNow();
-                                return profileSnapshot;
-                              },
+                        ? ValueListenableBuilder<double>(
+                            valueListenable: _scrollOffset,
+                            builder: (context, offset, child) => TickerMode(
+                              enabled: offset < 96.0,
+                              child: child!,
+                            ),
+                            child: KeyedSubtree(
+                              key: _cameoKey,
+                              child: ClawdTabCameo(
+                                key: const ValueKey('profile-pixel-buddy'),
+                                controller: controller,
+                                snapshotBuilder: () {
+                                  _measureCameoAnchorNow();
+                                  return profileSnapshot;
+                                },
+                              ),
                             ),
                           )
                         : null,

@@ -2312,7 +2312,7 @@ void main() {
       expect(find.text('2026年11月'), findsOneWidget);
 
       // 3. Vertical scroll > 0.5dp dismisses the bubble immediately.
-      final calendarListFinder = find.byType(ListView).first;
+      final calendarListFinder = find.byType(CustomScrollView).first;
       final calendarScroll = tester
           .state<ScrollableState>(
             find
@@ -2684,6 +2684,90 @@ void main() {
       await tester.pump();
       expect(ClawdTitleStage.debugTitleMetricsComputeCountForTesting, 6);
       await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'UI-037: scrolling home past sliver threshold disables ClawdTitleStage TickerMode so no two buddies animate concurrently',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      FlutterSecureStorage.setMockInitialValues({});
+      final now = DateTime.utc(2026, 11, 20, 4);
+      final store = AssignmentStore(
+        sessionStore: _Session(),
+        notificationService: _Notifications(),
+        widgetSnapshotService: _Snapshot(),
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await store.repository.mergeAndSave([
+        for (var i = 0; i < 20; i++)
+          _work(
+            'scroll-$i',
+            course: '计算机网络',
+            title: '滑动休眠测试任务 #$i',
+            due: now.add(Duration(hours: 4 + i * 2)),
+            syncedAt: now,
+          ),
+      ]);
+      await store.restoreSession();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: AssignmentListScreen(store: store, clock: () => now),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // At top: title stage is active and sliver buddy is not mounted.
+      final stageFinder = find.byType(ClawdTitleStage);
+      expect(stageFinder, findsOneWidget);
+      final stageTickerAtTop = tester.widget<TickerMode>(
+        find.ancestor(of: stageFinder, matching: find.byType(TickerMode)).first,
+      );
+      expect(stageTickerAtTop.enabled, isTrue);
+      expect(
+        find.byKey(const ValueKey('home-sliver-pixel-buddy')),
+        findsNothing,
+      );
+
+      // Scroll down past threshold (~18 + 31 = 49dp): sliver buddy mounts and title stage sleeps.
+      await tester.drag(
+          find.byType(CustomScrollView).first, const Offset(0, -140));
+      await tester.pump();
+
+      expect(
+        find.byKey(const ValueKey('home-sliver-pixel-buddy')),
+        findsOneWidget,
+      );
+      if (stageFinder.evaluate().isNotEmpty) {
+        final stageTickerScrolled = tester.widget<TickerMode>(
+          find
+              .ancestor(of: stageFinder, matching: find.byType(TickerMode))
+              .first,
+        );
+        expect(stageTickerScrolled.enabled, isFalse);
+      }
+
+      // Scroll back to top: title stage wakes and sliver buddy unmounts.
+      await tester.drag(
+          find.byType(CustomScrollView).first, const Offset(0, 200));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('home-sliver-pixel-buddy')),
+        findsNothing,
+      );
+      final stageTickerRestored = tester.widget<TickerMode>(
+        find.ancestor(of: stageFinder, matching: find.byType(TickerMode)).first,
+      );
+      expect(stageTickerRestored.enabled, isTrue);
     });
   });
 }

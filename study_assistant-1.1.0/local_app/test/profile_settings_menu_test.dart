@@ -119,6 +119,9 @@ void main() {
 
   testWidgets('plan hides floating nav bar and returns to profile tab',
       (tester) async {
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = _store();
     addTearDown(store.dispose);

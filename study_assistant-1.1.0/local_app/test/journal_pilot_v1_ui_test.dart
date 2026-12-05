@@ -139,7 +139,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('已筛选'), findsOneWidget);
+    expect(find.text('已筛选 (2)'), findsOneWidget);
     expect(find.text('类型：考试'), findsOneWidget);
     expect(find.text('期限：7天内'), findsOneWidget);
     expect(find.text('没有符合搜索、类型或期限条件的记录'), findsOneWidget);
@@ -184,6 +184,9 @@ void main() {
   testWidgets(
       'detail hides bottom NavigationBar, shows overdue badge, deduplicates title requirements, and restores bar on pop',
       (tester) async {
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final now = DateTime.now();
     final item = buildWork(

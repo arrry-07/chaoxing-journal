@@ -534,6 +534,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
     required this.buddyMood,
     required this.homeSnapshot,
     required this.stageAnchor,
+    this.scrollOffsetListenable,
     required this.onOpenAgenda,
     required this.onRefresh,
     required this.onToggleSound,
@@ -550,6 +551,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
   final JournalPixelBuddyMood buddyMood;
   final ClawdPageContextSnapshot homeSnapshot;
   final ValueNotifier<ClawdStageAnchor> stageAnchor;
+  final ValueListenable<double>? scrollOffsetListenable;
   final VoidCallback onOpenAgenda;
   final VoidCallback onRefresh;
   final VoidCallback onToggleSound;
@@ -647,7 +649,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
           allowStageMotion: allowStageMotion,
           buddySize: buddySize,
         );
-        final titleStage = AnimatedBuilder(
+        final rawTitleStage = AnimatedBuilder(
           animation: controller,
           builder: (context, _) => JournalTabTitleScale(
             child: ClawdTitleStage(
@@ -664,6 +666,16 @@ class HomeTitleHeaderRow extends StatelessWidget {
             ),
           ),
         );
+        final titleStage = scrollOffsetListenable == null
+            ? rawTitleStage
+            : ValueListenableBuilder<double>(
+                valueListenable: scrollOffsetListenable!,
+                builder: (context, offset, child) => TickerMode(
+                  enabled: offset <= 18.0 + roofHeadroom,
+                  child: child!,
+                ),
+                child: rawTitleStage,
+              );
         if (!wrapsFor(context, constraints.maxWidth)) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1288,6 +1300,7 @@ class HomeHeaderSection extends StatelessWidget {
     required this.buddyMood,
     required this.homeSnapshot,
     required this.stageAnchor,
+    this.scrollOffsetListenable,
     required this.statusRowKey,
     this.statusControlKey,
     this.summaryKey,
@@ -1344,6 +1357,7 @@ class HomeHeaderSection extends StatelessWidget {
   final JournalPixelBuddyMood buddyMood;
   final ClawdPageContextSnapshot homeSnapshot;
   final ValueNotifier<ClawdStageAnchor> stageAnchor;
+  final ValueListenable<double>? scrollOffsetListenable;
   final GlobalKey statusRowKey;
   final GlobalKey? statusControlKey;
   final GlobalKey? summaryKey;
@@ -1424,6 +1438,7 @@ class HomeHeaderSection extends StatelessWidget {
           buddyMood: buddyMood,
           homeSnapshot: homeSnapshot,
           stageAnchor: stageAnchor,
+          scrollOffsetListenable: scrollOffsetListenable,
           onOpenAgenda: onOpenAgenda,
           onRefresh: onRefresh,
           onToggleSound: onToggleSound,

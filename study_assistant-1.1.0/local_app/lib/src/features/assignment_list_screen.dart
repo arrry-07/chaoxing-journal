@@ -1744,6 +1744,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             buddyMood: data.buddyMood,
             homeSnapshot: data.homeSnapshot,
             stageAnchor: _stageAnchor,
+            scrollOffsetListenable: _scrollOffset,
             statusRowKey: _syncStatusRowKey,
             statusControlKey: _syncStatusControlKey,
             summaryKey: _dueSummaryKey,
@@ -1982,13 +1983,15 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                     if (syncBusyWithBuddy) {
                       effectiveSliverStatus = sliverSyncStatus;
                     } else if (placement.mode == _HomeBubbleMode.sliver) {
+                      final actionsWidth = headerActions.fold<double>(
+                        0.0,
+                        (sum, action) =>
+                            sum +
+                            (action is SizedBox ? (action.width ?? 0.0) : 48.0),
+                      );
                       final titleAvailable = math.max(
                         12.0,
-                        screenWidth -
-                            36.0 -
-                            headerActions.length * 48.0 -
-                            5.0 -
-                            26.0,
+                        screenWidth - 36.0 - actionsWidth - 5.0 - 26.0,
                       );
                       final measuredTitleWidth = _measureSliverTitleWidth(
                         context,

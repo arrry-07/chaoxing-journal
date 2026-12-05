@@ -395,6 +395,10 @@ void main() {
     );
     addTearDown(router.dispose);
 
+    t.view.physicalSize = const Size(412, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
+
     await t.pumpWidget(
       MaterialApp.router(
         theme: StudyAssistantTheme.light,

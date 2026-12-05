@@ -566,15 +566,24 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                               if (showCameo)
                                 Padding(
                                   padding: const EdgeInsets.only(left: 6),
-                                  child: KeyedSubtree(
-                                    key: _cameoKey,
-                                    child: ClawdTabCameo(
-                                      key: const ValueKey('stats-pixel-buddy'),
-                                      controller: controller,
-                                      snapshotBuilder: () {
-                                        _measureCameoAnchorNow();
-                                        return statsSnapshot;
-                                      },
+                                  child: ValueListenableBuilder<double>(
+                                    valueListenable: _scrollOffset,
+                                    builder: (context, offset, child) =>
+                                        TickerMode(
+                                      enabled: offset < 96.0,
+                                      child: child!,
+                                    ),
+                                    child: KeyedSubtree(
+                                      key: _cameoKey,
+                                      child: ClawdTabCameo(
+                                        key:
+                                            const ValueKey('stats-pixel-buddy'),
+                                        controller: controller,
+                                        snapshotBuilder: () {
+                                          _measureCameoAnchorNow();
+                                          return statsSnapshot;
+                                        },
+                                      ),
                                     ),
                                   ),
                                 ),
