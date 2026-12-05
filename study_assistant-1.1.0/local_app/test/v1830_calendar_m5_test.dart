@@ -54,6 +54,14 @@ class _NoopWidgetSnapshot extends WidgetSnapshotService {
   Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
+double _contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  final light = la > lb ? la : lb;
+  final dark = la > lb ? lb : la;
+  return (light + 0.05) / (dark + 0.05);
+}
+
 List<Color> _dotColors(WidgetTester tester, int day) {
   final row = find.byKey(ValueKey('calendar-dots-$day'));
   final dots = find.descendant(of: row, matching: find.byType(Container));
@@ -228,32 +236,54 @@ void main() {
       expect(find.byKey(const ValueKey('calendar-dots-overflow-20')),
           findsNothing);
 
-      // Day 22: 3 homeworks + 1 exam + 1 todo -> guarantees 1 dot per active category + '+'
+      // Day 22: 3 homeworks + 1 exam + 1 todo -> guarantees 1 marker per active category + '+' + subtle warm busy tint
       expect(_dotColors(tester, 22),
           [palette.accent, palette.examOrange, palette.todoGreen]);
       expect(find.byKey(const ValueKey('calendar-dots-overflow-22')),
           findsOneWidget);
       expect(find.byKey(const ValueKey('calendar-busy-day-2026-11-22')),
-          findsNothing);
+          findsOneWidget);
+      final day22Container = tester.widget<Container>(
+        find.byKey(const ValueKey('calendar-day-2026-11-22')),
+      );
+      final day22BusyBg = (day22Container.decoration! as BoxDecoration).color!;
+      expect(
+          _contrastRatio(palette.ink, day22BusyBg), greaterThanOrEqualTo(4.5),
+          reason: 'dark=$dark ink on busy bg must be >= 4.5:1');
+      expect(_contrastRatio(palette.accent, day22BusyBg),
+          greaterThanOrEqualTo(4.5),
+          reason: 'dark=$dark today accent on busy bg must be >= 4.5:1');
 
-      // Day 24: manual exam uses examOrange
+      // Day 24: manual exam uses examOrange diamond (rotated marker)
       expect(_dotColors(tester, 24), [palette.examOrange]);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('calendar-dots-24')),
+          matching: find.byType(Transform),
+        ),
+        findsOneWidget,
+      );
 
-      // Today (day 18) selected initially: sage fill + sageBorder + bold accent text
+      // Today (day 18) selected initially: solid primaryFill + onPrimaryFill + today bar
       final todayCell = find.byKey(const ValueKey('calendar-day-2026-11-18'));
       final todayCircle = tester.widget<AnimatedContainer>(find.descendant(
         of: todayCell,
         matching: find.byType(AnimatedContainer),
       ));
       final todayDeco = todayCircle.decoration! as BoxDecoration;
-      expect(todayDeco.color, palette.sage);
-      expect((todayDeco.border as Border).top.color, palette.sageBorder);
+      expect(todayDeco.color, palette.primaryFill);
+      expect(
+        find.byKey(const ValueKey('calendar-today-bar-2026-11-18')),
+        findsOneWidget,
+      );
       final todayText = tester.widget<Text>(
           find.descendant(of: todayCell, matching: find.text('18')));
-      expect(todayText.style?.color, palette.accent);
+      expect(todayText.style?.color, palette.onPrimaryFill);
       expect(todayText.style?.fontWeight, FontWeight.w700);
+      expect(_contrastRatio(palette.onPrimaryFill, palette.primaryFill),
+          greaterThanOrEqualTo(4.5));
 
-      // Tap day 20: today (18) becomes transparent (no border) with accent bold; day 20 becomes sage fill with ink bold
+      // Tap day 20: today (18) becomes transparent with accent ring + bar; day 20 becomes solid primaryFill with onPrimaryFill bold
       final day20TextFinder = find.descendant(
         of: find.byKey(const ValueKey('calendar-day-2026-11-20')),
         matching: find.text('20'),
@@ -267,15 +297,21 @@ void main() {
       ));
       final todayAfterDeco = todayAfter.decoration! as BoxDecoration;
       expect(todayAfterDeco.color, Colors.transparent);
-      expect(todayAfterDeco.border, isNull);
+      expect((todayAfterDeco.border! as Border).top.color, palette.accent);
 
       final day20After = tester.widget<AnimatedContainer>(find.descendant(
         of: find.byKey(const ValueKey('calendar-day-2026-11-20')),
         matching: find.byType(AnimatedContainer),
       ));
       final day20Deco = day20After.decoration! as BoxDecoration;
-      expect(day20Deco.color, palette.sage);
-      expect((day20Deco.border as Border).top.color, palette.sageBorder);
+      expect(day20Deco.color, palette.primaryFill);
+      final day20Text = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('calendar-day-2026-11-20')),
+          matching: find.text('20'),
+        ),
+      );
+      expect(day20Text.style?.color, palette.onPrimaryFill);
     }
   });
 }

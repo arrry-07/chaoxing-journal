@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -15,8 +16,10 @@ export 'manual_entry_editor_screen.dart' show ManualEntryEditor, manualTime;
 import 'widgets/data_recovery_warning.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_context_menu.dart';
+import 'widgets/journal_empty_state.dart';
 import 'widgets/journal_expansion_tile.dart';
 import 'widgets/journal_grouped_card.dart';
+import 'widgets/journal_info_popover.dart';
 import 'widgets/journal_swipe_tile.dart';
 import 'widgets/manual_agenda_entry_row.dart';
 
@@ -360,115 +363,164 @@ class _AgendaState extends State<ManualAgendaScreen> {
           'todo': activeTodoCount,
           'exam': activeExamCount,
         };
+        final hasEntries = allEntries.isNotEmpty;
+        final nearLimit = allEntries.length >= 450;
         return Scaffold(
             backgroundColor: journal.paper,
             appBar: AppBar(
               backgroundColor: journal.paper,
               title: const Text('个人待办与考试'),
-            ),
-            body: ListView(
-                padding: JournalLayout.subpagePadding(context),
-                children: [
-                  if (widget.store.recoveryWarning case final warning?) ...[
-                    DataRecoveryWarning(warning: warning),
-                    const SizedBox(height: 12),
-                  ],
-                  Text(
+              actions: const [
+                JournalInfoButton(
+                  title: '个人待办与考试说明',
+                  items: [
                     '手动记录独立于学习通作业；考试时间请以教务通知为准（北京时间）。',
-                    style: journal.metadata,
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(spacing: 8, runSpacing: 6, children: [
-                    for (final item
-                        in {'all': '全部', 'todo': '待办', 'exam': '考试'}.entries)
-                      ChoiceChip(
-                          label: Text(
-                            (filterCounts[item.key] ?? 0) > 0
-                                ? '${item.value} (${filterCounts[item.key]})'
-                                : item.value,
-                          ),
-                          selected: filter == item.key,
-                          onSelected: busy
-                              ? null
-                              : (_) => setState(() => filter = item.key))
-                  ]),
-                  const SizedBox(height: 12),
-                  if (activeRows.isEmpty && doneRows.isEmpty)
-                    JournalGroupedCard(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 22),
-                      children: [
-                        Text('还没有个人安排，点击下方按钮添加待办或考试。', style: journal.metadata),
-                      ],
-                    )
-                  else ...[
-                    if (activeRows.isEmpty)
-                      JournalGroupedCard(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 20),
-                        children: [
-                          Text('当前筛选下的个人安排已全部完成', style: journal.metadata),
-                        ],
-                      )
-                    else
-                      JournalGroupedCard(
-                        key: const ValueKey('agenda-active-card'),
-                        dividerIndent: 52,
-                        children: [
-                          for (final e in activeRows)
-                            _buildSwipeableRow(e, now, journal),
-                        ],
-                      ),
-                    if (doneRows.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      JournalGroupedCard(
-                        key: const ValueKey('agenda-completed-card'),
-                        dividerIndent: 52,
-                        children: [
-                          JournalExpansionTile(
-                            toggleKey:
-                                const ValueKey('agenda-completed-toggle'),
-                            expanded: _completedExpanded,
-                            title: Text(
-                              '已完成（${doneRows.length}）',
-                              style: journal.section.copyWith(fontSize: 15),
-                            ),
-                            leading: Icon(
-                              Icons.check_circle_outline_rounded,
-                              size: 18,
-                              color: journal.todoGreen,
-                            ),
-                            tilePadding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 12),
-                            dividerIndent: 52,
-                            dividerEndIndent: 16,
-                            onExpansionChanged: (value) {
-                              JournalMotion.tap(widget.store.display);
-                              setState(() => _completedExpanded = value);
-                            },
-                            children: [
-                              for (final e in doneRows)
-                                _buildSwipeableRow(e, now, journal),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                  const SizedBox(height: 16),
-                  JournalPrimaryButton(
-                    icon: Icons.add_rounded,
-                    label: '添加个人安排',
-                    onPressed:
-                        busy || widget.store.notebook.entries.length >= 500
-                            ? null
-                            : () => edit(),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
                     '最多保存 500 项；右滑可快速完成或恢复，左滑可置顶，长按可编辑或删除。',
-                    style: journal.metadata,
-                  ),
-                ]));
+                  ],
+                ),
+              ],
+            ),
+            body: LayoutBuilder(
+              builder: (context, constraints) {
+                final horizontal =
+                    math.max(16.0, (constraints.maxWidth - 680.0) / 2.0);
+                return ListView(
+                    padding: JournalLayout.subpagePadding(
+                      context,
+                      horizontal: horizontal,
+                    ),
+                    children: [
+                      if (widget.store.recoveryWarning case final warning?) ...[
+                        DataRecoveryWarning(warning: warning),
+                        const SizedBox(height: 12),
+                      ],
+                      if (!hasEntries)
+                        const JournalEmptyState(
+                          key: ValueKey('agenda-empty-state'),
+                          icon: Icons.event_note_rounded,
+                          title: '还没有个人安排',
+                          subtitle: '还没有个人安排，点击下方按钮添加待办或考试。',
+                        )
+                      else ...[
+                        Wrap(spacing: 8, runSpacing: 6, children: [
+                          for (final item in {
+                            'all': '全部',
+                            'todo': '待办',
+                            'exam': '考试',
+                          }.entries)
+                            ChoiceChip(
+                              label: Text(
+                                (filterCounts[item.key] ?? 0) > 0
+                                    ? '${item.value} (${filterCounts[item.key]})'
+                                    : item.value,
+                              ),
+                              selected: filter == item.key,
+                              onSelected: busy
+                                  ? null
+                                  : (_) {
+                                      if (filter == item.key) return;
+                                      JournalMotion.selectionTick(
+                                        widget.store.display,
+                                      );
+                                      setState(() => filter = item.key);
+                                    },
+                            ),
+                        ]),
+                        const SizedBox(height: 12),
+                        if (activeRows.isEmpty && doneRows.isEmpty)
+                          const JournalEmptyState(
+                            icon: Icons.filter_list_rounded,
+                            title: '当前分类暂无安排',
+                            subtitle: '可切换上方分类，或点击下方按钮添加一条新记录。',
+                          )
+                        else ...[
+                          if (activeRows.isEmpty)
+                            JournalGroupedCard(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 20,
+                              ),
+                              children: [
+                                Text(
+                                  '当前筛选下的个人安排已全部完成',
+                                  style: journal.metadata,
+                                ),
+                              ],
+                            )
+                          else
+                            JournalGroupedCard(
+                              key: const ValueKey('agenda-active-card'),
+                              dividerIndent: 52,
+                              children: [
+                                for (final e in activeRows)
+                                  _buildSwipeableRow(e, now, journal),
+                              ],
+                            ),
+                          if (doneRows.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            JournalGroupedCard(
+                              key: const ValueKey('agenda-completed-card'),
+                              dividerIndent: 52,
+                              children: [
+                                JournalExpansionTile(
+                                  toggleKey: const ValueKey(
+                                    'agenda-completed-toggle',
+                                  ),
+                                  expanded: _completedExpanded,
+                                  title: Text(
+                                    '已完成（${doneRows.length}）',
+                                    style: journal.entryTitle.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  leading: Icon(
+                                    Icons.check_circle_outline_rounded,
+                                    size: 18,
+                                    color: journal.todoGreen,
+                                  ),
+                                  tilePadding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 12,
+                                  ),
+                                  dividerIndent: 52,
+                                  dividerEndIndent: 16,
+                                  onExpansionChanged: (value) {
+                                    JournalMotion.tap(widget.store.display);
+                                    setState(
+                                      () => _completedExpanded = value,
+                                    );
+                                  },
+                                  children: [
+                                    for (final e in doneRows)
+                                      _buildSwipeableRow(e, now, journal),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ],
+                      const SizedBox(height: 16),
+                      JournalPrimaryButton(
+                        icon: Icons.add_rounded,
+                        label: '添加个人安排',
+                        onPressed:
+                            busy || widget.store.notebook.entries.length >= 500
+                                ? null
+                                : () => edit(),
+                      ),
+                      if (nearLimit) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          '已保存 ${allEntries.length}/500 项，接近上限时可清理已完成条目。',
+                          style: journal.metadata,
+                        ),
+                      ],
+                    ]);
+              },
+            ));
       });
 }

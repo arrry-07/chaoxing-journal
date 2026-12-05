@@ -255,7 +255,16 @@ void main() {
       home: ManualAgendaScreen(store: emptyStore, clock: () => fixedNow),
     ));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agenda-empty-state')), findsOneWidget);
     expect(find.text('还没有个人安排，点击下方按钮添加待办或考试。'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.textContaining('最多保存 500 项'), findsNothing);
+    await tester.tap(find.byTooltip('查看说明'));
+    await tester.pumpAndSettle();
+    expect(find.text('个人待办与考试说明'), findsOneWidget);
+    expect(find.textContaining('最多保存 500 项'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
 
     final store = await _buildStore(initial: [
       ManualEntry(

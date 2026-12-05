@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
+import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 
 import 'support/core_test_fakes.dart' as f;
@@ -443,7 +444,8 @@ void main() {
       await tester.tap(find.text('添加作业到计划'));
       await tester.pumpAndSettle();
 
-      final opening = DateFormat('MM-dd HH:mm').format(start.toLocal());
+      final opening =
+          DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(start));
       expect(find.text('模拟考试'), findsOneWidget);
       expect(find.textContaining(startTrusted ? '开考 $opening' : '开考时间待确认'),
           findsOneWidget);
@@ -847,7 +849,8 @@ void main() {
     expect(find.textContaining('保存失败'), findsOneWidget);
   });
 
-  testWidgets('planner sheet lifts above soft keyboard via viewInsets.bottom (UI-022)',
+  testWidgets(
+      'planner sheet lifts above soft keyboard via viewInsets.bottom (UI-022)',
       (tester) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
