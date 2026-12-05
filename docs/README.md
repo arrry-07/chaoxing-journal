@@ -10,11 +10,14 @@
 
 日常 `dev` 先读 L0，再点读 L1 和相关源码、测试。核实旧契约、回退原因或原始验收时，沿活跃状态页、计划或验收记录中的明确链接读取对应文件（例如从 [DEV_STATE](ai-workflow/DEV_STATE.md) 进入 v1.92.3 的归档方案）。用 `Get-Content -LiteralPath` 或定位到单文件检索。普通搜索保留默认忽略，禁止跨归档遍历、全量搜索和日常读取架构 HTML/SVG。
 
+<a id="ssot"></a>
+
 ## 唯一事实源（SSOT）
 
 - 当前进度、正式基线和两版验收入口由 [PROJECT_STATE.md](ai-workflow/PROJECT_STATE.md) 维护。正式版本身份核对应用源码、Git Tag 与 GitHub Release。
 - 已交付的用户可见变更查 [CHANGELOG.md](../CHANGELOG.md)。源码对象、CI、设备、哈希与分发结果查对应验收记录。验证策略统一维护在 [VALIDATION.md](ai-workflow/VALIDATION.md)。
 - 产品优先级查[路线图](ROADMAP.md)，未闭环反馈及补证动作查[反馈台账](待处理体验反馈.md)。[验收导航](验收.md)只维护入口。
+- 开发收口查受影响文档，全量整理逐份核对现行说明、规则与证据入口。覆盖记录、历史分类和放行条件见[文档验收门禁](ai-workflow/VALIDATION.md#docs-acceptance)。
 
 <a id="stage-1-收口文档清单"></a>
 

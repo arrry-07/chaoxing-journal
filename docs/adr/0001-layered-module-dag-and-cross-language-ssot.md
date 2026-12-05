@@ -15,7 +15,7 @@
 
 1. **确立并强制执行严格单向分层 DAG**：
    - 依赖方向固定为：`entry (main.dart)` → `features/screens` → `features/widgets` & `app` → `services` → `local` → `models`。
-   - `lib/src/models/` 保持 100% 纯领域数据与受控序列化，禁止引入 `local/`、`services/`、`app/`、`features/` 任何文件；跨层共享的纯元数据（如 `AppVersion`、北京时间纯换算、JSON 字段校验器）下沉至 `models/`（旧路径按需保留轻量 `export` 兼容外部测试引用）。
+   - `lib/src/models/` 保持纯领域数据与受控序列化，禁止引入 `local/`、`services/`、`app/`、`features/`。北京时间纯换算、JSON 字段校验器等可下沉至 `models/`。发版脚本统一读取 `app/app_version.dart`，现行守卫允许 `services/` 读取该文件，并保留 `local/` 到 `services/` 的历史白名单。边界及例外由[架构守卫](../../study_assistant-1.1.0/local_app/test/architecture_guard_test.dart)维护。
    - `lib/src/app/` 禁止引入 `local/` 或外层业务页面（仅允许壳层 `AppShell` 组合无状态 `features/widgets/` 导航栏与更新横幅）；`lib/src/features/` 禁止越过 `AssignmentStore`/`services/` 直接引入 `local/`；`lib/src/features/widgets/` 禁止反向引入外层页面文件；全 `lib/` 非 `part` 文件禁止存在任何文件级循环依赖（SCC > 1）。
 2. **确立跨语言与平台通道单一权威真源（SSOT）+ 契约对账测试**：
    - Dart 侧统一由 `PlatformChannels` 定义全部 `MethodChannel` 名称，并与 Android 原生源码、通知渠道策略、时间窗策略及 Supabase SQL 迁移常量通过静态契约单测实时双向核对，取代高侵入性的代码生成工具链。

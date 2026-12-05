@@ -88,7 +88,7 @@
    - 用户在「我的 → 记录与备份 → 待办云同步」生成或输入 256-bit 恢复码，`CloudSyncRecoveryCode` 本机解析校验，`CloudSyncKeyMaterial` 经 HKDF-SHA256 绑定账号哈希派生 `vaultAuthKey` 与 `dataEncKey`；主密钥由 `SecureSessionStore` 经 Android Keystore 按账号哈希保存。
    - 本机仓储在保存 `ManualEntry` 时记录变更，并维护账号级 `cloud_sync_meta_v1` 元数据。它保存条目版本、墓碑、待推 ID 和本机写入证明所用的随机种子。`AssignmentStore` 保证同一账号同时只运行一次同步，`ManualCloudSyncEngine` 按拉取、合并、推送的顺序执行。
    - 首次恢复已有云库时，先拉取并验证远端记录，再持久化目标库、写入身份和待推队列。若仍有待推条目，页面显示数量（`recoveredPending`），由下一轮上传。AES-256-GCM 密文内的写入证明让本机能在回执丢失后识别自己的写入。接近单条容量上限时使用可逆的紧凑数组保留证明。
-   - `SupabaseCloudSyncTransport` 携带 `x-sync-auth` 调用 `cloud_sync_pull`/`cloud_sync_push`；Supabase 私有 schema 仅保存 `vaultId`、`SHA-256(authProof)` 与密文，无法读取明文内容。
+   - `SupabaseCloudSyncTransport` 携带 `x-sync-auth` 调用 `cloud_sync_pull` / `cloud_sync_push`。Supabase 私有 schema 保存待办密文，以及库标识、鉴权摘要、条目标识、版本、游标、删除标记和同步时间等元数据。内容解密使用客户端保存的密钥。
    - `SettingsCloudSyncEngine` 在待办同步后走独立 RPC，持久化并重放精确信封。置顶按 39 片整组比较版本，课程设置和课业状态按字段三方合并。`w-` 只用于身份可验证的正式作业和课堂活动。旧 pull 过滤 `w-`，首次 v2 pull 从零补齐。服务端保留每条设置最近 16 个密文哈希，在冲突外层返回 `applied_earlier`。置顶、课程、课业状态及同步元数据用同一个本机检查点提交和恢复；发现检查点损坏时暂停云同步推送与备份导出。
 5. **双源应用更新与口令加密备份链路**
    - 更新模块冷启动先查 Gitee 稳定清单，失败时可回退 GitHub `releases/latest`。手动检查并行合并 Gitee 手动清单与 GitHub Release。原生预检核对包名、与已安装应用的签名一致性、递增版本码和最低 SDK。包含原生库的架构均须有 Flutter 引擎，其中至少一种架构须受本机支持。正式包的 ARM64 / x86_64 双 ABI 在发布时校验。备份模块通过原生 `BackupCrypto` 和系统文件选择器导入导出口令加密快照。
