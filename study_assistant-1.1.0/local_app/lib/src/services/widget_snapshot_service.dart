@@ -93,14 +93,21 @@ class WidgetSnapshotService {
       return Future<void>.value();
     }
     final write = (_snapshotWrites ?? Future<void>.value()).then((_) async {
-      lastSavedThemeMode = mode;
       await HomeWidget.setAppGroupId(_groupId);
-      await HomeWidget.saveWidgetData<String>(_themeModeKey, mode.name);
-      await HomeWidget.updateWidget(
+      final saved =
+          await HomeWidget.saveWidgetData<String>(_themeModeKey, mode.name);
+      if (saved == false) {
+        throw StateError('小组件主题写入失败');
+      }
+      final updated = await HomeWidget.updateWidget(
         iOSName: 'AssignmentWidget',
         qualifiedAndroidName:
             'com.example.studyassistant.AssignmentWidgetProvider',
       );
+      if (updated == false) {
+        throw StateError('小组件主题刷新失败');
+      }
+      lastSavedThemeMode = mode;
     });
     _snapshotWrites = write.then<void>((_) {}, onError: (Object _) {});
     return write;

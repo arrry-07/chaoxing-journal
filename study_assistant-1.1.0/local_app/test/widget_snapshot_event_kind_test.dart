@@ -597,11 +597,17 @@ void main() {
     final data = <String, Object?>{};
     var updateCount = 0;
     var failThemeWrite = false;
+    var returnFalseOnThemeWrite = false;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'saveWidgetData') {
         final args = call.arguments as Map;
-        if (failThemeWrite && args['id'] == 'assignment_theme_mode') {
-          throw PlatformException(code: 'widget_busy', message: 'busy');
+        if (args['id'] == 'assignment_theme_mode') {
+          if (failThemeWrite) {
+            throw PlatformException(code: 'widget_busy', message: 'busy');
+          }
+          if (returnFalseOnThemeWrite) {
+            return false;
+          }
         }
         data[args['id'] as String] = args['data'];
       } else if (call.method == 'updateWidget') {
@@ -676,6 +682,16 @@ void main() {
     failThemeWrite = false;
     await store.syncAssignments();
     expect(data['assignment_theme_mode'], 'light');
+    // If foreground themeMode write returns false on Android, foreground sync retries it too.
+    returnFalseOnThemeWrite = true;
+    final falseErr = await store.saveDisplay(
+      store.display.copyWith(themeMode: JournalThemeMode.dark),
+    );
+    expect(falseErr, contains('小组件更新失败'));
+    expect(data['assignment_theme_mode'], 'light');
+    returnFalseOnThemeWrite = false;
+    await store.syncAssignments();
+    expect(data['assignment_theme_mode'], 'dark');
     expect(identical(store.courses, store.courses), isTrue);
   });
 }

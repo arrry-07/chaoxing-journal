@@ -4,6 +4,12 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
+## 2026-12-05 · UI/UX 全面重构 137/137 项完工、Stage 1 全量 UTC 门禁与 Codex 终审闭环（准备进入 Stage 2 v2.1.0+168 正式发版）
+
+- 已完成改动。完成 Batch 5 Wave 5C（`481be304`：`UI-040`/`UI-118` Android 桌面小组件《纸墨·轻陶》浅/深色板与 `themeMode` 锁定、`≥48dp` 行高/快捷刷新、`≥12sp` 元信息、统一 `dimens.xml` 与 Android 12+ `previewLayout`/`description`）；修复 Stage 1 全量暴露的 3 处代码问题并同步旧测试断言（`215fd88c`：Clawd 离屏休眠保留吸顶小伙伴姿态、登录页协议提示 4dp 对齐、待办已完成箭头 `AnimatedRotation`）；完成 Codex `gpt-6.2-sol` (`high`) 两轮跨厂商只读终审并清零全部 4 项 P1 与 3 项 P2（`e7764ed5`、`cafeb4c1` 及本提交：统一小组件单一高度预算与 110dp 页脚防裁切、前台独占 `assignment_theme_mode` 写盘并在抛错或返回 `false` 时由前台刷新补写、`NavigationRail(scrollable: true)`、稳定 `store.courses` 不可变引用、双栏日历固定顶栏 Clawd 滚动不休眠）。
+- 当前提交与状态。全量 137/137 项已入仓；Android 本地快检（`:app:testDebugUnitTest` + `:app:compileDebugAndroidTestKotlin` + `:app:lintDebug`）与 `TZ=UTC` 全量门禁（`verify_local_gate.py --mode full`、Flutter `2,803` 项测试、`dart analyze --fatal-infos` 0 问题）均已通过，Codex 终审确认 0 P0 / 0 P1 且最后 1 项 P2 返回值检查已当场补齐；设备锁为空（`open: []`），已推送 `origin/dev`。
+- 下一步。在干净 0k 接力线程按 `release-chaoxing-journal` 进入 Stage 2 `v2.1.0+168` 正式发版：冻结 PR 合入 `main` → 打注解 Tag `v2.1.0` → 原签名双 ABI 正式包 → MuMu + 华为真机双端保数据终验（验完释放锁）→ GitHub Release 公开与匿名回下载 → Gitee Step A+B 与官网核验 → 验收与复盘归档收口 PR。
+
 ## 2026-12-05 · Batch 4 复审 P1 清零 + Batch 5 Wave 5A/5B 完工（Wave 5C 小组件 → Stage 1 终审 → v2.1.0+168 发版接力）
 
 - 已完成改动。完成 Batch 4 Codex `gpt-6.2-sol` (`high`) 只读复审闭环（`f24292ac`：补齐全仓 12 处 `Semantics(excludeSemantics: true)` 交互按钮的 `onTap` 与禁用态并加永久静态守卫、防止每日计划撤销移出覆盖新添项并修聚焦项 `Container(color)` 遮挡 `CheckboxListTile` 断言与撤销用已卸载子项 `context` 缺陷、附件撤销删除复用 9 图/20 总上限校验）；完成 Batch 5 Wave 5A（`55f04149`：`UI-012` 首页/日历/待办/课程/变更/提醒历史 6 处长列表 `CustomScrollView + JournalSliverGroupedCard` 虚拟化与 180ms 课程搜索防抖+缓存拼音排序、`UI-032` 附件按 dpr×渲染宽 `cacheWidth` 降采样与去同步 `existsSync`、`UI-058` `prepareHomeClawdState` 复用首页投影缓存与 `_CourseStateLine` LRU 缓存、`UI-066` `HomeFilterSheet` 课程投影缓存与小视口 `SliverList` 虚拟化、`UI-091` 日历月度聚合/宽度缓存与清理不可达已完成分支、`UI-117` 冷启动 `Future.wait` 并行初始化，并顺手根治 `JournalPressableScale` 减弱动画下增删 `DecoratedBox` 致按钮失灵缺陷）；完成 Batch 5 Wave 5B（本提交：`UI-037` Clawd 滚动离屏 `TickerMode` 休眠与防双伙伴并发、坐标 `ValueNotifier`+`RepaintBoundary` 局部更新、无气泡不推锚点并顺手修吸顶气泡动作宽度偏移、`UI-039` 干净首页 2 秒窗口 `PopScope(canPop: true)` 交还 Android 14+ 预测性返回、`UI-049` `AppShell` `≥600dp` 切换左侧 `NavigationRail` 并移除宽屏 `floatingNavClearance`）。
