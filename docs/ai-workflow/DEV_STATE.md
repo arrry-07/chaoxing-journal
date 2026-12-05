@@ -4,11 +4,11 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
-## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 3 复审闭环（Batch 4 接力检查点）
+## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 4 Wave 4B（Wave 4C–Batch 5 接力检查点）
 
-- 已完成改动。在 `dev` 完成 Batch 0（`e885f387`）、Batch 1（`7c691ec0`）、Batch 2（`f9a5a303`）、双端早预览 P1 修复（`c62323c0`）、Batch 3（`a1028289`）及 Codex `gpt-6.2-sol` (`high`) Batch 2–3 跨厂商复审全部 6 项 P1 + 5 项 P2 修复（`292c1faa`：本机完成不再混入「今日已交完」、Option X 与置顶禁用叠加 `tap`/`clawdCheer` 反馈、矮屏+键盘筛选弹窗整页滚动回退、240dp 窄屏菜单安全 `clamp`、吸顶四键补齐 Override 1 11sp 图文标签与 48dp 热区、`JournalPillButton` 真实 48dp 命中区与置顶拖拽柄 48×48dp、`InteractionSoundBridge.kt` 临时 WAV 锁串行化、`JournalSwipeTile` 指针入场边缘排除与左滑无声 `swipeThreshold`、`JournalMotion.isReducedMotion` 纳入 `accessibleNavigation` 与单源收敛、`HomeCourseFilterRow` 语义 `onTap` 与对称排版，以及 Option X / 手动撤销失败提示）。
-- 当前提交与状态。Batch 2 预览包 `2.0.1+167`（`D:/campus-tools/build-work/cx-v201-b2-preview/chaoxing-journal-2.0.1-b2-preview.apk`，SHA-256 `72cebd7ebe86793f851e6567da28b82b22d1594ce721a3d6743d94edc763c810`，原图同目录 `evidence/`）双端保数据校验完并已释放全部设备锁（`open: []`）；`292c1faa` 通过 `dart format`、`dart analyze --fatal-infos lib test` 零问题、13 套 Flutter 套件 `+175`（另 4 套核心 UTC 复跑 `+61` 全绿）及 `python scripts/run_android_tests.py --local-fast` `BUILD SUCCESSFUL`，已推送 `origin/dev`。
-- 下一步。在全新 0k 接力线程按分波节奏依次完成：Batch 4（59 项中剩余全部项 + `UI-038` 硬编码清零 + `UI-133` Rounded 图标族 + 槽位 A）→ Codex `gpt-6.2-sol` (`high`) 跨厂商只读复审（一并覆盖 `a1028289..Batch4_HEAD` 验证 Batch 3 修复与 Batch 4 全量）→ Batch 5（12 项含虚拟化/`UI-040`/`UI-049`/`UI-118` 零延期）→ Stage 1 UTC 全量门禁（`verify_local_gate.py --mode full`）+ `--local-fast` + 终版跨厂商复审 `PASS` → Stage 2 `v2.1.0+168` 正式发版、双端保数据终验、GitHub/Gitee/官网核验与自动复盘归档收口。
+- 已完成改动。在 `dev` 完成 Batch 0–3 及 Codex 复审闭环（`292c1faa`）、Batch 4 Wave 4A（`780c751c`：语义树与自定义语义动作、安全左滑置顶+撤销移除左滑删除、`JournalSegmentedControl` 与 48dp 热区、统一 `JournalModalSheetShell` 壳体与 Android 上下文菜单、`transient_feedback` 时效收紧与无障碍可控回收、共用 `ManualAgendaEntryRow`）及 Wave 4B（本提交：`UI-030`/`UI-031`/`UI-070`–`UI-078` 详情/编辑/变更/附件全量整改，含 `ManualEntryEditor` 快照脏态/内联滚动校验/留空分钟/延迟删草稿附件撤销、`JournalFloatingDetailHeader` 动态高度与大字图标降级、`AssignmentDetailScreen` 统一卡片与 `JournalGroupTile` + `AssignmentWebLinkUnavailableReason` + `/plan?focus=`、以及 `UnsavedEditGuard` 捕获 `InheritedTheme` 与 `owner: this`）。
+- 当前提交与状态。Wave 4A（`780c751c`）通过 `dart analyze --fatal-infos` 与 7 套 UTC 测试 `+64`；Wave 4B 通过 `dart analyze --fatal-infos` 0 问题与 10 套 UTC 测试全绿（含 `architecture_guard_test`、`transient_feedback_test`、`assignment_detail_refinement_test`、`assignment_detail_navigation_test`、`v1830_manual_detail_m6_test`、`manual_attachment_ui_test`、`unsaved_edit_guard_test`、`calendar_scope_test`、`daily_plan_planner_test`、`personal_save_feedback_test`），设备锁为空（`open: []`），已推送 `origin/dev`。
+- 下一步。在全新 0k 接力线程按分波继续：Wave 4C（日历/待办/计划/个人工作）→ Wave 4D（统计与课程）→ Wave 4E（我的/设置全页 + `UI-038` + `UI-133` + 槽位 A）→ Codex `gpt-6.2-sol` (`high`) 复审 `a1028289..Batch4_HEAD` → Batch 5（12 项零延期）→ Stage 1 UTC 全量门禁 + 终审 `PASS` → Stage 2 `v2.1.0+168` 正式发版、MuMu/华为双端保数据终验、GitHub/Gitee/官网核验与自动复盘归档。
 
 ## 2026-12-05 · PG16 证据复用与 L9 函数预检
 

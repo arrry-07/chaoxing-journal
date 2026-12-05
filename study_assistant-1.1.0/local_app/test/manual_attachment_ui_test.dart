@@ -179,7 +179,11 @@ void main() {
         isTrue);
     await tester.tap(find.byKey(const ValueKey('attachment-remove-cam_1')));
     await tester.pumpAndSettle();
-    expect(service.deletedPaths, ['manual_attachments/cam_1.jpg']);
+    // UI-030: Removing a draft attachment marks it logically and offers undo
+    // instead of deleting from disk immediately; cleanup runs on save/cancel.
+    expect(service.deletedPaths, isEmpty);
+    expect(find.textContaining('已移除附件「cam_1.jpg」'), findsOneWidget);
+    expect(find.text('撤销'), findsOneWidget);
     expect(find.textContaining('图片 1/9 · 总计 1/20'), findsOneWidget);
 
     // Gallery adds 8 more images to reach the 9-image cap.
@@ -230,7 +234,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         service.deletedPaths, isNot(contains('manual_attachments/saved.jpg')));
-    expect(service.deletedPaths, hasLength(19));
+    expect(service.deletedPaths, contains('manual_attachments/cam_1.jpg'));
+    expect(service.deletedPaths, hasLength(20));
     expect(store.notebook.entries.single.attachments, [existingSaved]);
   });
 

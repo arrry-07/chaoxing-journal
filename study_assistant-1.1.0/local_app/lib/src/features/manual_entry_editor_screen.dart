@@ -54,6 +54,9 @@ class _EditorState extends State<ManualEntryEditor> {
           .toLocal();
 
   final form = GlobalKey<FormState>();
+  final _titleFieldKey = GlobalKey();
+  final _timeSectionKey = GlobalKey();
+  final _minutesFieldKey = GlobalKey();
   late final int epoch;
   late final String? _accountHashAtStart;
 
@@ -70,12 +73,30 @@ class _EditorState extends State<ManualEntryEditor> {
   bool busy = false;
   bool _dirty = false;
   bool _saving = false;
+  bool _submitted = false;
+  late String _initialSnapshot;
   UnsavedEditGuard? _leaveGuard;
   String? error;
+  String? _timeError;
   List<ManualAttachment> _attachments = const [];
   final Set<String> _draftAddedPaths = {};
+  final Set<String> _pendingDeletedDraftPaths = {};
   String? _attachmentHint;
   String? _attachmentRoot;
+
+  String _currentSnapshot() =>
+      '${title.text}|${course.text}|${location.text}|${note.text}|'
+      '${minutes.text}|$kind|$remind|${at?.toUtc().millisecondsSinceEpoch}|'
+      '${_attachments.map((a) => a.relativePath).join(',')}';
+
+  void _syncDirtyState() {
+    final nextDirty = _currentSnapshot() != _initialSnapshot;
+    if (nextDirty != _dirty && mounted) {
+      setState(() => _dirty = nextDirty);
+    } else {
+      _dirty = nextDirty;
+    }
+  }
 
   @override
   void initState() {
@@ -115,6 +136,7 @@ class _EditorState extends State<ManualEntryEditor> {
     for (final c in [title, course, location, note, minutes]) {
       c.addListener(_markDirty);
     }
+    _initialSnapshot = _currentSnapshot();
   }
 
   Future<void> _ensureAttachmentRoot() async {
@@ -134,10 +156,7 @@ class _EditorState extends State<ManualEntryEditor> {
       this,
       routeScope: widget.routeScope,
       hasUnsavedChanges: () => _dirty || _saving,
-      draftRevision: () =>
-          '${title.text}|${course.text}|${location.text}|${note.text}|'
-          '${minutes.text}|$kind|$remind|$at|'
-          '${_attachments.map((a) => a.relativePath).join(',')}',
+      draftRevision: _currentSnapshot,
       blocksNavigation: () => _saving,
       confirmDiscard: _confirmDiscard,
       isStale: () =>
@@ -149,12 +168,12 @@ class _EditorState extends State<ManualEntryEditor> {
 
   Future<bool> _requestLeave() async {
     final guard = _leaveGuard;
-    if (guard != null) return guard.confirmLeave();
+    if (guard != null) return guard.confirmLeave(owner: this);
     return _confirmDiscard();
   }
 
   void _markDirty() {
-    if (!_dirty && mounted) setState(() => _dirty = true);
+    _syncDirtyState();
   }
 
   Future<bool> _confirmDiscard() async {
@@ -165,18 +184,26 @@ class _EditorState extends State<ManualEntryEditor> {
     final result = await showUnsavedEditDialog(
       context: context,
       guard: _leaveGuard,
-      builder: (c) => AlertDialog(
-        title: const Text('放弃未保存的修改？'),
-        content: const Text('这项个人安排的修改尚未保存。'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('继续编辑')),
-          FilledButton(
+      builder: (c) {
+        final dialogJournal = Journal.of(c);
+        return AlertDialog(
+          title: const Text('放弃未保存的修改？'),
+          content: const Text('这项个人安排的修改尚未保存。'),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: dialogJournal.berry,
+              ),
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('放弃修改')),
-        ],
-      ),
+              child: const Text('放弃修改'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('继续编辑'),
+            ),
+          ],
+        );
+      },
     );
     return result == true;
   }
@@ -212,7 +239,6 @@ class _EditorState extends State<ManualEntryEditor> {
     final rejectedPaths = <String>[];
     var imageCount = kept.where((a) => a.isImage).length;
     var capHit = false;
-    var addedAny = false;
     for (final item in incoming) {
       if (kept.length >= ManualAttachment.maxAttachmentsPerEntry ||
           (item.isImage && imageCount >= ManualAttachment.maxImagesPerEntry)) {
@@ -225,7 +251,6 @@ class _EditorState extends State<ManualEntryEditor> {
       }
       kept.add(item);
       _draftAddedPaths.add(item.relativePath);
-      addedAny = true;
       if (item.isImage) imageCount++;
     }
     if (rejectedPaths.isNotEmpty) {
@@ -234,7 +259,7 @@ class _EditorState extends State<ManualEntryEditor> {
     }
     setState(() {
       _attachments = kept;
-      if (addedAny) _dirty = true;
+      _dirty = _currentSnapshot() != _initialSnapshot;
       _attachmentHint = capHit ? '已达到附件数量上限，超出部分未添加' : hint;
     });
     if (kept.isNotEmpty) {
@@ -337,18 +362,43 @@ class _EditorState extends State<ManualEntryEditor> {
 
   void _removeAttachment(ManualAttachment target) {
     if (busy) return;
+    final originalIndex = _attachments
+        .indexWhere((item) => item.relativePath == target.relativePath);
+    if (originalIndex < 0) return;
+    final wasDraftAdded = _draftAddedPaths.contains(target.relativePath);
     setState(() {
       _attachments = [
         for (final item in _attachments)
           if (item.relativePath != target.relativePath) item,
       ];
-      _dirty = true;
+      if (wasDraftAdded) {
+        _pendingDeletedDraftPaths.add(target.relativePath);
+      }
+      _dirty = _currentSnapshot() != _initialSnapshot;
       _attachmentHint = null;
     });
-    if (_draftAddedPaths.remove(target.relativePath)) {
-      unawaited(widget.store.manualAttachmentService
-          .deleteFiles([target.relativePath]));
-    }
+    showJournalMessage(
+      context,
+      '已移除附件「${target.name}」',
+      action: SnackBarAction(
+        label: '撤销',
+        onPressed: () {
+          if (!mounted || busy) return;
+          if (_attachments
+              .any((item) => item.relativePath == target.relativePath)) {
+            return;
+          }
+          setState(() {
+            final restored = List<ManualAttachment>.of(_attachments);
+            final insertAt = originalIndex.clamp(0, restored.length);
+            restored.insert(insertAt, target);
+            _attachments = restored;
+            _pendingDeletedDraftPaths.remove(target.relativePath);
+            _dirty = _currentSnapshot() != _initialSnapshot;
+          });
+        },
+      ),
+    );
   }
 
   Future<void> chooseDate() async {
@@ -370,7 +420,8 @@ class _EditorState extends State<ManualEntryEditor> {
       setState(() {
         at = DateTime.utc(d.year, d.month, d.day, t.hour, t.minute)
             .subtract(const Duration(hours: 8));
-        _dirty = true;
+        _timeError = null;
+        _dirty = _currentSnapshot() != _initialSnapshot;
       });
     }
   }
@@ -396,7 +447,7 @@ class _EditorState extends State<ManualEntryEditor> {
     if (picked != null && mounted) {
       setState(() {
         course.text = picked;
-        _dirty = true;
+        _dirty = _currentSnapshot() != _initialSnapshot;
       });
     }
   }
@@ -405,7 +456,104 @@ class _EditorState extends State<ManualEntryEditor> {
     final entry = _entry;
     if (entry == null || busy) return;
     final nextDone = !entry.done;
-    setState(() => busy = true);
+    var mergeUnsaved = false;
+    if (_dirty) {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('存在未保存的修改'),
+          content: Text(
+            nextDone ? '是否将当前修改一并保存并标记为已完成？' : '是否将当前修改一并保存并恢复为未完成？',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(c, 'status_only'),
+              child: const Text('仅改状态'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, 'save_and_toggle'),
+              child: const Text('保存并更新'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || choice == null) return;
+      mergeUnsaved = choice == 'save_and_toggle';
+    }
+    if (mergeUnsaved) {
+      if (!_validateFormAndScroll()) return;
+      final parsedMinutes = _parseMinutes();
+      setState(() {
+        busy = true;
+        _saving = true;
+        error = null;
+      });
+      final updated = ManualEntry(
+        id: entry.id,
+        title: title.text.trim(),
+        kind: kind,
+        course: course.text.trim(),
+        location: location.text.trim(),
+        note: note.text,
+        minutes: parsedMinutes,
+        at: at,
+        remind: at != null && remind,
+        done: nextDone,
+        updatedAt: DateTime.now(),
+        attachments: _attachments,
+      );
+      final ok = await widget.store.saveNotebook(
+        (n) => n.withEntries(
+          [...n.entries.where((v) => v.id != updated.id), updated],
+        ),
+        epoch,
+      );
+      if (ok) {
+        final savedPaths = {
+          for (final item in updated.attachments) item.relativePath,
+        };
+        final discardedDrafts = {
+          ..._draftAddedPaths.where((path) => !savedPaths.contains(path)),
+          ..._pendingDeletedDraftPaths
+              .where((path) => !savedPaths.contains(path)),
+        }.toList();
+        _draftAddedPaths.clear();
+        _pendingDeletedDraftPaths.clear();
+        if (discardedDrafts.isNotEmpty) {
+          unawaited(
+            widget.store.manualAttachmentService.deleteFiles(discardedDrafts),
+          );
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        busy = false;
+        _saving = false;
+        if (ok) {
+          _entry = updated;
+          _initialSnapshot = _currentSnapshot();
+          _dirty = false;
+          error = null;
+        } else {
+          error = widget.store.operationError ?? '保存失败，请核对账号后重试';
+        }
+      });
+      if (ok) {
+        showJournalMessage(context, nextDone ? '已保存并标记完成' : '已保存并恢复未完成');
+      } else {
+        showJournalMessage(context, error!);
+      }
+      return;
+    }
+
+    setState(() {
+      busy = true;
+      error = null;
+    });
     final ok = await widget.store.saveNotebook(
       (n) => n.withEntries([
         for (final item in n.entries)
@@ -416,10 +564,16 @@ class _EditorState extends State<ManualEntryEditor> {
     if (!mounted) return;
     setState(() {
       busy = false;
-      if (ok) _entry = entry.completed(nextDone);
+      if (ok) {
+        _entry = entry.completed(nextDone);
+      } else {
+        error = widget.store.operationError ?? '状态保存失败，请核对账号后重试';
+      }
     });
     if (ok) {
       showJournalMessage(context, nextDone ? '已标记完成' : '已恢复未完成');
+    } else {
+      showJournalMessage(context, error!);
     }
   }
 
@@ -498,12 +652,60 @@ class _EditorState extends State<ManualEntryEditor> {
     }
   }
 
-  Future<void> save() async {
-    if (busy || !form.currentState!.validate()) return;
-    if (kind == 'exam' && at == null) {
-      setState(() => error = '请填写考试日期和时间');
-      return;
+  int _parseMinutes() {
+    final trimmed = minutes.text.trim();
+    if (trimmed.isEmpty) return 0;
+    return int.parse(trimmed);
+  }
+
+  void _scrollToKey(GlobalKey key) {
+    final target = key.currentContext;
+    if (target == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        target,
+        duration: JournalMotion.duration(
+          context,
+          const Duration(milliseconds: 220),
+        ),
+        curve: JournalMotion.easeOut,
+        alignment: 0.2,
+      ),
+    );
+  }
+
+  bool _validateFormAndScroll() {
+    final titleInvalid = title.text.trim().isEmpty;
+    final examMissingTime = kind == 'exam' && at == null;
+    final minutesTrimmed = minutes.text.trim();
+    final minutesVal =
+        minutesTrimmed.isEmpty ? 0 : int.tryParse(minutesTrimmed);
+    final minutesInvalid =
+        minutesVal == null || minutesVal < 0 || minutesVal > 1440;
+
+    setState(() {
+      _submitted = true;
+      _timeError = examMissingTime ? '请填写考试日期和时间' : null;
+      if (!examMissingTime && error == '请填写考试日期和时间') {
+        error = null;
+      }
+    });
+    final formValid = form.currentState!.validate();
+    if (!formValid || examMissingTime) {
+      if (titleInvalid) {
+        _scrollToKey(_titleFieldKey);
+      } else if (examMissingTime) {
+        _scrollToKey(_timeSectionKey);
+      } else if (minutesInvalid) {
+        _scrollToKey(_minutesFieldKey);
+      }
+      return false;
     }
+    return true;
+  }
+
+  Future<void> save() async {
+    if (busy || !_validateFormAndScroll()) return;
     final editorRoute = ModalRoute.of(context);
     setState(() {
       busy = true;
@@ -517,7 +719,7 @@ class _EditorState extends State<ManualEntryEditor> {
         course: course.text.trim(),
         location: location.text.trim(),
         note: note.text,
-        minutes: int.parse(minutes.text.trim()),
+        minutes: _parseMinutes(),
         at: at,
         remind: at != null && remind,
         done: _entry?.done ?? false,
@@ -528,15 +730,20 @@ class _EditorState extends State<ManualEntryEditor> {
         epoch);
     if (ok) {
       final savedPaths = {for (final item in e.attachments) item.relativePath};
-      final discardedDrafts =
-          _draftAddedPaths.where((path) => !savedPaths.contains(path)).toList();
+      final discardedDrafts = {
+        ..._draftAddedPaths.where((path) => !savedPaths.contains(path)),
+        ..._pendingDeletedDraftPaths
+            .where((path) => !savedPaths.contains(path)),
+      }.toList();
       _draftAddedPaths.clear();
+      _pendingDeletedDraftPaths.clear();
       if (discardedDrafts.isNotEmpty) {
         unawaited(
           widget.store.manualAttachmentService.deleteFiles(discardedDrafts),
         );
       }
       _saving = false;
+      _initialSnapshot = _currentSnapshot();
       _dirty = false;
       await WidgetsBinding.instance.endOfFrame;
     }
@@ -633,244 +840,270 @@ class _EditorState extends State<ManualEntryEditor> {
             ),
             body: Form(
                 key: form,
+                autovalidateMode: _submitted
+                    ? AutovalidateMode.onUserInteraction
+                    : AutovalidateMode.disabled,
                 child: SingleChildScrollView(
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: JournalLayout.subpagePadding(context),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        JournalGroupedCard(
-                          padding: const EdgeInsets.all(14),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 540),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Column(
+                            JournalGroupedCard(
+                              padding: const EdgeInsets.all(14),
                               children: [
-                                TextFormField(
-                                    controller: title,
-                                    enabled: !busy,
-                                    maxLength: 200,
-                                    textInputAction: TextInputAction.next,
-                                    decoration:
-                                        const InputDecoration(labelText: '标题'),
-                                    validator: (s) =>
-                                        s == null || s.trim().isEmpty
-                                            ? '请填写标题'
-                                            : null),
-                                const SizedBox(height: 10),
-                                _AgendaKindSegment(
-                                  selected: kind,
-                                  enabled: !busy,
-                                  onChanged: (next) {
-                                    JournalMotion.tap(widget.store.display);
-                                    setState(() {
-                                      kind = next;
-                                      _dirty = true;
-                                    });
-                                  },
-                                ),
-                                const SizedBox(height: 8),
-                                TextFormField(
-                                    controller: course,
-                                    enabled: !busy,
-                                    maxLength: 200,
-                                    textInputAction: TextInputAction.next,
-                                    decoration: InputDecoration(
-                                      labelText: '课程（可选）',
-                                      suffixIcon: widget.store.courses.isEmpty
-                                          ? null
-                                          : IconButton(
-                                              tooltip: '从我的课程选择',
-                                              onPressed:
-                                                  busy ? null : chooseCourse,
-                                              icon: const Icon(
-                                                Icons.menu_book_outlined,
-                                              ),
-                                            ),
-                                    )),
-                                TextFormField(
-                                    controller: location,
-                                    enabled: !busy,
-                                    maxLength: 200,
-                                    textInputAction: TextInputAction.next,
-                                    decoration: const InputDecoration(
-                                        labelText: '地点（可选）')),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        JournalGroupedCard(
-                          dividerIndent: 16,
-                          children: [
-                            ListTile(
-                                contentPadding:
-                                    const EdgeInsetsDirectional.only(
-                                        start: 16, end: 14),
-                                title: Text(manualTime(at),
-                                    style: journal.entryTitle),
-                                subtitle: Text(
-                                  kind == 'exam' ? '考试必须填写时间' : '待办可以暂不安排时间',
-                                  style: journal.metadata,
-                                ),
-                                trailing: const Icon(
-                                    Icons.calendar_today_rounded,
-                                    size: 19),
-                                onTap: busy ? null : chooseDate),
-                            if (at != null && kind == 'todo')
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 2),
-                                  child: TextButton(
-                                      onPressed: busy
-                                          ? null
-                                          : () => setState(() {
-                                                at = null;
-                                                remind = false;
-                                                _dirty = true;
-                                              }),
-                                      child: const Text('清除时间')),
-                                ),
-                              ),
-                            SwitchListTile(
-                                contentPadding:
-                                    const EdgeInsets.symmetric(horizontal: 16),
-                                title:
-                                    Text('提前30分钟提醒', style: journal.entryTitle),
-                                subtitle: Text('受通知权限和系统调度限制',
-                                    style: journal.metadata),
-                                value: remind,
-                                onChanged: busy || at == null
-                                    ? null
-                                    : (v) => setState(() {
-                                          remind = v;
-                                          _dirty = true;
-                                        })),
-                            if (_entry != null)
-                              JournalGroupTile(
-                                icon: Icons.notifications_active_outlined,
-                                title: '提醒状态',
-                                onTap: busy
-                                    ? null
-                                    : () {
-                                        final router =
-                                            GoRouter.maybeOf(context);
-                                        if (router != null) {
-                                          router.push(
-                                            '/reminder-status/manual/${Uri.encodeComponent(_entry!.id)}?unsaved=${_dirty ? 1 : 0}',
-                                          );
-                                        } else {
-                                          Navigator.of(context,
-                                                  rootNavigator: true)
-                                              .push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) =>
-                                                  ReminderStatusScreen(
-                                                store: widget.store,
-                                                kind: 'manual',
-                                                id: _entry!.id,
-                                                hasUnsavedEdits: _dirty,
-                                              ),
-                                            ),
-                                          );
-                                        }
+                                Column(
+                                  children: [
+                                    TextFormField(
+                                        key: _titleFieldKey,
+                                        controller: title,
+                                        enabled: !busy,
+                                        maxLength: 200,
+                                        textInputAction: TextInputAction.next,
+                                        decoration: const InputDecoration(
+                                            labelText: '标题'),
+                                        validator: (s) =>
+                                            s == null || s.trim().isEmpty
+                                                ? '请填写标题'
+                                                : null),
+                                    const SizedBox(height: 10),
+                                    _AgendaKindSegment(
+                                      selected: kind,
+                                      enabled: !busy,
+                                      onChanged: (next) {
+                                        JournalMotion.tap(widget.store.display);
+                                        setState(() {
+                                          kind = next;
+                                          if (next != 'exam') _timeError = null;
+                                          _dirty = _currentSnapshot() !=
+                                              _initialSnapshot;
+                                        });
                                       },
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        JournalGroupedCard(
-                          padding: const EdgeInsets.all(14),
-                          children: [
-                            Column(
-                              children: [
-                                TextFormField(
-                                    controller: minutes,
-                                    enabled: !busy,
-                                    keyboardType: TextInputType.number,
-                                    textInputAction: TextInputAction.next,
-                                    decoration: const InputDecoration(
-                                        labelText: '预计分钟（0表示未填写）'),
-                                    validator: (s) {
-                                      final v = int.tryParse(s?.trim() ?? '');
-                                      return v == null || v < 0 || v > 1440
-                                          ? '请输入0–1440的整数'
-                                          : null;
-                                    }),
-                                const SizedBox(height: 12),
-                                TextFormField(
-                                    controller: note,
-                                    enabled: !busy,
-                                    maxLength: 10000,
-                                    minLines: 3,
-                                    maxLines: 8,
-                                    decoration:
-                                        const InputDecoration(labelText: '备注')),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextFormField(
+                                        controller: course,
+                                        enabled: !busy,
+                                        maxLength: 200,
+                                        textInputAction: TextInputAction.next,
+                                        decoration: InputDecoration(
+                                          labelText: '课程（可选）',
+                                          suffixIcon: widget
+                                                  .store.courses.isEmpty
+                                              ? null
+                                              : IconButton(
+                                                  tooltip: '从我的课程选择',
+                                                  onPressed: busy
+                                                      ? null
+                                                      : chooseCourse,
+                                                  icon: const Icon(
+                                                    Icons.menu_book_outlined,
+                                                  ),
+                                                ),
+                                        )),
+                                    TextFormField(
+                                        controller: location,
+                                        enabled: !busy,
+                                        maxLength: 200,
+                                        textInputAction: TextInputAction.next,
+                                        decoration: const InputDecoration(
+                                            labelText: '地点（可选）')),
+                                  ],
+                                ),
                               ],
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        ManualAttachmentPickerSection(
-                          attachments: _attachments,
-                          service: widget.store.manualAttachmentService,
-                          busy: busy,
-                          rootPath: _attachmentRoot,
-                          statusHint: _attachmentHint,
-                          onCapturePhoto: _capturePhoto,
-                          onPickImages: _pickImages,
-                          onPickFile: _pickAttachmentFile,
-                          onRemove: _removeAttachment,
-                        ),
-                        if (error != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 10),
-                            child: Semantics(
-                              key: const ValueKey('manual-editor-feedback'),
-                              liveRegion: true,
-                              child: Text(
-                                error!,
-                                style: journal.metadata
-                                    .copyWith(color: journal.berry),
-                              ),
+                            const SizedBox(height: 12),
+                            JournalGroupedCard(
+                              key: _timeSectionKey,
+                              dividerIndent: 16,
+                              children: [
+                                ListTile(
+                                    contentPadding:
+                                        const EdgeInsetsDirectional.only(
+                                            start: 16, end: 14),
+                                    title: Text(manualTime(at),
+                                        style: journal.entryTitle),
+                                    subtitle: Text(
+                                      _timeError ??
+                                          (kind == 'exam'
+                                              ? '考试必须填写时间'
+                                              : '待办可以暂不安排时间'),
+                                      style: _timeError != null
+                                          ? journal.metadata
+                                              .copyWith(color: journal.berry)
+                                          : journal.metadata,
+                                    ),
+                                    trailing: const Icon(
+                                        Icons.calendar_today_rounded,
+                                        size: 19),
+                                    onTap: busy ? null : chooseDate),
+                                if (at != null && kind == 'todo')
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 2),
+                                      child: TextButton(
+                                          onPressed: busy
+                                              ? null
+                                              : () => setState(() {
+                                                    at = null;
+                                                    remind = false;
+                                                    _dirty =
+                                                        _currentSnapshot() !=
+                                                            _initialSnapshot;
+                                                  }),
+                                          child: const Text('清除时间')),
+                                    ),
+                                  ),
+                                SwitchListTile(
+                                    contentPadding: journalSwitchTilePadding,
+                                    title: Text('提前30分钟提醒',
+                                        style: journal.entryTitle),
+                                    subtitle: Text('受通知权限和系统调度限制',
+                                        style: journal.metadata),
+                                    value: remind,
+                                    onChanged: busy || at == null
+                                        ? null
+                                        : (v) => setState(() {
+                                              remind = v;
+                                              _dirty = _currentSnapshot() !=
+                                                  _initialSnapshot;
+                                            })),
+                                if (_entry != null)
+                                  JournalGroupTile(
+                                    icon: Icons.notifications_active_outlined,
+                                    title: '提醒状态',
+                                    onTap: busy
+                                        ? null
+                                        : () {
+                                            final router =
+                                                GoRouter.maybeOf(context);
+                                            if (router != null) {
+                                              router.push(
+                                                '/reminder-status/manual/${Uri.encodeComponent(_entry!.id)}?unsaved=${_dirty ? 1 : 0}',
+                                              );
+                                            } else {
+                                              Navigator.of(context,
+                                                      rootNavigator: true)
+                                                  .push(
+                                                MaterialPageRoute<void>(
+                                                  builder: (_) =>
+                                                      ReminderStatusScreen(
+                                                    store: widget.store,
+                                                    kind: 'manual',
+                                                    id: _entry!.id,
+                                                    hasUnsavedEdits: _dirty,
+                                                  ),
+                                                ),
+                                              );
+                                            }
+                                          },
+                                  ),
+                              ],
                             ),
-                          ),
-                        const SizedBox(height: 16),
-                        JournalPrimaryButton(
-                          loading: busy,
-                          label: busy ? '正在保存…' : '保存个人安排',
-                          onPressed: busy ? null : save,
-                        ),
-                        if (_entry != null) ...[
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: busy ? null : toggleDone,
-                                icon: Icon(
-                                  _entry!.done
-                                      ? Icons.undo_rounded
-                                      : Icons.check_rounded,
+                            const SizedBox(height: 12),
+                            JournalGroupedCard(
+                              padding: const EdgeInsets.all(14),
+                              children: [
+                                Column(
+                                  children: [
+                                    TextFormField(
+                                        key: _minutesFieldKey,
+                                        controller: minutes,
+                                        enabled: !busy,
+                                        keyboardType: TextInputType.number,
+                                        textInputAction: TextInputAction.next,
+                                        decoration: const InputDecoration(
+                                            labelText: '预计分钟（留空或0表示未填写）'),
+                                        validator: (s) {
+                                          final trimmed = s?.trim() ?? '';
+                                          if (trimmed.isEmpty) return null;
+                                          final v = int.tryParse(trimmed);
+                                          return v == null || v < 0 || v > 1440
+                                              ? '请输入0–1440的整数'
+                                              : null;
+                                        }),
+                                    const SizedBox(height: 12),
+                                    TextFormField(
+                                        controller: note,
+                                        enabled: !busy,
+                                        maxLength: 10000,
+                                        minLines: 3,
+                                        maxLines: 8,
+                                        decoration: const InputDecoration(
+                                            labelText: '备注')),
+                                  ],
                                 ),
-                                label: Text(
-                                  _entry!.done ? '恢复未完成' : '标记完成',
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            ManualAttachmentPickerSection(
+                              attachments: _attachments,
+                              service: widget.store.manualAttachmentService,
+                              busy: busy,
+                              rootPath: _attachmentRoot,
+                              statusHint: _attachmentHint,
+                              onCapturePhoto: _capturePhoto,
+                              onPickImages: _pickImages,
+                              onPickFile: _pickAttachmentFile,
+                              onRemove: _removeAttachment,
+                            ),
+                            if (error != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Semantics(
+                                  key: const ValueKey('manual-editor-feedback'),
+                                  liveRegion: true,
+                                  child: Text(
+                                    error!,
+                                    style: journal.metadata
+                                        .copyWith(color: journal.berry),
+                                  ),
                                 ),
                               ),
-                              TextButton.icon(
-                                style: TextButton.styleFrom(
-                                  foregroundColor: journal.berry,
-                                ),
-                                onPressed: busy ? null : deleteEntry,
-                                icon: const Icon(Icons.delete_outline_rounded),
-                                label: const Text('删除个人安排'),
+                            const SizedBox(height: 16),
+                            JournalPrimaryButton(
+                              loading: busy,
+                              label: busy ? '正在保存…' : '保存个人安排',
+                              onPressed: busy ? null : save,
+                            ),
+                            if (_entry != null) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: busy ? null : toggleDone,
+                                    icon: Icon(
+                                      _entry!.done
+                                          ? Icons.undo_rounded
+                                          : Icons.check_rounded,
+                                    ),
+                                    label: Text(
+                                      _entry!.done ? '恢复未完成' : '标记完成',
+                                    ),
+                                  ),
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: journal.berry,
+                                    ),
+                                    onPressed: busy ? null : deleteEntry,
+                                    icon: const Icon(
+                                        Icons.delete_outline_rounded),
+                                    label: const Text('删除个人安排'),
+                                  ),
+                                ],
                               ),
                             ],
-                          ),
-                        ],
-                      ],
+                          ],
+                        ),
+                      ),
                     )))));
   }
 }

@@ -20,8 +20,13 @@ import 'widgets/journal_modal_sheet.dart';
 import 'widgets/journal_picker_sheet.dart';
 
 class DailyPlanScreen extends StatefulWidget {
-  const DailyPlanScreen({super.key, required this.store});
+  const DailyPlanScreen({
+    super.key,
+    required this.store,
+    this.focusAssignmentId,
+  });
   final AssignmentStore store;
+  final String? focusAssignmentId;
   @override
   State<DailyPlanScreen> createState() => _DailyPlanState();
 }
@@ -216,6 +221,15 @@ class _DailyPlanState extends State<DailyPlanScreen> {
         final remaining = plans
             .where((p) => !isPlanDone(p))
             .fold<int>(0, (v, p) => v + p.minutes);
+        final focusId = widget.focusAssignmentId?.trim();
+        final focusedAssignment = focusId == null || focusId.isEmpty
+            ? null
+            : widget.store.assignmentForDailyPlan(focusId);
+        final focusedAlreadyPlanned = focusedAssignment != null &&
+            plans.any((p) => p.assignmentId == focusedAssignment.id);
+        final showFocusPrompt = focusedAssignment != null &&
+            !focusedAlreadyPlanned &&
+            !widget.store.isEffectivelyCompleted(focusedAssignment);
         return Scaffold(
             backgroundColor: journal.paper,
             appBar: AppBar(
@@ -227,6 +241,44 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                 children: [
                   if (widget.store.recoveryWarning case final warning?) ...[
                     DataRecoveryWarning(warning: warning),
+                    const SizedBox(height: 12),
+                  ],
+                  if (showFocusPrompt) ...[
+                    JournalGroupedCard(
+                      key: const ValueKey('daily-plan-focus-card'),
+                      emphasized: true,
+                      padding: const EdgeInsets.all(14),
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              '当前查看课业：${focusedAssignment.title}',
+                              style: journal.entryTitle,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${focusedAssignment.courseName} · 可直接加入当天计划',
+                              style: journal.metadata,
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: busy
+                                      ? null
+                                      : () => minutes(focusedAssignment.id),
+                                  icon: const Icon(Icons.add_rounded, size: 18),
+                                  label: const Text('加入当天计划'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 12),
                   ],
                   JournalGroupedCard(
@@ -316,7 +368,15 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                               isEffectivelyCompleted:
                                   widget.store.isEffectivelyCompleted,
                             );
-                            return Padding(
+                            final isFocusedPlan = focusedAssignment != null &&
+                                p.assignmentId == focusedAssignment.id;
+                            return Container(
+                              key: isFocusedPlan
+                                  ? const ValueKey('daily-plan-focused-item')
+                                  : null,
+                              color: isFocusedPlan
+                                  ? journal.sage.withValues(alpha: 0.35)
+                                  : null,
                               padding: const EdgeInsets.only(bottom: 4),
                               child: Column(
                                 children: [

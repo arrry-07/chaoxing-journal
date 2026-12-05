@@ -229,7 +229,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'dark=$dark');
       expect(find.byKey(const ValueKey('manual-detail-title')), findsOneWidget);
-      expect(find.text('自己添加'), findsOneWidget);
+      expect(find.text('自己添加'), findsNothing);
       expect(
         find.byKey(const ValueKey('manual-detail-quiet-hours-notice')),
         findsOneWidget,

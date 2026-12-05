@@ -164,7 +164,10 @@ class _AttachmentFullscreenViewerState
         title: Text(
           '${_index + 1} / ${widget.images.length}',
           key: const ValueKey('attachment-viewer-counter'),
-          style: journal.pageTitle.copyWith(color: journal.mediaViewerInk),
+          style: journal.pageTitle.copyWith(
+            color: journal.mediaViewerInk,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
       ),
       body: Column(
@@ -269,7 +272,7 @@ class ManualAttachmentGallery extends StatefulWidget {
 
 class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
   String? _rootPath;
-  bool _opening = false;
+  String? _openingAttachmentId;
 
   @override
   void initState() {
@@ -296,8 +299,8 @@ class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
   }
 
   Future<void> _openFile(ManualAttachment attachment) async {
-    if (_opening) return;
-    setState(() => _opening = true);
+    if (_openingAttachmentId != null) return;
+    setState(() => _openingAttachmentId = attachment.id);
     try {
       final status = await widget.service.openAttachment(attachment);
       if (!mounted) return;
@@ -312,7 +315,7 @@ class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
           showJournalMessage(context, '无法打开附件，请稍后重试');
       }
     } finally {
-      if (mounted) setState(() => _opening = false);
+      if (mounted) setState(() => _openingAttachmentId = null);
     }
   }
 
@@ -347,8 +350,8 @@ class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: images.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 120,
                     crossAxisSpacing: 8,
                     mainAxisSpacing: 8,
                     childAspectRatio: 1,
@@ -392,6 +395,8 @@ class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
                 _DetailFileTile(
                   attachment: files[i],
                   journal: journal,
+                  opening: _openingAttachmentId == files[i].id,
+                  busy: _openingAttachmentId != null,
                   onTap: () => _openFile(files[i]),
                 ),
               ],
@@ -407,59 +412,82 @@ class _DetailFileTile extends StatelessWidget {
   const _DetailFileTile({
     required this.attachment,
     required this.journal,
+    required this.opening,
+    required this.busy,
     required this.onTap,
   });
 
   final ManualAttachment attachment;
   final JournalPalette journal;
+  final bool opening;
+  final bool busy;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: journal.parchment,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        key: ValueKey('detail-attachment-file-${attachment.id}'),
-        onTap: onTap,
+    return Semantics(
+      button: true,
+      enabled: !busy,
+      label: opening
+          ? '正在打开文件 ${attachment.name}'
+          : '打开文件 ${attachment.name}，${attachment.formattedSize}',
+      onTap: busy ? null : onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: journal.parchment,
         borderRadius: BorderRadius.circular(10),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.insert_drive_file_outlined,
-                  size: 20,
-                  color: journal.accent,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        attachment.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: journal.entryTitle.copyWith(fontSize: 14.5),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        attachment.formattedSize,
-                        style: journal.metadata,
-                      ),
-                    ],
+        child: InkWell(
+          key: ValueKey('detail-attachment-file-${attachment.id}'),
+          onTap: busy ? null : onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.insert_drive_file_rounded,
+                    size: 20,
+                    color: journal.accent,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.open_in_new_rounded,
-                  size: 18,
-                  color: journal.muted,
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          attachment.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: journal.entryTitle.copyWith(fontSize: 14.5),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          opening ? '正在打开…' : attachment.formattedSize,
+                          style: journal.metadata,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (opening)
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: journal.accent,
+                      ),
+                    )
+                  else
+                    Icon(
+                      Icons.open_in_new_rounded,
+                      size: 18,
+                      color: journal.muted,
+                    ),
+                ],
+              ),
             ),
           ),
         ),

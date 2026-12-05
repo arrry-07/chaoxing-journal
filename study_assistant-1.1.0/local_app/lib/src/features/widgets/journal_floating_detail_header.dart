@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -120,68 +122,93 @@ class JournalFloatingActionCapsule extends StatelessWidget {
             ? journal.accent
             : journal.ink;
 
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final iconOnly = textScale >= 1.5 && icon != null;
+    final boxShadow = shadowOpacity <= 0.005
+        ? null
+        : [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: shadowOpacity),
+              blurRadius: 12,
+              offset: const Offset(0, 3),
+            ),
+          ];
+
     return Semantics(
       button: true,
       enabled: isEnabled,
       selected: active,
       label: label,
       excludeSemantics: true,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        child: Center(
-          widthFactor: 1.0,
-          child: JournalPressableScale(
-            enabled: isEnabled,
-            pressScale: 0.96,
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                key: buttonKey,
-                onTap: isEnabled ? onPressed : null,
-                borderRadius: BorderRadius.circular(21),
-                child: Container(
-                  height: 42,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(21),
-                    border: Border.all(
-                      color: borderColor,
-                      width: active ? 0.9 : 0.8,
-                    ),
-                    boxShadow: shadowOpacity <= 0.005
-                        ? null
-                        : [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: shadowOpacity,
-                              ),
-                              blurRadius: 12,
-                              offset: const Offset(0, 3),
+      child: Tooltip(
+        message: label,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Center(
+            widthFactor: 1.0,
+            child: JournalPressableScale(
+              enabled: isEnabled,
+              pressScale: 0.96,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  key: buttonKey,
+                  onTap: isEnabled ? onPressed : null,
+                  customBorder: iconOnly ? const CircleBorder() : null,
+                  borderRadius: iconOnly ? null : BorderRadius.circular(21),
+                  child: iconOnly
+                      ? Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: bg,
+                            border: Border.all(
+                              color: borderColor,
+                              width: active ? 0.9 : 0.8,
                             ),
-                          ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (icon != null) ...[
-                        Icon(icon, size: 17, color: fg),
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: journal.pillLabel.copyWith(
-                            color: fg,
-                            fontWeight:
-                                active ? FontWeight.w600 : FontWeight.w500,
+                            boxShadow: boxShadow,
+                          ),
+                          child: Icon(icon, size: 19, color: fg),
+                        )
+                      : Container(
+                          constraints: const BoxConstraints(minHeight: 42),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: bg,
+                            borderRadius: BorderRadius.circular(21),
+                            border: Border.all(
+                              color: borderColor,
+                              width: active ? 0.9 : 0.8,
+                            ),
+                            boxShadow: boxShadow,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (icon != null) ...[
+                                Icon(icon, size: 17, color: fg),
+                                const SizedBox(width: 6),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: journal.pillLabel.copyWith(
+                                    color: fg,
+                                    fontWeight: active
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
@@ -214,6 +241,22 @@ class JournalFloatingDetailHeader extends StatelessWidget {
   final ValueListenable<double>? progressListenable;
   final double maxContentWidth;
 
+  /// Dynamic top padding for scrollable bodies below this floating header,
+  /// expanding smoothly with larger text scale factors (`UI-031`).
+  static double contentTopPadding(
+    BuildContext context, {
+    double extra = 8.0,
+  }) {
+    final topInset = MediaQuery.paddingOf(context).top;
+    final scaledBar = math.max(
+      56.0,
+      48.0 +
+          (MediaQuery.textScalerOf(context).scale(16.5) - 16.5)
+              .clamp(0.0, 24.0),
+    );
+    return topInset + scaledBar + extra;
+  }
+
   @override
   Widget build(BuildContext context) {
     final listenable = progressListenable;
@@ -236,10 +279,10 @@ class JournalFloatingDetailHeader extends StatelessWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxContentWidth),
-          child: SizedBox(
-            height: 56,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               child: Row(
                 children: [
                   JournalFloatingBackButton(
@@ -274,7 +317,7 @@ class JournalFloatingDetailHeader extends StatelessWidget {
                     Flexible(
                       flex: 0,
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 156),
+                        constraints: const BoxConstraints(maxWidth: 184),
                         child: trailing!,
                       ),
                     )

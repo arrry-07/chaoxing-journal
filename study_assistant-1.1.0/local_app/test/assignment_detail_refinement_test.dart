@@ -17,6 +17,7 @@ import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart
 import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_change.dart';
@@ -176,13 +177,10 @@ void main() {
     final last = find.byKey(const ValueKey('assignment-detail-hide'));
     await reveal(last);
     expect(last.hitTestable(), findsOneWidget);
-    final hideTextButton = tester.widget<TextButton>(
-      find.descendant(of: last, matching: find.byType(TextButton)),
-    );
-    expect(
-      hideTextButton.style?.foregroundColor?.resolve(const <WidgetState>{}),
-      JournalPalette.light.berry,
-    );
+    final hideTile = tester.widget<JournalGroupTile>(last);
+    expect(hideTile.titleColor, JournalPalette.light.berry);
+    expect(hideTile.iconColor, JournalPalette.light.berry);
+    expect(hideTile.showChevron, isFalse);
     expect(tester.takeException(), isNull);
 
     final back = find.byKey(const ValueKey('assignment-detail-back'));
@@ -949,14 +947,9 @@ void main() {
         final openRect = tester.getRect(open);
         final webRect = tester.getRect(web);
         expect(webRect.width, closeTo(openRect.width, 1.0));
-        if (scale <= 1.0) {
-          expect(webRect.height, closeTo(openRect.height, 0.5));
-          expect(webRect.top, closeTo(openRect.top, 0.5));
-        } else {
-          expect(openRect.height, greaterThanOrEqualTo(48));
-          expect(webRect.height, greaterThanOrEqualTo(48));
-          expect(webRect.top, greaterThan(openRect.bottom));
-        }
+        expect(openRect.height, greaterThanOrEqualTo(48));
+        expect(webRect.height, greaterThanOrEqualTo(48));
+        expect(webRect.top, greaterThan(openRect.bottom));
       }
     }
 
@@ -1217,7 +1210,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.isLocallyCompleted(work), isTrue);
-    expect(find.text('本机标记'), findsOneWidget);
+    expect(find.text('本机已完成'), findsOneWidget);
     expect(find.text('撤销本机完成标记'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('assignment-tools-result')),
@@ -1232,7 +1225,7 @@ void main() {
     await tester.tap(toggleBtn);
     await tester.pumpAndSettle();
     expect(store.isLocallyCompleted(work), isFalse);
-    expect(find.text('本机标记'), findsNothing);
+    expect(find.text('本机已完成'), findsNothing);
     expect(find.text('标记为本机已完成'), findsOneWidget);
 
     // Mark local completed again, then official server confirms submitted -> official wins!
@@ -1247,7 +1240,7 @@ void main() {
     await store.refreshAssignments();
     await mount(tag: 'official');
     expect(find.text('已提交'), findsOneWidget);
-    expect(find.text('本机标记'), findsNothing);
+    expect(find.text('本机已完成'), findsNothing);
     expect(
       find.byKey(const ValueKey('assignment-detail-local-complete')),
       findsNothing,
@@ -1460,7 +1453,8 @@ void main() {
 
     // If ack write fails when user taps 「知道了」, alert remains active.
     repo.failAckWrites = true;
-    final ackBtn = find.byKey(const ValueKey('assignment-detail-deadline-alert-ack'));
+    final ackBtn =
+        find.byKey(const ValueKey('assignment-detail-deadline-alert-ack'));
     await Scrollable.ensureVisible(tester.element(ackBtn), alignment: 0.5);
     await tester.pumpAndSettle();
     await tester.tap(ackBtn);

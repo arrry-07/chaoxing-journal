@@ -36,7 +36,9 @@ void showJournalMessage(
       showCloseIcon: showCloseIcon ?? (accessible || action != null),
     ),
   );
-  TransientFeedbackController.trackOneOff(messenger, current, duration);
+  if (accessible && action != null) {
+    TransientFeedbackController.trackOneOff(messenger, current, duration);
+  }
 }
 
 /// Rounded floating container shared by the banners stacked above the

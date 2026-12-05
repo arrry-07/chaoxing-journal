@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -198,6 +200,51 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
     );
   }
 
+  Future<void> _togglePin(ManualEntry entry) async {
+    if (_busy || !widget.store.canToggleManualPin(entry)) return;
+    final epoch = widget.store.accountEpoch;
+    final pinned = !widget.store.isManualPinned(entry);
+    setState(() => _busy = true);
+    try {
+      final ok = await widget.store.toggleManualPin(entry);
+      if (!mounted) return;
+      if (ok && widget.store.isManualPinned(entry) == pinned) {
+        JournalMotion.pin(widget.store.display, pinned: pinned);
+        showJournalMessage(
+          context,
+          pinned ? '已置顶' : '已取消置顶',
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              unawaited(() async {
+                if (widget.store.accountEpoch != epoch ||
+                    !widget.store.canToggleManualPin(entry) ||
+                    widget.store.isManualPinned(entry) != pinned) {
+                  return;
+                }
+                final undone = await widget.store.toggleManualPin(entry);
+                if (!mounted || widget.store.accountEpoch != epoch) return;
+                if (!undone) {
+                  showJournalMessage(
+                    context,
+                    widget.store.operationError ?? '撤销失败，请稍后重试',
+                  );
+                }
+              }());
+            },
+          ),
+        );
+      } else {
+        showJournalMessage(
+          context,
+          widget.store.operationError ?? '置顶状态保存失败，请稍后重试',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _toggleDone(ManualEntry entry) async {
     if (_busy) return;
     final epoch = widget.store.accountEpoch;
@@ -354,6 +401,26 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                     title: headerTitle,
                     progressListenable: _headerProgress,
                     onBack: () => _navigateBack(context),
+                    trailing: entry != null &&
+                            widget.store.canToggleManualPin(entry)
+                        ? ValueListenableBuilder<double>(
+                            valueListenable: _headerProgress,
+                            builder: (context, progress, _) {
+                              final pinned = widget.store.isManualPinned(entry);
+                              return JournalFloatingActionCapsule(
+                                buttonKey: const ValueKey('manual-detail-pin'),
+                                label: pinned ? '已置顶' : '置顶',
+                                icon: pinned
+                                    ? Icons.push_pin_rounded
+                                    : Icons.push_pin_outlined,
+                                active: pinned,
+                                enabled: !_busy,
+                                scrollProgress: progress,
+                                onPressed: () => _togglePin(entry),
+                              );
+                            },
+                          )
+                        : null,
                   ),
                 ),
               ],
@@ -398,7 +465,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
       controller: _scrollController,
       padding: EdgeInsets.fromLTRB(
         18,
-        MediaQuery.paddingOf(context).top + 64,
+        JournalFloatingDetailHeader.contentTopPadding(context),
         18,
         JournalLayout.floatingNavClearance(context),
       ),
@@ -430,10 +497,6 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                       tone: isExam
                           ? CourseworkPillTone.exam
                           : CourseworkPillTone.todo,
-                    ),
-                    const CourseworkStatusPill(
-                      label: '自己添加',
-                      tone: CourseworkPillTone.neutral,
                     ),
                     if (entry.done)
                       const CourseworkStatusPill(
@@ -595,13 +658,13 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
         const SizedBox(height: 10),
         LayoutBuilder(
           builder: (context, constraints) {
-            final stackButtons = constraints.maxWidth < 320 ||
-                MediaQuery.textScalerOf(context).scale(14) >= 18.0;
+            final stackButtons = constraints.maxWidth < 380 ||
+                MediaQuery.textScalerOf(context).scale(14) >= 16.5;
             final editBtn = JournalSecondaryButton(
               buttonKey: const ValueKey('manual-detail-edit-button'),
               height: 48,
               outlined: true,
-              icon: Icons.edit_outlined,
+              icon: Icons.edit_rounded,
               label: '编辑',
               padding: stackButtons
                   ? null
@@ -613,6 +676,8 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
               buttonKey: const ValueKey('manual-detail-delete'),
               height: 48,
               outlined: true,
+              foregroundColor: journal.berry,
+              borderColor: journal.berryBorder,
               icon: Icons.delete_outline_rounded,
               label: '删除',
               padding: stackButtons

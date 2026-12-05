@@ -506,7 +506,10 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
                 builder: (_, __) => TermArchivesScreen(store: assignmentStore)),
             GoRoute(
                 path: '/plan',
-                builder: (_, __) => DailyPlanScreen(store: assignmentStore)),
+                builder: (_, state) => DailyPlanScreen(
+                      store: assignmentStore,
+                      focusAssignmentId: state.uri.queryParameters['focus'],
+                    )),
             GoRoute(
                 path: '/personal/:id',
                 onExit: (_, __) =>

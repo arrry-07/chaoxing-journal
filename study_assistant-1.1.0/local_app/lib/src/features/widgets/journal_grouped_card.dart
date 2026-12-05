@@ -257,6 +257,7 @@ class JournalGroupTile extends StatelessWidget {
   const JournalGroupTile({
     super.key,
     required this.title,
+    this.titleColor,
     this.icon,
     this.iconColor,
     this.subtitle,
@@ -268,6 +269,7 @@ class JournalGroupTile extends StatelessWidget {
   });
 
   final String title;
+  final Color? titleColor;
   final IconData? icon;
   final Color? iconColor;
   final String? subtitle;
@@ -340,7 +342,12 @@ class JournalGroupTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(title, style: journal.entryTitle),
+                  Text(
+                    title,
+                    style: titleColor == null
+                        ? journal.entryTitle
+                        : journal.entryTitle.copyWith(color: titleColor),
+                  ),
                   if (hasTrailingText && stackedTrailing) ...[
                     const SizedBox(height: 2),
                     Text(

@@ -155,6 +155,8 @@ class JournalSecondaryButton extends StatelessWidget {
     this.outlined = false,
     this.padding,
     this.singleLineLabel = false,
+    this.foregroundColor,
+    this.borderColor,
   });
 
   final Key? buttonKey;
@@ -166,6 +168,8 @@ class JournalSecondaryButton extends StatelessWidget {
   final bool outlined;
   final EdgeInsetsGeometry? padding;
   final bool singleLineLabel;
+  final Color? foregroundColor;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -179,7 +183,7 @@ class JournalSecondaryButton extends StatelessWidget {
       padding:
           padding ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       backgroundColor: outlined ? Colors.transparent : journal.parchment,
-      foregroundColor: journal.ink,
+      foregroundColor: foregroundColor ?? journal.ink,
       disabledBackgroundColor: disabledBg,
       disabledForegroundColor: disabledFg,
       shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
@@ -193,7 +197,8 @@ class JournalSecondaryButton extends StatelessWidget {
           return BorderSide(color: journal.rule, width: 0.8);
         }
         return outlined
-            ? BorderSide(color: journal.controlBorder, width: 1.0)
+            ? BorderSide(
+                color: borderColor ?? journal.controlBorder, width: 1.0)
             : BorderSide.none;
       }),
     );

@@ -175,10 +175,18 @@ class UnsavedEditGuard {
     required BuildContext context,
     required WidgetBuilder builder,
   }) async {
-    final route = DialogRoute<bool>(context: context, builder: builder);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<bool>(
+      context: context,
+      builder: builder,
+      themes: InheritedTheme.capture(
+        from: context,
+        to: navigator.context,
+      ),
+    );
     _dialogs.add(route);
     try {
-      return await Navigator.of(context, rootNavigator: true).push(route);
+      return await navigator.push(route);
     } finally {
       _dialogs.remove(route);
     }

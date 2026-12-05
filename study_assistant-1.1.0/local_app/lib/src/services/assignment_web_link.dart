@@ -1,9 +1,34 @@
 import '../models/ai_practice_entry.dart';
 import '../models/assignment.dart';
 
+/// Structured reason explaining why [AssignmentWebLink.validatedUrl] returned
+/// `null`, so detail screens distinguish unopened tasks from unsupported types
+/// (`UI-074`).
+enum AssignmentWebLinkUnavailableReason {
+  notOpenYet,
+  unsupportedType,
+  missingOrInvalid,
+}
+
 /// Validate at the browser/clipboard boundary, including previously cached data.
 /// Return the original string: rebuilding a signed URL can invalidate its enc.
 class AssignmentWebLink {
+  static AssignmentWebLinkUnavailableReason? unavailableReason(
+    Assignment assignment,
+  ) {
+    if (validatedUrl(assignment) != null) return null;
+    if (assignment.availability == AssignmentAvailability.unavailable) {
+      return AssignmentWebLinkUnavailableReason.notOpenYet;
+    }
+    if ((assignment.source == AssignmentSource.classroomActivity &&
+            !assignment.isSupportedClassroomTask) ||
+        assignment.source == AssignmentSource.manual ||
+        assignment.source == AssignmentSource.legacyUnknown) {
+      return AssignmentWebLinkUnavailableReason.unsupportedType;
+    }
+    return AssignmentWebLinkUnavailableReason.missingOrInvalid;
+  }
+
   static String? validatedUrl(Assignment assignment) {
     final raw = assignment.submitUrl;
     if (assignment.isExam) {

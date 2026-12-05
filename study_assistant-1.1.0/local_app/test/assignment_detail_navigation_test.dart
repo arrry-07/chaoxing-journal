@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/course_study_hub_screen.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
@@ -186,10 +187,10 @@ void main() {
     await tester.pump();
     expect(calls, 0);
     expect(find.textContaining('链接暂不可用'), findsOneWidget);
-    final copyFinder = find.widgetWithText(TextButton, '复制作业链接');
+    final copyFinder = find.widgetWithText(JournalGroupTile, '复制作业链接');
     await reveal(tester, copyFinder);
-    final copy = tester.widget<TextButton>(copyFinder);
-    expect(copy.onPressed, isNull);
+    final copy = tester.widget<JournalGroupTile>(copyFinder);
+    expect(copy.onTap, isNull);
   });
 
   testWidgets('manual refresh requests fresh assignment data', (tester) async {
