@@ -4,11 +4,11 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
-## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 3 + 双端早预览闭环（460k 交接检查点）
+## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 3 复审闭环（Batch 4 接力检查点）
 
-- 已完成改动。在 `dev` 完成 Batch 0（`e885f387`）、Batch 1（`7c691ec0`）、Batch 2（`f9a5a303`）、双端早预览 P1 修复（`c62323c0`，修复短卡左轨底部留白与对齐、`TransientFeedbackController` 样式透传+浮动撤销条避让 FAB 及华为真机 Clawd 横向气泡顶距）与 Batch 3（`a1028289`，全部 15 项动效/M3E 双轨弹簧/物理键程下沉与 State Layer/Kotlin API 29+ 四档线性马达与 DND/临时 WAV 竞态修复/Dart 全类别 80ms 节流防双响双振/`JournalSwipeTile` ValueNotifier+单指保护+32dp 边缘排除/`JournalSearchField`/Clawd 同步 4 拍封顶与姿态终帧对齐）。
-- 当前提交与状态。Batch 2 原签名双 ABI 预览包 `2.0.1+167`（`D:/campus-tools/build-work/cx-v201-b2-preview/chaoxing-journal-2.0.1-b2-preview.apk`，66,466,294 字节，SHA-256 `72cebd7ebe86793f851e6567da28b82b22d1594ce721a3d6743d94edc763c810`，原图在同目录 `evidence/`）已完成 MuMu（`firstInstallTime=2026-11-04 19:05:10`）与华为真机（`firstInstallTime=2026-11-11 22:53:16`）保数据覆盖与 15 张原图体检并全部释放设备锁（`open: []`）；Batch 3 `dart analyze --fatal-infos lib test` 零问题、14 套 Flutter 套件 UTC `+157` 全绿、`python scripts/run_android_tests.py --local-fast` `BUILD SUCCESSFUL`，已推送 `origin/dev`。
-- 下一步。在干净接力线程中依次完成：Batch 3 交替跨厂商只读复审（`codex` `gpt-6.2-sol` `high`）与缺陷闭环 → Batch 4（59 项）实现/测试/复审 → Batch 5（12 项含 `UI-040`/`UI-049`/`UI-118` 零延期）实现/测试/复审 → Stage 1 全量 UTC 门禁（`verify_local_gate.py --mode full`）+ `--local-fast` + 终版跨厂商复审 `PASS` → Stage 2 `v2.1.0+168` 正式冻结 PR/CI/Tag、双 ABI 原签名正式包构建、MuMu+华为双端终验、GitHub Release+Gitee/官网核验及复盘归档收口（详细检查点见脑目录交接文件）。
+- 已完成改动。在 `dev` 完成 Batch 0（`e885f387`）、Batch 1（`7c691ec0`）、Batch 2（`f9a5a303`）、双端早预览 P1 修复（`c62323c0`）、Batch 3（`a1028289`）及 Codex `gpt-6.2-sol` (`high`) Batch 2–3 跨厂商复审全部 6 项 P1 + 5 项 P2 修复（`292c1faa`：本机完成不再混入「今日已交完」、Option X 与置顶禁用叠加 `tap`/`clawdCheer` 反馈、矮屏+键盘筛选弹窗整页滚动回退、240dp 窄屏菜单安全 `clamp`、吸顶四键补齐 Override 1 11sp 图文标签与 48dp 热区、`JournalPillButton` 真实 48dp 命中区与置顶拖拽柄 48×48dp、`InteractionSoundBridge.kt` 临时 WAV 锁串行化、`JournalSwipeTile` 指针入场边缘排除与左滑无声 `swipeThreshold`、`JournalMotion.isReducedMotion` 纳入 `accessibleNavigation` 与单源收敛、`HomeCourseFilterRow` 语义 `onTap` 与对称排版，以及 Option X / 手动撤销失败提示）。
+- 当前提交与状态。Batch 2 预览包 `2.0.1+167`（`D:/campus-tools/build-work/cx-v201-b2-preview/chaoxing-journal-2.0.1-b2-preview.apk`，SHA-256 `72cebd7ebe86793f851e6567da28b82b22d1594ce721a3d6743d94edc763c810`，原图同目录 `evidence/`）双端保数据校验完并已释放全部设备锁（`open: []`）；`292c1faa` 通过 `dart format`、`dart analyze --fatal-infos lib test` 零问题、13 套 Flutter 套件 `+175`（另 4 套核心 UTC 复跑 `+61` 全绿）及 `python scripts/run_android_tests.py --local-fast` `BUILD SUCCESSFUL`，已推送 `origin/dev`。
+- 下一步。在全新 0k 接力线程按分波节奏依次完成：Batch 4（59 项中剩余全部项 + `UI-038` 硬编码清零 + `UI-133` Rounded 图标族 + 槽位 A）→ Codex `gpt-6.2-sol` (`high`) 跨厂商只读复审（一并覆盖 `a1028289..Batch4_HEAD` 验证 Batch 3 修复与 Batch 4 全量）→ Batch 5（12 项含虚拟化/`UI-040`/`UI-049`/`UI-118` 零延期）→ Stage 1 UTC 全量门禁（`verify_local_gate.py --mode full`）+ `--local-fast` + 终版跨厂商复审 `PASS` → Stage 2 `v2.1.0+168` 正式发版、双端保数据终验、GitHub/Gitee/官网核验与自动复盘归档收口。
 
 ## 2026-12-05 · PG16 证据复用与 L9 函数预检
 
