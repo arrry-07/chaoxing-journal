@@ -381,7 +381,7 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     _choreoEnd = target;
     _choreoArcHeight = 4.0;
     _activeFacing = _choreoEnd.dx >= _choreoStart.dx ? 1 : -1;
-    _choreoController.duration = const Duration(milliseconds: 360);
+    _choreoController.duration = const Duration(milliseconds: 230);
     _choreoController.forward(from: 0.0);
   }
 

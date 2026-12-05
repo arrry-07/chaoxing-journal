@@ -11,11 +11,14 @@ import '../services/interaction_feedback_service.dart';
 class JournalMotion {
   const JournalMotion._();
 
+  // M3 Expressive Spatial springs (position / scale / size motion)
   static const interactiveSpring = SpringDescription(
     mass: 1.0,
     stiffness: 380.0,
     damping: 33.5, // damping ratio ~0.86
   );
+
+  static const spatialDefault = interactiveSpring;
 
   static const snappySpring = SpringDescription(
     mass: 1.0,
@@ -23,10 +26,27 @@ class JournalMotion {
     damping: 37.4, // damping ratio ~0.82
   );
 
+  static const spatialFast = snappySpring;
+
+  static const spatialSlow = SpringDescription(
+    mass: 1.0,
+    stiffness: 260.0,
+    damping: 29.0, // damping ratio ~0.90
+  );
+
+  // M3 Expressive Effects springs (critically damped, zero overshoot)
   static const criticalSpring = SpringDescription(
     mass: 1.0,
     stiffness: 420.0,
     damping: 41.0, // damping ratio ~1.00 (no overshoot)
+  );
+
+  static const effectsDefault = criticalSpring;
+
+  static const effectsFast = SpringDescription(
+    mass: 1.0,
+    stiffness: 620.0,
+    damping: 49.8, // damping ratio ~1.00 (no overshoot)
   );
 
   static const pressSpring = SpringDescription(
@@ -111,7 +131,6 @@ class JournalMotion {
       InteractionFeedback.trigger(
         prefs.copyWith(soundEnabled: false),
         kind: InteractionSoundKind.tap,
-        preview: true,
       );
       return;
     }
@@ -123,8 +142,7 @@ class JournalMotion {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       InteractionFeedback.trigger(
         prefs.copyWith(soundEnabled: false),
-        kind: InteractionSoundKind.complete,
-        preview: true,
+        kind: InteractionSoundKind.swipeThreshold,
       );
       return;
     }

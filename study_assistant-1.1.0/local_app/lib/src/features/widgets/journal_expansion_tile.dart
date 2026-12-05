@@ -275,8 +275,11 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
           body
         else
           AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: JournalMotion.easeDrawer,
+            duration: JournalMotion.duration(
+              context,
+              const Duration(milliseconds: 200),
+            ),
+            curve: JournalMotion.easeOut,
             alignment: Alignment.topCenter,
             child: body,
           ),

@@ -954,6 +954,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       context: context,
       anchorRect: anchorRect,
       displayPrefs: store.display,
+      useSelectionFeedback: true,
       actions: [
         JournalContextMenuAction(
           label: '每日计划',

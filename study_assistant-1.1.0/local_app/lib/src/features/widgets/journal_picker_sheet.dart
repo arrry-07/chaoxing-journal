@@ -7,6 +7,7 @@ import '../../app/journal_motion.dart';
 import '../../models/display_preferences.dart';
 import 'journal_buttons.dart';
 import 'journal_modal_sheet.dart';
+import 'journal_search_field.dart';
 
 @immutable
 class JournalPickerFilterOption {
@@ -680,49 +681,19 @@ class _JournalPickerSheetBodyState<T>
           ],
           if (widget.enableSearch) ...[
             const SizedBox(height: 10),
-            TextField(
+            JournalSearchField(
               controller: _controller,
+              query: _query,
+              hintText: widget.searchHint,
+              clearTooltip: '清空',
               onChanged: (value) => setState(() => _query = value),
-              style: journal.entryTitle.copyWith(fontSize: 14.5),
-              decoration: InputDecoration(
-                hintText: widget.searchHint,
-                hintStyle: journal.metadata,
-                filled: true,
-                fillColor: journal.parchment,
-                isDense: true,
-                prefixIcon: Icon(
-                  Icons.search_rounded,
-                  size: 19,
-                  color: journal.muted,
-                ),
-                suffixIcon: _query.isNotEmpty
-                    ? IconButton(
-                        tooltip: '清空',
-                        icon: Icon(Icons.close_rounded,
-                            size: 17, color: journal.muted),
-                        onPressed: () {
-                          _controller.clear();
-                          setState(() => _query = '');
-                        },
-                      )
-                    : null,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 11,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: journal.accent, width: 1.1),
-                ),
-              ),
+              onClear: () {
+                if (widget.displayPrefs != null) {
+                  JournalMotion.selectionTick(widget.displayPrefs!);
+                }
+                _controller.clear();
+                setState(() => _query = '');
+              },
             ),
           ],
           const SizedBox(height: 12),

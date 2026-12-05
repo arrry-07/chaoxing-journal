@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../app/journal.dart';
+import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../app/unsaved_edit_guard.dart';
 import '../models/personal_workspace.dart';
@@ -333,13 +334,26 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                               value: steps[i].done,
                               onChanged: busy
                                   ? null
-                                  : (v) => setState(() {
+                                  : (v) {
+                                      final next = v ?? false;
+                                      JournalMotion.selectionTick(
+                                          widget.store.display);
+                                      setState(() {
                                         steps[i] = PersonalStep(steps[i].text,
-                                            done: v ?? false);
+                                            done: next);
                                         _dirty = true;
-                                      }),
-                              title: Text(steps[i].text,
-                                  style: journal.entryTitle),
+                                      });
+                                    },
+                              title: Text(
+                                steps[i].text,
+                                style: steps[i].done
+                                    ? journal.entryTitle.copyWith(
+                                        color: journal.subtle,
+                                        decoration: TextDecoration.lineThrough,
+                                        decorationColor: journal.subtle,
+                                      )
+                                    : journal.entryTitle,
+                              ),
                             ),
                           ),
                           IconButton(

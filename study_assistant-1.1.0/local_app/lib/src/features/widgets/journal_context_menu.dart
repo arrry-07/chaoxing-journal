@@ -350,6 +350,7 @@ class _JournalContextMenuOverlayState
                   height: cardHeight,
                   child: Transform.scale(
                     scale: scaleCard,
+                    alignment: scaleAlignment,
                     child: Opacity(
                       opacity: t.clamp(0.0, 1.0),
                       child: cachedPreviewCard,

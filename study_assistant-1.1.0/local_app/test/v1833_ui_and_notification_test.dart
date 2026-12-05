@@ -58,10 +58,10 @@ void main() {
         expect(_contrastRatio(p.accent, p.slateBg), greaterThanOrEqualTo(4.5));
         expect(_contrastRatio(p.ochre, p.ochreBg), greaterThanOrEqualTo(4.5));
       }
-      expect(JournalPalette.light.primaryFill, const Color(0xFF3D63DD));
-      expect(JournalPalette.dark.primaryFill, const Color(0xFF88A8F8));
+      expect(JournalPalette.light.primaryFill, const Color(0xFFC53F2B));
+      expect(JournalPalette.dark.primaryFill, const Color(0xFFE56B55));
       expect(JournalPalette.light.onInvertedSurface, const Color(0xFFFFFFFF));
-      expect(JournalPalette.dark.onInvertedSurface, const Color(0xFF1A1917));
+      expect(JournalPalette.dark.onInvertedSurface, const Color(0xFF1A1513));
     });
   });
 
@@ -844,8 +844,9 @@ void main() {
         StudyAssistantTheme.light,
         StudyAssistantTheme.dark
       ]) {
-        expect(theme.splashFactory, NoSplash.splashFactory);
-        expect(theme.splashColor, Colors.transparent);
+        final journal = theme.extension<JournalPalette>()!;
+        expect(theme.splashFactory, InkSparkle.splashFactory);
+        expect(theme.splashColor, journal.stateLayerPressed);
         expect(
           theme.pageTransitionsTheme.builders[TargetPlatform.android],
           isA<JournalPageTransitionsBuilder>(),
@@ -1019,8 +1020,8 @@ void main() {
         } else {
           final sizeBefore =
               tester.widget<AnimatedSize>(find.byType(AnimatedSize));
-          expect(sizeBefore.curve, JournalMotion.easeDrawer);
-          expect(sizeBefore.duration, const Duration(milliseconds: 220));
+          expect(sizeBefore.curve, JournalMotion.easeOut);
+          expect(sizeBefore.duration, const Duration(milliseconds: 200));
         }
 
         await tester.tap(find.byKey(const ValueKey('agenda-completed-toggle')));

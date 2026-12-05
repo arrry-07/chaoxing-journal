@@ -55,11 +55,15 @@ class _AgendaState extends State<ManualAgendaScreen> {
   bool busy = false;
   String filter = 'all';
   bool _completedExpanded = false;
+  final Map<String, int> _bouncePulseById = <String, int>{};
 
   Future<void> _toggleDoneWithUndo(ManualEntry e) async {
     if (busy) return;
     final actionEpoch = widget.store.accountEpoch;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      _bouncePulseById[e.id] = (_bouncePulseById[e.id] ?? 0) + 1;
+    });
     final nextDone = !e.done;
     final ok = await widget.store.saveNotebook(
       (n) => n.withEntries([
@@ -94,15 +98,21 @@ class _AgendaState extends State<ManualAgendaScreen> {
           label: '撤销',
           onPressed: () {
             if (widget.store.accountEpoch != actionEpoch) return;
-            unawaited(
-              widget.store.saveNotebook(
+            unawaited(() async {
+              final undone = await widget.store.saveNotebook(
                 (n) => n.withEntries([
                   for (final q in n.entries)
                     q.id == e.id ? q.completed(!nextDone) : q,
                 ]),
                 actionEpoch,
-              ),
-            );
+              );
+              if (!undone && mounted) {
+                showJournalMessage(
+                  context,
+                  widget.store.operationError ?? '撤销失败，请核对账号后重试',
+                );
+              }
+            }());
           },
         ),
       ),
@@ -256,6 +266,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
           entry: e,
           now: now,
           busy: busy,
+          bouncePulse: _bouncePulseById[e.id] ?? 0,
           onToggleDone: () => unawaited(_toggleDoneWithUndo(e)),
           onTap: () => _openDetail(e),
           onLongPress: () => unawaited(_openEntryMenu(rowContext, e)),
@@ -421,6 +432,7 @@ class _AgendaEntryRow extends StatelessWidget {
     required this.entry,
     required this.now,
     required this.busy,
+    this.bouncePulse = 0,
     required this.onToggleDone,
     required this.onTap,
     required this.onLongPress,
@@ -429,6 +441,7 @@ class _AgendaEntryRow extends StatelessWidget {
   final ManualEntry entry;
   final DateTime now;
   final bool busy;
+  final int bouncePulse;
   final VoidCallback onToggleDone;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
@@ -458,19 +471,31 @@ class _AgendaEntryRow extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              IconButton(
-                key: ValueKey('agenda-toggle-${entry.id}'),
-                tooltip: entry.done ? '恢复为未完成' : '标记完成',
-                constraints:
-                    const BoxConstraints.tightFor(width: 48, height: 48),
-                padding: EdgeInsets.zero,
-                onPressed: busy ? null : onToggleDone,
-                icon: Icon(
-                  entry.done
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 22,
-                  color: entry.done ? journal.todoGreen : journal.muted,
+              JournalMicroBounce(
+                pulse: bouncePulse,
+                child: IconButton(
+                  key: ValueKey('agenda-toggle-${entry.id}'),
+                  enableFeedback: false,
+                  tooltip:
+                      entry.done ? '恢复未完成：${entry.title}' : '标记完成：${entry.title}',
+                  constraints:
+                      const BoxConstraints.tightFor(width: 48, height: 48),
+                  padding: EdgeInsets.zero,
+                  onPressed: busy ? null : onToggleDone,
+                  icon: AnimatedSwitcher(
+                    duration: JournalMotion.duration(
+                      context,
+                      const Duration(milliseconds: 160),
+                    ),
+                    child: Icon(
+                      entry.done
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      key: ValueKey(entry.done),
+                      size: 22,
+                      color: entry.done ? journal.todoGreen : journal.muted,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 4),

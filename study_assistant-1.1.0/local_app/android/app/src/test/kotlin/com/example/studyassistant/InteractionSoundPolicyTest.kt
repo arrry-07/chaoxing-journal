@@ -14,7 +14,7 @@ class InteractionSoundPolicyTest {
     @Test
     fun presetPcmGeneratesExpectedSampleCountsZeroEdgesAndBoundedPeaks() {
         val expectedCounts = mapOf(
-            "tap" to 2_880,
+            "tap" to 1_824,
             "pin" to 6_480,
             "unpin" to 6_480,
             "syncDone" to 12_000,
@@ -106,68 +106,109 @@ class InteractionSoundPolicyTest {
                 audioMode = InteractionSoundPolicy.AUDIO_MODE_IN_COMMUNICATION,
             ),
         )
+        // Do Not Disturb (priority / none / alarms) must suppress interaction sound.
+        assertFalse(
+            InteractionSoundPolicy.shouldPlay(
+                true, 5, false, 1, setOf(1),
+                interruptionFilter = InteractionSoundPolicy.INTERRUPTION_FILTER_PRIORITY,
+            ),
+        )
+        assertFalse(
+            InteractionSoundPolicy.shouldPlay(
+                true, 5, false, 1, setOf(1),
+                interruptionFilter = InteractionSoundPolicy.INTERRUPTION_FILTER_NONE,
+            ),
+        )
+        assertFalse(
+            InteractionSoundPolicy.shouldPlay(
+                true, 5, false, 1, setOf(1),
+                interruptionFilter = InteractionSoundPolicy.INTERRUPTION_FILTER_ALARMS,
+            ),
+        )
+        assertTrue(
+            InteractionSoundPolicy.shouldPlay(
+                true, 5, false, 1, setOf(1),
+                interruptionFilter = InteractionSoundPolicy.INTERRUPTION_FILTER_UNKNOWN,
+            ),
+        )
     }
 
     @Test
     fun vibrationSpecAndAmplitudeControlMatchAllSupportedKinds() {
+        assertTrue(InteractionSoundPolicy.shouldVibrate(hasVibrator = true, systemHapticEnabled = true))
+        assertFalse(InteractionSoundPolicy.shouldVibrate(hasVibrator = false, systemHapticEnabled = true))
+        assertFalse(InteractionSoundPolicy.shouldVibrate(hasVibrator = true, systemHapticEnabled = false))
+
+        assertEquals(InteractionSoundPolicy.HapticPreset.TICK, InteractionSoundPolicy.predefinedHapticPreset("tap"))
+        assertEquals(InteractionSoundPolicy.HapticPreset.CLICK, InteractionSoundPolicy.predefinedHapticPreset("swipeThreshold"))
+        assertEquals(InteractionSoundPolicy.HapticPreset.CLICK, InteractionSoundPolicy.predefinedHapticPreset("pin"))
+        assertEquals(InteractionSoundPolicy.HapticPreset.HEAVY_CLICK, InteractionSoundPolicy.predefinedHapticPreset("complete"))
+        assertEquals(InteractionSoundPolicy.HapticPreset.DOUBLE_CLICK, InteractionSoundPolicy.predefinedHapticPreset("syncDone"))
+        assertNull(InteractionSoundPolicy.predefinedHapticPreset("clawdSyncTick"))
+
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(30L, 160),
+            InteractionSoundPolicy.VibrationSpec.OneShot(12L, 72),
             InteractionSoundPolicy.vibrationSpec("tap"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(40L, 200),
+            InteractionSoundPolicy.VibrationSpec.OneShot(20L, 135),
+            InteractionSoundPolicy.vibrationSpec("swipeThreshold"),
+        )
+        assertEquals(
+            InteractionSoundPolicy.VibrationSpec.OneShot(20L, 135),
             InteractionSoundPolicy.vibrationSpec("pin"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(40L, 200),
+            InteractionSoundPolicy.VibrationSpec.OneShot(20L, 135),
             InteractionSoundPolicy.vibrationSpec("unpin"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(50L, 200),
+            InteractionSoundPolicy.VibrationSpec.OneShot(28L, 165),
             InteractionSoundPolicy.vibrationSpec("complete"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.Waveform(longArrayOf(0, 30, 60, 30), -1),
+            InteractionSoundPolicy.VibrationSpec.Waveform(longArrayOf(0, 18, 45, 22), -1),
             InteractionSoundPolicy.vibrationSpec("syncDone"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(22L, 130),
+            InteractionSoundPolicy.VibrationSpec.OneShot(14L, 90),
             InteractionSoundPolicy.vibrationSpec("clawdJump"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(26L, 150),
+            InteractionSoundPolicy.VibrationSpec.OneShot(18L, 120),
             InteractionSoundPolicy.vibrationSpec("clawdCombo2"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.Waveform(longArrayOf(0, 20, 35, 28), -1),
+            InteractionSoundPolicy.VibrationSpec.Waveform(longArrayOf(0, 16, 35, 20), -1),
             InteractionSoundPolicy.vibrationSpec("clawdCombo3"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(32L, 110),
+            InteractionSoundPolicy.VibrationSpec.OneShot(16L, 84),
             InteractionSoundPolicy.vibrationSpec("clawdPet"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(28L, 160),
+            InteractionSoundPolicy.VibrationSpec.OneShot(20L, 130),
             InteractionSoundPolicy.vibrationSpec("clawdGrab"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(30L, 175),
+            InteractionSoundPolicy.VibrationSpec.OneShot(22L, 140),
             InteractionSoundPolicy.vibrationSpec("clawdLand"),
         )
         assertEquals(
-            InteractionSoundPolicy.VibrationSpec.OneShot(40L, 185),
+            InteractionSoundPolicy.VibrationSpec.OneShot(26L, 155),
             InteractionSoundPolicy.vibrationSpec("clawdCheer"),
         )
         assertNull(InteractionSoundPolicy.vibrationSpec("clawdSyncTick"))
         assertNull(InteractionSoundPolicy.vibrationSpec("unknown"))
         assertNull(InteractionSoundPolicy.vibrationSpec(null))
 
-        assertEquals(0.55f, InteractionSoundPolicy.playVolume("tap"), 0.0001f)
-        assertEquals(0.48f, InteractionSoundPolicy.playVolume("clawdJump"), 0.0001f)
-        assertEquals(0.48f, InteractionSoundPolicy.playVolume("clawdCheer"), 0.0001f)
+        assertEquals(0.36f, InteractionSoundPolicy.playVolume("tap"), 0.0001f)
+        assertEquals(0.44f, InteractionSoundPolicy.playVolume("clawdJump"), 0.0001f)
+        assertEquals(0.44f, InteractionSoundPolicy.playVolume("clawdCheer"), 0.0001f)
         assertEquals(0.22f, InteractionSoundPolicy.playVolume("clawdSyncTick"), 0.0001f)
+        assertEquals(0.50f, InteractionSoundPolicy.playVolume("complete"), 0.0001f)
 
-        assertEquals(160, InteractionSoundPolicy.effectiveAmplitude(160, true, -1))
-        assertEquals(-1, InteractionSoundPolicy.effectiveAmplitude(160, false, -1))
+        assertEquals(72, InteractionSoundPolicy.effectiveAmplitude(72, true, -1))
+        assertEquals(-1, InteractionSoundPolicy.effectiveAmplitude(72, false, -1))
     }
 }

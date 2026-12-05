@@ -710,7 +710,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                                         : Colors.white.withValues(alpha: 0.55),
                                     animateDuration: JournalMotion.duration(
                                       context,
-                                      const Duration(milliseconds: 340),
+                                      const Duration(milliseconds: 230),
                                     ),
                                   ),
                                 ],

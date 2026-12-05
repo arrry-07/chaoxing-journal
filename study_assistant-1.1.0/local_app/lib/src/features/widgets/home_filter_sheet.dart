@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
+import '../../app/journal_motion.dart';
 import '../../models/home_filters.dart';
 import '../../services/assignment_store.dart';
 import '../../services/home_course_filter.dart';
@@ -12,6 +13,7 @@ import 'journal_buttons.dart';
 import 'journal_grouped_card.dart';
 import 'journal_modal_sheet.dart';
 import 'journal_picker_sheet.dart';
+import 'journal_search_field.dart';
 
 class HomeFilterSelection {
   const HomeFilterSelection({
@@ -186,32 +188,22 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            TextField(
+                            JournalSearchField(
                               controller: _controller,
+                              query: _query,
                               autofocus:
                                   widget.initialFilters.query.isNotEmpty,
+                              labelText: '搜索作业、任务、考试或课程',
                               onChanged: (value) =>
                                   setState(() => _query = value),
                               onSubmitted: (_) => submitSelection(),
-                              textInputAction: TextInputAction.search,
-                              decoration: InputDecoration(
-                                labelText: '搜索作业、任务、考试或课程',
-                                prefixIcon: const Icon(Icons.search_rounded),
-                                suffixIcon: _query.isNotEmpty
-                                    ? IconButton(
-                                        tooltip: '清空搜索',
-                                        icon: Icon(
-                                          Icons.close_rounded,
-                                          size: 18,
-                                          color: journal.muted,
-                                        ),
-                                        onPressed: () => setState(() {
-                                          _query = '';
-                                          _controller.clear();
-                                        }),
-                                      )
-                                    : null,
-                              ),
+                              onClear: () {
+                                JournalMotion.selectionTick(store.display);
+                                setState(() {
+                                  _query = '';
+                                  _controller.clear();
+                                });
+                              },
                             ),
                     const SizedBox(height: 16),
                     Text('类型', style: journal.dayHeading),
@@ -224,7 +216,10 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                           ChoiceChip(
                             key: ValueKey('type-${option.name}'),
                             selected: _type == option,
-                            onSelected: (_) => setState(() => _type = option),
+                            onSelected: (_) {
+                              JournalMotion.selectionTick(store.display);
+                              setState(() => _type = option);
+                            },
                             label: Text(option.label),
                           ),
                       ],
@@ -240,8 +235,10 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                           ChoiceChip(
                             key: ValueKey('deadline-${filter.name}'),
                             selected: _deadline == filter,
-                            onSelected: (_) =>
-                                setState(() => _deadline = filter),
+                            onSelected: (_) {
+                              JournalMotion.selectionTick(store.display);
+                              setState(() => _deadline = filter);
+                            },
                             label: Text(homeDeadlineFilterLabel(filter)),
                           ),
                       ],

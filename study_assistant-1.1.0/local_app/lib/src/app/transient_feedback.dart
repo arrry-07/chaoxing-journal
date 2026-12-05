@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'journal.dart';
+import 'journal_motion.dart';
 
 Duration feedbackDuration({bool action = false, bool accessible = false}) =>
     Duration(seconds: accessible ? (action ? 30 : 10) : (action ? 12 : 5));
@@ -49,17 +50,35 @@ class JournalFloatingBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    return Padding(
+    final duration = JournalMotion.duration(
+      context,
+      const Duration(milliseconds: 180),
+    );
+    final surface = Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: Material(
-        color: journal.sage,
+        color: journal.sheetElevated,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: journal.sageBorder, width: 0.8),
+          borderRadius: JournalRadius.mdBorder,
+          side: BorderSide(color: journal.cardBorder, width: 1.0),
         ),
         clipBehavior: Clip.antiAlias,
         child: Padding(padding: padding, child: child),
       ),
+    );
+    if (duration == Duration.zero) return surface;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: duration,
+      curve: JournalMotion.easeOut,
+      builder: (context, t, bannerChild) => Opacity(
+        opacity: t.clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(0, (1.0 - t) * 8.0),
+          child: bannerChild,
+        ),
+      ),
+      child: surface,
     );
   }
 }
@@ -214,7 +233,7 @@ class _TimedReturnCheckState extends State<TimedReturnCheck> {
           IconButton(
               tooltip: '关闭核对提示',
               onPressed: widget.onDismiss,
-              icon: const Icon(Icons.close)),
+              icon: const Icon(Icons.close_rounded)),
         ]),
       );
 }

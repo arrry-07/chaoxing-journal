@@ -55,8 +55,10 @@ class _JournalTactileSurfaceState extends State<JournalTactileSurface> {
         : widget.borderRadius;
     final radius = BorderRadius.circular(activeRadius);
     final side = _focused
-        ? BorderSide(color: journal.accent, width: 1.6)
+        ? BorderSide(color: journal.accent, width: 2.0)
         : (widget.borderSide ?? BorderSide.none);
+    final isPressedActive = _pressed && enabled;
+    final pressOffset = (!reduced && isPressedActive) ? 1.5 : 0.0;
 
     Widget content = AnimatedContainer(
       duration: JournalMotion.duration(
@@ -64,8 +66,14 @@ class _JournalTactileSurfaceState extends State<JournalTactileSurface> {
         const Duration(milliseconds: 110),
       ),
       curve: JournalMotion.easeOut,
+      transform: Matrix4.translationValues(0, pressOffset, 0),
       decoration: BoxDecoration(
-        color: widget.backgroundColor ?? Colors.transparent,
+        color: isPressedActive && reduced
+            ? Color.alphaBlend(
+                journal.stateLayerPressed,
+                widget.backgroundColor ?? journal.sheet,
+              )
+            : (widget.backgroundColor ?? Colors.transparent),
         borderRadius: radius,
         border: side == BorderSide.none ? null : Border.fromBorderSide(side),
         boxShadow: _focused
@@ -73,10 +81,18 @@ class _JournalTactileSurfaceState extends State<JournalTactileSurface> {
                 BoxShadow(
                   color: journal.focusRing,
                   blurRadius: 6,
-                  spreadRadius: 1,
+                  spreadRadius: 1.5,
                 ),
               ]
-            : null,
+            : (widget.backgroundColor != null && !isPressedActive
+                ? [
+                    BoxShadow(
+                      color: journal.cardShadowContact,
+                      offset: const Offset(0, 2),
+                      blurRadius: 0,
+                    ),
+                  ]
+                : null),
       ),
       child: Material(
         type: MaterialType.transparency,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
+import '../../app/journal_motion.dart';
 
 /// Unified scaffold for secondary routes with subtle scrolled-under hairline
 /// divider elevation (`UI-136`, `UI-137`).
@@ -62,16 +63,20 @@ class _JournalSubpageScaffoldState extends State<JournalSubpageScaffold> {
         title: Text(widget.title),
         actions: widget.actions,
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(0.8),
+          preferredSize: const Size.fromHeight(1.0),
           child: ValueListenableBuilder<bool>(
             valueListenable: _scrolled,
             builder: (context, scrolled, _) => AnimatedOpacity(
               opacity: scrolled ? 1.0 : 0.0,
-              duration: JournalLayout.motionDuration(
+              duration: JournalMotion.duration(
                 context,
                 const Duration(milliseconds: 140),
               ),
-              child: Divider(height: 0.8, thickness: 0.8, color: journal.divider),
+              child: Divider(
+                height: 1.0,
+                thickness: 1.0,
+                color: journal.cardBorder,
+              ),
             ),
           ),
         ),

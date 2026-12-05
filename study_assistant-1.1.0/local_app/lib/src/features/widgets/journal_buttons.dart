@@ -354,7 +354,6 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (JournalMotion.isReducedMotion(context)) {
-      _pressed = false;
       if (_controller.isAnimating || _controller.value != 1.0) {
         _controller.stop();
         _controller.value = 1.0;
@@ -366,7 +365,9 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
   void didUpdateWidget(covariant JournalPressableScale oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled && !widget.enabled) {
-      _pressed = false;
+      if (_pressed) {
+        setState(() => _pressed = false);
+      }
       _controller.stop();
       _controller.value = 1.0;
     }
@@ -380,15 +381,22 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
 
   void _handlePointerDown(PointerDownEvent _) {
     if (!widget.enabled) return;
-    _pressed = true;
-    if (JournalMotion.isReducedMotion(context)) {
+    final reduced = JournalMotion.isReducedMotion(context);
+    if (!_pressed) {
+      if (reduced) {
+        setState(() => _pressed = true);
+      } else {
+        _pressed = true;
+      }
+    }
+    if (reduced) {
       _controller.stop();
       _controller.value = 1.0;
       return;
     }
     _controller.animateWith(
       JournalMotion.springFor(
-        JournalMotion.criticalSpring,
+        JournalMotion.effectsDefault,
         start: _controller.value,
         end: widget.pressScale,
         velocity: _controller.velocity,
@@ -400,8 +408,15 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
     if (!_pressed && !_controller.isAnimating && _controller.value == 1.0) {
       return;
     }
-    _pressed = false;
-    if (JournalMotion.isReducedMotion(context)) {
+    final reduced = JournalMotion.isReducedMotion(context);
+    if (_pressed) {
+      if (reduced) {
+        setState(() => _pressed = false);
+      } else {
+        _pressed = false;
+      }
+    }
+    if (reduced) {
       _controller.stop();
       _controller.value = 1.0;
       return;
@@ -419,16 +434,42 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
   @override
   Widget build(BuildContext context) {
     final reduced = JournalMotion.isReducedMotion(context);
+    final journal = Journal.of(context);
+    final scaleSpan = (1.0 - widget.pressScale).abs();
     return Listener(
       onPointerDown: widget.enabled ? _handlePointerDown : null,
       onPointerUp: (_) => _release(),
       onPointerCancel: (_) => _release(),
       child: AnimatedBuilder(
         animation: _controller,
-        builder: (context, child) => Transform.scale(
-          scale: reduced ? 1.0 : _controller.value,
-          child: child,
-        ),
+        builder: (context, child) {
+          final currentScale = reduced ? 1.0 : _controller.value;
+          final pressProgress = (!reduced && scaleSpan > 1e-4)
+              ? ((1.0 - currentScale) / scaleSpan).clamp(0.0, 1.25)
+              : 0.0;
+          final Widget inner = reduced && _pressed && widget.enabled
+              ? DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    color: journal.stateLayerPressed,
+                    borderRadius: JournalRadius.mdBorder,
+                  ),
+                  child: child,
+                )
+              : child!;
+          return Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..translateByDouble(
+                0.0,
+                reduced ? 0.0 : 1.8 * pressProgress,
+                0.0,
+                1.0,
+              )
+              ..scaleByDouble(currentScale, currentScale, 1.0, 1.0),
+            child: inner,
+          );
+        },
         child: widget.child,
       ),
     );

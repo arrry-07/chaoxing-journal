@@ -319,7 +319,22 @@ class ClawdCompanionController extends ChangeNotifier {
             _recentLines.indexOf(a) < _recentLines.indexOf(b) ? a : b);
       });
 
+  static const int maxSyncSoundBeatsPerSession = 4;
+
+  static Duration durationForTransientPose(ClawdTransientPose pose) =>
+      switch (pose) {
+        ClawdTransientPose.none => Duration.zero,
+        ClawdTransientPose.wave => const Duration(milliseconds: 420),
+        ClawdTransientPose.doubleStar => const Duration(milliseconds: 460),
+        ClawdTransientPose.tsundere => const Duration(milliseconds: 520),
+        ClawdTransientPose.petting => const Duration(milliseconds: 620),
+        ClawdTransientPose.grabbed => const Duration(milliseconds: 560),
+        ClawdTransientPose.landing => const Duration(milliseconds: 280),
+        ClawdTransientPose.cheer => const Duration(milliseconds: 440),
+      };
+
   final ValueNotifier<int> syncTick = ValueNotifier<int>(0);
+  int _syncSoundBeatsThisSession = 0;
 
   JournalPixelBuddyMood _mood = JournalPixelBuddyMood.idle;
   ClawdTransientPose _transientPose = ClawdTransientPose.none;
@@ -451,6 +466,9 @@ class ClawdCompanionController extends ChangeNotifier {
     }
     if (isSyncing != null && isSyncing != _isSyncing) {
       _isSyncing = isSyncing;
+      if (isSyncing) {
+        _syncSoundBeatsThisSession = 0;
+      }
       changed = true;
     }
     if (hasSyncErrorOrPending != null &&
@@ -521,7 +539,10 @@ class ClawdCompanionController extends ChangeNotifier {
     _syncTimer = null;
     if (!_canRunMotion || !_isSyncing) return;
     syncTick.value = (syncTick.value + 1) & 0x3fffffff;
-    if (!isQuiet && syncTick.value % 2 == 1) {
+    if (!isQuiet &&
+        syncTick.value % 2 == 1 &&
+        _syncSoundBeatsThisSession < maxSyncSoundBeatsPerSession) {
+      _syncSoundBeatsThisSession++;
       InteractionFeedback.trigger(
         _displayPrefs,
         kind: InteractionSoundKind.clawdSyncTick,
@@ -639,7 +660,7 @@ class ClawdCompanionController extends ChangeNotifier {
 
     InteractionFeedback.trigger(_displayPrefs, kind: soundKind);
     if (!_reducedMotion) {
-      _setTransientPose(nextPose, const Duration(milliseconds: 520));
+      _setTransientPose(nextPose, durationForTransientPose(nextPose));
     }
 
     final text = _buildTapLine(
@@ -692,7 +713,7 @@ class ClawdCompanionController extends ChangeNotifier {
     }
     _setTransientPose(
       ClawdTransientPose.petting,
-      const Duration(milliseconds: 600),
+      durationForTransientPose(ClawdTransientPose.petting),
     );
     notifyListeners();
   }
@@ -740,7 +761,7 @@ class ClawdCompanionController extends ChangeNotifier {
     );
     _setTransientPose(
       ClawdTransientPose.landing,
-      const Duration(milliseconds: 260),
+      durationForTransientPose(ClawdTransientPose.landing),
     );
     _showBubble(
       text: _pickLine(const [
@@ -766,7 +787,7 @@ class ClawdCompanionController extends ChangeNotifier {
     }
     _setTransientPose(
       ClawdTransientPose.cheer,
-      const Duration(milliseconds: 460),
+      durationForTransientPose(ClawdTransientPose.cheer),
     );
     notifyListeners();
   }
@@ -781,7 +802,9 @@ class ClawdCompanionController extends ChangeNotifier {
       triggerCheer(withSound: event == ClawdBusinessEvent.completed);
     } else if (!_reducedMotion) {
       _setTransientPose(
-          ClawdTransientPose.wave, const Duration(milliseconds: 260));
+        ClawdTransientPose.wave,
+        durationForTransientPose(ClawdTransientPose.wave),
+      );
     }
     _showBubble(
       text: _pickLine(switch (event) {

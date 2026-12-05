@@ -9,6 +9,7 @@ import '../models/sync_report.dart';
 
 enum InteractionSoundKind {
   tap,
+  swipeThreshold,
   pin,
   unpin,
   syncDone,
@@ -27,24 +28,35 @@ class InteractionFeedback {
   InteractionFeedback._();
 
   static const _channel = MethodChannel(PlatformChannels.interactionSound);
+  static const _defaultThrottle = Duration(milliseconds: 80);
+  static const _syncTickThrottle = Duration(milliseconds: 320);
 
   static DisplayPreferences Function()? systemClickPrefs;
 
   @visibleForTesting
   static DateTime Function() now = DateTime.now;
-  static DateTime? _lastTap;
-  static DateTime? _lastSyncTick;
+  static final Map<InteractionSoundKind, DateTime> _lastEmittedByKind =
+      <InteractionSoundKind, DateTime>{};
+  static DateTime? _lastExplicitAt;
 
   @visibleForTesting
   static void debugReset() {
-    _lastTap = null;
-    _lastSyncTick = null;
+    _lastEmittedByKind.clear();
+    _lastExplicitAt = null;
     now = DateTime.now;
   }
 
   static void systemClick() {
     final p = systemClickPrefs?.call();
-    if (p != null) trigger(p);
+    if (p == null) return;
+    final current = now();
+    if (_lastExplicitAt != null) {
+      final elapsed = current.difference(_lastExplicitAt!);
+      if (!elapsed.isNegative && elapsed < _defaultThrottle) {
+        return;
+      }
+    }
+    trigger(p);
   }
 
   /// Trigger `syncDone` only after a genuine, clean refresh in the same account epoch.
@@ -70,14 +82,16 @@ class InteractionFeedback {
     InteractionSoundKind kind = InteractionSoundKind.tap,
     bool preview = false,
   }) {
+    final allowSound =
+        prefs.soundEnabled && kind != InteractionSoundKind.swipeThreshold;
     final allowHaptics =
         prefs.hapticsEnabled && kind != InteractionSoundKind.clawdSyncTick;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      if (!prefs.soundEnabled && !allowHaptics) return;
+      if (!allowSound && !allowHaptics) return;
       if (!_shouldEmit(kind, preview)) return;
       unawaited(_optional(_channel.invokeMethod<void>('feedback', {
         'kind': kind.name,
-        'sound': prefs.soundEnabled,
+        'sound': allowSound,
         'haptics': allowHaptics,
       })));
       return;
@@ -86,6 +100,7 @@ class InteractionFeedback {
     if (!_shouldEmit(kind, preview)) return;
     final Future<void>? vibration = switch (kind) {
       InteractionSoundKind.tap => HapticFeedback.selectionClick(),
+      InteractionSoundKind.swipeThreshold ||
       InteractionSoundKind.pin ||
       InteractionSoundKind.unpin ||
       InteractionSoundKind.syncDone ||
@@ -109,26 +124,20 @@ class InteractionFeedback {
   static bool _shouldEmit(InteractionSoundKind kind, bool preview) {
     if (preview) return true;
     final current = now();
-    if (kind == InteractionSoundKind.tap) {
-      if (_lastTap != null) {
-        final elapsed = current.difference(_lastTap!);
-        if (!elapsed.isNegative && elapsed < const Duration(milliseconds: 90)) {
-          return false;
-        }
+    final minInterval = kind == InteractionSoundKind.clawdSyncTick
+        ? _syncTickThrottle
+        : _defaultThrottle;
+    final last = _lastEmittedByKind[kind];
+    if (last != null) {
+      final elapsed = current.difference(last);
+      if (!elapsed.isNegative && elapsed < minInterval) {
+        return false;
       }
-      _lastTap = current;
-      return true;
     }
-    if (kind == InteractionSoundKind.clawdSyncTick) {
-      if (_lastSyncTick != null) {
-        final elapsed = current.difference(_lastSyncTick!);
-        if (!elapsed.isNegative &&
-            elapsed < const Duration(milliseconds: 320)) {
-          return false;
-        }
-      }
-      _lastSyncTick = current;
-      return true;
+    _lastEmittedByKind[kind] = current;
+    if (kind != InteractionSoundKind.tap &&
+        kind != InteractionSoundKind.clawdSyncTick) {
+      _lastExplicitAt = current;
     }
     return true;
   }

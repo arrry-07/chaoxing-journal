@@ -505,7 +505,11 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
         ? 0.0
         : _hasPoseOverride
             ? (widget.poseProgress ??
-                (_actionController.isAnimating ? _actionController.value : 0.5))
+                (_actionController.isAnimating
+                    ? _actionController.value
+                    : (_actionController.status == AnimationStatus.completed
+                        ? 1.0
+                        : 0.0)))
             : _actionController.value;
 
     final paintBox = SizedBox.square(
@@ -524,7 +528,10 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
                   ? (widget.poseProgress ??
                       (_actionController.isAnimating
                           ? _actionController.value
-                          : 0.5))
+                          : (_actionController.status ==
+                                  AnimationStatus.completed
+                              ? 1.0
+                              : 0.0)))
                   : _actionController.value;
           return CustomPaint(
             painter: _JournalPixelBuddyPainter(
