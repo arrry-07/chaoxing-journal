@@ -4,6 +4,12 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
+## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 2（460k 边界检查点）
+
+- 已完成改动。在 `dev` 完成 UI/UX 审计 Batch 0（`e885f387`，12 项止血与 Subpage 安全区/Kotlin 小组件修复）、Batch 1（`7c691ec0`，14 项《纸墨·轻陶》五级暖表面色彩/字体/圆角代币与 8 项共享底座组件）与 Batch 2（`f9a5a303052caeb65566823c88f0242e145345a2`，25 项首页与四 Tab 一致性重构、Override 1 顶栏四钮含外置 `待办` 与 `音效` 替代 `主题` 及右下角 FAB、Override 2 纤细书签条与砍掉外卡蓝晕、Decision 2 Option X 左侧本机完成确认弹窗+撤销及 `UI-007` 退场重毛玻璃）。
+- 当前提交与状态。Batch 0（14 套 Flutter `+187` 与 `--local-fast`）、Batch 1（7 套 Flutter `+81` 与 `--local-fast`）及 Batch 2（`dart analyze --fatal-infos lib test` 零问题，22 套 Flutter 测试 UTC 下 `+291` 全部通过）已入仓提交；Batch 2 Android 构建与真机/模拟器实测尚未执行。
+- 下一步。开新干净窗口按 `2.0.1+167` 原签名预览配置在 `D:/campus-tools/build-work/cx-v201-b2-preview` 对 MuMu 索引 `2` 与华为真机 `MKB4C20605047402` 做保数据早预览（验完 `device_close(shutdown=false)`），随后继续 Batch 3–5、Stage 1 全量门禁与 `codex` 跨厂商只读复审 `PASS` 及 Stage 2 `v2.1.0+168` 正式发版（全部需求详见脑目录检查点与需求清单）。
+
 ## 2026-12-05 · PG16 证据复用与 L9 函数预检
 
 - 已完成改动。[验证规则](VALIDATION.md#按每项检查的输入决定复用)按套件核对外部夹具、入口和环境，固定 dev 推送命令和 SHA 回读，远端别名与 URL 同样受防删保护。[构建清理](../guides/开发与贡献.md#工作树与构建产物管理)要求目录与 APK 分开列清单，再逐项核准生成物。
