@@ -397,11 +397,11 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         controller.lastVisitedTab == ClawdPrimaryTab.home;
   }
 
-  void _triggerBuddyCheer() {
+  void _triggerBuddyCheer({bool withSound = false}) {
     if (!mounted || _reducedMotion) return;
     final controller = _ensureClawdController();
     if (_canCheerOnCurrentRoute(controller)) {
-      controller.triggerCheer();
+      controller.triggerCheer(withSound: withSound);
     }
   }
 
@@ -1186,6 +1186,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             ),
             FilledButton(
               key: const ValueKey('local-complete-confirm-button'),
+              style: FilledButton.styleFrom(enableFeedback: false),
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('标记本机完成'),
             ),
@@ -1210,8 +1211,14 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       '已标记「${assignment.title}」为本机已完成（未同步线上）',
       actionLabel: '撤销',
       action: () {
-        if (store.accountEpoch != epoch) return;
-        unawaited(store.setLocallyCompleted(assignment, false));
+        unawaited(() async {
+          if (store.accountEpoch != epoch) return;
+          final undone = await store.setLocallyCompleted(assignment, false);
+          if (!mounted || store.accountEpoch != epoch) return;
+          if (!undone) {
+            feedback(store.operationError ?? '撤销失败，请稍后重试');
+          }
+        }());
       },
     );
   }
@@ -1614,7 +1621,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           sortOrder: _sortOrder,
           completingManualIds: _completingManualIds,
         );
-        final reduceMotion = MediaQuery.disableAnimationsOf(context);
+        final reduceMotion = JournalMotion.isReducedMotion(context);
         _reducedMotion = reduceMotion;
         final showPixelBuddy = store.display.showPixelBuddy;
         final controller = _ensureClawdController();

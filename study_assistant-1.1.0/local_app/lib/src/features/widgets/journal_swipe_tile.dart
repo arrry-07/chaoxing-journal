@@ -21,14 +21,14 @@ class _SwipeHorizontalDragGestureRecognizer
     extends HorizontalDragGestureRecognizer {
   _SwipeHorizontalDragGestureRecognizer({
     super.debugOwner,
-    required this.isPointerBlocked,
+    required this.isPointerEventBlocked,
   });
 
-  final bool Function(int pointer) isPointerBlocked;
+  final bool Function(PointerEvent event) isPointerEventBlocked;
 
   @override
   bool isPointerAllowed(PointerEvent event) {
-    if (isPointerBlocked(event.pointer)) return false;
+    if (isPointerEventBlocked(event)) return false;
     return super.isPointerAllowed(event);
   }
 }
@@ -160,16 +160,21 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
     return displayed.isNegative ? -raw : raw;
   }
 
-  void _handleDragStart(DragStartDetails details) {
-    if (!widget.enabled) return;
-    final media = MediaQuery.of(context);
+  bool _isInEdgeExclusion(Offset globalPosition) {
+    final media = MediaQuery.maybeOf(context);
+    if (media == null) return false;
     final screenWidth = media.size.width;
     final leftExclusion =
         math.max(_minEdgeBackExclusionWidth, media.systemGestureInsets.left);
     final rightExclusion =
         math.max(_minEdgeBackExclusionWidth, media.systemGestureInsets.right);
-    final dx = details.globalPosition.dx;
-    if (dx < leftExclusion || dx > screenWidth - rightExclusion) {
+    final dx = globalPosition.dx;
+    return dx < leftExclusion || dx > screenWidth - rightExclusion;
+  }
+
+  void _handleDragStart(DragStartDetails details) {
+    if (!widget.enabled) return;
+    if (_isInEdgeExclusion(details.globalPosition)) {
       _ignoredEdgeDrag = true;
       return;
     }
@@ -207,7 +212,7 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
 
     if (nextOffset <= -_leftThreshold && !_crossedLeft) {
       _crossedLeft = true;
-      JournalMotion.selectionTick(widget.displayPrefs);
+      JournalMotion.mediumThreshold(widget.displayPrefs);
     } else if (nextOffset > -_leftThreshold + 6 && _crossedLeft) {
       _crossedLeft = false;
     }
@@ -302,10 +307,13 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
                     _SwipeHorizontalDragGestureRecognizer>(
               () => _SwipeHorizontalDragGestureRecognizer(
                 debugOwner: this,
-                isPointerBlocked: (pointer) =>
+                isPointerEventBlocked: (event) =>
                     !widget.enabled ||
-                    _excludedPointers.contains(pointer) ||
-                    (_activePointer != null && _activePointer != pointer),
+                    _excludedPointers.contains(event.pointer) ||
+                    (_activePointer != null &&
+                        _activePointer != event.pointer) ||
+                    (event is PointerDownEvent &&
+                        _isInEdgeExclusion(event.position)),
               ),
               (_SwipeHorizontalDragGestureRecognizer instance) {
                 instance
@@ -332,9 +340,8 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
                     showingRight ? _rightThreshold : _leftThreshold;
                 final progress = (offset.abs() / threshold).clamp(0.0, 1.0);
                 final reached = offset.abs() >= threshold;
-                final iconScale = reduced
-                    ? 1.0
-                    : (reached ? 1.20 : (0.86 + 0.14 * progress));
+                final iconScale =
+                    reduced ? 1.0 : (reached ? 1.20 : (0.86 + 0.14 * progress));
 
                 return Stack(
                   alignment: Alignment.center,

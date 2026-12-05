@@ -762,7 +762,8 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('next7Days deadline filter shows selected chip inside filter sheet (UI-015)',
+  testWidgets(
+      'next7Days deadline filter shows selected chip inside filter sheet (UI-015)',
       (t) async {
     final s = makeStore(Session());
     addTearDown(s.dispose);
@@ -781,6 +782,33 @@ void main() {
       find.byKey(const ValueKey('deadline-next7Days')),
     );
     expect(next7Chip.selected, isTrue);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+      'filter sheet falls back to full-sheet scroll without overflow on 360dp height with 240dp keyboard',
+      (t) async {
+    t.view.physicalSize = const Size(390, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+
+    final s = makeStore(Session());
+    addTearDown(s.dispose);
+    await s.restoreSession();
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: AssignmentListScreen(store: s))),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
+    await t.pumpAndSettle();
+
+    // Simulate tight split-screen / landscape window with soft keyboard open.
+    t.view.physicalSize = const Size(390, 360);
+    t.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.text('搜索、筛选与排序'), findsOneWidget);
+    expect(find.text('应用'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
   });
 }

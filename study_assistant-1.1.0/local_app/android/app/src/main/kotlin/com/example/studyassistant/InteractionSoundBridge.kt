@@ -44,7 +44,9 @@ internal class InteractionSoundBridge(
         )
         .build()
     private val ids = ConcurrentHashMap<String, Int>()
-    private val pendingTempFiles = ConcurrentHashMap<Int, File>()
+    private val tempFileLock = Any()
+    private val pendingTempFiles = HashMap<Int, File>()
+    private val completedLoads = HashSet<Int>()
     private val ready: MutableSet<Int> =
         Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>())
     private val closed = AtomicBoolean(false)
@@ -54,8 +56,15 @@ internal class InteractionSoundBridge(
 
     init {
         pool.setOnLoadCompleteListener { _, id, status ->
-            runCatching { pendingTempFiles.remove(id)?.delete() }
-            if (!closed.get() && status == 0) ready.add(id)
+            val fileToDelete: File?
+            synchronized(tempFileLock) {
+                completedLoads.add(id)
+                fileToDelete = pendingTempFiles.remove(id)
+                if (!closed.get() && status == 0) {
+                    ready.add(id)
+                }
+            }
+            runCatching { fileToDelete?.delete() }
         }
         val cache = activity.cacheDir
         loaderExecutor.execute {
@@ -166,13 +175,18 @@ internal class InteractionSoundBridge(
                 file.writeBytes(InteractionSoundPolicy.wav(pcm))
                 if (closed.get()) return@runCatching
                 val id = pool.load(file.absolutePath, 1)
-                if (id != 0 && !closed.get()) {
-                    ids[kind] = id
-                    pendingTempFiles[id] = file
-                    deferredDelete = true
-                    if (ready.contains(id)) {
-                        pendingTempFiles.remove(id)?.delete()
+                if (id != 0) {
+                    var keepForCallback = false
+                    synchronized(tempFileLock) {
+                        if (!closed.get()) {
+                            ids[kind] = id
+                            if (!completedLoads.contains(id)) {
+                                pendingTempFiles[id] = file
+                                keepForCallback = true
+                            }
+                        }
                     }
+                    deferredDelete = keepForCallback
                 }
             } finally {
                 if (!deferredDelete) {
@@ -195,13 +209,17 @@ internal class InteractionSoundBridge(
     }
 
     fun close() {
-        if (!closed.compareAndSet(false, true)) return
+        val leftovers: List<File>
+        synchronized(tempFileLock) {
+            if (!closed.compareAndSet(false, true)) return
+            ids.clear()
+            ready.clear()
+            completedLoads.clear()
+            leftovers = pendingTempFiles.values.toList()
+            pendingTempFiles.clear()
+        }
         channel.setMethodCallHandler(null)
         loaderExecutor.shutdownNow()
-        ids.clear()
-        ready.clear()
-        val leftovers = pendingTempFiles.values.toList()
-        pendingTempFiles.clear()
         for (file in leftovers) {
             runCatching { file.delete() }
         }

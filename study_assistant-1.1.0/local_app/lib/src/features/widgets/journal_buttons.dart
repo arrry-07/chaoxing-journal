@@ -265,60 +265,67 @@ class JournalPillButton extends StatelessWidget {
       button: true,
       selected: active,
       container: true,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Center(
-          widthFactor: 1.0,
-          child: JournalPressableScale(
-            enabled: onPressed != null,
-            pressScale: 0.97,
-            child: Material(
-              color: bg,
-              shape: RoundedRectangleBorder(
-                borderRadius: JournalRadius.fullBorder,
-                side: BorderSide(
-                  color: active ? border.top.color : journal.controlBorderOnWell,
-                  width: 0.9,
-                ),
-              ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onPressed,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (icon != null) ...[
-                      Icon(
-                        icon,
-                        size: 16,
-                        color: active ? journal.accent : journal.muted,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: Text(
-                        label,
-                        key: textKey,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: journal.pillLabel.copyWith(color: fg),
-                      ),
+      child: JournalPressableScale(
+        enabled: onPressed != null,
+        pressScale: 0.97,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: JournalRadius.fullBorder,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(
+                widthFactor: 1.0,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: JournalRadius.fullBorder,
+                    border: Border.all(
+                      color: active
+                          ? border.top.color
+                          : journal.controlBorderOnWell,
+                      width: 0.9,
                     ),
-                    if (trailingIcon != null) ...[
-                      const SizedBox(width: 4),
-                      Icon(trailingIcon, size: 16, color: journal.muted),
-                    ],
-                  ],
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (icon != null) ...[
+                          Icon(
+                            icon,
+                            size: 16,
+                            color: active ? journal.accent : journal.muted,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: Text(
+                            label,
+                            key: textKey,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: journal.pillLabel.copyWith(color: fg),
+                          ),
+                        ),
+                        if (trailingIcon != null) ...[
+                          const SizedBox(width: 4),
+                          Icon(trailingIcon, size: 16, color: journal.muted),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 }

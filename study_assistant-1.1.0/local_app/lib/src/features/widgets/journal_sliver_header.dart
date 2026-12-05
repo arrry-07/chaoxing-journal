@@ -35,8 +35,8 @@ class JournalSliverHeader extends StatelessWidget {
     final midAlpha = reduced ? 0.93 : (isDark ? 0.91 : 0.90);
     final baseAlpha = reduced ? 0.90 : (isDark ? 0.86 : 0.84);
 
-    final titleBar = SizedBox(
-      height: 52,
+    final titleBar = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
       child: Row(
         children: [
           Expanded(

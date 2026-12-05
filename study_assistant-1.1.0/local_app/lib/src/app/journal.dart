@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/display_preferences.dart';
+import 'journal_motion.dart';
 
 /// Unified 6-tier M3 Expressive corner radius scale (`UI-131`).
 abstract final class JournalRadius {
@@ -19,7 +20,8 @@ abstract final class JournalRadius {
   static const BorderRadius mdBorder = BorderRadius.all(Radius.circular(md));
   static const BorderRadius lgBorder = BorderRadius.all(Radius.circular(lg));
   static const BorderRadius xlBorder = BorderRadius.all(Radius.circular(xl));
-  static const BorderRadius fullBorder = BorderRadius.all(Radius.circular(full));
+  static const BorderRadius fullBorder =
+      BorderRadius.all(Radius.circular(full));
 }
 
 class Journal {
@@ -978,7 +980,7 @@ class JournalLayout {
     BuildContext context, [
     Duration normal = const Duration(milliseconds: 180),
   ]) =>
-      MediaQuery.disableAnimationsOf(context) ? Duration.zero : normal;
+      JournalMotion.duration(context, normal);
 }
 
 /// Caps system text scaling for primary tab titles so every tab title keeps
@@ -1020,7 +1022,8 @@ class JournalHeading extends StatelessWidget {
                   )
                 : Text(
                     title,
-                    style: journal.pageTitle.copyWith(fontSize: 28, height: 1.28),
+                    style:
+                        journal.pageTitle.copyWith(fontSize: 28, height: 1.28),
                   ),
           ),
           if (trailing != null) ...[

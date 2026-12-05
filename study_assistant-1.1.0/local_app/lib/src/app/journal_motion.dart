@@ -70,7 +70,8 @@ class JournalMotion {
   static const Curve easeInOut = Cubic(0.77, 0.0, 0.175, 1.0);
 
   static bool isReducedMotion(BuildContext context) =>
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+      (MediaQuery.maybeAccessibleNavigationOf(context) ?? false);
 
   static Duration duration(
     BuildContext context, [

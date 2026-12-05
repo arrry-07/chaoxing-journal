@@ -948,10 +948,9 @@ class HomeTimelineList extends StatelessWidget {
       inPinnedSection: false,
       showCountdown: store.display.countdown,
     );
-    final effectiveRailWidth =
-        !isRecovery && onRequestLocalComplete != null
-            ? math.max(baseRailWidth, 48.0)
-            : baseRailWidth;
+    final effectiveRailWidth = !isRecovery && onRequestLocalComplete != null
+        ? math.max(baseRailWidth, 48.0)
+        : baseRailWidth;
     final dynamicDividerIndent =
         largeText ? 14.0 : 14.0 + effectiveRailWidth + 10.0;
     final pinnedBaseWidth = AssignmentCard.measureRailWidth(
@@ -1049,8 +1048,8 @@ class HomeTimelineList extends StatelessWidget {
           ],
         );
       }
-      final VoidCallback? refreshAction = onRefresh ??
-          (onPullRefresh != null ? () => onPullRefresh!() : null);
+      final VoidCallback? refreshAction =
+          onRefresh ?? (onPullRefresh != null ? () => onPullRefresh!() : null);
       return HomeEmptyStateCard(
         icon: busy
             ? Icons.hourglass_top_rounded
@@ -1278,7 +1277,7 @@ class HomeTimelineList extends StatelessWidget {
                                           cursor: SystemMouseCursors.grab,
                                           opaque: true,
                                           child: SizedBox(
-                                            width: 44,
+                                            width: 48,
                                             height: 48,
                                             child: ColoredBox(
                                               color: Colors.transparent,
@@ -1329,9 +1328,8 @@ class HomeTimelineList extends StatelessWidget {
               )
             : JournalGroupedCard(
                 emphasized: isEmphasizedSection,
-                dividerIndent: section.pinned
-                    ? pinnedDividerIndent
-                    : dynamicDividerIndent,
+                dividerIndent:
+                    section.pinned ? pinnedDividerIndent : dynamicDividerIndent,
                 children: [
                   for (final item in sectionItems)
                     timelineCard(item, pinned: section.pinned),

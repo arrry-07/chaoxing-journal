@@ -237,7 +237,11 @@ class HomeDueSummary {
       final deadline = resolved.at;
       final dueDay = AssignmentQuery.dayKey(deadline);
       if (CourseworkDeadline.isEffectivelyCompleted(assignment, coursework)) {
-        if (dueDay == todayDay && resolved.isOfficial) completedToday++;
+        if (dueDay == todayDay &&
+            resolved.isOfficial &&
+            assignment.isCompleted) {
+          completedToday++;
+        }
         continue;
       }
       if (!assignment.isPendingConfirmed ||

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import '../../app/journal.dart';
+import '../../app/journal_motion.dart';
 import '../../models/assignment.dart';
 import '../../models/local_coursework_state.dart';
 import '../../services/assignment_query.dart';
@@ -365,7 +366,7 @@ class AssignmentCard extends StatelessWidget {
       showCountdown: !showFullDeadline && !inPinnedSection && countdown,
     );
     final largeText = JournalLayout.isLargeText(context);
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final reduceMotion = JournalMotion.isReducedMotion(context);
     final compactLayout = compact && !largeText;
     final titleStyle = journal.entryTitle.copyWith(
       fontSize: compactLayout ? 14.8 : 16.0,
@@ -585,8 +586,7 @@ class AssignmentCard extends StatelessWidget {
         : railWidth;
     const railGap = 10.0;
     final contentLeftInset = leftRailWidth + railGap;
-    final resolvedPadding =
-        contentPadding.resolve(Directionality.of(context));
+    final resolvedPadding = contentPadding.resolve(Directionality.of(context));
     final hasInlineLaunch = onOpenAssignment != null && !largeText;
     final hasInlineDrag = dragHandle != null && !largeText;
     final hasTrailing = hasInlineLaunch || hasInlineDrag;

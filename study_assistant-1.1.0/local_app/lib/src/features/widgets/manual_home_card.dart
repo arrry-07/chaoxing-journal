@@ -251,8 +251,7 @@ class ManualHomeCard extends StatelessWidget {
     final hasInlineDrag = inlineActions && dragHandle != null;
     final dragRightInset = hasInlineDrag ? 8.0 : 2.0;
     final leftWidth = inlineActions ? math.max(railWidth, 48.0) : railWidth;
-    final resolvedPadding =
-        contentPadding.resolve(Directionality.of(context));
+    final resolvedPadding = contentPadding.resolve(Directionality.of(context));
     final rowPadding = hasInlineDrag
         ? resolvedPadding.copyWith(
             right: resolvedPadding.right < dragRightInset
@@ -274,6 +273,7 @@ class ManualHomeCard extends StatelessWidget {
               pressScale: 0.92,
               child: IconButton(
                 key: ValueKey('complete-manual-${entry.id}'),
+                enableFeedback: false,
                 onPressed: entry.done ? null : onToggleDone,
                 constraints:
                     const BoxConstraints.tightFor(width: 48, height: 48),
@@ -360,8 +360,7 @@ class ManualHomeCard extends StatelessWidget {
             typeLabel,
             if (clock.isNotEmpty) clock,
             if (reminderLabel != null) reminderLabel,
-            if (entry.attachments.isNotEmpty)
-              '有${entry.attachments.length}个附件',
+            if (entry.attachments.isNotEmpty) '有${entry.attachments.length}个附件',
             if (overdue) overdueLabel,
             if (at == null) '无截止日期',
           ].join('，'),
@@ -464,6 +463,7 @@ class ManualHomeCard extends StatelessWidget {
                                 key: ValueKey('complete-manual-${entry.id}'),
                                 onPressed: entry.done ? null : onToggleDone,
                                 style: OutlinedButton.styleFrom(
+                                  enableFeedback: false,
                                   minimumSize: const Size(48, 48),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 12,

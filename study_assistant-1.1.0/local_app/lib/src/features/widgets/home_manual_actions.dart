@@ -137,14 +137,20 @@ class HomeManualActions {
       actionLabel: '撤销',
       action: () {
         onCompletingCancel?.call(entry.id);
-        if (store.accountEpoch != epoch) return;
-        unawaited(store.saveNotebook(
-          (n) => n.withEntries([
-            for (final item in n.entries)
-              item.id == entry.id ? item.completed(false) : item,
-          ]),
-          epoch,
-        ));
+        unawaited(() async {
+          if (store.accountEpoch != epoch) return;
+          final undone = await store.saveNotebook(
+            (n) => n.withEntries([
+              for (final item in n.entries)
+                item.id == entry.id ? item.completed(false) : item,
+            ]),
+            epoch,
+          );
+          if (!isMounted() || store.accountEpoch != epoch) return;
+          if (!undone) {
+            feedback(store.operationError ?? '撤销失败，请稍后重试');
+          }
+        }());
       },
     );
   }

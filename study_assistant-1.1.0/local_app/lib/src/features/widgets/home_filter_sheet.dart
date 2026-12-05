@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
@@ -133,294 +135,343 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                 sortOrder: _sortOrder,
               ),
             );
-        final maxHeight = (media.size.height -
-                media.padding.top -
-                media.viewInsets.bottom -
-                24)
-            .clamp(220.0, media.size.height * 0.88);
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: media.viewInsets.bottom,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            child: JournalSheetRubberBand(
-              fillColor: journal.sheetElevated,
-              builder: (context, wrapGrabArea) => Container(
-                decoration: BoxDecoration(
-                  color: journal.sheetElevated,
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(24)),
-                ),
-                clipBehavior: Clip.antiAlias,
+        final scale = media.textScaler.scale(1.0);
+        final minChromeHeight = 176.0 + 48.0 * scale;
+        Widget buildHeaderWidget(JournalSheetGrabWrapper wrapGrabArea) =>
+            wrapGrabArea(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    wrapGrabArea(
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Center(
-                              key: const ValueKey('home-filter-drag-handle'),
-                              child: Container(
-                                width: 36,
-                                height: 4,
-                                decoration: BoxDecoration(
-                                  color: journal.ruleStrong,
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Text('搜索、筛选与排序', style: journal.section),
-                          ],
+                    Center(
+                      key: const ValueKey('home-filter-drag-handle'),
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: journal.ruleStrong,
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     ),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 2, 20, 16),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            JournalSearchField(
-                              controller: _controller,
-                              query: _query,
-                              autofocus:
-                                  widget.initialFilters.query.isNotEmpty,
-                              labelText: '搜索作业、任务、考试或课程',
-                              onChanged: (value) =>
-                                  setState(() => _query = value),
-                              onSubmitted: (_) => submitSelection(),
-                              onClear: () {
-                                JournalMotion.selectionTick(store.display);
-                                setState(() {
-                                  _query = '';
-                                  _controller.clear();
-                                });
-                              },
-                            ),
-                    const SizedBox(height: 16),
-                    Text('类型', style: journal.dayHeading),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final option in homeTypeFilterChoices)
-                          ChoiceChip(
-                            key: ValueKey('type-${option.name}'),
-                            selected: _type == option,
-                            onSelected: (_) {
-                              JournalMotion.selectionTick(store.display);
-                              setState(() => _type = option);
-                            },
-                            label: Text(option.label),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text('期限', style: journal.dayHeading),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final filter in homeDeadlineFilterChoices)
-                          ChoiceChip(
-                            key: ValueKey('deadline-${filter.name}'),
-                            selected: _deadline == filter,
-                            onSelected: (_) {
-                              JournalMotion.selectionTick(store.display);
-                              setState(() => _deadline = filter);
-                            },
-                            label: Text(homeDeadlineFilterLabel(filter)),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    HomeCourseFilterRow(
-                      key: const ValueKey('home-course-filter'),
-                      tapKey: ValueKey(
-                          'course-${store.accountEpoch}-${effectiveCourseKey ?? "all"}'),
-                      value: selectedCourseLabel,
-                      selected: effectiveCourseKey != null,
-                      onClear: () => setState(() => _courseKey = null),
-                      onTap: () async {
-                        final initialOptions =
-                            _coursePickerProjection(store).options;
-                        JournalPickerLiveSnapshot<String>
-                            buildCoursePickerSnapshot() {
-                          final projection = _coursePickerProjection(store);
-                          final liveCourseOptions = projection.options;
-                          final counts =
-                              projection.countsFor(_query, _type, _deadline);
-                          final ordered = sortHomeCourseOptionsByCount(
-                            liveCourseOptions,
-                            counts,
-                          );
-                          return JournalPickerLiveSnapshot<String>(
-                            options: [
-                              const JournalPickerOption<String>(
-                                value: '',
-                                label: '全部课程',
-                              ),
-                              for (final option in ordered)
-                                JournalPickerOption<String>(
-                                  key: ValueKey(
-                                      'course-option-${option.courseKey}'),
-                                  value: option.courseKey,
-                                  label: option.name,
-                                  subtitle: option.subtitle,
-                                  keywords: option.searchKeywords,
-                                  icon: courseIconFor(option.name),
-                                  trailingText: homeCourseCountLabel(
-                                      counts[option.courseKey] ?? 0),
-                                ),
-                            ],
-                            filterPredicate: (option, filterId) {
-                              if (option.value.isEmpty) return true;
-                              return store.termCatalog.matchesHomeCoursePicker(
-                                option.value,
-                                filterId,
-                                hasVisibleItems:
-                                    (counts[option.value] ?? 0) > 0,
-                              );
-                            },
-                            filterNoticeBuilder: (filterId, filtered) =>
-                                filterId == 'currentTerm' &&
-                                        filtered
-                                            .every((o) => o.value.isEmpty) &&
-                                        liveCourseOptions.isNotEmpty
-                                    ? '本学期暂未识别出课程，可切换到「本学年」或「全部学期」查看'
-                                    : null,
-                          );
-                        }
-
-                        final picked = await showJournalPickerSheet<String>(
-                          context,
-                          title: '课程筛选',
-                          selectedValue: effectiveCourseKey ?? '',
-                          searchable: initialOptions.length > 5 ||
-                              initialOptions
-                                  .any((o) => o.teacherNames.isNotEmpty),
-                          searchHint: '搜索课程或教师...',
-                          displayPrefs: store.display,
-                          filterOptions: const [
-                            JournalPickerFilterOption(
-                              id: 'currentTerm',
-                              label: '本学期',
-                            ),
-                            JournalPickerFilterOption(
-                              id: 'currentAcademicYear',
-                              label: '本学年',
-                            ),
-                            JournalPickerFilterOption(
-                              id: 'pastTerms',
-                              label: '往期',
-                            ),
-                            JournalPickerFilterOption(
-                              id: 'allTerms',
-                              label: '全部学期',
-                            ),
-                          ],
-                          initialFilterId: 'currentTerm',
-                          refreshListenable: store,
-                          liveBuilder: buildCoursePickerSnapshot,
-                        );
-                        if (picked != null && mounted) {
-                          setState(
-                              () => _courseKey = picked == '' ? null : picked);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    Text('排序', style: journal.dayHeading),
-                    const SizedBox(height: 8),
-                    JournalGroupedCard(
-                      children: [
-                        RadioGroup<HomeSortOrder>(
-                          groupValue: _sortOrder,
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() => _sortOrder = value);
-                            }
-                          },
-                          child: Column(
-                            children: [
-                              for (final order in homeSortOrderChoices)
-                                RadioListTile<HomeSortOrder>(
-                                  key: ValueKey('sort-${order.name}'),
-                                  value: order,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12),
-                                  dense: true,
-                                  title: Text(
-                                    homeSortOrderLabel(order),
-                                    style: journal.entryTitle
-                                        .copyWith(fontSize: 14.5),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                    const SizedBox(height: 14),
+                    Text('搜索、筛选与排序', style: journal.section),
                   ],
                 ),
               ),
-            ),
+            );
+        final footerWidget = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Divider(
-                  height: 0.6,
-                  thickness: 0.6,
-                  color: journal.divider,
-                ),
-                Padding(
-                  padding: JournalLayout.subpagePadding(
-                    context,
-                    horizontal: 20,
-                    top: 10,
-                    bottom: 16,
+              height: 0.6,
+              thickness: 0.6,
+              color: journal.divider,
+            ),
+            Padding(
+              padding: JournalLayout.subpagePadding(
+                context,
+                horizontal: 20,
+                top: 10,
+                bottom: 16,
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: (_query.trim().isEmpty &&
+                            effectiveCourseKey == null &&
+                            _deadline == AssignmentDeadlineFilter.all &&
+                            _type == AssignmentTypeFilter.all)
+                        ? null
+                        : () => setState(() {
+                              _query = '';
+                              _courseKey = null;
+                              _deadline = AssignmentDeadlineFilter.all;
+                              _type = AssignmentTypeFilter.all;
+                              _controller.clear();
+                            }),
+                    child: const Text('清空筛选'),
                   ),
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('取消'),
+                  ),
+                  FilledButton(
+                    onPressed: submitSelection,
+                    style: FilledButton.styleFrom(enableFeedback: false),
+                    child: const Text('应用'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+        final bodyFields = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            JournalSearchField(
+              controller: _controller,
+              query: _query,
+              autofocus: widget.initialFilters.query.isNotEmpty,
+              labelText: '搜索作业、任务、考试或课程',
+              onChanged: (value) => setState(() => _query = value),
+              onSubmitted: (_) => submitSelection(),
+              onClear: () {
+                JournalMotion.selectionTick(store.display);
+                setState(() {
+                  _query = '';
+                  _controller.clear();
+                });
+              },
+            ),
+            const SizedBox(height: 16),
+            Text('类型', style: journal.dayHeading),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in homeTypeFilterChoices)
+                  ChoiceChip(
+                    key: ValueKey('type-${option.name}'),
+                    selected: _type == option,
+                    onSelected: (_) {
+                      JournalMotion.selectionTick(store.display);
+                      setState(() => _type = option);
+                    },
+                    label: Text(option.label),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text('期限', style: journal.dayHeading),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final filter in homeDeadlineFilterChoices)
+                  ChoiceChip(
+                    key: ValueKey('deadline-${filter.name}'),
+                    selected: _deadline == filter,
+                    onSelected: (_) {
+                      JournalMotion.selectionTick(store.display);
+                      setState(() => _deadline = filter);
+                    },
+                    label: Text(homeDeadlineFilterLabel(filter)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            HomeCourseFilterRow(
+              key: const ValueKey('home-course-filter'),
+              tapKey: ValueKey(
+                  'course-${store.accountEpoch}-${effectiveCourseKey ?? "all"}'),
+              value: selectedCourseLabel,
+              selected: effectiveCourseKey != null,
+              onClear: () => setState(() => _courseKey = null),
+              onTap: () async {
+                final initialOptions = _coursePickerProjection(store).options;
+                JournalPickerLiveSnapshot<String> buildCoursePickerSnapshot() {
+                  final projection = _coursePickerProjection(store);
+                  final liveCourseOptions = projection.options;
+                  final counts = projection.countsFor(_query, _type, _deadline);
+                  final ordered = sortHomeCourseOptionsByCount(
+                    liveCourseOptions,
+                    counts,
+                  );
+                  return JournalPickerLiveSnapshot<String>(
+                    options: [
+                      const JournalPickerOption<String>(
+                        value: '',
+                        label: '全部课程',
+                      ),
+                      for (final option in ordered)
+                        JournalPickerOption<String>(
+                          key: ValueKey('course-option-${option.courseKey}'),
+                          value: option.courseKey,
+                          label: option.name,
+                          subtitle: option.subtitle,
+                          keywords: option.searchKeywords,
+                          icon: courseIconFor(option.name),
+                          trailingText: homeCourseCountLabel(
+                              counts[option.courseKey] ?? 0),
+                        ),
+                    ],
+                    filterPredicate: (option, filterId) {
+                      if (option.value.isEmpty) return true;
+                      return store.termCatalog.matchesHomeCoursePicker(
+                        option.value,
+                        filterId,
+                        hasVisibleItems: (counts[option.value] ?? 0) > 0,
+                      );
+                    },
+                    filterNoticeBuilder: (filterId, filtered) =>
+                        filterId == 'currentTerm' &&
+                                filtered.every((o) => o.value.isEmpty) &&
+                                liveCourseOptions.isNotEmpty
+                            ? '本学期暂未识别出课程，可切换到「本学年」或「全部学期」查看'
+                            : null,
+                  );
+                }
+
+                final picked = await showJournalPickerSheet<String>(
+                  context,
+                  title: '课程筛选',
+                  selectedValue: effectiveCourseKey ?? '',
+                  searchable: initialOptions.length > 5 ||
+                      initialOptions.any((o) => o.teacherNames.isNotEmpty),
+                  searchHint: '搜索课程或教师...',
+                  displayPrefs: store.display,
+                  filterOptions: const [
+                    JournalPickerFilterOption(
+                      id: 'currentTerm',
+                      label: '本学期',
+                    ),
+                    JournalPickerFilterOption(
+                      id: 'currentAcademicYear',
+                      label: '本学年',
+                    ),
+                    JournalPickerFilterOption(
+                      id: 'pastTerms',
+                      label: '往期',
+                    ),
+                    JournalPickerFilterOption(
+                      id: 'allTerms',
+                      label: '全部学期',
+                    ),
+                  ],
+                  initialFilterId: 'currentTerm',
+                  refreshListenable: store,
+                  liveBuilder: buildCoursePickerSnapshot,
+                );
+                if (picked != null && mounted) {
+                  setState(() => _courseKey = picked == '' ? null : picked);
+                }
+              },
+            ),
+            const SizedBox(height: 16),
+            Text('排序', style: journal.dayHeading),
+            const SizedBox(height: 8),
+            JournalGroupedCard(
+              children: [
+                RadioGroup<HomeSortOrder>(
+                  groupValue: _sortOrder,
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _sortOrder = value);
+                    }
+                  },
+                  child: Column(
                     children: [
-                      TextButton(
-                        onPressed: () => setState(() {
-                          _query = '';
-                          _courseKey = null;
-                          _deadline = AssignmentDeadlineFilter.all;
-                          _type = AssignmentTypeFilter.all;
-                          _controller.clear();
-                        }),
-                        child: const Text('清空筛选'),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('取消'),
-                      ),
-                      FilledButton(
-                        onPressed: submitSelection,
-                        style: FilledButton.styleFrom(enableFeedback: false),
-                        child: const Text('应用'),
-                      ),
+                      for (final order in homeSortOrderChoices)
+                        RadioListTile<HomeSortOrder>(
+                          key: ValueKey('sort-${order.name}'),
+                          value: order,
+                          contentPadding:
+                              const EdgeInsets.symmetric(horizontal: 12),
+                          dense: true,
+                          title: Text(
+                            homeSortOrderLabel(order),
+                            style: journal.time,
+                          ),
+                        ),
                     ],
                   ),
                 ),
               ],
             ),
+          ],
+        );
+
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: media.viewInsets.bottom,
           ),
-        ),
-      ),
-    );
+          child: JournalSheetRubberBand(
+            fillColor: journal.sheetElevated,
+            builder: (context, wrapGrabArea) {
+              final headerWidget = buildHeaderWidget(wrapGrabArea);
+              return LayoutBuilder(
+                builder: (context, outerConstraints) {
+                  final availableHeight = outerConstraints.hasBoundedHeight
+                      ? math.max(0.0, outerConstraints.maxHeight)
+                      : math.max(
+                          0.0,
+                          media.size.height -
+                              media.padding.top -
+                              media.viewInsets.bottom -
+                              22.0,
+                        );
+                  final maxHeight =
+                      math.min(availableHeight, media.size.height * 0.88);
+                  return ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxHeight),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: journal.sheetElevated,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(JournalRadius.xl),
+                        ),
+                        border: Border(
+                          top:
+                              BorderSide(color: journal.cardBorder, width: 0.8),
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: LayoutBuilder(
+                        builder: (context, innerConstraints) {
+                          final scrollableFallback =
+                              innerConstraints.maxHeight < minChromeHeight;
+                          if (scrollableFallback) {
+                            return SingleChildScrollView(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  headerWidget,
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        20, 2, 20, 16),
+                                    child: bodyFields,
+                                  ),
+                                  footerWidget,
+                                ],
+                              ),
+                            );
+                          }
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              headerWidget,
+                              Flexible(
+                                child: SingleChildScrollView(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 2, 20, 16),
+                                  child: bodyFields,
+                                ),
+                              ),
+                              footerWidget,
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        );
       },
     );
   }

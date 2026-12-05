@@ -206,7 +206,9 @@ class _JournalContextMenuOverlayState
         .clamp(
             edgeInset, math.max(edgeInset, size.width - edgeInset - cardWidth))
         .toDouble();
-    final double desiredMenuWidth = (238.0 * textScale).clamp(238.0, maxCardWidth);
+    final double minMenuWidth = math.min(238.0, maxCardWidth);
+    final double desiredMenuWidth =
+        (238.0 * textScale).clamp(minMenuWidth, maxCardWidth).toDouble();
     final menuWidth = math.min(
       desiredMenuWidth,
       hasPreview ? cardWidth : maxCardWidth,
@@ -399,10 +401,13 @@ class _ContextMenuRow extends StatelessWidget {
             ? journal.accent
             : journal.ink;
     return Semantics(
+      container: true,
+      button: true,
       selected: isSelected,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
+          enableFeedback: false,
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),

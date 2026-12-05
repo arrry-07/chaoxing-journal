@@ -167,7 +167,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.didChangeDependencies();
     _leaveGuard = widget.leaveGuard ?? UnsavedEditGuardScope.maybeOf(context);
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
-    _reducedMotion = MediaQuery.disableAnimationsOf(context);
+    _reducedMotion = JournalMotion.isReducedMotion(context);
     _syncClawdEnvironment(notify: false);
     final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
     if (_lastRouteIsCurrent != null && _lastRouteIsCurrent != isCurrent) {

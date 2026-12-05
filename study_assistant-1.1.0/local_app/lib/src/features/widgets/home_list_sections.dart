@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
+import '../../app/journal_motion.dart';
 import '../../models/assignment_sync_progress.dart';
 import '../../models/display_preferences.dart';
 import '../../models/home_filters.dart';
@@ -468,6 +469,59 @@ class HomeEmptyStateCard extends StatelessWidget {
   }
 }
 
+Widget _buildHomeHeaderActionButton(
+  JournalPalette journal, {
+  Key? key,
+  required String label,
+  required String tooltip,
+  required Widget icon,
+  required VoidCallback? onTap,
+  bool enableFeedback = true,
+}) =>
+    IconButton(
+      key: key,
+      enableFeedback: enableFeedback,
+      tooltip: tooltip,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      iconSize: 21,
+      constraints: const BoxConstraints(
+        minWidth: 48,
+        minHeight: 48,
+      ),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        highlightColor: journal.stateLayerPressed,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      onPressed: onTap,
+      icon: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          icon,
+          const SizedBox(height: 3),
+          ExcludeSemantics(
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.35,
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: journal.navLabel.copyWith(
+                  height: 1.0,
+                  color: onTap == null ? journal.subtle : journal.muted,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
 class HomeTitleHeaderRow extends StatelessWidget {
   static bool wrapsFor(BuildContext context, double maxWidth) =>
       JournalLayout.isLargeText(context) || maxWidth < 300.0;
@@ -517,49 +571,14 @@ class HomeTitleHeaderRow extends StatelessWidget {
       required VoidCallback? onTap,
       bool enableFeedback = true,
     }) =>
-        IconButton(
+        _buildHomeHeaderActionButton(
+          journal,
           key: key,
-          enableFeedback: enableFeedback,
+          label: label,
           tooltip: tooltip,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-          iconSize: 21,
-          constraints: const BoxConstraints(
-            minWidth: 48,
-            minHeight: 48,
-          ),
-          style: IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            minimumSize: const Size(48, 48),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-            highlightColor: journal.stateLayerPressed,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          onPressed: onTap,
-          icon: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              icon,
-              const SizedBox(height: 3),
-              ExcludeSemantics(
-                child: MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.35,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: journal.metadata.copyWith(
-                      fontSize: 11,
-                      height: 1.0,
-                      color: onTap == null ? journal.subtle : journal.muted,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          icon: icon,
+          onTap: onTap,
+          enableFeedback: enableFeedback,
         );
 
     final actionsRow = Row(mainAxisSize: MainAxisSize.min, children: [
@@ -961,7 +980,8 @@ class HomeSyncStatusRow extends StatelessWidget {
                                   const SizedBox(width: quietDotGap),
                                 ],
                                 Flexible(
-                                  child: Text(summaryLabel, style: summaryStyle),
+                                  child:
+                                      Text(summaryLabel, style: summaryStyle),
                                 ),
                               ],
                             ),
@@ -1196,51 +1216,60 @@ List<Widget> buildHomeSliverActions(
   required void Function(BuildContext anchorContext) onOpenMoreMenu,
 }) {
   final journal = Journal.of(context);
+  final reduceMotion = JournalMotion.isReducedMotion(context);
   return [
-    if (!recoveryActive)
-      IconButton(
+    if (!recoveryActive) ...[
+      _buildHomeHeaderActionButton(
+        journal,
         key: const ValueKey('home-sliver-agenda-entry'),
+        label: '待办',
         tooltip: '个人待办与考试',
-        iconSize: 20,
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        onPressed: onOpenAgenda,
+        onTap: onOpenAgenda,
         icon: const Icon(Icons.checklist_rounded),
       ),
-    IconButton(
+      const SizedBox(width: 4),
+    ],
+    _buildHomeHeaderActionButton(
+      journal,
+      label: '刷新',
       tooltip: '刷新作业',
       enableFeedback: false,
-      iconSize: 20,
-      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      onPressed: busy ? null : onRefresh,
+      onTap: busy ? null : onRefresh,
       icon: busy
-          ? SizedBox.square(
-              dimension: 17,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: journal.ink,
-              ),
-            )
+          ? reduceMotion
+              ? Icon(Icons.hourglass_top_rounded, size: 19, color: journal.ink)
+              : SizedBox.square(
+                  dimension: 19,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: journal.ink,
+                  ),
+                )
           : const Icon(Icons.sync_rounded),
     ),
-    if (!recoveryActive)
-      IconButton(
+    if (!recoveryActive) ...[
+      const SizedBox(width: 4),
+      _buildHomeHeaderActionButton(
+        journal,
         key: const ValueKey('home-sliver-sound-toggle'),
+        label: '音效',
         enableFeedback: false,
-        tooltip: soundEnabled ? '关闭音效' : '开启音效',
-        iconSize: 20,
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        onPressed: onToggleSound,
+        tooltip: soundEnabled ? '交互音效已开启，轻触静音' : '交互音效已静音，轻触开启',
+        onTap: onToggleSound,
         icon: Icon(
           soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+          color: soundEnabled ? journal.ink : journal.muted,
         ),
       ),
+    ],
+    const SizedBox(width: 4),
     Builder(
-      builder: (moreContext) => IconButton(
+      builder: (moreContext) => _buildHomeHeaderActionButton(
+        journal,
         key: const ValueKey('home-sliver-more-menu'),
+        label: '更多',
         tooltip: '更多',
-        iconSize: 20,
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        onPressed: () => onOpenMoreMenu(moreContext),
+        onTap: () => onOpenMoreMenu(moreContext),
         icon: const Icon(Icons.more_horiz_rounded),
       ),
     ),

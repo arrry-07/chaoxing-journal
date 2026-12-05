@@ -458,6 +458,25 @@ void main() {
       expect(noneToday.completedToday, 0);
       expect(noneToday.dueIn3Days, 0);
       expect(noneToday.label(compact: true), '今日无待交');
+
+      final localDoneTodayWork = work(
+        'cx:work:1:2:local-only-today',
+        due: DateTime.utc(2026, 11, 20, 10, 0),
+        status: 'pending',
+      );
+      final localOnlyToday = HomeDueSummary.from(
+        [localDoneTodayWork],
+        now: now,
+        coursework: LocalCourseworkState().withLocallyCompleted(
+          localDoneTodayWork.id,
+          const [],
+          true,
+        ),
+      );
+      expect(localOnlyToday.dueToday, 0);
+      expect(localOnlyToday.completedToday, 0);
+      expect(localOnlyToday.label(compact: true), '今日无待交');
+      expect(localOnlyToday.label(compact: false), '今日无待交');
     });
 
     test(
