@@ -86,8 +86,13 @@ void main() {
           ]))));
       expect(t.takeException(), isNull);
       expect(find.text('15:49'), findsOneWidget);
-      expect(t.getRect(find.text('15:49')).right,
-          lessThan(t.getRect(find.text(a.title)).left));
+      if (scale == 1.0) {
+        expect(t.getRect(find.text('15:49')).right,
+            lessThan(t.getRect(find.text(a.title)).left));
+      } else {
+        expect(t.getRect(find.text('15:49')).bottom,
+            lessThanOrEqualTo(t.getRect(find.text(a.title)).top));
+      }
       expect(find.textContaining('11月6日 15:49'), findsOneWidget);
       await t.tap(find.text(a.title));
       expect(taps, 1);
@@ -154,12 +159,9 @@ void main() {
           palette.courseDotColor('1:2'),
           palette.courseDotColor(manual.course.trim()),
         ]);
-        final state = t.widget<Text>(find.text('任务 · 待提交'));
-        final taskWord =
-            (state.textSpan! as TextSpan).children!.first as TextSpan;
-        expect(taskWord.style!.backgroundColor, palette.sage);
-        expect(taskWord.style!.color, palette.accent);
-        expect(find.text('待提交'), findsOneWidget);
+        expect(find.text('任务'), findsOneWidget);
+        expect(find.text('待提交'), findsNWidgets(2));
+        expect(find.text('任务 · 待提交'), findsNothing);
         final launch = find.byKey(ValueKey('open-assignment-${task.id}'));
         expect(t.getSize(launch).height, greaterThanOrEqualTo(48));
         expect(t.getSize(launch).width, greaterThanOrEqualTo(48));

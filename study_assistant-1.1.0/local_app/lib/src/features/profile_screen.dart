@@ -299,7 +299,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                         : null,
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -688,7 +688,7 @@ class _ProfileHeader extends StatelessWidget {
     final journal = Journal.of(context);
     final url = _profileAvatarUrl(avatarUrl);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

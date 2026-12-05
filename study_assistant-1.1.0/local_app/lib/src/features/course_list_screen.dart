@@ -386,6 +386,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                     TextField(
                       key: const ValueKey('course-list-search'),
                       controller: _searchController,
+                      autofocus: true,
                       onChanged: (value) => setState(() => _query = value),
                       style: journal.entryTitle.copyWith(fontSize: 14.5),
                       decoration: InputDecoration(

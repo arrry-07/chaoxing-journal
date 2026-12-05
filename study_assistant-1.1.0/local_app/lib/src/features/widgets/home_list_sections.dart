@@ -101,21 +101,24 @@ class HomeDayHeading extends StatelessWidget {
     final baseStyle = journal.dayHeading.copyWith(
       color: textColor,
       fontSize: 14,
-      fontWeight: tone == HomeDayHeadingTone.today ? FontWeight.w600 : null,
+      fontWeight: FontWeight.w400,
     );
     final date = RegExp(r'^(\d{4}年)?(\d{1,2}月\d{1,2}日)(.*)$').firstMatch(label);
     final Widget labelWidget = date == null
-        ? Text(label, style: baseStyle)
+        ? Text(
+            label,
+            style: baseStyle.copyWith(fontWeight: FontWeight.w600),
+          )
         : Text.rich(
             TextSpan(children: [
               if (date[1] != null)
                 TextSpan(
                   text: date[1],
-                  style: baseStyle.copyWith(fontWeight: FontWeight.w500),
+                  style: baseStyle.copyWith(fontWeight: FontWeight.w600),
                 ),
               TextSpan(
                 text: date[2],
-                style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+                style: baseStyle.copyWith(fontWeight: FontWeight.w600),
               ),
               TextSpan(
                 text: date[3],
@@ -124,43 +127,46 @@ class HomeDayHeading extends StatelessWidget {
             ]),
             style: baseStyle,
           );
-    return Padding(
-      padding: EdgeInsets.only(top: top, bottom: bottom, left: 2),
-      child: Row(
-        children: [
-          SizedBox.square(
-            dimension: 6.5,
-            child: DecoratedBox(
-              decoration:
-                  BoxDecoration(color: dotColor, shape: BoxShape.circle),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Flexible(child: labelWidget),
-          if (badge != null) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: tone == HomeDayHeadingTone.overdue
-                    ? journal.overdueSkyBg
-                    : journal.sage,
-                borderRadius: BorderRadius.circular(10),
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: EdgeInsets.only(top: top, bottom: bottom, left: 2),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 6.5,
+              child: DecoratedBox(
+                decoration:
+                    BoxDecoration(color: dotColor, shape: BoxShape.circle),
               ),
-              child: Text(
-                badge!,
-                style: journal.metadata.copyWith(
-                  fontSize: 11,
-                  height: 1.2,
-                  fontWeight: FontWeight.w600,
+            ),
+            const SizedBox(width: 6),
+            Flexible(child: labelWidget),
+            if (badge != null) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
                   color: tone == HomeDayHeadingTone.overdue
-                      ? journal.overdueSky
-                      : journal.accent,
+                      ? journal.overdueSkyBg
+                      : journal.sage,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  badge!,
+                  style: journal.metadata.copyWith(
+                    fontSize: 11,
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                    color: tone == HomeDayHeadingTone.overdue
+                        ? journal.overdueSky
+                        : journal.accent,
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -282,7 +288,7 @@ class HomeUpcomingExamStrip extends StatelessWidget {
           onTap: onTap,
           enableFeedback: false,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: ExcludeSemantics(
@@ -474,13 +480,13 @@ class HomeTitleHeaderRow extends StatelessWidget {
     required this.reduceMotion,
     required this.recoveryActive,
     required this.syncErrorOrPending,
-    required this.themeMode,
+    required this.soundEnabled,
     required this.buddyMood,
     required this.homeSnapshot,
     required this.stageAnchor,
     required this.onOpenAgenda,
     required this.onRefresh,
-    required this.onCycleTheme,
+    required this.onToggleSound,
     required this.onOpenMoreMenu,
   });
 
@@ -490,13 +496,13 @@ class HomeTitleHeaderRow extends StatelessWidget {
   final bool reduceMotion;
   final bool recoveryActive;
   final bool syncErrorOrPending;
-  final JournalThemeMode themeMode;
+  final bool soundEnabled;
   final JournalPixelBuddyMood buddyMood;
   final ClawdPageContextSnapshot homeSnapshot;
   final ValueNotifier<ClawdStageAnchor> stageAnchor;
   final VoidCallback onOpenAgenda;
   final VoidCallback onRefresh;
-  final VoidCallback onCycleTheme;
+  final VoidCallback onToggleSound;
   final void Function(BuildContext anchorContext) onOpenMoreMenu;
 
   @override
@@ -515,18 +521,17 @@ class HomeTitleHeaderRow extends StatelessWidget {
           key: key,
           enableFeedback: enableFeedback,
           tooltip: tooltip,
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           iconSize: 21,
           constraints: const BoxConstraints(
             minWidth: 48,
-            maxWidth: 48,
             minHeight: 48,
           ),
           style: IconButton.styleFrom(
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             minimumSize: const Size(48, 48),
-            maximumSize: const Size(48, double.infinity),
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            highlightColor: journal.stateLayerPressed,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
@@ -540,7 +545,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
               const SizedBox(height: 3),
               ExcludeSemantics(
                 child: MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.2,
+                  maxScaleFactor: 1.35,
                   child: Text(
                     label,
                     maxLines: 1,
@@ -558,7 +563,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
         );
 
     final actionsRow = Row(mainAxisSize: MainAxisSize.min, children: [
-      if (!recoveryActive)
+      if (!recoveryActive) ...[
         buildAction(
           key: const ValueKey('home-agenda-entry'),
           label: '待办',
@@ -566,6 +571,8 @@ class HomeTitleHeaderRow extends StatelessWidget {
           onTap: onOpenAgenda,
           icon: const Icon(Icons.checklist_rounded),
         ),
+        const SizedBox(width: 4),
+      ],
       buildAction(
         label: '刷新',
         tooltip: '刷新作业',
@@ -584,19 +591,21 @@ class HomeTitleHeaderRow extends StatelessWidget {
                   )
             : const Icon(Icons.sync_rounded),
       ),
-      if (!recoveryActive)
+      if (!recoveryActive) ...[
+        const SizedBox(width: 4),
         buildAction(
-          key: const ValueKey('home-theme-toggle'),
-          label: '主题',
-          tooltip: '切换主题（当前：${themeMode.label}）',
+          key: const ValueKey('home-sound-toggle'),
+          label: '音效',
+          tooltip: soundEnabled ? '交互音效已开启，轻触静音' : '交互音效已静音，轻触开启',
           enableFeedback: false,
-          icon: Icon(switch (themeMode) {
-            JournalThemeMode.system => Icons.brightness_auto_outlined,
-            JournalThemeMode.light => Icons.light_mode_outlined,
-            JournalThemeMode.dark => Icons.dark_mode_outlined,
-          }),
-          onTap: onCycleTheme,
+          icon: Icon(
+            soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+            color: soundEnabled ? journal.ink : journal.muted,
+          ),
+          onTap: onToggleSound,
         ),
+      ],
+      const SizedBox(width: 4),
       Builder(
         builder: (moreContext) => buildAction(
           key: const ValueKey('home-more-menu'),
@@ -769,14 +778,22 @@ class HomeSyncStatusRow extends StatelessWidget {
         final quietSummary = !nearDueActive &&
             dueSummary.dueToday == 0 &&
             dueSummary.dueIn3Days == 0;
+        final summaryForeground = nearDueActive
+            ? journal.onPrimaryFill
+            : quietSummary
+                ? journal.todoGreen
+                : journal.accent;
         final summaryStyle = journal.metadata.copyWith(
-          color: quietSummary ? journal.todoGreen : journal.accent,
+          color: summaryForeground,
           fontWeight: FontWeight.w600,
         );
         const summaryPadding = 8.0;
-        const summaryBorder = 0.7;
+        const summaryBorder = 0.8;
         const quietDotSize = 6.0;
         const quietDotGap = 5.0;
+        const filterIconSize = 13.0;
+        const filterIconGap = 4.0;
+        final showSummaryFilterIcon = nearDueActive || !quietSummary;
         final leftWidth = 14.5 +
             5.0 +
             measureWidth(effectiveStatusText, journal.metadata) +
@@ -785,9 +802,10 @@ class HomeSyncStatusRow extends StatelessWidget {
         final rightWidth = showDueSummary
             ? (measureWidth(summaryLabel, summaryStyle) +
                     2 * summaryPadding +
-                    (quietSummary
+                    (quietSummary && !nearDueActive
                         ? quietDotSize + quietDotGap
-                        : 2 * summaryBorder))
+                        : filterIconSize + filterIconGap) +
+                    2 * summaryBorder)
                 .clamp(48.0, double.infinity)
             : 0.0;
         final fitsSingleRow = !showDueSummary ||
@@ -798,8 +816,11 @@ class HomeSyncStatusRow extends StatelessWidget {
           required String text,
           required TextStyle style,
         }) {
+          final isImportantStatus = syncPhase == SyncPhase.failed ||
+              syncPhase == SyncPhase.partial ||
+              syncBusyWithBuddy;
           return Semantics(
-            liveRegion: true,
+            liveRegion: isImportantStatus,
             button: onSyncTap != null,
             label: text,
             child: Row(
@@ -889,30 +910,45 @@ class HomeSyncStatusRow extends StatelessWidget {
                         const BoxConstraints(minWidth: 48, minHeight: 48),
                     child: Semantics(
                       button: true,
-                      label: '$summaryLabel，点击筛选7天内临期课业',
+                      selected: nearDueActive,
+                      label: '$summaryLabel，点击筛选7天内近期待交',
                       child: ExcludeSemantics(
                         child: Center(
                           widthFactor: 1,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: summaryPadding,
-                              vertical: 3,
+                              vertical: 3.5,
                             ),
                             decoration: BoxDecoration(
-                              color: quietSummary
-                                  ? journal.todoGreenBg
-                                  : journal.sage,
+                              color: nearDueActive
+                                  ? journal.primaryFill
+                                  : quietSummary
+                                      ? journal.todoGreenBg
+                                      : journal.sage,
                               borderRadius: BorderRadius.circular(16),
-                              border: quietSummary
-                                  ? null
-                                  : Border.all(
-                                      color: journal.sageBorder,
-                                      width: summaryBorder),
+                              border: Border.all(
+                                color: nearDueActive
+                                    ? journal.primaryFill
+                                    : quietSummary
+                                        ? journal.controlBorder
+                                        : journal.sageBorder,
+                                width: summaryBorder,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (quietSummary) ...[
+                                if (showSummaryFilterIcon) ...[
+                                  Icon(
+                                    nearDueActive
+                                        ? Icons.check_rounded
+                                        : Icons.filter_list_rounded,
+                                    size: filterIconSize,
+                                    color: summaryForeground,
+                                  ),
+                                  const SizedBox(width: filterIconGap),
+                                ] else ...[
                                   SizedBox.square(
                                     dimension: quietDotSize,
                                     child: DecoratedBox(
@@ -925,8 +961,8 @@ class HomeSyncStatusRow extends StatelessWidget {
                                   const SizedBox(width: quietDotGap),
                                 ],
                                 Flexible(
-                                    child: Text(summaryLabel,
-                                        style: summaryStyle)),
+                                  child: Text(summaryLabel, style: summaryStyle),
+                                ),
                               ],
                             ),
                           ),
@@ -1017,7 +1053,7 @@ class HomeTodayPlanBanner extends StatelessWidget {
               key: const ValueKey('home-plan-summary'),
               onTap: onTap,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 46),
+                constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -1151,29 +1187,22 @@ class HomeSliverSyncStatus extends StatelessWidget {
 
 List<Widget> buildHomeSliverActions(
   BuildContext context, {
-  required JournalThemeMode themeMode,
+  required bool soundEnabled,
   required bool recoveryActive,
   required bool busy,
-  required VoidCallback onAddManual,
   required VoidCallback onOpenAgenda,
   required VoidCallback onRefresh,
-  required VoidCallback onCycleTheme,
+  required VoidCallback onToggleSound,
+  required void Function(BuildContext anchorContext) onOpenMoreMenu,
 }) {
   final journal = Journal.of(context);
   return [
     if (!recoveryActive)
       IconButton(
-        key: const ValueKey('home-sliver-add-manual'),
-        tooltip: '添加课业或待办',
-        iconSize: 20,
-        onPressed: onAddManual,
-        icon: const Icon(Icons.add_rounded),
-      ),
-    if (!recoveryActive)
-      IconButton(
         key: const ValueKey('home-sliver-agenda-entry'),
         tooltip: '个人待办与考试',
         iconSize: 20,
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
         onPressed: onOpenAgenda,
         icon: const Icon(Icons.checklist_rounded),
       ),
@@ -1181,6 +1210,7 @@ List<Widget> buildHomeSliverActions(
       tooltip: '刷新作业',
       enableFeedback: false,
       iconSize: 20,
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       onPressed: busy ? null : onRefresh,
       icon: busy
           ? SizedBox.square(
@@ -1194,16 +1224,26 @@ List<Widget> buildHomeSliverActions(
     ),
     if (!recoveryActive)
       IconButton(
+        key: const ValueKey('home-sliver-sound-toggle'),
         enableFeedback: false,
-        tooltip: '切换主题',
+        tooltip: soundEnabled ? '关闭音效' : '开启音效',
         iconSize: 20,
-        onPressed: onCycleTheme,
-        icon: Icon(switch (themeMode) {
-          JournalThemeMode.system => Icons.brightness_auto_outlined,
-          JournalThemeMode.light => Icons.light_mode_outlined,
-          JournalThemeMode.dark => Icons.dark_mode_outlined,
-        }),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        onPressed: onToggleSound,
+        icon: Icon(
+          soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+        ),
       ),
+    Builder(
+      builder: (moreContext) => IconButton(
+        key: const ValueKey('home-sliver-more-menu'),
+        tooltip: '更多',
+        iconSize: 20,
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        onPressed: () => onOpenMoreMenu(moreContext),
+        icon: const Icon(Icons.more_horiz_rounded),
+      ),
+    ),
   ];
 }
 
@@ -1251,14 +1291,14 @@ class HomeHeaderSection extends StatelessWidget {
     required this.onRetrySync,
     required this.onOpenSyncIssues,
     required this.onToggleNearDueFilter,
-    required this.onCycleTheme,
+    required this.onToggleSound,
     required this.onOpenMoreMenu,
     required this.onExitRecoveryScope,
     required this.onOpenPlan,
     required this.onToggleUpcomingExam,
     required this.onOpenFilters,
     required this.onSelectSortOrder,
-    required this.onAddManual,
+    this.onAddManual,
     required this.onClearQuery,
     required this.onClearType,
     required this.onClearDeadline,
@@ -1307,7 +1347,7 @@ class HomeHeaderSection extends StatelessWidget {
   final VoidCallback onRetrySync;
   final VoidCallback onOpenSyncIssues;
   final VoidCallback onToggleNearDueFilter;
-  final VoidCallback onCycleTheme;
+  final VoidCallback onToggleSound;
   final void Function(BuildContext anchorContext) onOpenMoreMenu;
   final VoidCallback onExitRecoveryScope;
   final VoidCallback onOpenPlan;
@@ -1318,7 +1358,7 @@ class HomeHeaderSection extends StatelessWidget {
     int openingEpoch,
     String? openingAccount,
   ) onSelectSortOrder;
-  final VoidCallback onAddManual;
+  final VoidCallback? onAddManual;
   final VoidCallback onClearQuery;
   final VoidCallback onClearType;
   final VoidCallback onClearDeadline;
@@ -1328,6 +1368,10 @@ class HomeHeaderSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final recoveryActive = recoveryLabel != null;
+    final activeFilterCount = (query.trim().isNotEmpty ? 1 : 0) +
+        (typeFilter != AssignmentTypeFilter.all ? 1 : 0) +
+        (deadlineFilter != AssignmentDeadlineFilter.all ? 1 : 0) +
+        (courseKey != null ? 1 : 0);
     final singleCondition = filtersActive
         ? homeSingleFilterCondition(
             query: query,
@@ -1351,13 +1395,13 @@ class HomeHeaderSection extends StatelessWidget {
           reduceMotion: reduceMotion,
           recoveryActive: recoveryActive,
           syncErrorOrPending: syncErrorOrPending,
-          themeMode: displayPrefs.themeMode,
+          soundEnabled: displayPrefs.soundEnabled,
           buddyMood: buddyMood,
           homeSnapshot: homeSnapshot,
           stageAnchor: stageAnchor,
           onOpenAgenda: onOpenAgenda,
           onRefresh: onRefresh,
-          onCycleTheme: onCycleTheme,
+          onToggleSound: onToggleSound,
           onOpenMoreMenu: onOpenMoreMenu,
         ),
         const SizedBox(height: 2),
@@ -1434,6 +1478,7 @@ class HomeHeaderSection extends StatelessWidget {
           const SizedBox(height: 6),
           HomeActionBar(
             filtersActive: filtersActive,
+            activeFilterCount: activeFilterCount,
             sortOrder: sortOrder,
             displayPrefs: displayPrefs,
             accountEpoch: accountEpoch,

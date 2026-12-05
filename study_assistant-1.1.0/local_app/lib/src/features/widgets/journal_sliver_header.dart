@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
@@ -70,7 +68,7 @@ class JournalSliverHeader extends StatelessWidget {
     );
 
     final bodyContainer = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -99,14 +97,7 @@ class JournalSliverHeader extends StatelessWidget {
 
     final body = IgnorePointer(
       ignoring: progress < 0.35,
-      child: reduced
-          ? bodyContainer
-          : ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0),
-                child: bodyContainer,
-              ),
-            ),
+      child: bodyContainer,
     );
 
     final feather = IgnorePointer(

@@ -308,13 +308,13 @@ void main() {
       expect(glow.warmGlow, palette.ambientWarmGlow);
       expect(glow.warmGlow.a, greaterThan(0));
 
-      final add = find.byKey(const ValueKey('home-add-manual'));
-      final addLabel = find.descendant(of: add, matching: find.text('添加'));
+      final add = find.byKey(const ValueKey('home-add-fab'));
+      final addLabel = find.descendant(of: add, matching: find.text('记一条'));
       expect(tester.widget<Text>(addLabel).style!.color, palette.onPrimaryFill);
-      final addPill = tester.widget<Container>(
-        find.descendant(of: add, matching: find.byType(Container)).first,
+      final addPill = tester.widget<Material>(
+        find.ancestor(of: add, matching: find.byType(Material)).first,
       );
-      expect((addPill.decoration! as BoxDecoration).color, palette.primaryFill);
+      expect(addPill.color, palette.primaryFill);
       final dueSummary = find.byKey(const ValueKey('home-due-summary'));
       expect(tester.getSize(dueSummary).height, greaterThanOrEqualTo(48));
       final duePill = tester.widget<Container>(
@@ -325,7 +325,7 @@ void main() {
       // Top 4 action buttons & status/summary stay unframed.
       for (final key in const [
         ValueKey('home-agenda-entry'),
-        ValueKey('home-theme-toggle'),
+        ValueKey('home-sound-toggle'),
         ValueKey('home-more-menu'),
         ValueKey('home-sync-status'),
         ValueKey('home-due-summary'),
@@ -1207,7 +1207,6 @@ void main() {
       for (final finder in [
         find.text('搜索与筛选'),
         find.byKey(const ValueKey('current-home-sort')),
-        find.byKey(const ValueKey('home-add-manual')),
       ]) {
         final pressable = tester.widget<JournalPressableScale>(
           find
@@ -1219,9 +1218,18 @@ void main() {
         );
         expect(pressable.pressScale, 0.97);
       }
+      final fabPressable = tester.widget<JournalPressableScale>(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('home-add-fab')),
+              matching: find.byType(JournalPressableScale),
+            )
+            .first,
+      );
+      expect(fabPressable.pressScale, 0.96);
 
-      // Press down on add pill -> scales below 1.0, release -> settles back to 1.0.
-      final addPill = find.byKey(const ValueKey('home-add-manual'));
+      // Press down on add FAB -> scales below 1.0, release -> settles back to 1.0.
+      final addPill = find.byKey(const ValueKey('home-add-fab'));
       final pressScaleFinder = find
           .ancestor(
             of: addPill,

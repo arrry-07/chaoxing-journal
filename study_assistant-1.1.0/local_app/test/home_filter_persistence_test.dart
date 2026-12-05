@@ -293,7 +293,6 @@ void main() {
     await t.enterText(find.byType(TextField), '新条件');
     await t.testTextInput.receiveAction(TextInputAction.done);
     await t.pumpAndSettle();
-    await tapSheetOption(t, '应用');
     expect(find.text('搜索、筛选与排序未能保存，请重试；原偏好已保留'), findsOneWidget);
     expect(s.homeFilters.query, '原条件');
     expect(s.homeFilters.courseKey, 'private:class');
@@ -401,7 +400,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('首页'));
       await t.pumpAndSettle();
-      expect(find.text('已筛选'), findsOneWidget);
+      expect(find.text('已筛选 (2)'), findsOneWidget);
       expect(s.homeFilters.query, '数学');
       expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
     }

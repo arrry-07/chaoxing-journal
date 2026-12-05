@@ -25,6 +25,7 @@ class HomeCourseFilterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final largeText = JournalLayout.isLargeText(context);
     return Material(
       color: journal.sheet,
       shape: RoundedRectangleBorder(
@@ -45,7 +46,10 @@ class HomeCourseFilterRow extends StatelessWidget {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 50),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
                       child: Row(
                         children: [
                           Text('课程', style: journal.dayHeading),
@@ -53,7 +57,7 @@ class HomeCourseFilterRow extends StatelessWidget {
                           Flexible(
                             child: Text(
                               value,
-                              maxLines: 1,
+                              maxLines: largeText ? 2 : 1,
                               overflow: TextOverflow.ellipsis,
                               style: journal.entryTitle.copyWith(
                                 fontSize: 14.5,

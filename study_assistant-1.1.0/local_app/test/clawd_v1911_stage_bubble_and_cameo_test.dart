@@ -1269,8 +1269,8 @@ void main() {
       );
       expect(sliverBubbleFinder, findsOneWidget);
       final sliverBubbleRect = tester.getRect(sliverBubbleFinder);
-      expect(sliverBubbleRect.left, greaterThanOrEqualTo(18.0 - 0.1));
-      expect(sliverBubbleRect.right, lessThanOrEqualTo(330.0 - 18.0 + 0.1));
+      expect(sliverBubbleRect.left, greaterThanOrEqualTo(16.0 - 0.1));
+      expect(sliverBubbleRect.right, lessThanOrEqualTo(330.0 - 16.0 + 0.1));
       expect(sliverBubbleRect.top, greaterThanOrEqualTo(50.0));
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(milliseconds: 2600));
@@ -1984,7 +1984,7 @@ void main() {
       // Home micro-scroll 24dp keeps tucked bubble clear of due summary and filter row.
       await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
       await tester.pump();
-      await tester.dragFrom(const Offset(180, 420), const Offset(0, -42));
+      await tester.dragFrom(const Offset(180, 420), const Offset(0, -24));
       await tester.pumpAndSettle();
       final homeScroll =
           tester.state<ScrollableState>(find.byType(Scrollable).first).position;
@@ -2250,8 +2250,10 @@ void main() {
       final titleFinder = find.text('课业日历');
       final cameoFinder = find.byKey(const ValueKey('calendar-pixel-buddy'));
       final bubbleFinder = find.byKey(const ValueKey('clawd-speech-bubble'));
-      final agendaButtonFinder = find.text('个人待办');
+      final agendaButtonFinder =
+          find.byKey(const ValueKey('calendar-agenda-entry'));
       expect(agendaButtonFinder, findsOneWidget);
+      expect(find.text('待办与考试'), findsNothing);
       expect(find.text('个人待办与考试'), findsNothing);
       expect(
         tester.getRect(agendaButtonFinder).left,

@@ -228,7 +228,8 @@ List<HomeTimelineSection> buildHomeTimelineSections({
         activeTone = HomeDayHeadingTone.today;
         activeBadge = '今天';
       } else if (!recovery && badgeDay == tomorrowDay) {
-        activeTone = HomeDayHeadingTone.today;
+        // Reserve `HomeDayHeadingTone.today` exclusively for Today (`UI-054`).
+        activeTone = HomeDayHeadingTone.normal;
         activeBadge = '明天';
       }
     }
@@ -242,6 +243,30 @@ List<HomeTimelineSection> buildHomeTimelineSections({
     badge: activeBadge,
     rows: activeRows,
   );
+  // Only badge the first overdue group as 「已逾期置底」 when overdue rows
+  // actually occupy the trailing tier of the list (`UI-065`).
+  final firstOverdue = sections.indexWhere(
+    (s) => !s.pinned && s.tone == HomeDayHeadingTone.overdue,
+  );
+  if (firstOverdue >= 0) {
+    final trailingOnlyOverdue = sections
+        .sublist(firstOverdue)
+        .every((s) => s.tone == HomeDayHeadingTone.overdue);
+    if (!trailingOnlyOverdue) {
+      for (var i = 0; i < sections.length; i++) {
+        if (sections[i].tone == HomeDayHeadingTone.overdue &&
+            sections[i].badge == '已逾期置底') {
+          sections[i] = (
+            heading: sections[i].heading,
+            tone: sections[i].tone,
+            badge: '已逾期',
+            items: sections[i].items,
+            pinned: sections[i].pinned,
+          );
+        }
+      }
+    }
+  }
   return sections;
 }
 

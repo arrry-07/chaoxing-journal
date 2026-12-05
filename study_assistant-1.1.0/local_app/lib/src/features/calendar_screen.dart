@@ -762,15 +762,15 @@ class _CalendarScreenState extends State<CalendarScreen>
                 final agendaBtn = Semantics(
                   hint: '打开个人待办与考试',
                   child: JournalPillButton(
-                    label: '个人待办',
-                    icon: Icons.event_note_outlined,
+                    key: const ValueKey('calendar-agenda-entry'),
+                    label: '待办',
+                    icon: Icons.checklist_rounded,
                     onPressed: () => context.push('/agenda'),
                   ),
                 );
                 return LayoutBuilder(
                   builder: (context, constraints) {
                     if (!JournalLayout.isLargeText(context) &&
-                        !isOffToday &&
                         constraints.maxWidth >= 300) {
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
@@ -819,11 +819,6 @@ class _CalendarScreenState extends State<CalendarScreen>
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            if (isOffToday)
-                              JournalPillButton(
-                                label: '回今天',
-                                onPressed: _goToday,
-                              ),
                             refreshBtn,
                             agendaBtn,
                           ],
@@ -872,6 +867,31 @@ class _CalendarScreenState extends State<CalendarScreen>
                           )..layout();
                           final labelWidth = painter.width;
                           painter.dispose();
+
+                          final todayPill = !isOffToday
+                              ? null
+                              : GestureDetector(
+                                  onTap: _goToday,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 9, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: journal.parchment,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: journal.controlBorder,
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '回今天',
+                                      style: journal.pillLabel.copyWith(
+                                        fontSize: 12,
+                                        color: journal.accent,
+                                      ),
+                                    ),
+                                  ),
+                                );
 
                           final monthPill = GestureDetector(
                             onTap: () {
@@ -936,6 +956,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                           );
 
                           final controlsEstimate = 155.0 +
+                              (todayPill != null ? 58.0 : 0.0) +
                               (textScaler.scale(12) - 12).clamp(0.0, 24.0) *
                                   2.5;
                           if (labelWidth + controlsEstimate <=
@@ -962,6 +983,10 @@ class _CalendarScreenState extends State<CalendarScreen>
                                     ),
                                   ),
                                 ),
+                                if (todayPill != null) ...[
+                                  const SizedBox(width: 4),
+                                  todayPill,
+                                ],
                                 const SizedBox(width: 4),
                                 monthPill,
                                 const SizedBox(width: 2),
@@ -982,7 +1007,14 @@ class _CalendarScreenState extends State<CalendarScreen>
                                   ),
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
-                                    children: [monthPill, infoBtn],
+                                    children: [
+                                      if (todayPill != null) ...[
+                                        todayPill,
+                                        const SizedBox(width: 4),
+                                      ],
+                                      monthPill,
+                                      infoBtn,
+                                    ],
                                   ),
                                 ],
                               ),

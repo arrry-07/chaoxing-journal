@@ -677,7 +677,7 @@ void main() {
             const ValueKey('wrap-pinned-soon'),
             soonBarKey,
           ),
-          palette.ruleStrong,
+          palette.cardEmphasisBar,
         );
         expect(tester.getSize(find.byKey(soonBarKey).first).width, 3.0);
 
@@ -689,10 +689,10 @@ void main() {
         expect(
           _barColor(tester,
               const ValueKey('assignment-urgency-bar-cx:exam:1:2:examsoon')),
-          palette.urgencySoonBar,
+          palette.examOrange,
         );
 
-        for (final neutralId in [
+        for (final hiddenNeutralId in [
           'cx:work:1:2:far',
           'cx:work:1:2:nodue',
           'cx:work:1:2:untrusted',
@@ -700,9 +700,9 @@ void main() {
           'cx:exam:1:2:examscheduleduntrusted',
         ]) {
           expect(
-            _barColor(tester, ValueKey('assignment-urgency-bar-$neutralId')),
-            palette.ruleStrong,
-            reason: neutralId,
+            find.byKey(ValueKey('assignment-urgency-bar-$hiddenNeutralId')),
+            findsNothing,
+            reason: hiddenNeutralId,
           );
         }
         const overdueBarKey =
@@ -713,7 +713,7 @@ void main() {
             const ValueKey('wrap-nonpinned-overdue'),
             overdueBarKey,
           ),
-          palette.overdueSky,
+          palette.overdueBar,
         );
         expect(
           _barColorInside(
@@ -721,7 +721,7 @@ void main() {
             const ValueKey('wrap-pinned-overdue'),
             overdueBarKey,
           ),
-          palette.ruleStrong,
+          palette.cardEmphasisBar,
         );
         for (final hiddenId in [
           'cx:work:1:2:localdone',
@@ -1034,17 +1034,17 @@ void main() {
             const ValueKey('wrap-manual-pinned-soon'),
             soonManualKey,
           ),
-          palette.ruleStrong,
+          palette.todoGreen,
         );
         expect(tester.getSize(find.byKey(soonManualKey).first).width, 3.0);
         expect(
           _barColor(tester, const ValueKey('manual-urgency-bar-m-upcoming')),
-          palette.urgencyUpcomingBar,
+          palette.todoGreen,
         );
         for (final id in ['m-far', 'm-none']) {
           expect(
-            _barColor(tester, ValueKey('manual-urgency-bar-$id')),
-            palette.ruleStrong,
+            find.byKey(ValueKey('manual-urgency-bar-$id')),
+            findsNothing,
             reason: id,
           );
         }
@@ -1055,7 +1055,7 @@ void main() {
             const ValueKey('wrap-manual-nonpinned-overdue'),
             overdueManualKey,
           ),
-          palette.overdueSky,
+          palette.overdueBar,
         );
         expect(
           _barColorInside(
@@ -1063,7 +1063,7 @@ void main() {
             const ValueKey('wrap-manual-pinned-overdue'),
             overdueManualKey,
           ),
-          palette.ruleStrong,
+          palette.todoGreen,
         );
         expect(
           find.byKey(const ValueKey('manual-urgency-bar-m-done')),
@@ -1138,12 +1138,12 @@ void main() {
                 .first,
           );
 
-      // Pinned group keeps emphasized: true and skips item-level bar.
+      // Pinned group keeps emphasized: true and uses cardEmphasisBar.
       expect(sectionCardFor('置顶任务').emphasized, isTrue);
       expect(
         _barColor(tester,
             const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned')),
-        JournalPalette.light.ruleStrong,
+        JournalPalette.light.cardEmphasisBar,
       );
 
       // Today non-pinned card no longer carries section-level emphasized: true.
@@ -1178,9 +1178,8 @@ void main() {
         JournalPalette.light.urgencyUpcomingBar,
       );
       expect(
-        _barColor(
-            tester, const ValueKey('assignment-urgency-bar-cx:work:1:2:far')),
-        JournalPalette.light.ruleStrong,
+        find.byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:far')),
+        findsNothing,
       );
     });
 

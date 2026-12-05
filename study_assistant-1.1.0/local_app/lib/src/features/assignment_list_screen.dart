@@ -10,7 +10,6 @@ import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../models/assignment.dart';
 import '../models/assignment_sync_progress.dart';
-import '../models/display_preferences.dart';
 import '../models/home_filters.dart';
 import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
@@ -35,6 +34,7 @@ import 'widgets/home_filter_sheet.dart';
 import 'widgets/home_list_sections.dart';
 import 'widgets/home_manual_actions.dart';
 import 'widgets/home_timeline_list.dart';
+import 'widgets/journal_buttons.dart';
 import 'widgets/journal_context_menu.dart';
 import 'widgets/journal_pixel_buddy.dart';
 import 'widgets/journal_sliver_header.dart';
@@ -954,11 +954,6 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       displayPrefs: store.display,
       actions: [
         JournalContextMenuAction(
-          label: '添加课业或待办',
-          icon: Icons.add_rounded,
-          onSelected: () => _manualActions.openEditor(context),
-        ),
-        JournalContextMenuAction(
           label: '每日计划',
           icon: Icons.today_outlined,
           onSelected: () {
@@ -1166,20 +1161,72 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     }
   }
 
-  void _cycleTheme(BuildContext context) {
+  Future<void> _requestLocalComplete(
+    BuildContext context,
+    Assignment assignment,
+  ) async {
+    final epoch = store.accountEpoch;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final journal = Journal.of(dialogContext);
+        return AlertDialog(
+          title: const Text('标记为本机已完成？'),
+          content: Text(
+            '仅在本机与加密云同步归档，不会同步提交到学习通。可随时在作业详情或本地记录中撤销。',
+            style: journal.metadata.copyWith(color: journal.ink),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const ValueKey('local-complete-confirm-button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('标记本机完成'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted || !context.mounted) return;
+    if (store.accountEpoch != epoch) return;
+    final ok = await store.setLocallyCompleted(assignment, true);
+    if (!mounted || !context.mounted || store.accountEpoch != epoch) return;
+    if (!ok) {
+      feedback(store.operationError ?? '标记失败，请稍后重试');
+      return;
+    }
+    InteractionFeedback.trigger(
+      store.display,
+      kind: InteractionSoundKind.complete,
+    );
+    _triggerBuddyCheer();
+    feedback(
+      '已标记「${assignment.title}」为本机已完成（未同步线上）',
+      actionLabel: '撤销',
+      action: () {
+        if (store.accountEpoch != epoch) return;
+        unawaited(store.setLocallyCompleted(assignment, false));
+      },
+    );
+  }
+
+  void _toggleSound(BuildContext context) {
     final display = store.display;
-    final system = MediaQuery.platformBrightnessOf(context) == Brightness.dark
-        ? JournalThemeMode.dark
-        : JournalThemeMode.light;
-    final mode = switch (display.themeMode) {
-      JournalThemeMode.system => system == JournalThemeMode.dark
-          ? JournalThemeMode.light
-          : JournalThemeMode.dark,
-      final current when current != system => system,
-      _ => JournalThemeMode.system,
-    };
-    InteractionFeedback.trigger(display);
-    saveDisplaySetting(context, store, display.copyWith(themeMode: mode));
+    final nextEnabled = !display.soundEnabled;
+    final next = display.copyWith(soundEnabled: nextEnabled);
+    if (nextEnabled) {
+      InteractionFeedback.trigger(
+        next.copyWith(hapticsEnabled: false),
+        preview: true,
+      );
+    } else {
+      JournalMotion.selectionTick(next);
+    }
+    saveDisplaySetting(context, store, next);
+    feedback(nextEnabled ? '已开启交互音效' : '已静音交互音效');
   }
 
   String _syncProgressLabel(AssignmentStore store) {
@@ -1511,7 +1558,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
               pointerDirection: placement.mode == _HomeBubbleMode.sideways
                   ? ClawdBubblePointerDirection.left
                   : ClawdBubblePointerDirection.up,
-              shortcutsAxis: Axis.horizontal,
+              shortcutsAxis: (JournalLayout.isLargeText(context) ||
+                      inputs.screenWidth < 360.0)
+                  ? Axis.vertical
+                  : Axis.horizontal,
               onTap: controller.onBubbleTapped,
               onOpenShortcuts: controller.openShortcuts,
               onShortcut: controller.tapShortcut,
@@ -1682,7 +1732,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                 account,
               ));
             },
-            onCycleTheme: () => _cycleTheme(context),
+            onToggleSound: () => _toggleSound(context),
             onOpenMoreMenu: (anchorContext) =>
                 unawaited(_openMoreMenu(anchorContext)),
             onExitRecoveryScope: () => _exitRecoveryScope(context),
@@ -1801,18 +1851,21 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           onToggleTodayPlan: _toggleTodayPlan,
           onTogglePin: _togglePin,
           onOpenContextMenu: _openContextMenu,
+          onRequestLocalComplete: (a) => _requestLocalComplete(context, a),
+          onRefresh: () => refresh(syncAction),
           onPullRefresh: canPullRefresh ? () => refresh(syncAction) : null,
         );
 
         final headerActions = buildHomeSliverActions(
           context,
-          themeMode: store.display.themeMode,
+          soundEnabled: store.display.soundEnabled,
           recoveryActive: recoveryScope != null,
           busy: busy,
-          onAddManual: () => _manualActions.openEditor(context),
           onOpenAgenda: () => context.push('/agenda'),
           onRefresh: () => refresh(syncAction),
-          onCycleTheme: () => _cycleTheme(context),
+          onToggleSound: () => _toggleSound(context),
+          onOpenMoreMenu: (anchorContext) =>
+              unawaited(_openMoreMenu(anchorContext)),
         );
         final Widget? sliverSyncStatus = syncBusyWithBuddy
             ? HomeSliverSyncStatus(
@@ -1897,7 +1950,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                           maxWidth: sliverMaxWidth,
                           pointerDirection: ClawdBubblePointerDirection.up,
                           pointerOffsetFromLeft: titleW + 5.0 + 13.0,
-                          shortcutsAxis: Axis.horizontal,
+                          shortcutsAxis: (JournalLayout.isLargeText(context) ||
+                                  screenWidth < 360.0)
+                              ? Axis.vertical
+                              : Axis.horizontal,
                           onTap: controller.onBubbleTapped,
                           onOpenShortcuts: controller.openShortcuts,
                           onShortcut: controller.tapShortcut,
@@ -1940,6 +1996,81 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
               controller: controller,
               inputs: bubbleInputs,
             ),
+            if (recoveryScope == null)
+              Positioned(
+                right: 16,
+                bottom: MediaQuery.paddingOf(context).bottom + 14.0,
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  label: '添加课业或待办',
+                  excludeSemantics: true,
+                  onTap: () => _manualActions.openEditor(
+                    context,
+                    initialKind: _typeFilter == AssignmentTypeFilter.exam
+                        ? ManualEntry.kindExam
+                        : ManualEntry.kindTodo,
+                  ),
+                  child: Tooltip(
+                    message: '添加课业或待办',
+                    child: JournalPressableScale(
+                      pressScale: 0.96,
+                      child: Material(
+                        color: journal.primaryFill,
+                        elevation: 2,
+                        shadowColor: journal.cardShadowAmbient,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: JournalRadius.fullBorder,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const ValueKey('home-add-fab'),
+                          enableFeedback: false,
+                          onTap: () => _manualActions.openEditor(
+                            context,
+                            initialKind:
+                                _typeFilter == AssignmentTypeFilter.exam
+                                    ? ManualEntry.kindExam
+                                    : ManualEntry.kindTodo,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.add_rounded,
+                                    size: 19,
+                                    color: journal.onPrimaryFill,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '记一条',
+                                    style: journal.metadata.copyWith(
+                                      color: journal.onPrimaryFill,
+                                      fontSize: 13.5,
+                                      height: 1.0,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       });

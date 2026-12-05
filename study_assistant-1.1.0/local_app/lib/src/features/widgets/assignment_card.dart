@@ -1,5 +1,6 @@
 import '../../models/display_preferences.dart';
 import 'dart:collection';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import '../../app/journal.dart';
@@ -11,6 +12,7 @@ import '../../services/deadline_urgency_policy.dart';
 import '../../services/exam_schedule_presentation.dart';
 import 'coursework_status_pill.dart';
 import 'home_card_bar.dart';
+import 'journal_bookmark_ribbon.dart';
 import 'journal_buttons.dart';
 
 class AssignmentCard extends StatelessWidget {
@@ -20,6 +22,7 @@ class AssignmentCard extends StatelessWidget {
       required this.now,
       required this.onTap,
       this.onOpenAssignment,
+      this.onRequestLocalComplete,
       this.examSources = const [],
       this.displayIndex,
       this.courseworkEntry,
@@ -45,6 +48,7 @@ class AssignmentCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onTap;
   final VoidCallback? onOpenAssignment;
+  final VoidCallback? onRequestLocalComplete;
   final VoidCallback? onLongPress;
   final Widget? dragHandle;
   final EdgeInsetsGeometry contentPadding;
@@ -239,6 +243,8 @@ class AssignmentCard extends StatelessWidget {
             active: bucket != AssignmentDeadlineBucket.completed &&
                 !AssignmentQuery.isExamEnded(a, now),
             overdue: overdue && !inPinnedSection,
+            isExam: a.isExam,
+            isPinned: inPinnedSection,
           )
         : switch (urgencyTier) {
             DeadlineUrgencyTier.withinThreeDays => journal.urgencySoonBar,
@@ -258,7 +264,7 @@ class AssignmentCard extends StatelessWidget {
             ? '今天截止'
             : null;
     const classroomLabel = '任务';
-    final state = a.isExam
+    final stateSemantic = a.isExam
         ? examStateLabel(a, now)
         : a.status == 'overdue' &&
                 bucket == AssignmentDeadlineBucket.unconfirmed
@@ -266,6 +272,12 @@ class AssignmentCard extends StatelessWidget {
             : a.isSupportedClassroomTask
                 ? '$classroomLabel · ${a.statusLabel}'
                 : a.statusLabel;
+    final state = (!a.isExam &&
+            !(a.status == 'overdue' &&
+                bucket == AssignmentDeadlineBucket.unconfirmed) &&
+            a.isSupportedClassroomTask)
+        ? a.statusLabel
+        : stateSemantic;
     final examSchedule = a.isExam
         ? ExamSchedulePresentation.build(a,
             records: examSources, index: displayIndex)
@@ -385,30 +397,7 @@ class AssignmentCard extends StatelessWidget {
             ? (railLabel == '待定' ? journal.ochre : journal.muted)
             : journal.ink;
 
-    final highlightPills = <Widget>[
-      if (state.isNotEmpty && hasSpecialStatePill)
-        CourseworkStatusPill(
-          label: state,
-          tone: stateTone,
-        ),
-      if (isManualDeadline)
-        const CourseworkStatusPill(
-          label: '手动',
-          tone: CourseworkPillTone.neutral,
-          icon: Icons.edit_calendar_outlined,
-        ),
-      if (hasDeadlineAlert && !a.isCompleted)
-        const CourseworkStatusPill(
-          label: '时间变更',
-          tone: CourseworkPillTone.urgentToday,
-          icon: Icons.update_rounded,
-        ),
-      if (previewOnly)
-        CourseworkStatusPill(
-          label: previewSaving ? '正在保存到本机' : '待保存预览',
-          tone: CourseworkPillTone.unconfirmed,
-          icon: Icons.sync_rounded,
-        ),
+    final rawHighlightPills = <Widget>[
       if (urgent != null)
         CourseworkStatusPill(
           label: urgent,
@@ -416,7 +405,38 @@ class AssignmentCard extends StatelessWidget {
               ? CourseworkPillTone.overdue
               : CourseworkPillTone.urgentToday,
         ),
+      if (state.isNotEmpty && hasSpecialStatePill)
+        CourseworkStatusPill(
+          label: state,
+          tone: stateTone,
+        ),
+      if (previewOnly)
+        CourseworkStatusPill(
+          label: previewSaving ? '正在保存到本机' : '待保存预览',
+          tone: CourseworkPillTone.unconfirmed,
+          icon: Icons.sync_rounded,
+        ),
+      if (hasDeadlineAlert && !a.isCompleted)
+        const CourseworkStatusPill(
+          label: '时间变更',
+          tone: CourseworkPillTone.urgentToday,
+          icon: Icons.update_rounded,
+        ),
+      if (isManualDeadline)
+        const CourseworkStatusPill(
+          label: '手动',
+          tone: CourseworkPillTone.neutral,
+          icon: Icons.edit_calendar_outlined,
+        ),
+      if (a.isSupportedClassroomTask && !hasSpecialStatePill)
+        const CourseworkStatusPill(
+          label: classroomLabel,
+          tone: CourseworkPillTone.todo,
+        ),
     ];
+    final highlightPills = rawHighlightPills.length <= 2
+        ? rawHighlightPills
+        : rawHighlightPills.sublist(0, 2);
 
     final extraLines = <Widget>[
       if (a.isExam) ...[
@@ -450,19 +470,7 @@ class AssignmentCard extends StatelessWidget {
     final hasCourse = course.isNotEmpty;
     final hasTitle = a.title.trim().isNotEmpty;
     final showPlainInlineState = state.isNotEmpty && !hasSpecialStatePill;
-    final inlineState = a.isSupportedClassroomTask && showPlainInlineState
-        ? Text.rich(
-            TextSpan(children: [
-              TextSpan(
-                text: classroomLabel,
-                style: TextStyle(
-                    color: journal.accent, backgroundColor: journal.sage),
-              ),
-              TextSpan(text: state.substring(classroomLabel.length)),
-            ]),
-            style: metaStyle,
-          )
-        : Text(state, style: metaStyle);
+    final inlineState = Text(state, style: metaStyle);
 
     final onCardTap = previewOnly ? null : onTap;
     final openTooltip = previewOnly
@@ -572,23 +580,103 @@ class AssignmentCard extends StatelessWidget {
     }
 
     final verticalPad = compact ? 5.0 : 12.0;
+    final leftRailWidth = (!largeText && onRequestLocalComplete != null)
+        ? math.max(railWidth, 48.0)
+        : railWidth;
     const railGap = 10.0;
-    final contentLeftInset = railWidth + railGap;
-    final contentRight =
-        contentPadding.resolve(Directionality.of(context)).right;
+    final contentLeftInset = leftRailWidth + railGap;
+    final resolvedPadding =
+        contentPadding.resolve(Directionality.of(context));
     final hasInlineLaunch = onOpenAssignment != null && !largeText;
     final hasInlineDrag = dragHandle != null && !largeText;
+    final hasTrailing = hasInlineLaunch || hasInlineDrag;
     final dragRightInset = hasInlineDrag ? 8.0 : 2.0;
-    final topRightReserve = (hasInlineLaunch ? 48.0 : 0.0) +
-        (hasInlineDrag ? 44.0 : 0.0) +
-        ((hasInlineLaunch || hasInlineDrag) ? (dragRightInset + 4.0) : 0.0);
-    final titlePadding = EdgeInsets.only(
-      right: (hasInlineLaunch || hasInlineDrag)
-          ? (topRightReserve - contentRight)
-              .clamp(0.0, topRightReserve)
-              .toDouble()
-          : 0.0,
-    );
+    final rowPadding = hasTrailing
+        ? resolvedPadding.copyWith(
+            right: resolvedPadding.right < dragRightInset
+                ? resolvedPadding.right
+                : dragRightInset,
+          )
+        : resolvedPadding;
+
+    Widget? buildLocalCompleteControl() {
+      if (onRequestLocalComplete == null) return null;
+      final enabled = !previewOnly;
+      final tip = previewOnly ? '保存后可标记' : '标记为本机已完成（仅保存本机）';
+      final semanticLabel = '将 ${a.title} 标记为本机已完成';
+      if (largeText) {
+        return Semantics(
+          container: true,
+          button: true,
+          enabled: enabled,
+          label: semanticLabel,
+          onTap: enabled ? onRequestLocalComplete : null,
+          excludeSemantics: true,
+          child: Tooltip(
+            message: tip,
+            child: JournalPressableScale(
+              enabled: enabled,
+              pressScale: 0.92,
+              child: OutlinedButton.icon(
+                key: ValueKey('local-complete-assignment-${a.id}'),
+                onPressed: enabled ? onRequestLocalComplete : null,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  backgroundColor: journal.parchment,
+                  side: BorderSide.none,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                icon: Icon(
+                  Icons.check_box_outline_blank_rounded,
+                  size: 17,
+                  color: enabled ? journal.ink : journal.muted,
+                ),
+                label: ExcludeSemantics(
+                  child: Text(
+                    '本机已完成',
+                    style: journal.metadata.copyWith(
+                      color: enabled ? journal.ink : journal.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      return Semantics(
+        container: true,
+        button: true,
+        enabled: enabled,
+        label: semanticLabel,
+        onTap: enabled ? onRequestLocalComplete : null,
+        excludeSemantics: true,
+        child: Tooltip(
+          message: tip,
+          child: JournalPressableScale(
+            enabled: enabled,
+            pressScale: 0.92,
+            child: IconButton(
+              key: ValueKey('local-complete-assignment-${a.id}'),
+              onPressed: enabled ? onRequestLocalComplete : null,
+              enableFeedback: false,
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              padding: EdgeInsets.zero,
+              icon: Icon(
+                Icons.check_box_outline_blank_rounded,
+                size: 19,
+                color: enabled ? journal.muted : journal.ruleStrong,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     Widget buildPinnedRail() {
       if (d == null || !hasTime) {
@@ -655,26 +743,20 @@ class AssignmentCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (hasTitle)
-          Padding(
-            padding: titlePadding,
-            child: Text(
-              a.title.trim(),
+          Text(
+            a.title.trim(),
+            maxLines: largeText ? null : (compactLayout ? 1 : 2),
+            overflow: largeText ? null : TextOverflow.ellipsis,
+            style: titleStyle,
+          )
+        else if (hasCourse)
+          JournalCourseLabel(
+            color: courseDot,
+            label: Text(
+              course,
               maxLines: largeText ? null : (compactLayout ? 1 : 2),
               overflow: largeText ? null : TextOverflow.ellipsis,
               style: titleStyle,
-            ),
-          )
-        else if (hasCourse)
-          Padding(
-            padding: titlePadding,
-            child: JournalCourseLabel(
-              color: courseDot,
-              label: Text(
-                course,
-                maxLines: largeText ? null : (compactLayout ? 1 : 2),
-                overflow: largeText ? null : TextOverflow.ellipsis,
-                style: titleStyle,
-              ),
             ),
           ),
         if (!largeText && hasTitle && hasCourse && showPlainInlineState) ...[
@@ -737,133 +819,173 @@ class AssignmentCard extends StatelessWidget {
       ],
     );
 
-    return Stack(
-      children: [
-        if (urgencyBarColor != null)
-          Positioned(
-            left: 2.0,
-            top: compact ? 11.0 : 14.0,
-            bottom: compact ? 11.0 : 14.0,
-            width: 3.0,
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: DecoratedBox(
-                  key: ValueKey('assignment-urgency-bar-${a.id}'),
-                  decoration: BoxDecoration(
-                    color: urgencyBarColor,
-                    borderRadius: BorderRadius.circular(1.5),
+    Widget buildRailWidget() {
+      if (deadlinePending && !a.isExam) {
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: reduceMotion
+              ? Icon(
+                  Icons.hourglass_top_rounded,
+                  size: 16,
+                  color: journal.ochre,
+                  semanticLabel: '正在确认截止时间',
+                )
+              : SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: journal.ochre,
+                    semanticsLabel: '正在确认截止时间',
                   ),
                 ),
+        );
+      }
+      if (inPinnedSection) return buildPinnedRail();
+      if (railCountdown) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              railLabel,
+              style: journal.time.copyWith(
+                color: railTextColor,
+                fontWeight: FontWeight.w600,
+                height: 1.22,
+              ),
+            ),
+            Text(
+              _compactRemaining(d, now),
+              style: journal.metadata.copyWith(
+                fontSize: 11,
+                height: 1.22,
+                color: highlightToday ? journal.accent : journal.subtle,
+              ),
+            ),
+          ],
+        );
+      }
+      return Text(
+        railLabel,
+        style: journal.time.copyWith(
+          color: railTextColor,
+          fontWeight: clock.isEmpty ? FontWeight.w500 : FontWeight.w600,
+          fontSize: clock.isEmpty ? 14 : journal.time.fontSize,
+        ),
+      );
+    }
+
+    final localCompleteInline = largeText ? null : buildLocalCompleteControl();
+    final localCompleteWrap = largeText ? buildLocalCompleteControl() : null;
+
+    Widget buildCardTapSurface(Widget inner) => Semantics(
+          button: onCardTap != null,
+          onTap: onCardTap,
+          label:
+              '${a.title}，${a.courseName}，$stateSemantic，${previewOnly ? '${previewSaving ? '正在保存到本机' : '待保存预览'}，' : ''}${urgent == null ? '' : '$urgent，'}${a.isExam ? '$examSemantics${a.exam!.startTrusted || a.exam!.endTrusted ? '，北京时间' : ''}' : hasTime ? '截止 $deadlineDate${countdown ? '，${DisplayPreferences.remaining(d, now)}' : ''}' : deadline}',
+          excludeSemantics: true,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              enableFeedback: enableTapFeedback,
+              onTap: onCardTap,
+              onLongPress: previewOnly ? null : onLongPress,
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: verticalPad),
+                child: inner,
               ),
             ),
           ),
+        );
+
+    return Stack(
+      children: [
+        JournalBookmarkRibbon(
+          ribbonKey: ValueKey('assignment-urgency-bar-${a.id}'),
+          color: urgencyBarColor,
+          compact: compact,
+        ),
         Padding(
-          padding: contentPadding,
+          padding: rowPadding,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: (hasInlineLaunch || hasInlineDrag) ? 48 : 0,
+              minHeight: hasTrailing || localCompleteInline != null ? 48 : 0,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Semantics(
-                  button: onCardTap != null,
-                  onTap: onCardTap,
-                  label:
-                      '${a.title}，${a.courseName}，$state，${previewOnly ? '${previewSaving ? '正在保存到本机' : '待保存预览'}，' : ''}${urgent == null ? '' : '$urgent，'}${a.isExam ? '$examSemantics${a.exam!.startTrusted || a.exam!.endTrusted ? '，北京时间' : ''}' : hasTime ? '截止 $deadlineDate${countdown ? '，${DisplayPreferences.remaining(d, now)}' : ''}' : deadline}',
-                  excludeSemantics: true,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      enableFeedback: enableTapFeedback,
-                      onTap: onCardTap,
-                      onLongPress: previewOnly ? null : onLongPress,
-                      borderRadius: BorderRadius.circular(10),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: verticalPad),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (localCompleteInline != null) ...[
+                      SizedBox(
+                        width: leftRailWidth,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            SizedBox(
-                              width: railWidth,
-                              child: deadlinePending && !a.isExam
-                                  ? Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: reduceMotion
-                                          ? Icon(
-                                              Icons.hourglass_top_rounded,
-                                              size: 16,
-                                              color: journal.ochre,
-                                              semanticLabel: '正在确认截止时间',
-                                            )
-                                          : SizedBox.square(
-                                              dimension: 16,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                                color: journal.ochre,
-                                                semanticsLabel: '正在确认截止时间',
-                                              ),
-                                            ),
-                                    )
-                                  : inPinnedSection
-                                      ? buildPinnedRail()
-                                      : railCountdown
-                                          ? Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  railLabel,
-                                                  style: journal.time.copyWith(
-                                                    color: railTextColor,
-                                                    fontWeight: FontWeight.w600,
-                                                    height: 1.22,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  _compactRemaining(d, now),
-                                                  style:
-                                                      journal.metadata.copyWith(
-                                                    fontSize: 11,
-                                                    height: 1.22,
-                                                    color: highlightToday
-                                                        ? journal.accent
-                                                        : journal.subtle,
-                                                  ),
-                                                ),
-                                              ],
-                                            )
-                                          : Text(
-                                              railLabel,
-                                              style: journal.time.copyWith(
-                                                color: railTextColor,
-                                                fontWeight: clock.isEmpty
-                                                    ? FontWeight.w500
-                                                    : FontWeight.w600,
-                                                fontSize: clock.isEmpty
-                                                    ? 14
-                                                    : journal.time.fontSize,
-                                              ),
-                                            ),
-                            ),
-                            const SizedBox(width: railGap),
-                            Expanded(child: bodyColumn),
+                            localCompleteInline,
+                            buildRailWidget(),
                           ],
                         ),
                       ),
-                    ),
-                  ),
+                      const SizedBox(width: railGap),
+                      Expanded(child: buildCardTapSurface(bodyColumn)),
+                    ] else
+                      Expanded(
+                        child: buildCardTapSurface(
+                          largeText
+                              ? Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    buildRailWidget(),
+                                    SizedBox(height: bodyGap),
+                                    bodyColumn,
+                                  ],
+                                )
+                              : Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SizedBox(
+                                      width: railWidth,
+                                      child: buildRailWidget(),
+                                    ),
+                                    const SizedBox(width: railGap),
+                                    Expanded(child: bodyColumn),
+                                  ],
+                                ),
+                        ),
+                      ),
+                    if (hasTrailing)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: compact ? 0 : 2,
+                          left: 4,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (hasInlineLaunch) buildLaunchControl(),
+                            if (hasInlineDrag) dragHandle!,
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
-                if ((onOpenAssignment != null || dragHandle != null) &&
+                if ((localCompleteWrap != null ||
+                        onOpenAssignment != null ||
+                        dragHandle != null) &&
                     largeText)
                   Padding(
-                    padding: EdgeInsets.only(left: contentLeftInset, bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 8),
                     child: Wrap(
                       spacing: 6,
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        if (localCompleteWrap != null) localCompleteWrap,
                         if (onOpenAssignment != null) buildLaunchControl(),
                         if (dragHandle != null) dragHandle!,
                       ],
@@ -875,7 +997,8 @@ class AssignmentCard extends StatelessWidget {
                     height: compact ? 0 : 4,
                   ),
                   Padding(
-                    padding: EdgeInsets.only(left: contentLeftInset),
+                    padding:
+                        EdgeInsets.only(left: largeText ? 0 : contentLeftInset),
                     child: Divider(
                       height: 1,
                       thickness: 0.8,
@@ -887,18 +1010,6 @@ class AssignmentCard extends StatelessWidget {
             ),
           ),
         ),
-        if (hasInlineLaunch || hasInlineDrag)
-          Positioned(
-            top: compact ? 0 : 2,
-            right: dragRightInset,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (hasInlineLaunch) buildLaunchControl(),
-                if (hasInlineDrag) dragHandle!,
-              ],
-            ),
-          ),
       ],
     );
   }

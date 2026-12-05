@@ -16,6 +16,7 @@ import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_manual_sections.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_buttons.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_context_menu.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_empty_state.dart';
@@ -27,7 +28,10 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_subpage_scaf
 import 'package:study_assistant_mobile/src/features/widgets/journal_tab_header.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_tactile_surface.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
+import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/services/home_manual_timeline.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -1044,6 +1048,120 @@ JournalGroupedCard(
       } finally {
         semantics.dispose();
       }
+    });
+
+    testWidgets(
+        'UI-007/UI-120/UI-065 floating bar drops BackdropFilter, snaps on reduced motion, and course sort puts overdue last per course',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: MediaQuery(
+            data: const MediaQueryData(disableAnimations: false),
+            child: Scaffold(
+              bottomNavigationBar: JournalFloatingNavBar(
+                selectedIndex: 0,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(JournalFloatingNavBar),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+
+      // UI-120: toggling disableAnimations via MediaQuery snaps cleanly.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: Scaffold(
+              bottomNavigationBar: JournalFloatingNavBar(
+                selectedIndex: 1,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      // UI-065: course sort pushes overdue rows after active rows within the same course,
+      // and trailing non-overdue sections drop the bottom-tier badge suffix.
+      final now = DateTime.utc(2026, 11, 16, 4);
+      final store = await _seededStore(now);
+      addTearDown(store.dispose);
+      final aOverdue = Assignment(
+        id: 'cx:work:1:2:a-over',
+        courseName: 'A课程',
+        title: '逾期任务',
+        deadlineAt: now.subtract(const Duration(days: 1)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final aActive = Assignment(
+        id: 'cx:work:1:2:a-active',
+        courseName: 'A课程',
+        title: '未逾期任务',
+        deadlineAt: now.add(const Duration(days: 2)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final bActive = Assignment(
+        id: 'cx:work:2:2:b-active',
+        courseName: 'B课程',
+        title: '后续课程任务',
+        deadlineAt: now.add(const Duration(days: 3)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final sortedQuery = AssignmentQuery.sortHome(
+        [aOverdue, aActive, bActive],
+        HomeSortOrder.courseName,
+        now: now,
+      );
+      expect(sortedQuery.map((a) => a.id), [
+        'cx:work:1:2:a-active',
+        'cx:work:1:2:a-over',
+        'cx:work:2:2:b-active',
+      ]);
+      final merged = HomeManualTimeline.mergeAndSort(
+        assignments: [aOverdue, aActive, bActive],
+        manualEntries: const [],
+        order: HomeSortOrder.courseName,
+        now: now,
+      );
+      expect(merged.map((e) => e.itemId), [
+        'cx:work:1:2:a-active',
+        'cx:work:1:2:a-over',
+        'cx:work:2:2:b-active',
+      ]);
+      final sections = buildHomeTimelineSections(
+        list: merged,
+        now: now,
+        store: store,
+        recovery: false,
+        coursework: const LocalCourseworkState.empty(),
+        examSources: const [],
+        displayIndex: null,
+      );
+      final overdueSection = sections.firstWhere(
+        (s) => s.tone == HomeDayHeadingTone.overdue,
+      );
+      expect(overdueSection.badge, '已逾期');
     });
   });
 }

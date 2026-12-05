@@ -159,7 +159,7 @@ void main() {
     addTearDown(store.dispose);
     await _pumpHome(tester, store, now);
 
-    await tester.tap(find.byKey(const ValueKey('home-add-manual')));
+    await tester.tap(find.byKey(const ValueKey('home-add-fab')));
     await tester.pumpAndSettle();
     expect(find.text('添加个人安排'), findsOneWidget);
     expect(find.text('标题'), findsOneWidget);
@@ -174,7 +174,7 @@ void main() {
     addTearDown(store.dispose);
     await _pumpHome(tester, store, now);
 
-    await tester.tap(find.byKey(const ValueKey('home-add-manual')));
+    await tester.tap(find.byKey(const ValueKey('home-add-fab')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), '新手动待办');
     await tester.enterText(find.byType(TextFormField).at(1), '高等数学');
@@ -544,18 +544,16 @@ void main() {
         find.byKey(const ValueKey('complete-manual-m-inline')),
       );
       expect(
-        titleRect.right,
-        lessThanOrEqualTo(completeRect.left),
+        completeRect.right,
+        lessThanOrEqualTo(titleRect.left),
         reason: 'pinned=$pinned',
       );
       if (pinned) {
         final handleRect = tester.getRect(
           find.byKey(const ValueKey('manual-drag-handle')),
         );
+        expect(titleRect.right, lessThanOrEqualTo(handleRect.left));
         expect(handleRect.right, closeTo(cardRect.right - 8, 0.01));
-        expect(completeRect.right, closeTo(handleRect.left, 0.01));
-      } else {
-        expect(completeRect.right, closeTo(cardRect.right - 2, 0.01));
       }
     }
   });
@@ -591,14 +589,18 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const ValueKey('home-add-manual')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-add-fab')), findsOneWidget);
     expect(find.text('窄屏手动待办'), findsOneWidget);
 
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -320));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(
-        find.byKey(const ValueKey('home-sliver-add-manual')), findsOneWidget);
+        find.byKey(const ValueKey('home-sliver-agenda-entry')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('home-sliver-sound-toggle')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('home-sliver-more-menu')), findsOneWidget);
   });
 
   test('manual editor routes register before the assignment detail route', () {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show listEquals, setEquals, visibleForTesting;
@@ -737,6 +738,9 @@ class HomeTimelineList extends StatelessWidget {
     required this.onTogglePin,
     required this.onOpenContextMenu,
     this.onPullRefresh,
+    this.onRefresh,
+    this.onRequestLocalComplete,
+    this.campusSlot,
   });
 
   final ScrollController scrollController;
@@ -745,6 +749,9 @@ class HomeTimelineList extends StatelessWidget {
   final String recoveryQueryParameter;
   final String? recoveryQueryValue;
   final Widget headerBlock;
+  final Widget? campusSlot;
+  final VoidCallback? onRefresh;
+  final Future<void> Function(Assignment)? onRequestLocalComplete;
   final double topPadding;
   final List<Assignment> catalogAssignments;
   final List<Assignment> displayAssignments;
@@ -819,6 +826,14 @@ class HomeTimelineList extends StatelessWidget {
           onOpenAssignment: preview || AssignmentWebLink.validatedUrl(a) == null
               ? null
               : () => onOpenAssignment(a.id),
+          onRequestLocalComplete: (!preview &&
+                  !previewOnly &&
+                  !isRecovery &&
+                  !a.isExam &&
+                  !a.isCompleted &&
+                  onRequestLocalComplete != null)
+              ? () => onRequestLocalComplete!(a)
+              : null,
           opening: !preview && openingAssignments.contains(a.id),
           onLongPress: preview ? null : onLongPress,
           onTap: preview
@@ -927,6 +942,31 @@ class HomeTimelineList extends StatelessWidget {
       );
     }
 
+    final largeText = JournalLayout.isLargeText(context);
+    final baseRailWidth = AssignmentCard.measureRailWidth(
+      context,
+      inPinnedSection: false,
+      showCountdown: store.display.countdown,
+    );
+    final effectiveRailWidth =
+        !isRecovery && onRequestLocalComplete != null
+            ? math.max(baseRailWidth, 48.0)
+            : baseRailWidth;
+    final dynamicDividerIndent =
+        largeText ? 14.0 : 14.0 + effectiveRailWidth + 10.0;
+    final pinnedBaseWidth = AssignmentCard.measureRailWidth(
+      context,
+      inPinnedSection: true,
+      showCountdown: false,
+    );
+    final pinnedDividerIndent = largeText
+        ? 14.0
+        : 14.0 +
+            (!isRecovery && onRequestLocalComplete != null
+                ? math.max(pinnedBaseWidth, 48.0)
+                : pinnedBaseWidth) +
+            10.0;
+
     Widget buildEmptyState() {
       if (isRecovery) {
         return const HomeEmptyStateCard(
@@ -1009,6 +1049,8 @@ class HomeTimelineList extends StatelessWidget {
           ],
         );
       }
+      final VoidCallback? refreshAction = onRefresh ??
+          (onPullRefresh != null ? () => onPullRefresh!() : null);
       return HomeEmptyStateCard(
         icon: busy
             ? Icons.hourglass_top_rounded
@@ -1020,9 +1062,18 @@ class HomeTimelineList extends StatelessWidget {
             : store.syncReport.phase == SyncPhase.success
                 ? '暂无待办，已读取的作业、任务与考试会显示在这里。'
                 : store.syncReport.phase == SyncPhase.failed
-                    ? '本次尚未取得作业，请点击右上角刷新继续。'
-                    : '点击右上角刷新，开始整理这本课业手记。',
+                    ? '本次尚未取得作业，请刷新后继续。'
+                    : '刷新后即可开始整理这本课业手记。',
         actions: [
+          if (!busy &&
+              store.syncReport.phase != SyncPhase.running &&
+              store.syncReport.phase != SyncPhase.success &&
+              refreshAction != null)
+            JournalPrimaryButton(
+              expanded: false,
+              label: '立即刷新',
+              onPressed: refreshAction,
+            ),
           JournalSecondaryButton(
             expanded: false,
             label: '添加课业或待办',
@@ -1061,11 +1112,18 @@ class HomeTimelineList extends StatelessWidget {
     final timelineSections = grouping.sections;
     final overdueGroup = grouping.overdue;
 
+    final bottomClearance =
+        JournalLayout.floatingNavClearance(context) + (isRecovery ? 0.0 : 68.0);
+    Widget constrainItem(Widget child) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720.0),
+            child: child,
+          ),
+        );
+
     final list = ListView.builder(
       controller: scrollController,
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
+      physics: const AlwaysScrollableScrollPhysics(),
       key: PageStorageKey(
         !isRecovery ? 'home-list' : 'home-recovery-$recoveryQueryValue',
       ),
@@ -1073,43 +1131,57 @@ class HomeTimelineList extends StatelessWidget {
         16,
         topPadding,
         16,
-        JournalLayout.floatingNavClearance(context),
+        bottomClearance,
       ),
       itemCount: 1 +
           (timelineSections.isEmpty && overdueGroup == null
               ? 1
               : timelineSections.length + (overdueGroup == null ? 0 : 1)),
       itemBuilder: (context, index) {
-        if (index == 0) return headerBlock;
-        if (overdueGroup != null && index == timelineSections.length + 1) {
-          return _HomeOverdueGroup(
-            store: store,
-            group: overdueGroup,
-            top: compactDensity
-                ? (timelineSections.isEmpty ? 4 : 10)
-                : (timelineSections.isEmpty ? 8 : 18),
-            buildSection: (section, sectionIndex) => Column(
+        if (index == 0) {
+          if (campusSlot == null) return constrainItem(headerBlock);
+          return constrainItem(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                if (section.heading != null)
-                  HomeDayHeading(
-                    label: section.heading!,
-                    top: sectionIndex == 0 ? 0 : (compactDensity ? 10 : 18),
-                    bottom: compactDensity ? 4 : 8,
-                    tone: section.tone,
-                    badge: section.badge,
-                  ),
-                JournalGroupedCard(
-                  dividerIndent: 70.0,
-                  children: [
-                    for (final item in section.items) timelineCard(item),
-                  ],
-                ),
+                headerBlock,
+                campusSlot!,
               ],
             ),
           );
         }
-        if (timelineSections.isEmpty) return buildEmptyState();
+        if (overdueGroup != null && index == timelineSections.length + 1) {
+          return constrainItem(
+            _HomeOverdueGroup(
+              store: store,
+              group: overdueGroup,
+              top: compactDensity
+                  ? (timelineSections.isEmpty ? 4 : 10)
+                  : (timelineSections.isEmpty ? 8 : 18),
+              buildSection: (section, sectionIndex) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (section.heading != null)
+                    HomeDayHeading(
+                      label: section.heading!,
+                      top: sectionIndex == 0 ? 0 : (compactDensity ? 10 : 18),
+                      bottom: compactDensity ? 4 : 8,
+                      tone: section.tone,
+                      badge: section.badge,
+                    ),
+                  JournalGroupedCard(
+                    dividerIndent: dynamicDividerIndent,
+                    children: [
+                      for (final item in section.items) timelineCard(item),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        if (timelineSections.isEmpty) return constrainItem(buildEmptyState());
         final sectionIndex = index - 1;
         final section = timelineSections[sectionIndex];
         final sectionItems = section.items;
@@ -1236,7 +1308,11 @@ class HomeTimelineList extends StatelessWidget {
                               ),
                               if (itemIndex < sectionItems.length - 1)
                                 Padding(
-                                  padding: const EdgeInsets.only(left: 70),
+                                  padding: EdgeInsets.only(
+                                    left: section.pinned
+                                        ? pinnedDividerIndent
+                                        : dynamicDividerIndent,
+                                  ),
                                   child: Divider(
                                     height: 1,
                                     thickness: 0.8,
@@ -1253,35 +1329,40 @@ class HomeTimelineList extends StatelessWidget {
               )
             : JournalGroupedCard(
                 emphasized: isEmphasizedSection,
-                dividerIndent: 70.0,
+                dividerIndent: section.pinned
+                    ? pinnedDividerIndent
+                    : dynamicDividerIndent,
                 children: [
                   for (final item in sectionItems)
                     timelineCard(item, pinned: section.pinned),
                 ],
               );
-        if (section.heading == null) return groupCard;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            HomeDayHeading(
-              label: section.heading!,
-              top: compactDensity
-                  ? (sectionIndex == 0 ? 4 : 10)
-                  : (sectionIndex == 0 ? 8 : 18),
-              bottom: compactDensity ? 4 : 8,
-              tone: section.tone,
-              badge: section.badge,
-            ),
-            groupCard,
-          ],
+        if (section.heading == null) return constrainItem(groupCard);
+        return constrainItem(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HomeDayHeading(
+                label: section.heading!,
+                top: compactDensity
+                    ? (sectionIndex == 0 ? 4 : 10)
+                    : (sectionIndex == 0 ? 8 : 18),
+                bottom: compactDensity ? 4 : 8,
+                tone: section.tone,
+                badge: section.badge,
+              ),
+              groupCard,
+            ],
+          ),
         );
       },
     );
     final pullRefresh = onPullRefresh;
+    if (pullRefresh == null) return list;
     return RefreshIndicator(
       color: journal.accent,
       backgroundColor: journal.sheet,
-      onRefresh: pullRefresh ?? () async {},
+      onRefresh: pullRefresh,
       child: list,
     );
   }

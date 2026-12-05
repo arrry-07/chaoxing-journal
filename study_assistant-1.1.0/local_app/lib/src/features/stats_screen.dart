@@ -13,6 +13,7 @@ import '../services/assignment_statistics.dart';
 import '../services/assignment_store.dart';
 import '../services/clawd_companion_controller.dart';
 import '../services/course_term_catalog.dart';
+import '../services/interaction_feedback_service.dart';
 import '../services/local_record_query.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
@@ -75,6 +76,44 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   bool _tickerEnabled = true;
   bool _isCurrentRoute = true;
   bool _reducedMotion = false;
+  bool _refreshing = false;
+
+  Future<void> _refresh() async {
+    final store = widget.store;
+    if (_refreshing ||
+        store.isLoading ||
+        store.syncReport.phase == SyncPhase.running) {
+      return;
+    }
+    _clawdController?.dismissBubble();
+    setState(() => _refreshing = true);
+    final before = store.syncReport;
+    final epoch = store.accountEpoch;
+    try {
+      await store.syncAssignments();
+      if (!mounted || store.accountEpoch != epoch) return;
+      final after = store.syncReport;
+      InteractionFeedback.triggerSyncDoneIfReady(
+        prefs: store.display,
+        before: before,
+        after: after,
+        beforeEpoch: epoch,
+        afterEpoch: store.accountEpoch,
+        operationError: store.operationError,
+      );
+      if (after.phase == SyncPhase.failed ||
+          after.phase == SyncPhase.partial) {
+        _feedback.show(
+          context,
+          SnackBar(content: Text(after.summary)),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _refreshing = false);
+      }
+    }
+  }
 
   ClawdCompanionController _ensureClawdController() {
     if (_clawdController != null) return _clawdController!;
@@ -292,10 +331,22 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     final store = widget.store;
     final epoch = store.accountEpoch;
     await store.followCourse(courseKey, false);
+    if (!context.mounted || !mounted || store.accountEpoch != epoch) {
+      return;
+    }
     if (store.error != null ||
-        !context.mounted ||
-        !mounted ||
-        store.accountEpoch != epoch) {
+        store.operationError != null ||
+        store.follows(courseKey)) {
+      _feedback.show(
+        context,
+        SnackBar(
+          content: Text(
+            store.operationError ??
+                store.error ??
+                '取消关注《$displayName》失败，请重试',
+          ),
+        ),
+      );
       return;
     }
     _feedback.show(
@@ -462,64 +513,76 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
             _scheduleCameoAnchorMeasure();
           }
 
-          return Material(
-            type: MaterialType.transparency,
-            child: Stack(
-              key: _stackKey,
-              children: [
-                NotificationListener<ScrollNotification>(
-                  onNotification: (notification) {
-                    if (notification.depth != 0) return false;
-                    if (notification is ScrollUpdateNotification &&
-                        (notification.scrollDelta ?? 0.0).abs() > 0.5) {
-                      final active = controller.activeBubble;
-                      if (active != null &&
-                          active.tab == ClawdPrimaryTab.stats) {
-                        controller.dismissBubble();
-                      }
-                    } else if (notification is ScrollEndNotification) {
-                      _measureCameoAnchorNow();
-                    }
-                    return false;
-                  },
-                  child: ListView(
-                    key: const PageStorageKey('stats-list'),
-                    controller: _scrollController,
-                    padding: EdgeInsets.fromLTRB(
-                      18,
-                      14,
-                      18,
-                      JournalLayout.floatingNavClearance(context),
-                    ),
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Row(
-                          key: _titleRowKey,
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            const Flexible(
-                              child: JournalHeading('课业统计', bookTitle: true),
-                            ),
-                            if (showCameo)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 6),
-                                child: KeyedSubtree(
-                                  key: _cameoKey,
-                                  child: ClawdTabCameo(
-                                    key: const ValueKey('stats-pixel-buddy'),
-                                    controller: controller,
-                                    snapshotBuilder: () {
-                                      _measureCameoAnchorNow();
-                                      return statsSnapshot;
-                                    },
-                                  ),
+          final busy = _refreshing ||
+              store.isLoading ||
+              store.syncReport.phase == SyncPhase.running;
+          final refreshBtn = store.isAuthenticated
+              ? IconButton(
+                  key: const ValueKey('stats-refresh-button'),
+                  tooltip: '刷新作业',
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  onPressed: busy ? null : _refresh,
+                  icon: busy
+                      ? (_reducedMotion
+                          ? const Icon(Icons.hourglass_top_rounded, size: 20)
+                          : SizedBox.square(
+                              dimension: 19,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: journal.ink,
+                              ),
+                            ))
+                      : const Icon(Icons.sync_rounded, size: 21),
+                )
+              : null;
+          final statsListView = ListView(
+            key: const PageStorageKey('stats-list'),
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              14,
+              16,
+              JournalLayout.floatingNavClearance(context),
+            ),
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        key: _titleRowKey,
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const Flexible(
+                            child: JournalHeading('课业统计', bookTitle: true),
+                          ),
+                          if (showCameo)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: KeyedSubtree(
+                                key: _cameoKey,
+                                child: ClawdTabCameo(
+                                  key: const ValueKey('stats-pixel-buddy'),
+                                  controller: controller,
+                                  snapshotBuilder: () {
+                                    _measureCameoAnchorNow();
+                                    return statsSnapshot;
+                                  },
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
+                    ),
+                  ),
+                  if (refreshBtn != null) refreshBtn,
+                ],
+              ),
                       const SizedBox(height: 10),
                       _StatsTermScopeBar(
                         selected: _termScope,
@@ -743,8 +806,37 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                         ],
                       ),
                     ],
-                  ),
-                ),
+                  );
+          final scrollContent = NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification.depth != 0) return false;
+              if (notification is ScrollUpdateNotification &&
+                  (notification.scrollDelta ?? 0.0).abs() > 0.5) {
+                final active = controller.activeBubble;
+                if (active != null && active.tab == ClawdPrimaryTab.stats) {
+                  controller.dismissBubble();
+                }
+              } else if (notification is ScrollEndNotification) {
+                _measureCameoAnchorNow();
+              }
+              return false;
+            },
+            child: store.isAuthenticated
+                ? RefreshIndicator(
+                    color: journal.accent,
+                    backgroundColor: journal.sheet,
+                    onRefresh: _refresh,
+                    child: statsListView,
+                  )
+                : statsListView,
+          );
+
+          return Material(
+            type: MaterialType.transparency,
+            child: Stack(
+              key: _stackKey,
+              children: [
+                scrollContent,
                 Positioned.fill(
                   child: AnimatedBuilder(
                     animation: Listenable.merge(

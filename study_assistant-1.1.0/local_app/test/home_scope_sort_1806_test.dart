@@ -10,6 +10,7 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_action_bar.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
@@ -1017,14 +1018,24 @@ void main() {
         // and the sort button collapses to its icon when space is short.
         final filterCenter = tester
             .getCenter(find.byKey(const ValueKey('home-filter-pill-label')));
-        final addCenter =
-            tester.getCenter(find.byKey(const ValueKey('home-add-manual')));
-        expect((filterCenter.dy - addCenter.dy).abs(), lessThan(1),
-            reason: '${scenario.$1} @${scenario.$2}');
+        final sortCenter =
+            tester.getCenter(find.byKey(const ValueKey('home-add-fab')));
         expect(
-          tester.getSize(find.byKey(const ValueKey('home-add-manual'))).height,
+          tester.getSize(find.byKey(const ValueKey('home-add-fab'))).height,
           greaterThanOrEqualTo(48),
         );
+        expect(
+          find.byWidgetPredicate((w) =>
+              w is Icon &&
+              (w.icon == Icons.arrow_upward_rounded ||
+                  w.icon == Icons.arrow_downward_rounded ||
+                  w.icon == Icons.menu_book_outlined)),
+          findsWidgets,
+        );
+        expect((filterCenter.dy - tester.getCenter(find.byType(HomeActionBar)).dy).abs(),
+            lessThan(1),
+            reason: '${scenario.$1} @${scenario.$2}');
+        expect(sortCenter.dy, greaterThan(filterCenter.dy));
         expect(tester.takeException(), isNull,
             reason: '${scenario.$1} @${scenario.$2}');
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1208,11 +1219,11 @@ void main() {
             reason: 'status and due summary must sit on the same row @$scale');
         expect(statusRect.right, lessThanOrEqualTo(summaryRect.left));
         if (scale == 1.0) {
-          final addRect =
-              tester.getRect(find.byKey(const ValueKey('home-add-manual')));
-          expect(
-              (summaryRect.right - addRect.right).abs(), lessThanOrEqualTo(4.0),
-              reason: 'due summary aligns with the trailing add pill edge');
+          final actionBarRect =
+              tester.getRect(find.byType(HomeActionBar));
+          expect((summaryRect.right - actionBarRect.right).abs(),
+              lessThanOrEqualTo(4.0),
+              reason: 'due summary aligns with the trailing action bar edge');
         }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());

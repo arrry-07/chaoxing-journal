@@ -431,13 +431,7 @@ void main() {
       await t.pumpAndSettle();
 
       final expectedPaper = entry.theme.extension<JournalPalette>()!.paper;
-      final backdropFinder = find.byType(BackdropFilter);
-      expect(backdropFinder, findsOneWidget);
-      final backdrop = t.widget<BackdropFilter>(backdropFinder);
-      expect(
-        backdrop.filter,
-        ui.ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0),
-      );
+      expect(find.byType(BackdropFilter), findsNothing);
 
       final featherFinder =
           find.byKey(const ValueKey('journal-sliver-header-feather'));

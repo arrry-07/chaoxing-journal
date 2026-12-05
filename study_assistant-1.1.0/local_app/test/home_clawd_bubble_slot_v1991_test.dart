@@ -211,9 +211,13 @@ void _expectNoHeaderOverlap(
   );
   final sortRect = _inkWellRectContaining(
     tester,
-    find.byIcon(Icons.swap_vert_rounded),
+    find.byWidgetPredicate((w) =>
+        w is Icon &&
+        (w.icon == Icons.arrow_upward_rounded ||
+            w.icon == Icons.arrow_downward_rounded ||
+            w.icon == Icons.menu_book_outlined)),
   );
-  final addRect = tester.getRect(find.byKey(const ValueKey('home-add-manual')));
+  final addRect = tester.getRect(find.byKey(const ValueKey('home-add-fab')));
   expect(
     bubbleRect.overlaps(filterRect),
     isFalse,

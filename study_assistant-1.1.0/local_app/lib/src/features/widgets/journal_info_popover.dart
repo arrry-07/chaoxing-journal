@@ -35,7 +35,7 @@ class JournalInfoButton extends StatelessWidget {
     return IconButton(
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       icon: icon,
       onPressed: showInfo,
     );
@@ -99,7 +99,14 @@ Future<void> showJournalInfoSheet(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Padding(
-                              padding: const EdgeInsets.only(top: 7, right: 10),
+                              padding: EdgeInsets.only(
+                                top: ((MediaQuery.textScalerOf(sheetContext)
+                                                .scale(13.5) *
+                                            1.5) -
+                                        5.0) /
+                                    2.0,
+                                right: 10,
+                              ),
                               child: Container(
                                 width: 5,
                                 height: 5,

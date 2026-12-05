@@ -120,62 +120,99 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                     .firstOrNull
                     ?.label ??
                 '全部课程';
+        final media = MediaQuery.of(context);
+        void submitSelection() => Navigator.pop(
+              context,
+              HomeFilterSelection(
+                query: _query,
+                courseKey: effectiveCourseKey,
+                deadline: _deadline,
+                type: _type,
+                sortOrder: _sortOrder,
+              ),
+            );
+        final maxHeight = (media.size.height -
+                media.padding.top -
+                media.viewInsets.bottom -
+                24)
+            .clamp(220.0, media.size.height * 0.88);
         return Padding(
           padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
+            bottom: media.viewInsets.bottom,
           ),
-          child: JournalSheetRubberBand(
-            fillColor: journal.sheetElevated,
-            builder: (context, wrapGrabArea) => Container(
-              decoration: BoxDecoration(
-                color: journal.sheetElevated,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: SingleChildScrollView(
-                padding: JournalLayout.subpagePadding(
-                  context,
-                  horizontal: 20,
-                  top: 14,
-                  bottom: 20,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: JournalSheetRubberBand(
+              fillColor: journal.sheetElevated,
+              builder: (context, wrapGrabArea) => Container(
+                decoration: BoxDecoration(
+                  color: journal.sheetElevated,
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(24)),
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     wrapGrabArea(
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(
-                            key: const ValueKey('home-filter-drag-handle'),
-                            child: Container(
-                              width: 36,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: journal.ruleStrong,
-                                borderRadius: BorderRadius.circular(2),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Center(
+                              key: const ValueKey('home-filter-drag-handle'),
+                              child: Container(
+                                width: 36,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: journal.ruleStrong,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text('搜索、筛选与排序', style: journal.section),
-                        ],
+                            const SizedBox(height: 14),
+                            Text('搜索、筛选与排序', style: journal.section),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _controller,
-                      autofocus: widget.initialFilters.query.isNotEmpty,
-                      onChanged: (value) => setState(() => _query = value),
-                      textInputAction: TextInputAction.search,
-                      decoration: const InputDecoration(
-                        labelText: '搜索作业、任务、考试或课程',
-                        prefixIcon: Icon(Icons.search_rounded),
-                      ),
-                    ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 2, 20, 16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TextField(
+                              controller: _controller,
+                              autofocus:
+                                  widget.initialFilters.query.isNotEmpty,
+                              onChanged: (value) =>
+                                  setState(() => _query = value),
+                              onSubmitted: (_) => submitSelection(),
+                              textInputAction: TextInputAction.search,
+                              decoration: InputDecoration(
+                                labelText: '搜索作业、任务、考试或课程',
+                                prefixIcon: const Icon(Icons.search_rounded),
+                                suffixIcon: _query.isNotEmpty
+                                    ? IconButton(
+                                        tooltip: '清空搜索',
+                                        icon: Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                          color: journal.muted,
+                                        ),
+                                        onPressed: () => setState(() {
+                                          _query = '';
+                                          _controller.clear();
+                                        }),
+                                      )
+                                    : null,
+                              ),
+                            ),
                     const SizedBox(height: 16),
                     Text('类型', style: journal.dayHeading),
                     const SizedBox(height: 6),
@@ -337,49 +374,56 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        TextButton(
-                          onPressed: () => setState(() {
-                            _query = '';
-                            _courseKey = null;
-                            _deadline = AssignmentDeadlineFilter.all;
-                            _type = AssignmentTypeFilter.all;
-                            _controller.clear();
-                          }),
-                          child: const Text('清空筛选'),
-                        ),
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('取消'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(
-                            context,
-                            HomeFilterSelection(
-                              query: _query,
-                              courseKey: effectiveCourseKey,
-                              deadline: _deadline,
-                              type: _type,
-                              sortOrder: _sortOrder,
-                            ),
-                          ),
-                          style: FilledButton.styleFrom(enableFeedback: false),
-                          child: const Text('应用'),
-                        ),
-                      ],
-                    ),
                   ],
                 ),
               ),
             ),
+            Divider(
+                  height: 0.6,
+                  thickness: 0.6,
+                  color: journal.divider,
+                ),
+                Padding(
+                  padding: JournalLayout.subpagePadding(
+                    context,
+                    horizontal: 20,
+                    top: 10,
+                    bottom: 16,
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _query = '';
+                          _courseKey = null;
+                          _deadline = AssignmentDeadlineFilter.all;
+                          _type = AssignmentTypeFilter.all;
+                          _controller.clear();
+                        }),
+                        child: const Text('清空筛选'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('取消'),
+                      ),
+                      FilledButton(
+                        onPressed: submitSelection,
+                        style: FilledButton.styleFrom(enableFeedback: false),
+                        child: const Text('应用'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        );
+        ),
+      ),
+    );
       },
     );
   }

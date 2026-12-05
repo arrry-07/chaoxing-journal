@@ -95,20 +95,27 @@ void main() {
 
     Color? homeHeadingColor() =>
         tester.widget<Text>(find.text('课业手记')).style?.color;
-    final toggle = find.byKey(const ValueKey('home-theme-toggle'));
-    await tester.tap(toggle);
+    // Override 1: home top bar exposes sound toggle instead of theme toggle.
+    expect(find.byKey(const ValueKey('home-theme-toggle')), findsNothing);
+    final soundToggle = find.byKey(const ValueKey('home-sound-toggle'));
+    expect(soundToggle, findsOneWidget);
+
+    await store
+        .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.dark));
     await tester.pump();
     // Mid-transition lerp must interpolate cleanly without TextStyle assertions.
     await tester.pump(const Duration(milliseconds: 80));
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle();
     expect(homeHeadingColor(), JournalPalette.dark.ink);
-    expect(Theme.of(tester.element(toggle)).scaffoldBackgroundColor,
+    expect(Theme.of(tester.element(soundToggle)).scaffoldBackgroundColor,
         JournalPalette.dark.paper);
-    await tester.tap(toggle);
+    await store
+        .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.light));
     await tester.pumpAndSettle();
     expect(homeHeadingColor(), Journal.ink);
-    await tester.tap(toggle);
+    await store.saveDisplay(
+        store.display.copyWith(themeMode: JournalThemeMode.system));
     await tester.pumpAndSettle();
     expect(store.display.themeMode, JournalThemeMode.system);
     expect(homeHeadingColor(), Journal.ink);

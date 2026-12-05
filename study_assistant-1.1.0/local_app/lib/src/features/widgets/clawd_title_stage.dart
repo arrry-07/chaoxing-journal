@@ -1028,12 +1028,15 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
                 height: textBandHeight,
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: availableTitleW),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(widget.title, style: widget.titleStyle),
+                  child: Semantics(
+                    header: true,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: availableTitleW),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(widget.title, style: widget.titleStyle),
+                      ),
                     ),
                   ),
                 ),

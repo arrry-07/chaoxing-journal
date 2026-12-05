@@ -21,8 +21,8 @@ class HomeUpcomingExam {
   bool get isToday => daysUntil <= 0;
 
   String get label => isToday
-      ? '近期考试 · 《${assignment.title}》今天'
-      : '近期考试 · 《${assignment.title}》$daysUntil 天后';
+      ? '今天考试 · 《${assignment.title}》'
+      : '$daysUntil 天后考试 · 《${assignment.title}》';
 
   /// Selects the nearest trusted formal exam in `[now, now + 14 days]`.
   static HomeUpcomingExam? select(

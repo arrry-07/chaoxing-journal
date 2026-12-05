@@ -1210,11 +1210,22 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
       if (widget.store.error != null) ...[
         const SizedBox(height: 10),
         JournalGroupedCard(
+          backgroundColor: journal.berryBg,
           padding: const EdgeInsets.all(12),
           children: [
-            Text(
-              widget.store.error!,
-              style: journal.metadata.copyWith(color: journal.berry),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.error_outline_rounded,
+                    size: 18, color: journal.berry),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.store.error!,
+                    style: journal.metadata.copyWith(color: journal.berry),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

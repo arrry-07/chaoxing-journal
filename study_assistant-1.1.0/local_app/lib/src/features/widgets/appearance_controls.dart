@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
+import '../../app/journal_motion.dart';
 import '../../app/transient_feedback.dart';
 import '../../models/display_preferences.dart';
 import '../../services/assignment_store.dart';
@@ -26,6 +27,8 @@ class AppearanceControls extends StatelessWidget {
     final journal = Journal.of(context);
     final display = store.display;
     final largeText = JournalLayout.isLargeText(context);
+    final systemDark =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
     final subtitleStyle = journal.metadata.copyWith(
       fontSize: 12,
       height: 1.4,
@@ -76,17 +79,21 @@ class AppearanceControls extends StatelessWidget {
                                 if (i > 0) const SizedBox(height: 8),
                                 _ThemeSwatch(
                                   mode: JournalThemeMode.values[i],
+                                  systemDark: systemDark,
                                   selected: display.themeMode ==
                                       JournalThemeMode.values[i],
                                   largeText: true,
                                   journal: journal,
-                                  onTap: () => saveDisplaySetting(
-                                    context,
-                                    store,
-                                    store.display.copyWith(
-                                      themeMode: JournalThemeMode.values[i],
-                                    ),
-                                  ),
+                                  onTap: () {
+                                    JournalMotion.selectionTick(store.display);
+                                    saveDisplaySetting(
+                                      context,
+                                      store,
+                                      store.display.copyWith(
+                                        themeMode: JournalThemeMode.values[i],
+                                      ),
+                                    );
+                                  },
                                 ),
                               ],
                             ],
@@ -100,17 +107,22 @@ class AppearanceControls extends StatelessWidget {
                                 Expanded(
                                   child: _ThemeSwatch(
                                     mode: JournalThemeMode.values[i],
+                                    systemDark: systemDark,
                                     selected: display.themeMode ==
                                         JournalThemeMode.values[i],
                                     largeText: false,
                                     journal: journal,
-                                    onTap: () => saveDisplaySetting(
-                                      context,
-                                      store,
-                                      store.display.copyWith(
-                                        themeMode: JournalThemeMode.values[i],
-                                      ),
-                                    ),
+                                    onTap: () {
+                                      JournalMotion.selectionTick(
+                                          store.display);
+                                      saveDisplaySetting(
+                                        context,
+                                        store,
+                                        store.display.copyWith(
+                                          themeMode: JournalThemeMode.values[i],
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                               ],
@@ -195,6 +207,7 @@ class AppearanceControls extends StatelessWidget {
 class _ThemeSwatch extends StatelessWidget {
   const _ThemeSwatch({
     required this.mode,
+    required this.systemDark,
     required this.selected,
     required this.largeText,
     required this.journal,
@@ -202,6 +215,7 @@ class _ThemeSwatch extends StatelessWidget {
   });
 
   final JournalThemeMode mode;
+  final bool systemDark;
   final bool selected;
   final bool largeText;
   final JournalPalette journal;
@@ -209,6 +223,14 @@ class _ThemeSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final label = mode == JournalThemeMode.system
+        ? (largeText
+            ? '跟随系统 · 当前${systemDark ? '深色' : '浅色'}'
+            : '跟随系统·${systemDark ? '深' : '浅'}')
+        : mode.label;
+    final semanticLabel = mode == JournalThemeMode.system
+        ? '跟随系统，当前${systemDark ? '深色' : '浅色'}'
+        : mode.label;
     final labelStyle =
         (selected ? journal.entryTitle : journal.metadata).copyWith(
       fontSize: largeText ? null : 13.5,
@@ -228,7 +250,7 @@ class _ThemeSwatch extends StatelessWidget {
       key: ValueKey('theme-swatch-${mode.name}'),
       button: true,
       selected: selected,
-      label: mode.label,
+      label: semanticLabel,
       excludeSemantics: true,
       child: Material(
         color: Colors.transparent,
@@ -245,7 +267,7 @@ class _ThemeSwatch extends StatelessWidget {
                       children: [
                         SizedBox(width: 56, height: 40, child: preview),
                         const SizedBox(width: 12),
-                        Expanded(child: Text(mode.label, style: labelStyle)),
+                        Expanded(child: Text(label, style: labelStyle)),
                         if (selected) ...[
                           const SizedBox(width: 8),
                           _SelectedBadge(journal: journal),
@@ -266,7 +288,7 @@ class _ThemeSwatch extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        mode.label,
+                        label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
@@ -395,8 +417,8 @@ class _SelectedBadge extends StatelessWidget {
       child: Icon(
         Icons.check_rounded,
         size: 12,
-        color: journal == JournalPalette.dark
-            ? JournalPalette.dark.paper
+        color: journal.isDark
+            ? journal.paper
             : journal.sheet,
       ),
     );

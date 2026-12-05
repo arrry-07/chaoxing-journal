@@ -3,25 +3,32 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 import '../../services/deadline_urgency_policy.dart';
 
-/// Left bar color for a home timeline card.
+/// Left slim edge-hugging bookmark ribbon color (`Override 2`: `2.0 / 3.0 / 1.5`).
 ///
-/// Urgency tiers still come only from [DeadlineUrgencyPolicy]; this maps the
-/// remaining cases so every open card carries a bar: overdue uses the graphite
-/// overdue tone, everything else that is still open uses a neutral rule tone.
-/// Finished (or otherwise inactive) cards return null and draw no bar.
+/// Solid《纸墨·轻陶》semantic accent for urgent/exam/todo/pinned/14d/overdue;
+/// returns `null` (renders nothing) for far-future (>14d), unpinned undated,
+/// and completed items.
 Color? homeCardBarColor(
   JournalPalette journal, {
   required DeadlineUrgencyTier tier,
   required bool active,
   required bool overdue,
+  bool isExam = false,
+  bool isTodo = false,
+  bool isPinned = false,
 }) {
-  switch (tier) {
-    case DeadlineUrgencyTier.withinThreeDays:
-      return journal.urgencySoonBar;
-    case DeadlineUrgencyTier.withinTwoWeeks:
-      return journal.urgencyUpcomingBar;
-    case DeadlineUrgencyTier.none:
-      if (!active) return null;
-      return overdue ? journal.overdueSky : journal.ruleStrong;
+  if (!active) return null;
+  if (overdue) return journal.overdueBar;
+  if (isPinned) {
+    if (isExam) return journal.examOrange;
+    if (isTodo) return journal.todoGreen;
+    return journal.cardEmphasisBar;
   }
+  if (tier == DeadlineUrgencyTier.none) return null;
+  if (tier == DeadlineUrgencyTier.withinThreeDays) {
+    return isExam ? journal.examOrange : journal.urgencySoonBar;
+  }
+  if (isExam) return journal.examOrange;
+  if (isTodo) return journal.todoGreen;
+  return journal.urgencyUpcomingBar;
 }

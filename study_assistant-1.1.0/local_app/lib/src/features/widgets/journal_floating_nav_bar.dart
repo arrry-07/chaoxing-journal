@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
@@ -43,11 +41,21 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (JournalMotion.isReducedMotion(context)) {
+      _slideController.stop();
+      _slideController.value = widget.selectedIndex.toDouble();
+    }
+  }
+
+  @override
   void didUpdateWidget(JournalFloatingNavBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedIndex != widget.selectedIndex) {
       final target = widget.selectedIndex.toDouble();
       if (JournalMotion.isReducedMotion(context)) {
+        _slideController.stop();
         _slideController.value = target;
       } else {
         _slideController.animateWith(
@@ -55,6 +63,7 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
             JournalMotion.interactiveSpring,
             start: _slideController.value,
             end: target,
+            velocity: _slideController.velocity,
           ),
         );
       }
@@ -108,20 +117,18 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                 ),
                 child: ClipRRect(
                   borderRadius: JournalRadius.fullBorder,
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                    child: Container(
-                      constraints: const BoxConstraints(
-                        minHeight: JournalLayout.floatingNavHeight,
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      minHeight: JournalLayout.floatingNavHeight,
+                    ),
+                    decoration: BoxDecoration(
+                      color: journal.navGlassFill.withValues(alpha: 0.97),
+                      borderRadius: JournalRadius.fullBorder,
+                      border: Border.all(
+                        color: journal.navGlassBorder,
+                        width: 0.8,
                       ),
-                      decoration: BoxDecoration(
-                        color: journal.navGlassFill,
-                        borderRadius: JournalRadius.fullBorder,
-                        border: Border.all(
-                          color: journal.navGlassBorder,
-                          width: 0.8,
-                        ),
-                      ),
+                    ),
                       foregroundDecoration: journal.isDark
                           ? BoxDecoration(
                               borderRadius: JournalRadius.fullBorder,
@@ -178,26 +185,27 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                                   ),
                                 ),
                               ),
-                              Row(
-                                children: [
-                                  for (var i = 0; i < tabs.length; i++)
-                                    Expanded(
-                                      child: _NavDestinationItem(
-                                        tab: tabs[i],
-                                        index: i,
-                                        totalCount: tabs.length,
-                                        selected: i == widget.selectedIndex,
-                                        activeColor: activeForeground,
-                                        inactiveColor: journal.muted,
-                                        accentColor: journal.accent,
-                                        onTap: () => widget.onSelected(i),
+                                Row(
+                                  children: [
+                                    for (var i = 0; i < tabs.length; i++)
+                                      Expanded(
+                                        child: _NavDestinationItem(
+                                          tab: tabs[i],
+                                          index: i,
+                                          totalCount: tabs.length,
+                                          selected: i == widget.selectedIndex,
+                                          activeColor: activeForeground,
+                                          inactiveColor: journal.muted,
+                                          accentColor: journal.accent,
+                                          onTap: () => widget.onSelected(i),
+                                        ),
                                       ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          );
-                        },
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
@@ -205,9 +213,7 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
               ),
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 }
 
