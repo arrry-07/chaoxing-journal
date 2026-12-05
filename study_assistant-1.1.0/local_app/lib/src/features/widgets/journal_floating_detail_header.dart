@@ -28,6 +28,7 @@ class JournalFloatingBackButton extends StatelessWidget {
       button: true,
       enabled: onPressed != null,
       label: tooltip,
+      excludeSemantics: true,
       child: Tooltip(
         message: tooltip,
         child: SizedBox(
@@ -124,6 +125,7 @@ class JournalFloatingActionCapsule extends StatelessWidget {
       enabled: isEnabled,
       selected: active,
       label: label,
+      excludeSemantics: true,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
         child: Center(
@@ -287,7 +289,8 @@ class JournalFloatingDetailHeader extends StatelessWidget {
     );
 
     final backdropColor = journal.paper.withValues(alpha: 0.96 * p);
-    final borderColor = journal.divider.withValues(alpha: journal.divider.a * p);
+    final borderColor =
+        journal.divider.withValues(alpha: journal.divider.a * p);
 
     final Widget backdropLayer = IgnorePointer(
       child: DecoratedBox(

@@ -196,6 +196,7 @@ class HomeManualActions {
 
   Future<void> togglePin(ManualEntry entry) async {
     if (!store.canToggleManualPin(entry)) return;
+    final epoch = store.accountEpoch;
     final pinned = !store.isManualPinned(entry);
     final ok = await store.toggleManualPin(entry);
     if (!isMounted() || !ok || store.isManualPinned(entry) != pinned) return;
@@ -204,7 +205,27 @@ class HomeManualActions {
     if (pinned) {
       onPinAdded?.call();
     }
-    feedback(pinned ? '已置顶' : '已取消置顶');
+    feedback(
+      pinned ? '已置顶' : '已取消置顶',
+      actionLabel: '撤销',
+      action: () {
+        unawaited(() async {
+          if (store.accountEpoch != epoch ||
+              !store.canToggleManualPin(entry) ||
+              store.isManualPinned(entry) != pinned) {
+            return;
+          }
+          final undone = await store.toggleManualPin(entry);
+          if (!isMounted() || store.accountEpoch != epoch) return;
+          if (!undone) {
+            feedback(store.operationError ?? '撤销失败，请稍后重试');
+            return;
+          }
+          JournalMotion.pin(store.display, pinned: !pinned);
+          onBouncePulse?.call(AssignmentStore.manualPinKeyOf(entry));
+        }());
+      },
+    );
   }
 
   Future<void> openContextMenu(

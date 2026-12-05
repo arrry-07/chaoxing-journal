@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart'
     show listEquals, setEquals, visibleForTesting;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/journal.dart';
@@ -1239,6 +1240,30 @@ class HomeTimelineList extends StatelessWidget {
                           final item = sectionItems[itemIndex];
                           final isCompletingItem =
                               completingPinnedKeys.contains(item.pinKey);
+                          final activeIndex =
+                              activePinnedKeys.indexOf(item.pinKey);
+                          final dragCustomActions =
+                              <CustomSemanticsAction, VoidCallback>{
+                            if (activeIndex > 0)
+                              const CustomSemanticsAction(label: '置顶上移'): () {
+                                if (store.accountEpoch != accountEpoch) return;
+                                final next = List<String>.of(activePinnedKeys);
+                                final moved = next.removeAt(activeIndex);
+                                next.insert(activeIndex - 1, moved);
+                                JournalMotion.selectionTick(store.display);
+                                unawaited(store.reorderPinned(next));
+                              },
+                            if (activeIndex >= 0 &&
+                                activeIndex < activePinnedKeys.length - 1)
+                              const CustomSemanticsAction(label: '置顶下移'): () {
+                                if (store.accountEpoch != accountEpoch) return;
+                                final next = List<String>.of(activePinnedKeys);
+                                final moved = next.removeAt(activeIndex);
+                                next.insert(activeIndex + 1, moved);
+                                JournalMotion.selectionTick(store.display);
+                                unawaited(store.reorderPinned(next));
+                              },
+                          };
                           final dragHandle = isCompletingItem ||
                                   activePinnedKeys.length < 2
                               ? null
@@ -1246,6 +1271,7 @@ class HomeTimelineList extends StatelessWidget {
                                   container: true,
                                   label: '拖动调整置顶顺序',
                                   hint: '上下拖动调整置顶卡片顺序',
+                                  customSemanticsActions: dragCustomActions,
                                   excludeSemantics: true,
                                   child: ReorderableDragStartListener(
                                     key: ValueKey(

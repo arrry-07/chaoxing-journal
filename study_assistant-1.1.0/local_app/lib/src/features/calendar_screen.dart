@@ -20,14 +20,16 @@ import '../services/interaction_feedback_service.dart';
 import 'assignment_list_screen.dart';
 import 'daily_plan_screen.dart';
 import 'manual_agenda_screen.dart';
+import 'manual_entry_detail_screen.dart';
 import 'widgets/assignment_card.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
-import 'widgets/coursework_status_pill.dart';
 import 'widgets/journal_buttons.dart';
+import 'widgets/journal_context_menu.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
 import 'widgets/journal_swipe_tile.dart';
+import 'widgets/manual_agenda_entry_row.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.store, this.clock});
@@ -505,17 +507,168 @@ class _CalendarScreenState extends State<CalendarScreen>
       );
     } else {
       JournalMotion.tap(widget.store.display);
-      _showFeedback('已移出今日计划');
+      final removedPlan = existing;
+      _showFeedback(
+        '已移出今日计划',
+        actionLabel: '撤销',
+        action: () {
+          unawaited(() async {
+            if (widget.store.accountEpoch != epoch) return;
+            final undone = await widget.store.savePersonal(
+              (w) => w.withPlans([
+                ...w.plans.where(
+                    (p) => p.day != day || p.assignmentId != assignment.id),
+                removedPlan,
+              ]),
+              epoch,
+            );
+            if (!mounted || widget.store.accountEpoch != epoch) return;
+            if (!undone) {
+              _showFeedback(widget.store.operationError ?? '撤销失败，请稍后重试');
+            }
+          }());
+        },
+      );
     }
   }
 
   Future<void> _togglePin(Assignment assignment) async {
     if (!widget.store.canTogglePin(assignment)) return;
+    final epoch = widget.store.accountEpoch;
     final ok = await widget.store.togglePin(assignment);
     if (!mounted || !ok) return;
     final pinned = widget.store.isPinned(assignment);
     JournalMotion.pin(widget.store.display, pinned: pinned);
-    _showFeedback(pinned ? '已置顶' : '已取消置顶');
+    _showFeedback(
+      pinned ? '已置顶' : '已取消置顶',
+      actionLabel: '撤销',
+      action: () {
+        unawaited(() async {
+          if (widget.store.accountEpoch != epoch ||
+              !widget.store.canTogglePin(assignment) ||
+              widget.store.isPinned(assignment) != pinned) {
+            return;
+          }
+          final undone = await widget.store.togglePin(assignment);
+          if (!mounted || widget.store.accountEpoch != epoch) return;
+          if (!undone) {
+            _showFeedback(widget.store.operationError ?? '撤销失败，请稍后重试');
+            return;
+          }
+          JournalMotion.pin(widget.store.display, pinned: !pinned);
+        }());
+      },
+    );
+  }
+
+  Future<void> _toggleManualPinWithUndo(ManualEntry entry) async {
+    if (_manualBusy || !widget.store.canToggleManualPin(entry)) return;
+    final epoch = widget.store.accountEpoch;
+    final pinned = !widget.store.isManualPinned(entry);
+    setState(() => _manualBusy = true);
+    final ok = await widget.store.toggleManualPin(entry);
+    if (!mounted) return;
+    setState(() => _manualBusy = false);
+    if (!ok || widget.store.isManualPinned(entry) != pinned) {
+      _showFeedback(widget.store.operationError ?? '置顶状态保存失败，请稍后重试');
+      return;
+    }
+    JournalMotion.pin(widget.store.display, pinned: pinned);
+    _showFeedback(
+      pinned ? '已置顶' : '已取消置顶',
+      actionLabel: '撤销',
+      action: () {
+        unawaited(() async {
+          if (widget.store.accountEpoch != epoch ||
+              !widget.store.canToggleManualPin(entry) ||
+              widget.store.isManualPinned(entry) != pinned) {
+            return;
+          }
+          final undone = await widget.store.toggleManualPin(entry);
+          if (!mounted || widget.store.accountEpoch != epoch) return;
+          if (!undone) {
+            _showFeedback(widget.store.operationError ?? '撤销失败，请稍后重试');
+            return;
+          }
+          JournalMotion.pin(widget.store.display, pinned: !pinned);
+        }());
+      },
+    );
+  }
+
+  void _openManualDetail(ManualEntry entry) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.push('/assignments/manual/${Uri.encodeComponent(entry.id)}');
+    } else {
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ManualEntryDetailScreen(
+            store: widget.store,
+            entryId: entry.id,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openManualEditor(ManualEntry entry) async {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      await router
+          .push('/assignments/manual/${Uri.encodeComponent(entry.id)}/edit');
+    } else {
+      await Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ManualEntryEditor(
+            store: widget.store,
+            entry: entry,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openManualEntryMenu(
+    BuildContext itemContext,
+    ManualEntry entry,
+  ) async {
+    final box = itemContext.findRenderObject() as RenderBox?;
+    Rect? anchorRect;
+    if (box != null && box.hasSize) {
+      anchorRect = box.localToGlobal(Offset.zero) & box.size;
+    }
+    final canPin = widget.store.canToggleManualPin(entry);
+    final isPinned = widget.store.isManualPinned(entry);
+    await showJournalContextMenu(
+      context: context,
+      anchorRect: anchorRect,
+      displayPrefs: widget.store.display,
+      actions: [
+        JournalContextMenuAction(
+          label: '编辑',
+          icon: Icons.edit_rounded,
+          onSelected: () => unawaited(_openManualEditor(entry)),
+        ),
+        if (canPin)
+          JournalContextMenuAction(
+            label: isPinned ? '取消置顶' : '置顶',
+            icon: isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+            onSelected: () => unawaited(_toggleManualPinWithUndo(entry)),
+          ),
+        JournalContextMenuAction(
+          label: entry.done ? '恢复未完成' : '标记完成',
+          icon: entry.done ? Icons.undo_rounded : Icons.check_rounded,
+          onSelected: () => unawaited(_toggleManualDoneWithUndo(entry)),
+        ),
+        JournalContextMenuAction(
+          label: '删除',
+          icon: Icons.delete_outline_rounded,
+          destructive: true,
+          onSelected: () => unawaited(_removeManualEntry(entry)),
+        ),
+      ],
+    );
   }
 
   Future<void> _toggleManualDoneWithUndo(ManualEntry entry) async {
@@ -870,57 +1023,92 @@ class _CalendarScreenState extends State<CalendarScreen>
 
                           final todayPill = !isOffToday
                               ? null
-                              : GestureDetector(
-                                  onTap: _goToday,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 9, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: journal.parchment,
+                              : Semantics(
+                                  button: true,
+                                  label: '回今天',
+                                  excludeSemantics: true,
+                                  child: Material(
+                                    type: MaterialType.transparency,
+                                    child: InkWell(
                                       borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: journal.controlBorder,
-                                        width: 0.8,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '回今天',
-                                      style: journal.pillLabel.copyWith(
-                                        fontSize: 12,
-                                        color: journal.accent,
+                                      onTap: _goToday,
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                            minWidth: 48, minHeight: 48),
+                                        child: Center(
+                                          widthFactor: 1,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 9, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: journal.parchment,
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(
+                                                color: journal.controlBorder,
+                                                width: 0.8,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              '回今天',
+                                              style: journal.pillLabel.copyWith(
+                                                fontSize: 12,
+                                                color: journal.accent,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 );
 
-                          final monthPill = GestureDetector(
-                            onTap: () {
-                              JournalMotion.tap(widget.store.display);
-                              setState(() => selected = null);
-                              _syncClawdEnvironment(notify: false);
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: selected == null
-                                    ? journal.sage
-                                    : journal.parchment,
+                          final monthPill = Semantics(
+                            button: true,
+                            selected: selected == null,
+                            label: '本月',
+                            excludeSemantics: true,
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: InkWell(
                                 borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: selected == null
-                                      ? journal.sageBorder
-                                      : Colors.transparent,
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Text(
-                                '本月',
-                                style: journal.pillLabel.copyWith(
-                                  fontSize: 12,
-                                  color: selected == null && journal.isDark
-                                      ? journal.accent
-                                      : journal.ink,
+                                onTap: () {
+                                  JournalMotion.tap(widget.store.display);
+                                  setState(() => selected = null);
+                                  _syncClawdEnvironment(notify: false);
+                                },
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                      minWidth: 48, minHeight: 48),
+                                  child: Center(
+                                    widthFactor: 1,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 9, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: selected == null
+                                            ? journal.sage
+                                            : journal.parchment,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: selected == null
+                                              ? journal.sageBorder
+                                              : Colors.transparent,
+                                          width: 0.8,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '本月',
+                                        style: journal.pillLabel.copyWith(
+                                          fontSize: 12,
+                                          color:
+                                              selected == null && journal.isDark
+                                                  ? journal.accent
+                                                  : journal.ink,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -940,8 +1128,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                             tooltip: '上个月',
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(
-                                minWidth: 34, minHeight: 36),
-                            visualDensity: VisualDensity.compact,
+                                minWidth: 48, minHeight: 48),
                             onPressed: () => move(-1),
                             icon: const Icon(Icons.chevron_left_rounded),
                           );
@@ -949,14 +1136,13 @@ class _CalendarScreenState extends State<CalendarScreen>
                             tooltip: '下个月',
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(
-                                minWidth: 34, minHeight: 36),
-                            visualDensity: VisualDensity.compact,
+                                minWidth: 48, minHeight: 48),
                             onPressed: () => move(1),
                             icon: const Icon(Icons.chevron_right_rounded),
                           );
 
-                          final controlsEstimate = 155.0 +
-                              (todayPill != null ? 58.0 : 0.0) +
+                          final controlsEstimate = 196.0 +
+                              (todayPill != null ? 56.0 : 0.0) +
                               (textScaler.scale(12) - 12).clamp(0.0, 24.0) *
                                   2.5;
                           if (labelWidth + controlsEstimate <=
@@ -1320,36 +1506,56 @@ class _CalendarScreenState extends State<CalendarScreen>
                         );
                       }),
                     for (final e in manualAgenda)
-                      JournalSwipeTile(
-                        key: ValueKey('calendar-manual-swipe-${e.id}'),
-                        displayPrefs: widget.store.display,
-                        enabled: !_manualBusy,
-                        rightAction: e.done
-                            ? JournalSwipeAction(
-                                label: '恢复未完成',
-                                icon: Icons.undo_rounded,
-                                color: journal.accent,
-                                backgroundColor: journal.sage,
-                                onTrigger: () =>
-                                    unawaited(_toggleManualDoneWithUndo(e)),
-                              )
-                            : JournalSwipeAction(
-                                label: '标记完成',
-                                icon: Icons.check_rounded,
-                                color: journal.todoGreen,
-                                backgroundColor: journal.todoGreenBg,
-                                onTrigger: () =>
-                                    unawaited(_toggleManualDoneWithUndo(e)),
-                              ),
-                        leftAction: JournalSwipeAction(
-                          label: '删除',
-                          icon: Icons.delete_outline_rounded,
-                          color: journal.berry,
-                          backgroundColor: journal.berryBg,
-                          onTrigger: () => unawaited(_removeManualEntry(e)),
-                        ),
-                        child: _buildManualAgendaRow(context, e, journal),
-                      ),
+                      Builder(builder: (rowContext) {
+                        final canPin = widget.store.canToggleManualPin(e);
+                        final isPinned = widget.store.isManualPinned(e);
+                        return JournalSwipeTile(
+                          key: ValueKey('calendar-manual-swipe-${e.id}'),
+                          displayPrefs: widget.store.display,
+                          enabled: !_manualBusy,
+                          rightAction: e.done
+                              ? JournalSwipeAction(
+                                  label: '恢复未完成',
+                                  icon: Icons.undo_rounded,
+                                  color: journal.accent,
+                                  backgroundColor: journal.sage,
+                                  onTrigger: () =>
+                                      unawaited(_toggleManualDoneWithUndo(e)),
+                                )
+                              : JournalSwipeAction(
+                                  label: '标记完成',
+                                  icon: Icons.check_rounded,
+                                  color: journal.todoGreen,
+                                  backgroundColor: journal.todoGreenBg,
+                                  onTrigger: () =>
+                                      unawaited(_toggleManualDoneWithUndo(e)),
+                                ),
+                          leftAction: !canPin
+                              ? null
+                              : JournalSwipeAction(
+                                  label: isPinned ? '取消置顶' : '置顶',
+                                  icon: isPinned
+                                      ? Icons.push_pin_rounded
+                                      : Icons.push_pin_outlined,
+                                  color: journal.ink,
+                                  backgroundColor: journal.parchment,
+                                  onTrigger: () =>
+                                      unawaited(_toggleManualPinWithUndo(e)),
+                                ),
+                          child: ManualAgendaEntryRow(
+                            entry: e,
+                            now: now,
+                            busy: _manualBusy,
+                            toggleButtonKey:
+                                ValueKey('calendar-manual-toggle-${e.id}'),
+                            onToggleDone: () =>
+                                unawaited(_toggleManualDoneWithUndo(e)),
+                            onTap: () => _openManualDetail(e),
+                            onLongPress: () =>
+                                unawaited(_openManualEntryMenu(rowContext, e)),
+                          ),
+                        );
+                      }),
                   ],
                 ),
               if (noDeadlineCount > 0 || pendingDeadlineCount > 0) ...[
@@ -1678,71 +1884,6 @@ class _CalendarScreenState extends State<CalendarScreen>
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildManualAgendaRow(
-      BuildContext context, ManualEntry e, JournalPalette journal) {
-    final exam = e.kind == 'exam';
-    final accent = exam ? journal.examOrange : journal.todoGreen;
-    final label = exam ? '考试' : '待办';
-    final notePreview = e.note.trim();
-    final subtitleParts = <String>[
-      manualTime(e.at),
-      if (e.course.trim().isNotEmpty) e.course.trim(),
-    ];
-    return Material(
-      type: MaterialType.transparency,
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-        leading: Icon(
-          exam ? Icons.school_outlined : Icons.event_note_outlined,
-          size: 20,
-          color: accent,
-        ),
-        title: Text(
-          e.title,
-          style: journal.entryTitle.copyWith(color: journal.ink),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 3),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                CourseworkStatusPill(
-                  label: label,
-                  tone:
-                      exam ? CourseworkPillTone.exam : CourseworkPillTone.todo,
-                ),
-                const CourseworkStatusPill(
-                  label: '自己添加',
-                  tone: CourseworkPillTone.neutral,
-                ),
-              ],
-            ),
-            const SizedBox(height: 3),
-            Text(subtitleParts.join(' · '), style: journal.metadata),
-            if (notePreview.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                notePreview,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: journal.metadata,
-              ),
-            ],
-          ],
-        ),
-        trailing:
-            Icon(Icons.chevron_right_rounded, size: 19, color: journal.muted),
-        onTap: () =>
-            context.push('/assignments/manual/${Uri.encodeComponent(e.id)}'),
       ),
     );
   }

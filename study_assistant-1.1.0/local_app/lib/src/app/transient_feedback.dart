@@ -5,33 +5,38 @@ import 'journal.dart';
 import 'journal_motion.dart';
 
 Duration feedbackDuration({bool action = false, bool accessible = false}) =>
-    Duration(seconds: accessible ? (action ? 30 : 10) : (action ? 12 : 5));
+    Duration(seconds: accessible ? (action ? 12 : 6) : (action ? 6 : 3));
 
 /// One-off text feedback for pages that do not own a
 /// [TransientFeedbackController]. A new message replaces the visible one
-/// instead of queueing behind it, and shares the app-wide duration and the
-/// themed floating snackbar style.
+/// instead of queueing behind it, and shares the app-wide duration, close
+/// affordance, and bounded accessibility dismissal timer.
 void showJournalMessage(
   BuildContext context,
   String message, {
   SnackBarAction? action,
+  bool? showCloseIcon,
 }) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   TransientFeedbackController.revokeOwner(messenger);
+  final accessible = MediaQuery.accessibleNavigationOf(context);
   final duration = feedbackDuration(
     action: action != null,
-    accessible: MediaQuery.accessibleNavigationOf(context),
+    accessible: accessible,
   );
   messenger
     ..clearSnackBars()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        action: action,
-        duration: duration,
-      ),
-    );
+    ..removeCurrentSnackBar();
+  final current = messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      action: action,
+      duration: duration,
+      showCloseIcon: showCloseIcon ?? (accessible || action != null),
+    ),
+  );
+  TransientFeedbackController.trackOneOff(messenger, current, duration);
 }
 
 /// Rounded floating container shared by the banners stacked above the
@@ -87,12 +92,45 @@ class JournalFloatingBanner extends StatelessWidget {
 /// also bounds action snackbars when Flutter keeps them for accessibility.
 class TransientFeedbackController {
   static final _owners = Expando<TransientFeedbackController>();
+  static final _oneOffTimers = Expando<Timer>();
+  static final _oneOffCurrents =
+      Expando<ScaffoldFeatureController<SnackBar, SnackBarClosedReason>>();
 
   /// Revokes any live or disposing controller's ownership of [messenger] so its
   /// pending post-frame cleanup will not dismiss a replacement snackbar.
   static void revokeOwner(ScaffoldMessengerState messenger) {
     _owners[messenger]?._forget();
     _owners[messenger] = null;
+    _cancelOneOff(messenger);
+  }
+
+  /// Tracks a one-off snackbar shown via [showJournalMessage] so accessible
+  /// action snackbars cannot remain pinned indefinitely.
+  static void trackOneOff(
+    ScaffoldMessengerState messenger,
+    ScaffoldFeatureController<SnackBar, SnackBarClosedReason> current,
+    Duration duration,
+  ) {
+    _cancelOneOff(messenger);
+    _oneOffCurrents[messenger] = current;
+    _oneOffTimers[messenger] = Timer(duration, () {
+      if (!identical(_oneOffCurrents[messenger], current)) return;
+      _cancelOneOff(messenger);
+      if (messenger.mounted) {
+        messenger.removeCurrentSnackBar();
+      }
+    });
+    unawaited(current.closed.then((_) {
+      if (identical(_oneOffCurrents[messenger], current)) {
+        _cancelOneOff(messenger);
+      }
+    }));
+  }
+
+  static void _cancelOneOff(ScaffoldMessengerState messenger) {
+    _oneOffTimers[messenger]?.cancel();
+    _oneOffTimers[messenger] = null;
+    _oneOffCurrents[messenger] = null;
   }
 
   Timer? _timer;
@@ -107,24 +145,33 @@ class TransientFeedbackController {
     // Revoke the previous presenter synchronously, before closing its bar can
     // complete `closed` in a microtask. Its dispose/timer must not touch ours.
     _owners[messenger]?._forget();
+    _cancelOneOff(messenger);
     messenger.clearSnackBars();
     messenger.removeCurrentSnackBar();
+    final accessible = MediaQuery.accessibleNavigationOf(context);
     final duration = feedbackDuration(
-        action: bar.action != null,
-        accessible: MediaQuery.accessibleNavigationOf(context));
+      action: bar.action != null,
+      accessible: accessible,
+    );
     final current = messenger.showSnackBar(SnackBar(
+      key: bar.key,
       content: bar.content,
       action: bar.action,
+      actionOverflowThreshold: bar.actionOverflowThreshold,
       duration: duration,
       behavior: bar.behavior,
       backgroundColor: bar.backgroundColor,
       margin: bar.margin,
       padding: bar.padding,
+      width: bar.width,
       shape: bar.shape,
       elevation: bar.elevation,
-      showCloseIcon: bar.showCloseIcon,
+      showCloseIcon: bar.showCloseIcon ?? (accessible || bar.action != null),
       closeIconColor: bar.closeIconColor,
       dismissDirection: bar.dismissDirection,
+      clipBehavior: bar.clipBehavior,
+      hitTestBehavior: bar.hitTestBehavior,
+      onVisible: bar.onVisible,
     ));
     _messenger = messenger;
     _owners[messenger] = this;

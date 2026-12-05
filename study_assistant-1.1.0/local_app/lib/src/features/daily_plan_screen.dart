@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
+import '../app/transient_feedback.dart';
 import '../models/assignment.dart';
 import '../models/personal_workspace.dart';
 import '../services/assignment_personal_state_coordinator.dart';
@@ -179,6 +182,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
     }
     final result = await showJournalModalSheet<String>(
       context: context,
+      backgroundColor: Colors.transparent,
       builder: (_) => _PlannerSheet(
         store: widget.store,
         day: day,
@@ -384,12 +388,75 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                                         TextButton(
                                           onPressed: busy
                                               ? null
-                                              : () => update((items) => items
-                                                  .where((q) =>
-                                                      q.day != day ||
-                                                      q.assignmentId !=
-                                                          p.assignmentId)
-                                                  .toList()),
+                                              : () async {
+                                                  final removed = p;
+                                                  final actionEpoch =
+                                                      widget.store.accountEpoch;
+                                                  await update(
+                                                    (items) => items
+                                                        .where((q) =>
+                                                            q.day != day ||
+                                                            q.assignmentId !=
+                                                                p.assignmentId)
+                                                        .toList(),
+                                                    expectedEpoch: actionEpoch,
+                                                  );
+                                                  if (!context.mounted ||
+                                                      widget.store
+                                                              .accountEpoch !=
+                                                          actionEpoch) {
+                                                    return;
+                                                  }
+                                                  if (widget
+                                                      .store.personal.plans
+                                                      .any((q) =>
+                                                          q.day == day &&
+                                                          q.assignmentId ==
+                                                              removed
+                                                                  .assignmentId)) {
+                                                    return;
+                                                  }
+                                                  showJournalMessage(
+                                                    context,
+                                                    '已移出计划',
+                                                    action: SnackBarAction(
+                                                      label: '撤销',
+                                                      onPressed: () {
+                                                        unawaited(() async {
+                                                          if (widget.store
+                                                                  .accountEpoch !=
+                                                              actionEpoch) {
+                                                            return;
+                                                          }
+                                                          final undone =
+                                                              await widget.store
+                                                                  .savePersonal(
+                                                            (w) => w.withPlans([
+                                                              ...w.plans.where((q) =>
+                                                                  q.day !=
+                                                                      removed
+                                                                          .day ||
+                                                                  q.assignmentId !=
+                                                                      removed
+                                                                          .assignmentId),
+                                                              removed,
+                                                            ]),
+                                                            actionEpoch,
+                                                          );
+                                                          if (context.mounted &&
+                                                              !undone) {
+                                                            showJournalMessage(
+                                                              context,
+                                                              widget.store
+                                                                      .operationError ??
+                                                                  '撤销失败，请稍后重试',
+                                                            );
+                                                          }
+                                                        }());
+                                                      },
+                                                    ),
+                                                  );
+                                                },
                                           child: const Text('移出计划'),
                                         ),
                                       ],
@@ -691,19 +758,14 @@ class _PlannerSheetState extends State<_PlannerSheet> {
     final availableHeight = (media.size.height - media.viewInsets.bottom) * 0.9;
     final compact = media.viewInsets.bottom > 0;
 
-    Widget header() => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 8, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text('安排学习时间', style: journal.section),
-              ),
-              IconButton(
-                tooltip: '关闭安排学习时间',
-                onPressed: saving ? null : () => Navigator.pop(context),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ],
+    Widget header(JournalSheetGrabWrapper wrapGrabArea) => wrapGrabArea(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 16, 8),
+            child: JournalModalSheetHeader(
+              title: '安排学习时间',
+              closeTooltip: '关闭安排学习时间',
+              onClose: saving ? null : () => Navigator.pop(context),
+            ),
           ),
         );
 
@@ -750,162 +812,180 @@ class _PlannerSheetState extends State<_PlannerSheet> {
 
     return Padding(
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
-      child: SizedBox(
-        height: availableHeight,
-        child: Column(
-        children: [
-          if (!compact) header(),
-          if (!compact) Divider(height: 0.6, color: journal.divider),
-          Expanded(
-            child: ListView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      child: JournalSheetRubberBand(
+        fillColor: journal.sheetElevated,
+        builder: (context, wrapGrabArea) => SizedBox(
+          height: availableHeight,
+          child: Container(
+            decoration: BoxDecoration(
+              color: journal.sheetElevated,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(
+                top: BorderSide(color: journal.cardBorder, width: 0.8),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
               children: [
-                if (compact) header(),
-                if (compact) Divider(height: 0.6, color: journal.divider),
-                const _PlannerSectionHeader(
-                  icon: Icons.checklist_rtl,
-                  title: '选择作业',
-                ),
-                Text('目标日期：${widget.day}', style: journal.metadata),
-                const SizedBox(height: 8),
-                if (candidates.isEmpty)
-                  JournalGroupedCard(
-                    padding: const EdgeInsets.all(14),
+                if (!compact) header(wrapGrabArea),
+                if (!compact) Divider(height: 0.6, color: journal.divider),
+                Expanded(
+                  child: ListView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                     children: [
-                      Text('当前没有可选择的作业，请先同步。', style: journal.metadata),
-                    ],
-                  )
-                else
-                  JournalGroupedCard(
-                    dividerIndent: 16,
-                    children: [
-                      for (final assignment in candidates)
-                        _candidate(assignment),
-                    ],
-                  ),
-                const SizedBox(height: 18),
-                const _PlannerSectionHeader(
-                  icon: Icons.schedule_outlined,
-                  title: '填写可用时间与耗时',
-                ),
-                TextField(
-                  key: const ValueKey('planning-budget'),
-                  controller: budgetController,
-                  keyboardType: TextInputType.number,
-                  onChanged: (_) => invalidatePreview(),
-                  decoration: const InputDecoration(
-                    labelText: '当天可用时间（分钟）',
-                    helperText: '当天已有未完成计划会先占用可用时间',
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '示例：今天有 60 分钟，两份作业预计各 30 分钟，可生成安排后再确认。',
-                  style: journal.metadata,
-                ),
-                const SizedBox(height: 12),
-                if (selectedAssignments.isEmpty)
-                  Text('勾选作业后可填写预计耗时。', style: journal.metadata)
-                else
-                  JournalGroupedCard(
-                    padding: const EdgeInsets.all(14),
-                    dividerIndent: 14,
-                    children: [
-                      for (final assignment in selectedAssignments)
-                        _estimateField(assignment),
-                    ],
-                  ),
-                const SizedBox(height: 18),
-                const _PlannerSectionHeader(
-                  icon: Icons.event_note_outlined,
-                  title: '查看安排',
-                ),
-                JournalSecondaryButton(
-                  key: const ValueKey('planning-generate'),
-                  icon: Icons.auto_awesome_outlined,
-                  label: currentPreview == null ? '生成安排' : '重新生成安排',
-                  onPressed: selected.isEmpty || saving ? null : generate,
-                ),
-                if (currentPreview != null) ...[
-                  const SizedBox(height: 14),
-                  JournalGroupedCard(
-                    padding: const EdgeInsets.all(14),
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '当天可用时间 ${currentPreview.budgetMinutes} 分钟',
-                            style: journal.time,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '已有未完成计划占用 ${currentPreview.existingMinutes} 分钟',
-                            style: journal.metadata,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            currentPreview.remainingMinutes == null
-                                ? '已有计划耗时未确认，剩余可用时间暂不能确定'
-                                : '预计剩余 ${currentPreview.remainingMinutes} 分钟',
-                            style: journal.entryTitle,
-                          ),
-                          if (currentPreview.suggested.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            Text('自动纳入', style: journal.dayHeading),
-                            for (final item in currentPreview.suggested)
-                              CheckboxListTile(
-                                key: ValueKey(
-                                    'planning-suggested-${item.assignment.id}'),
-                                contentPadding: EdgeInsets.zero,
-                                value: accepted.contains(item.assignment.id),
-                                onChanged: saving
-                                    ? null
-                                    : (value) => setState(() {
-                                          if (value ?? false) {
-                                            accepted.add(item.assignment.id);
-                                          } else {
-                                            accepted.remove(item.assignment.id);
-                                          }
-                                        }),
-                                title: Text(item.assignment.title),
-                                subtitle: Text(
-                                    '${item.assignment.courseName} · ${item.minutes} 分钟'),
-                              ),
-                          ],
-                          if (currentPreview.manual.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            Text('需要人工处理', style: journal.dayHeading),
-                            for (final item in currentPreview.manual)
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(item.assignment.title),
-                                subtitle: Text(
-                                    '${item.assignment.courseName} · ${_planningReason(item.reason)}'),
-                              ),
-                          ],
-                          if (currentPreview.unavailableIds.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 10),
-                              child: Text(
-                                '${currentPreview.unavailableIds.length} 项选择已在本机记录中失效，请重新选择。',
-                                style: journal.metadata
-                                    .copyWith(color: journal.berry),
-                              ),
-                            ),
-                        ],
+                      if (compact) header(wrapGrabArea),
+                      if (compact) Divider(height: 0.6, color: journal.divider),
+                      const _PlannerSectionHeader(
+                        icon: Icons.checklist_rtl,
+                        title: '选择作业',
                       ),
+                      Text('目标日期：${widget.day}', style: journal.metadata),
+                      const SizedBox(height: 8),
+                      if (candidates.isEmpty)
+                        JournalGroupedCard(
+                          padding: const EdgeInsets.all(14),
+                          children: [
+                            Text('当前没有可选择的作业，请先同步。', style: journal.metadata),
+                          ],
+                        )
+                      else
+                        JournalGroupedCard(
+                          dividerIndent: 16,
+                          children: [
+                            for (final assignment in candidates)
+                              _candidate(assignment),
+                          ],
+                        ),
+                      const SizedBox(height: 18),
+                      const _PlannerSectionHeader(
+                        icon: Icons.schedule_outlined,
+                        title: '填写可用时间与耗时',
+                      ),
+                      TextField(
+                        key: const ValueKey('planning-budget'),
+                        controller: budgetController,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) => invalidatePreview(),
+                        decoration: const InputDecoration(
+                          labelText: '当天可用时间（分钟）',
+                          helperText: '当天已有未完成计划会先占用可用时间',
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '示例：今天有 60 分钟，两份作业预计各 30 分钟，可生成安排后再确认。',
+                        style: journal.metadata,
+                      ),
+                      const SizedBox(height: 12),
+                      if (selectedAssignments.isEmpty)
+                        Text('勾选作业后可填写预计耗时。', style: journal.metadata)
+                      else
+                        JournalGroupedCard(
+                          padding: const EdgeInsets.all(14),
+                          dividerIndent: 14,
+                          children: [
+                            for (final assignment in selectedAssignments)
+                              _estimateField(assignment),
+                          ],
+                        ),
+                      const SizedBox(height: 18),
+                      const _PlannerSectionHeader(
+                        icon: Icons.event_note_outlined,
+                        title: '查看安排',
+                      ),
+                      JournalSecondaryButton(
+                        key: const ValueKey('planning-generate'),
+                        icon: Icons.auto_awesome_outlined,
+                        label: currentPreview == null ? '生成安排' : '重新生成安排',
+                        onPressed: selected.isEmpty || saving ? null : generate,
+                      ),
+                      if (currentPreview != null) ...[
+                        const SizedBox(height: 14),
+                        JournalGroupedCard(
+                          padding: const EdgeInsets.all(14),
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '当天可用时间 ${currentPreview.budgetMinutes} 分钟',
+                                  style: journal.time,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '已有未完成计划占用 ${currentPreview.existingMinutes} 分钟',
+                                  style: journal.metadata,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  currentPreview.remainingMinutes == null
+                                      ? '已有计划耗时未确认，剩余可用时间暂不能确定'
+                                      : '预计剩余 ${currentPreview.remainingMinutes} 分钟',
+                                  style: journal.entryTitle,
+                                ),
+                                if (currentPreview.suggested.isNotEmpty) ...[
+                                  const SizedBox(height: 12),
+                                  Text('自动纳入', style: journal.dayHeading),
+                                  for (final item in currentPreview.suggested)
+                                    CheckboxListTile(
+                                      key: ValueKey(
+                                          'planning-suggested-${item.assignment.id}'),
+                                      contentPadding: EdgeInsets.zero,
+                                      value:
+                                          accepted.contains(item.assignment.id),
+                                      onChanged: saving
+                                          ? null
+                                          : (value) => setState(() {
+                                                if (value ?? false) {
+                                                  accepted
+                                                      .add(item.assignment.id);
+                                                } else {
+                                                  accepted.remove(
+                                                      item.assignment.id);
+                                                }
+                                              }),
+                                      title: Text(item.assignment.title),
+                                      subtitle: Text(
+                                          '${item.assignment.courseName} · ${item.minutes} 分钟'),
+                                    ),
+                                ],
+                                if (currentPreview.manual.isNotEmpty) ...[
+                                  const SizedBox(height: 12),
+                                  Text('需要人工处理', style: journal.dayHeading),
+                                  for (final item in currentPreview.manual)
+                                    ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(item.assignment.title),
+                                      subtitle: Text(
+                                          '${item.assignment.courseName} · ${_planningReason(item.reason)}'),
+                                    ),
+                                ],
+                                if (currentPreview.unavailableIds.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 10),
+                                    child: Text(
+                                      '${currentPreview.unavailableIds.length} 项选择已在本机记录中失效，请重新选择。',
+                                      style: journal.metadata
+                                          .copyWith(color: journal.berry),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (compact) footer(),
                     ],
                   ),
-                ],
-                if (compact) footer(),
+                ),
+                if (!compact) footer(),
               ],
             ),
           ),
-          if (!compact) footer(),
-        ],
-      ),
+        ),
       ),
     );
   }

@@ -274,15 +274,17 @@ class _BackupScreenState extends State<BackupScreen> {
             if (_message != null)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
-                child: JournalGroupedCard(
-                  padding: const EdgeInsets.all(14),
-                  children: [
-                    Text(
-                      _message!,
-                      semanticsLabel: _message,
-                      style: journal.entryTitle.copyWith(fontSize: 14.5),
-                    ),
-                  ],
+                child: Semantics(
+                  liveRegion: true,
+                  child: JournalGroupedCard(
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Text(
+                        _message!,
+                        style: journal.entryTitle.copyWith(fontSize: 14.5),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             if (_preview case final snapshot?) ...[

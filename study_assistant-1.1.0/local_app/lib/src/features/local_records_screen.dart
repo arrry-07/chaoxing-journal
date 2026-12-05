@@ -304,8 +304,6 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                   children: [
                     for (final category in LocalRecordCategory.values) ...[
                       ChoiceChip(
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         label: Text(category.label),
                         selected: _spec.category == category,
                         onSelected: (_) => setState(
@@ -436,9 +434,6 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                     children: [
                       for (final status in LocalRecordStatusFilter.values) ...[
                         ChoiceChip(
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
                           label: Text(status.label),
                           selected: _spec.status == status,
                           onSelected: (_) => setState(

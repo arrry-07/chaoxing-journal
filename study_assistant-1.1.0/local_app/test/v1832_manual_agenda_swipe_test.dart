@@ -176,7 +176,7 @@ void main() {
   });
 
   testWidgets(
-      'swipe left opens delete confirmation dialog and appends warnings',
+      'swipe left safely toggles pin with undo while long-press menu deletes with confirmation and appends warnings',
       (tester) async {
     final e1 = ManualEntry(
       id: 'm-del',
@@ -207,6 +207,18 @@ void main() {
       find.byKey(const ValueKey('agenda-swipe-m-del')),
       const Offset(-240, 0),
     );
+    await tester.pumpAndSettle();
+
+    expect(store.isManualPinned(e1), isTrue);
+    expect(find.text('已置顶'), findsOneWidget);
+    expect(find.text('撤销'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(store.isManualPinned(e1), isFalse);
+
+    await tester.longPress(find.text('待删除日程'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
 
     expect(find.text('删除这项个人日程？'), findsOneWidget);

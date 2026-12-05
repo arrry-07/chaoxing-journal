@@ -365,6 +365,8 @@ class ManualHomeCard extends StatelessWidget {
             if (at == null) '无截止日期',
           ].join('，'),
           onTap: onTap,
+          onLongPress: onLongPress,
+          onLongPressHint: onLongPress != null ? '打开更多操作菜单' : null,
           excludeSemantics: true,
           child: Material(
             type: MaterialType.transparency,

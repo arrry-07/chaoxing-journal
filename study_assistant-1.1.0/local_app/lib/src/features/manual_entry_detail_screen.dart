@@ -101,6 +101,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
     return Semantics(
       button: true,
       label: '复制备注',
+      excludeSemantics: true,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(

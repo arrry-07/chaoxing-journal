@@ -88,6 +88,7 @@ class JournalGroupedCard extends StatelessWidget {
     this.backgroundColor,
     this.padding = EdgeInsets.zero,
     this.emphasized = false,
+    this.elevated = true,
   });
 
   final List<Widget> children;
@@ -100,6 +101,7 @@ class JournalGroupedCard extends StatelessWidget {
   final Color? backgroundColor;
   final EdgeInsetsGeometry padding;
   final bool emphasized;
+  final bool elevated;
 
   @override
   Widget build(BuildContext context) {
@@ -111,88 +113,93 @@ class JournalGroupedCard extends StatelessWidget {
     final compactTrailingHeader = trailing != null && !hasInfo;
     final headerFill = journal.sectionHeaderFill;
 
+    final cardSurface = Material(
+      color: backgroundColor ?? journal.sheet,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(borderRadius),
+        side: BorderSide(
+          color: emphasized ? journal.sageBorder : journal.cardBorder,
+          width: 0.9,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: CustomPaint(
+        painter: emphasized
+            ? _JournalCardEmphasisTintPainter(
+                startColor: journal.cardEmphasisTintStart,
+                endColor: journal.cardEmphasisTintEnd,
+              )
+            : null,
+        foregroundPainter: JournalTopHighlightPainter(
+          highlightColor: journal.cardTopHighlight,
+          radius: borderRadius,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasHeader)
+              Container(
+                constraints: compactTrailingHeader
+                    ? const BoxConstraints(minHeight: 43)
+                    : null,
+                decoration: BoxDecoration(
+                  color: headerFill,
+                  border: Border(
+                    bottom: BorderSide(color: journal.divider, width: 0.6),
+                  ),
+                ),
+                padding: compactTrailingHeader
+                    ? const EdgeInsets.fromLTRB(16, 0, 8, 0)
+                    : hasInfo
+                        ? const EdgeInsetsDirectional.fromSTEB(16, 6, 14, 4)
+                        : const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                child: Row(
+                  children: [
+                    if (title != null)
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            title!,
+                            style: journal.section.copyWith(fontSize: 15.5),
+                          ),
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    if (trailing != null) trailing!,
+                    if (hasInfo)
+                      JournalInfoButton(
+                        alignTrailing: true,
+                        title: infoTitle ?? title ?? '说明',
+                        items: infoItems!,
+                      ),
+                  ],
+                ),
+              ),
+            if (padding == EdgeInsets.zero)
+              ..._withDividers(journal)
+            else
+              Padding(
+                padding: padding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: _withDividers(journal),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!elevated) return cardSurface;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
         boxShadow: JournalCardChrome.shadows(journal),
       ),
-      child: Material(
-        color: backgroundColor ?? journal.sheet,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(borderRadius),
-          side: BorderSide(
-            color: emphasized ? journal.sageBorder : journal.cardBorder,
-            width: 0.9,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: CustomPaint(
-          painter: emphasized
-              ? _JournalCardEmphasisTintPainter(
-                  startColor: journal.cardEmphasisTintStart,
-                  endColor: journal.cardEmphasisTintEnd,
-                )
-              : null,
-          foregroundPainter: JournalTopHighlightPainter(
-            highlightColor: journal.cardTopHighlight,
-            radius: borderRadius,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (hasHeader)
-                Container(
-                  constraints: compactTrailingHeader
-                      ? const BoxConstraints(minHeight: 43)
-                      : null,
-                  decoration: BoxDecoration(
-                    color: headerFill,
-                    border: Border(
-                      bottom: BorderSide(color: journal.divider, width: 0.6),
-                    ),
-                  ),
-                  padding: compactTrailingHeader
-                      ? const EdgeInsets.fromLTRB(16, 0, 8, 0)
-                      : hasInfo
-                          ? const EdgeInsetsDirectional.fromSTEB(16, 6, 14, 4)
-                          : const EdgeInsets.fromLTRB(16, 12, 12, 10),
-                  child: Row(
-                    children: [
-                      if (title != null)
-                        Expanded(
-                          child: Text(
-                            title!,
-                            style: journal.section.copyWith(fontSize: 15.5),
-                          ),
-                        )
-                      else
-                        const Spacer(),
-                      if (trailing != null) trailing!,
-                      if (hasInfo)
-                        JournalInfoButton(
-                          alignTrailing: true,
-                          title: infoTitle ?? title ?? '说明',
-                          items: infoItems!,
-                        ),
-                    ],
-                  ),
-                ),
-              if (padding == EdgeInsets.zero)
-                ..._withDividers(journal)
-              else
-                Padding(
-                  padding: padding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: _withDividers(journal),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+      child: cardSurface,
     );
   }
 

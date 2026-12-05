@@ -248,32 +248,35 @@ class _LoginErrorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: journal.berryBg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: journal.berryBorder,
-          width: 0.8,
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        decoration: BoxDecoration(
+          color: journal.berryBg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: journal.berryBorder,
+            width: 0.8,
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              Icons.info_outline,
-              color: journal.berry,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(color: journal.berry),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                color: journal.berry,
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message,
+                  style: journal.metadata.copyWith(color: journal.berry),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

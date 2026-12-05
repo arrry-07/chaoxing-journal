@@ -140,25 +140,11 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
         Widget buildHeaderWidget(JournalSheetGrabWrapper wrapGrabArea) =>
             wrapGrabArea(
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      key: const ValueKey('home-filter-drag-handle'),
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: journal.ruleStrong,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text('搜索、筛选与排序', style: journal.section),
-                  ],
+                padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+                child: JournalModalSheetHeader(
+                  title: '搜索、筛选与排序',
+                  handleKey: const ValueKey('home-filter-drag-handle'),
+                  onClose: () => Navigator.pop(context),
                 ),
               ),
             );

@@ -555,29 +555,32 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
               ],
               if (store.error != null) ...[
                 const SizedBox(height: 12),
-                JournalGroupedCard(
-                  backgroundColor: journal.berryBg,
-                  padding: const EdgeInsets.all(14),
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.info_outline_rounded,
-                          size: 20,
-                          color: journal.berry,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            store.error!,
-                            style:
-                                journal.metadata.copyWith(color: journal.berry),
+                Semantics(
+                  liveRegion: true,
+                  child: JournalGroupedCard(
+                    backgroundColor: journal.berryBg,
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 20,
+                            color: journal.berry,
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              store.error!,
+                              style: journal.metadata
+                                  .copyWith(color: journal.berry),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ],

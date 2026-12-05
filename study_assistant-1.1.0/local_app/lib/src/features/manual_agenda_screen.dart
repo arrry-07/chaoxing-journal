@@ -2,38 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../models/study_notebook.dart';
-import '../services/assignment_query.dart';
 import '../services/assignment_store.dart';
 import 'manual_entry_detail_screen.dart';
 import 'manual_entry_editor_screen.dart';
 
 export 'manual_entry_editor_screen.dart' show ManualEntryEditor, manualTime;
-import 'widgets/coursework_status_pill.dart';
 import 'widgets/data_recovery_warning.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_context_menu.dart';
 import 'widgets/journal_expansion_tile.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_swipe_tile.dart';
-
-String _compactAgendaTime(DateTime? at, DateTime now) {
-  if (at == null) return '未安排时间';
-  final bAt = AssignmentQuery.beijing(at);
-  final bNow = AssignmentQuery.beijing(now);
-  final clock = DateFormat('HH:mm').format(bAt);
-  final atDay = DateTime(bAt.year, bAt.month, bAt.day);
-  final today = DateTime(bNow.year, bNow.month, bNow.day);
-  if (atDay == today) return '今天 $clock';
-  if (atDay == today.add(const Duration(days: 1))) return '明天 $clock';
-  if (bAt.year == bNow.year) return '${bAt.month}月${bAt.day}日 $clock';
-  return '${bAt.year}年${bAt.month}月${bAt.day}日 $clock';
-}
+import 'widgets/manual_agenda_entry_row.dart';
 
 class ManualAgendaScreen extends StatefulWidget {
   const ManualAgendaScreen({super.key, required this.store, this.clock});
@@ -199,12 +184,63 @@ class _AgendaState extends State<ManualAgendaScreen> {
     }
   }
 
+  Future<void> _togglePinWithUndo(ManualEntry e) async {
+    if (busy || !widget.store.canToggleManualPin(e)) return;
+    final epoch = widget.store.accountEpoch;
+    final pinned = !widget.store.isManualPinned(e);
+    setState(() {
+      busy = true;
+      _bouncePulseById[e.id] = (_bouncePulseById[e.id] ?? 0) + 1;
+    });
+    final ok = await widget.store.toggleManualPin(e);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (!ok || widget.store.isManualPinned(e) != pinned) {
+      showJournalMessage(
+        context,
+        widget.store.operationError ?? '置顶状态保存失败，请稍后重试',
+      );
+      return;
+    }
+    JournalMotion.pin(widget.store.display, pinned: pinned);
+    _feedback.show(
+      context,
+      SnackBar(
+        content: Text(pinned ? '已置顶' : '已取消置顶'),
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () {
+            unawaited(() async {
+              if (widget.store.accountEpoch != epoch ||
+                  !widget.store.canToggleManualPin(e) ||
+                  widget.store.isManualPinned(e) != pinned) {
+                return;
+              }
+              final undone = await widget.store.toggleManualPin(e);
+              if (!mounted || widget.store.accountEpoch != epoch) return;
+              if (!undone) {
+                showJournalMessage(
+                  context,
+                  widget.store.operationError ?? '撤销失败，请稍后重试',
+                );
+                return;
+              }
+              JournalMotion.pin(widget.store.display, pinned: !pinned);
+            }());
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _openEntryMenu(BuildContext itemContext, ManualEntry e) async {
     final box = itemContext.findRenderObject() as RenderBox?;
     Rect? anchorRect;
     if (box != null && box.hasSize) {
       anchorRect = box.localToGlobal(Offset.zero) & box.size;
     }
+    final canPin = widget.store.canToggleManualPin(e);
+    final isPinned = widget.store.isManualPinned(e);
     await showJournalContextMenu(
       context: context,
       anchorRect: anchorRect,
@@ -212,9 +248,15 @@ class _AgendaState extends State<ManualAgendaScreen> {
       actions: [
         JournalContextMenuAction(
           label: '编辑',
-          icon: Icons.edit_outlined,
+          icon: Icons.edit_rounded,
           onSelected: () => unawaited(edit(e)),
         ),
+        if (canPin)
+          JournalContextMenuAction(
+            label: isPinned ? '取消置顶' : '置顶',
+            icon: isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+            onSelected: () => unawaited(_togglePinWithUndo(e)),
+          ),
         JournalContextMenuAction(
           label: e.done ? '恢复未完成' : '标记完成',
           icon: e.done ? Icons.undo_rounded : Icons.check_rounded,
@@ -235,6 +277,8 @@ class _AgendaState extends State<ManualAgendaScreen> {
     DateTime now,
     JournalPalette journal,
   ) {
+    final canPin = widget.store.canToggleManualPin(e);
+    final isPinned = widget.store.isManualPinned(e);
     return JournalSwipeTile(
       key: ValueKey('agenda-swipe-${e.id}'),
       displayPrefs: widget.store.display,
@@ -254,15 +298,17 @@ class _AgendaState extends State<ManualAgendaScreen> {
               backgroundColor: journal.todoGreenBg,
               onTrigger: () => unawaited(_toggleDoneWithUndo(e)),
             ),
-      leftAction: JournalSwipeAction(
-        label: '删除',
-        icon: Icons.delete_outline_rounded,
-        color: journal.berry,
-        backgroundColor: journal.berryBg,
-        onTrigger: () => unawaited(remove(e)),
-      ),
+      leftAction: !canPin
+          ? null
+          : JournalSwipeAction(
+              label: isPinned ? '取消置顶' : '置顶',
+              icon: isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+              color: journal.ink,
+              backgroundColor: journal.parchment,
+              onTrigger: () => unawaited(_togglePinWithUndo(e)),
+            ),
       child: Builder(
-        builder: (rowContext) => _AgendaEntryRow(
+        builder: (rowContext) => ManualAgendaEntryRow(
           entry: e,
           now: now,
           busy: busy,
@@ -420,144 +466,9 @@ class _AgendaState extends State<ManualAgendaScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '最多保存 500 项；右滑可快速完成或恢复，左滑可删除，勾选完成或删除后将自动移除该项未来提醒。',
+                    '最多保存 500 项；右滑可快速完成或恢复，左滑可置顶，长按可编辑或删除。',
                     style: journal.metadata,
                   ),
                 ]));
       });
-}
-
-class _AgendaEntryRow extends StatelessWidget {
-  const _AgendaEntryRow({
-    required this.entry,
-    required this.now,
-    required this.busy,
-    this.bouncePulse = 0,
-    required this.onToggleDone,
-    required this.onTap,
-    required this.onLongPress,
-  });
-
-  final ManualEntry entry;
-  final DateTime now;
-  final bool busy;
-  final int bouncePulse;
-  final VoidCallback onToggleDone;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final journal = Journal.of(context);
-    final isExam = entry.kind == ManualEntry.kindExam;
-    final at = entry.at;
-    final overdue = !entry.done && at != null && !at.isAfter(now);
-    final overdueDays = overdue ? now.difference(at).inDays : 0;
-    final overdueLabel = overdueDays > 0 ? '已逾期$overdueDays天' : '已逾期';
-    final metaParts = <String>[
-      if (entry.course.trim().isNotEmpty) entry.course.trim(),
-      _compactAgendaTime(at, now),
-      if (entry.location.trim().isNotEmpty) entry.location.trim(),
-      if (entry.attachments.isNotEmpty) '附件 ${entry.attachments.length}',
-    ];
-
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: busy ? null : onTap,
-        onLongPress: busy ? null : onLongPress,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 10, 12, 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              JournalMicroBounce(
-                pulse: bouncePulse,
-                child: IconButton(
-                  key: ValueKey('agenda-toggle-${entry.id}'),
-                  enableFeedback: false,
-                  tooltip:
-                      entry.done ? '恢复未完成：${entry.title}' : '标记完成：${entry.title}',
-                  constraints:
-                      const BoxConstraints.tightFor(width: 48, height: 48),
-                  padding: EdgeInsets.zero,
-                  onPressed: busy ? null : onToggleDone,
-                  icon: AnimatedSwitcher(
-                    duration: JournalMotion.duration(
-                      context,
-                      const Duration(milliseconds: 160),
-                    ),
-                    child: Icon(
-                      entry.done
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      key: ValueKey(entry.done),
-                      size: 22,
-                      color: entry.done ? journal.todoGreen : journal.muted,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      entry.title,
-                      style: entry.done
-                          ? journal.entryTitle.copyWith(
-                              color: journal.muted,
-                              decoration: TextDecoration.lineThrough,
-                            )
-                          : journal.entryTitle,
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        CourseworkStatusPill(
-                          label: isExam ? '考试' : '待办',
-                          tone: isExam
-                              ? CourseworkPillTone.exam
-                              : CourseworkPillTone.todo,
-                        ),
-                        if (overdue)
-                          CourseworkStatusPill(
-                            label: overdueLabel,
-                            tone: CourseworkPillTone.overdue,
-                          ),
-                        Text(
-                          metaParts.join(' · '),
-                          style: journal.metadata.copyWith(fontSize: 12.5),
-                        ),
-                      ],
-                    ),
-                    if (!entry.done && entry.note.trim().isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        entry.note.trim(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: journal.metadata.copyWith(fontSize: 12.5),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: journal.muted,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

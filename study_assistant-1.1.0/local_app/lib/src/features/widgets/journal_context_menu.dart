@@ -261,9 +261,7 @@ class _JournalContextMenuOverlayState
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: journal.isDark ? 0.36 : 0.14,
-                    ),
+                    color: journal.cardShadowAmbient,
                     blurRadius: 24,
                     offset: const Offset(0, 10),
                   ),
@@ -285,10 +283,8 @@ class _JournalContextMenuOverlayState
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
-              alpha: journal.isDark ? 0.42 : 0.16,
-            ),
-            blurRadius: 26,
+            color: journal.cardShadowAmbient,
+            blurRadius: 24,
             offset: const Offset(0, 10),
           ),
         ],
@@ -300,6 +296,7 @@ class _JournalContextMenuOverlayState
           child: SingleChildScrollView(
             child: JournalGroupedCard(
               backgroundColor: journal.sheetElevated,
+              elevated: false,
               dividerIndent: 16,
               children: [
                 for (final action in actions)
@@ -415,22 +412,22 @@ class _ContextMenuRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 children: [
+                  Icon(action.icon, size: 20, color: color),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       action.label,
                       style: journal.entryTitle.copyWith(
-                        fontSize: 15,
                         color: color,
-                        fontWeight: FontWeight.w500,
+                        fontWeight:
+                            isSelected ? FontWeight.w600 : FontWeight.w500,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
                   if (isSelected) ...[
-                    Icon(Icons.check_rounded, size: 18, color: color),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
+                    Icon(Icons.check_rounded, size: 19, color: color),
                   ],
-                  Icon(action.icon, size: 19, color: color),
                 ],
               ),
             ),

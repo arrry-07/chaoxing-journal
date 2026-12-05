@@ -23,6 +23,7 @@ import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
 import 'widgets/journal_modal_sheet.dart';
 import 'widgets/journal_picker_sheet.dart';
+import 'widgets/journal_segmented_control.dart';
 import 'widgets/journal_sliver_grouped_card.dart';
 
 class CourseStudyHubScreen extends StatefulWidget {
@@ -1388,64 +1389,19 @@ class _StudyHubTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final journal = Journal.of(context);
-    Widget segment(String value, String label) {
-      final active = tab == value;
-      return Expanded(
-        child: GestureDetector(
-          onTap: () => onChanged(value),
-          child: AnimatedContainer(
-            duration: JournalMotion.duration(
-              context,
-              const Duration(milliseconds: 180),
-            ),
-            curve: JournalMotion.easeOut,
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            decoration: BoxDecoration(
-              color: active ? journal.segmentThumb : Colors.transparent,
-              borderRadius: BorderRadius.circular(11),
-              border: active ? journal.segmentThumbBorder : null,
-              boxShadow: active
-                  ? [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: journal.isDark ? 0.22 : 0.05,
-                        ),
-                        blurRadius: 6,
-                        offset: const Offset(0, 1),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: journal.pillLabel.copyWith(
-                fontSize: 13.5,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? journal.ink : journal.subtle,
-              ),
-            ),
-          ),
+    return JournalSegmentedControl<String>(
+      selected: tab,
+      onChanged: onChanged,
+      options: [
+        JournalSegmentOption<String>(
+          value: 'notices',
+          label: '课程通知 ($unreadCount)',
         ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(3.5),
-      decoration: BoxDecoration(
-        color: journal.segmentTrack,
-        borderRadius: BorderRadius.circular(14),
-        border: journal.segmentBorder,
-      ),
-      child: Row(
-        children: [
-          segment('notices', '课程通知 ($unreadCount)'),
-          segment('chapters', '章节任务点 ($pendingSectionCount)'),
-        ],
-      ),
+        JournalSegmentOption<String>(
+          value: 'chapters',
+          label: '章节任务点 ($pendingSectionCount)',
+        ),
+      ],
     );
   }
 }

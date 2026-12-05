@@ -558,9 +558,6 @@ class _CourseListScreenState extends State<CourseListScreen> {
                                             'course-select-${course.key}',
                                           ),
                                           value: courseSelected,
-                                          materialTapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          visualDensity: VisualDensity.compact,
                                           onChanged: store.isLoading
                                               ? null
                                               : (checked) => setState(() {

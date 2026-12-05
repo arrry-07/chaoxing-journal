@@ -627,38 +627,46 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
             if (failure != null)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
-                child: JournalGroupedCard(
-                  backgroundColor: journal.berryBg,
-                  padding: const EdgeInsets.all(14),
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.error_outline_rounded,
-                            size: 20, color: journal.berry),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            failure,
-                            style: journal.entryTitle.copyWith(fontSize: 14.5),
+                child: Semantics(
+                  liveRegion: true,
+                  child: JournalGroupedCard(
+                    backgroundColor: journal.berryBg,
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.error_outline_rounded,
+                              size: 20, color: journal.berry),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              failure,
+                              style: journal.metadata.copyWith(
+                                color: journal.berry,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             if (_notice != null)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
-                child: JournalGroupedCard(
-                  padding: const EdgeInsets.all(14),
-                  children: [
-                    Text(
-                      _notice!,
-                      style: journal.entryTitle.copyWith(fontSize: 14.5),
-                    ),
-                  ],
+                child: Semantics(
+                  liveRegion: true,
+                  child: JournalGroupedCard(
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Text(
+                        _notice!,
+                        style: journal.entryTitle.copyWith(fontSize: 14.5),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             const SizedBox(height: 14),

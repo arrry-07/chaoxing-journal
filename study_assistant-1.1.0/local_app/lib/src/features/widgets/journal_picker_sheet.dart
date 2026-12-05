@@ -9,6 +9,9 @@ import 'journal_buttons.dart';
 import 'journal_modal_sheet.dart';
 import 'journal_search_field.dart';
 
+export 'journal_modal_sheet.dart'
+    show JournalSheetGrabWrapper, JournalSheetRubberBand;
+
 @immutable
 class JournalPickerFilterOption {
   const JournalPickerFilterOption({
@@ -113,182 +116,6 @@ Future<T?> showJournalPickerSheet<T>(
       return buildBody(liveBuilder?.call());
     },
   );
-}
-
-typedef JournalSheetGrabWrapper = Widget Function(Widget child);
-
-/// Shared upward rubber-band drag and critical-spring rebound wrapper for modal sheets.
-///
-/// Keeps a constant two-child [Stack] structure inside [AnimatedBuilder] so
-/// [dy] crossing 0.0 never unmounts or rebuilds the sheet content subtree.
-class JournalSheetRubberBand extends StatefulWidget {
-  const JournalSheetRubberBand({
-    super.key,
-    required this.fillColor,
-    required this.builder,
-  });
-
-  final Color fillColor;
-  final Widget Function(
-    BuildContext context,
-    JournalSheetGrabWrapper wrapGrabArea,
-  ) builder;
-
-  @override
-  State<JournalSheetRubberBand> createState() => _JournalSheetRubberBandState();
-}
-
-class _JournalSheetRubberBandState extends State<JournalSheetRubberBand>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pullController;
-  int? _activeHandlePointer;
-  double _rawHandleDragDy = 0.0;
-
-  @override
-  void initState() {
-    super.initState();
-    _pullController = AnimationController.unbounded(vsync: this, value: 0.0);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (JournalMotion.isReducedMotion(context) &&
-        (_pullController.isAnimating || _pullController.value != 0.0)) {
-      _pullController.stop();
-      _pullController.value = 0.0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _pullController.dispose();
-    super.dispose();
-  }
-
-  static double _rubberBandUpOffset(double upwardPull) {
-    if (upwardPull <= 0.0) return 0.0;
-    return -(upwardPull * 0.36) / (1.0 + upwardPull / 56.0);
-  }
-
-  void _handleGrabDown(PointerDownEvent event) {
-    _activeHandlePointer = event.pointer;
-    if (JournalMotion.isReducedMotion(context)) {
-      _rawHandleDragDy = 0.0;
-      _pullController.stop();
-      _pullController.value = 0.0;
-      return;
-    }
-    if (_pullController.value < 0.0) {
-      final u = (-_pullController.value).clamp(0.0, 19.5);
-      final denom = (0.36 - u / 56.0).clamp(0.01, 0.36);
-      _rawHandleDragDy = -(u / denom);
-      _pullController.stop();
-    } else {
-      _rawHandleDragDy = 0.0;
-    }
-  }
-
-  void _handleGrabMove(PointerMoveEvent event) {
-    if (event.pointer != _activeHandlePointer) return;
-    if (JournalMotion.isReducedMotion(context)) return;
-    _rawHandleDragDy += event.delta.dy;
-    if (_rawHandleDragDy < 0.0) {
-      _pullController.stop();
-      _pullController.value = _rubberBandUpOffset(-_rawHandleDragDy);
-    } else if (_pullController.value != 0.0) {
-      _pullController.stop();
-      _pullController.value = 0.0;
-    }
-  }
-
-  void _handleGrabEnd(PointerEvent event) {
-    if (event.pointer != _activeHandlePointer) return;
-    _activeHandlePointer = null;
-    _rawHandleDragDy = 0.0;
-    if (_pullController.value == 0.0 && !_pullController.isAnimating) return;
-    if (JournalMotion.isReducedMotion(context)) {
-      _pullController.stop();
-      _pullController.value = 0.0;
-      return;
-    }
-    _pullController.animateWith(
-      JournalMotion.springFor(
-        JournalMotion.criticalSpring,
-        start: _pullController.value,
-        end: 0.0,
-        velocity: _pullController.velocity,
-      ),
-    );
-  }
-
-  Widget _wrapGrabArea(Widget child) => Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: _handleGrabDown,
-        onPointerMove: _handleGrabMove,
-        onPointerUp: _handleGrabEnd,
-        onPointerCancel: _handleGrabEnd,
-        child: child,
-      );
-
-  static const double _maxUpwardHeadroom = 22.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final reduced = JournalMotion.isReducedMotion(context);
-    final content = widget.builder(context, _wrapGrabArea);
-    return AnimatedBuilder(
-      animation: _pullController,
-      builder: (context, child) {
-        final dy = reduced ? 0.0 : _pullController.value;
-        // Reserve transparent top headroom >= max rubber-band displacement
-        // (~20.16dp) inside the sheet's own layout box so strong upward pulls
-        // never shift the drag handle outside ancestor BottomSheet/Padding
-        // hit-test bounds. At rest (dy == 0), taps in the transparent headroom
-        // hit the background dismiss detector and close the modal sheet cleanly,
-        // while during upward pulls the lifted child sits above it and catches
-        // re-grabs.
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: _maxUpwardHeadroom,
-              child: Semantics(
-                button: true,
-                label: '关闭面板',
-                onTap: () => Navigator.of(context).maybePop(),
-                child: GestureDetector(
-                  key: const ValueKey('journal-sheet-top-dismiss-strip'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => Navigator.of(context).maybePop(),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: dy < 0.0 ? (-dy).ceilToDouble() + 1.0 : 0.0,
-              child: IgnorePointer(
-                child: ColoredBox(color: widget.fillColor),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: _maxUpwardHeadroom),
-              child: Transform.translate(
-                offset: Offset(0, dy),
-                child: child,
-              ),
-            ),
-          ],
-        );
-      },
-      child: content,
-    );
-  }
 }
 
 class _JournalPickerSheetBody<T> extends StatefulWidget {
@@ -519,8 +346,7 @@ class _JournalPickerSheetBodyState<T>
                                 constraints:
                                     const BoxConstraints(minHeight: 48),
                                 child: Padding(
-                                  padding:
-                                      const EdgeInsetsDirectional.fromSTEB(
+                                  padding: const EdgeInsetsDirectional.fromSTEB(
                                     16,
                                     12,
                                     13,
@@ -546,10 +372,11 @@ class _JournalPickerSheetBodyState<T>
                                           children: [
                                             Text(
                                               opt.label,
-                                              maxLines: JournalLayout.isLargeText(
-                                                      context)
-                                                  ? 2
-                                                  : 1,
+                                              maxLines:
+                                                  JournalLayout.isLargeText(
+                                                          context)
+                                                      ? 2
+                                                      : 1,
                                               overflow: TextOverflow.ellipsis,
                                               style:
                                                   journal.entryTitle.copyWith(
@@ -559,44 +386,48 @@ class _JournalPickerSheetBodyState<T>
                                                     : FontWeight.w500,
                                               ),
                                             ),
-                                          if (opt.subtitle != null &&
-                                              opt.subtitle!.isNotEmpty) ...[
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              opt.subtitle!,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: journal.metadata
-                                                  .copyWith(fontSize: 12),
-                                            ),
+                                            if (opt.subtitle != null &&
+                                                opt.subtitle!.isNotEmpty) ...[
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                opt.subtitle!,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: journal.metadata
+                                                    .copyWith(fontSize: 12),
+                                              ),
+                                            ],
                                           ],
-                                        ],
-                                      ),
-                                    ),
-                                    if (opt.trailingText != null) ...[
-                                      const SizedBox(width: 10),
-                                      Text(
-                                        opt.trailingText!,
-                                        style: journal.metadata
-                                            .copyWith(color: journal.ink),
-                                      ),
-                                    ],
-                                    if (selected)
-                                      Padding(
-                                        padding: const EdgeInsets.only(left: 8),
-                                        child: Icon(
-                                          Icons.check_rounded,
-                                          size: 20,
-                                          color: journal.accent,
                                         ),
                                       ),
-                                  ],
+                                      if (opt.trailingText != null) ...[
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          opt.trailingText!,
+                                          style: journal.metadata.copyWith(
+                                            color: opt.trailingText == '暂无'
+                                                ? journal.subtle
+                                                : journal.ink,
+                                          ),
+                                        ),
+                                      ],
+                                      if (selected)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(left: 8),
+                                          child: Icon(
+                                            Icons.check_rounded,
+                                            size: 20,
+                                            color: journal.accent,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
                       ],
                     );
                   },
@@ -621,39 +452,11 @@ class _JournalPickerSheetBodyState<T>
 
     List<Widget> buildHeaderWidgets(JournalSheetGrabWrapper wrapGrabArea) => [
           wrapGrabArea(
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  key: const ValueKey('journal-picker-drag-handle'),
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: journal.ruleStrong,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(widget.title, style: journal.section),
-                    ),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 12),
-                      child: JournalTrailingIconButton(
-                        tooltip: '关闭',
-                        icon: Icon(Icons.close_rounded,
-                            size: 20, color: journal.muted),
-                        onPressed: _close,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+            JournalModalSheetHeader(
+              title: widget.title,
+              handleKey: const ValueKey('journal-picker-drag-handle'),
+              onClose: _close,
+              trailingEndPadding: 12,
             ),
           ),
           if (widget.filterOptions.isNotEmpty) ...[
@@ -664,7 +467,8 @@ class _JournalPickerSheetBodyState<T>
               children: [
                 for (var i = 0; i < widget.filterOptions.length; i++)
                   ChoiceChip(
-                    key: ValueKey('picker-filter-${widget.filterOptions[i].id}'),
+                    key:
+                        ValueKey('picker-filter-${widget.filterOptions[i].id}'),
                     selected: _activeFilterId == widget.filterOptions[i].id,
                     onSelected: (_) {
                       if (widget.displayPrefs != null) {
@@ -830,63 +634,63 @@ class JournalFilterPill extends StatelessWidget {
       onTap: onTap,
       excludeSemantics: true,
       child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: Center(
-        widthFactor: 1.0,
-        child: JournalPressableScale(
-          pressScale: 0.97,
-          child: Material(
-            color: active ? journal.sage : journal.parchment,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(
-                color: active ? journal.sageBorder : Colors.transparent,
-                width: 0.9,
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Center(
+          widthFactor: 1.0,
+          child: JournalPressableScale(
+            pressScale: 0.97,
+            child: Material(
+              color: active ? journal.sage : journal.parchment,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(
+                  color: active ? journal.sageBorder : Colors.transparent,
+                  width: 0.9,
+                ),
               ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (icon != null) ...[
-                      Icon(
-                        icon,
-                        size: 16,
-                        color: active ? journal.accent : journal.muted,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: journal.pillLabel.copyWith(
-                          color: active && journal.isDark
-                              ? journal.accent
-                              : journal.ink,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (icon != null) ...[
+                        Icon(
+                          icon,
+                          size: 16,
+                          color: active ? journal.accent : journal.muted,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: journal.pillLabel.copyWith(
+                            color: active && journal.isDark
+                                ? journal.accent
+                                : journal.ink,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 17,
-                      color: active ? journal.accent : journal.muted,
-                    ),
-                  ],
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 17,
+                        color: active ? journal.accent : journal.muted,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 }

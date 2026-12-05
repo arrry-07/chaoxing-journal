@@ -24,11 +24,13 @@ class JournalSegmentedControl<T> extends StatelessWidget {
     required this.options,
     required this.selected,
     required this.onChanged,
+    this.enabled = true,
   });
 
   final List<JournalSegmentOption<T>> options;
   final T selected;
   final ValueChanged<T> onChanged;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +50,7 @@ class JournalSegmentedControl<T> extends StatelessWidget {
               child: _SegmentItem<T>(
                 option: option,
                 selected: option.value == selected,
+                enabled: enabled,
                 journal: journal,
                 thumbRadius: thumbRadius,
                 onTap: () => onChanged(option.value),
@@ -63,6 +66,7 @@ class _SegmentItem<T> extends StatelessWidget {
   const _SegmentItem({
     required this.option,
     required this.selected,
+    required this.enabled,
     required this.journal,
     required this.thumbRadius,
     required this.onTap,
@@ -70,6 +74,7 @@ class _SegmentItem<T> extends StatelessWidget {
 
   final JournalSegmentOption<T> option;
   final bool selected;
+  final bool enabled;
   final JournalPalette journal;
   final BorderRadius thumbRadius;
   final VoidCallback onTap;
@@ -79,34 +84,43 @@ class _SegmentItem<T> extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
+      enabled: enabled,
       label: option.label,
+      onTap: enabled ? onTap : null,
       excludeSemantics: true,
-      child: InkWell(
-        key: option.optionKey,
-        onTap: onTap,
-        borderRadius: thumbRadius,
-        child: AnimatedContainer(
-          duration: JournalMotion.duration(
-            context,
-            const Duration(milliseconds: 180),
-          ),
-          curve: JournalMotion.easeOut,
-          constraints: const BoxConstraints(minHeight: 44),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? journal.segmentThumb : Colors.transparent,
-            borderRadius: thumbRadius,
-            border: selected ? journal.segmentThumbBorder : null,
-          ),
-          child: Text(
-            option.label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: journal.pillLabel.copyWith(
-              color: selected ? journal.ink : journal.subtle,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: option.optionKey,
+          onTap: enabled ? onTap : null,
+          borderRadius: thumbRadius,
+          child: AnimatedContainer(
+            duration: JournalMotion.duration(
+              context,
+              const Duration(milliseconds: 180),
+            ),
+            curve: JournalMotion.easeOut,
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? journal.segmentThumb : Colors.transparent,
+              borderRadius: thumbRadius,
+              border: selected ? journal.segmentThumbBorder : null,
+            ),
+            child: Text(
+              option.label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: journal.pillLabel.copyWith(
+                color: !enabled
+                    ? journal.muted
+                    : selected
+                        ? journal.ink
+                        : journal.subtle,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              ),
             ),
           ),
         ),

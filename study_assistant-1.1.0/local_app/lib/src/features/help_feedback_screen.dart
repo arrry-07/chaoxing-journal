@@ -1211,41 +1211,44 @@ class _FeedbackNoticeCard extends StatelessWidget {
         ),
     };
 
-    return JournalGroupedCard(
-      backgroundColor: bg,
-      padding: const EdgeInsets.all(12),
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, size: 19, color: fg),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    status.title,
-                    style: journal.section.copyWith(
-                      fontSize: 15,
-                      color: fg,
+    return Semantics(
+      liveRegion: true,
+      child: JournalGroupedCard(
+        backgroundColor: bg,
+        padding: const EdgeInsets.all(12),
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(icon, size: 19, color: fg),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      status.title,
+                      style: journal.section.copyWith(
+                        fontSize: 15,
+                        color: fg,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              status.message,
-              style: journal.metadata.copyWith(
-                color: journal.ink,
-                fontSize: 13,
+                ],
               ),
-            ),
-          ],
-        ),
-      ],
+              const SizedBox(height: 4),
+              Text(
+                status.message,
+                style: journal.metadata.copyWith(
+                  color: journal.ink,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

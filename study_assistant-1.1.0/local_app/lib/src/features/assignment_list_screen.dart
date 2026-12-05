@@ -798,6 +798,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
   Future<void> _togglePin(Assignment assignment) async {
     if (!store.canTogglePin(assignment)) return;
+    final epoch = store.accountEpoch;
     final pinned = !store.isPinned(assignment);
     final ok = await store.togglePin(assignment);
     if (!mounted || !ok || store.isPinned(assignment) != pinned) return;
@@ -806,7 +807,27 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     if (pinned) {
       _triggerBuddyCheer();
     }
-    feedback(pinned ? '已置顶' : '已取消置顶');
+    feedback(
+      pinned ? '已置顶' : '已取消置顶',
+      actionLabel: '撤销',
+      action: () {
+        unawaited(() async {
+          if (store.accountEpoch != epoch ||
+              !store.canTogglePin(assignment) ||
+              store.isPinned(assignment) != pinned) {
+            return;
+          }
+          final undone = await store.togglePin(assignment);
+          if (!mounted || store.accountEpoch != epoch) return;
+          if (!undone) {
+            feedback(store.operationError ?? '撤销失败，请稍后重试');
+            return;
+          }
+          JournalMotion.pin(store.display, pinned: !pinned);
+          _triggerCardPulse(AssignmentStore.pinKeyOf(assignment));
+        }());
+      },
+    );
   }
 
   late final HomeManualActions _manualActions = HomeManualActions(
@@ -869,7 +890,28 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       );
     } else {
       JournalMotion.tap(store.display);
-      feedback('已移出今日计划');
+      final removedPlan = existing;
+      feedback(
+        '已移出今日计划',
+        actionLabel: '撤销',
+        action: () {
+          unawaited(() async {
+            if (store.accountEpoch != epoch) return;
+            final undone = await store.savePersonal(
+              (w) => w.withPlans([
+                ...w.plans.where(
+                    (p) => p.day != day || p.assignmentId != assignment.id),
+                removedPlan,
+              ]),
+              epoch,
+            );
+            if (!mounted || store.accountEpoch != epoch) return;
+            if (!undone) {
+              feedback(store.operationError ?? '撤销失败，请稍后重试');
+            }
+          }());
+        },
+      );
     }
   }
 

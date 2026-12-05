@@ -16,6 +16,7 @@ import 'reminder_status_screen.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_picker_sheet.dart';
+import 'widgets/journal_segmented_control.dart';
 import 'widgets/manual_attachment_picker_section.dart';
 
 String manualTime(DateTime? at) => at == null
@@ -887,62 +888,14 @@ class _AgendaKindSegment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final journal = Journal.of(context);
-    Widget item(String value, String label) {
-      final active = selected == value;
-      return Expanded(
-        child: GestureDetector(
-          onTap: enabled ? () => onChanged(value) : null,
-          child: AnimatedContainer(
-            duration: JournalMotion.duration(
-              context,
-              const Duration(milliseconds: 180),
-            ),
-            curve: JournalMotion.easeOut,
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            decoration: BoxDecoration(
-              color: active ? journal.segmentThumb : Colors.transparent,
-              borderRadius: BorderRadius.circular(11),
-              border: active ? journal.segmentThumbBorder : null,
-              boxShadow: active
-                  ? [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: journal.isDark ? 0.22 : 0.05,
-                        ),
-                        blurRadius: 6,
-                        offset: const Offset(0, 1),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: journal.pillLabel.copyWith(
-                fontSize: 13.5,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? journal.ink : journal.subtle,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(3.5),
-      decoration: BoxDecoration(
-        color: journal.segmentTrack,
-        borderRadius: BorderRadius.circular(14),
-        border: journal.segmentBorder,
-      ),
-      child: Row(
-        children: [
-          item('todo', '待办'),
-          item('exam', '考试'),
-        ],
-      ),
+    return JournalSegmentedControl<String>(
+      selected: selected,
+      enabled: enabled,
+      onChanged: onChanged,
+      options: const [
+        JournalSegmentOption<String>(value: 'todo', label: '待办'),
+        JournalSegmentOption<String>(value: 'exam', label: '考试'),
+      ],
     );
   }
 }

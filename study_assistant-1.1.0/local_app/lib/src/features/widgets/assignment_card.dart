@@ -879,11 +879,32 @@ class AssignmentCard extends StatelessWidget {
     final localCompleteInline = largeText ? null : buildLocalCompleteControl();
     final localCompleteWrap = largeText ? buildLocalCompleteControl() : null;
 
+    final deadlineSemantic = a.isExam
+        ? '$examSemantics${a.exam!.startTrusted || a.exam!.endTrusted ? '，北京时间' : ''}'
+        : isManualDeadline
+            ? (hasTime
+                ? '手动截止 $deadlineDate，官方待确认${countdown ? '，${DisplayPreferences.remaining(d, now)}' : ''}'
+                : '手动截止，官方待确认')
+            : hasTime
+                ? '截止 $deadlineDate${countdown ? '，${DisplayPreferences.remaining(d, now)}' : ''}'
+                : deadline;
+    final cardSemanticsLabel = [
+      a.title,
+      a.courseName,
+      stateSemantic,
+      if (previewOnly) previewSaving ? '正在保存到本机' : '待保存预览',
+      if (hasDeadlineAlert && !a.isCompleted) '时间变更',
+      if (urgent != null) urgent,
+      deadlineSemantic,
+    ].join('，');
+
     Widget buildCardTapSurface(Widget inner) => Semantics(
           button: onCardTap != null,
           onTap: onCardTap,
-          label:
-              '${a.title}，${a.courseName}，$stateSemantic，${previewOnly ? '${previewSaving ? '正在保存到本机' : '待保存预览'}，' : ''}${urgent == null ? '' : '$urgent，'}${a.isExam ? '$examSemantics${a.exam!.startTrusted || a.exam!.endTrusted ? '，北京时间' : ''}' : hasTime ? '截止 $deadlineDate${countdown ? '，${DisplayPreferences.remaining(d, now)}' : ''}' : deadline}',
+          onLongPress: previewOnly ? null : onLongPress,
+          onLongPressHint:
+              !previewOnly && onLongPress != null ? '打开更多操作菜单' : null,
+          label: cardSemanticsLabel,
           excludeSemantics: true,
           child: Material(
             type: MaterialType.transparency,
