@@ -51,11 +51,11 @@ class AttachmentImageThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     final file = service.resolveLocalFile(
       attachment.relativePath,
       rootPath: rootPath,
     );
-    final hasFile = file != null && file.existsSync();
     return Container(
       decoration: BoxDecoration(
         color: journal.parchment,
@@ -63,15 +63,26 @@ class AttachmentImageThumbnail extends StatelessWidget {
         border: Border.all(color: journal.cardBorder, width: 0.7),
       ),
       clipBehavior: Clip.antiAlias,
-      child: hasFile
-          ? Image.file(
-              file,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _PlaceholderImageTile(
-                name: attachment.name,
-              ),
-            )
-          : _PlaceholderImageTile(name: attachment.name),
+      child: file == null
+          ? _PlaceholderImageTile(name: attachment.name)
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final logicalWidth = constraints.hasBoundedWidth &&
+                        constraints.maxWidth.isFinite &&
+                        constraints.maxWidth > 0
+                    ? constraints.maxWidth
+                    : 120.0;
+                final cacheWidth = (logicalWidth * dpr).round().clamp(1, 2048);
+                return Image.file(
+                  file,
+                  fit: BoxFit.cover,
+                  cacheWidth: cacheWidth,
+                  errorBuilder: (_, __, ___) => _PlaceholderImageTile(
+                    name: attachment.name,
+                  ),
+                );
+              },
+            ),
     );
   }
 }
@@ -183,15 +194,19 @@ class _AttachmentFullscreenViewerState
                   item.relativePath,
                   rootPath: widget.rootPath,
                 );
-                final exists = file != null && file.existsSync();
+                final screenWidth = MediaQuery.sizeOf(context).width;
+                final dpr = MediaQuery.devicePixelRatioOf(context);
+                final maxFullCacheWidth =
+                    (screenWidth * dpr * 2.0).round().clamp(1, 4096);
                 return InteractiveViewer(
                   minScale: 0.8,
                   maxScale: 4.0,
                   child: Center(
-                    child: exists
+                    child: file != null
                         ? Image.file(
                             file,
                             fit: BoxFit.contain,
+                            cacheWidth: maxFullCacheWidth,
                             errorBuilder: (_, __, ___) => _MissingFullImage(
                               name: item.name,
                             ),

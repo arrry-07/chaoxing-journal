@@ -68,8 +68,6 @@ Future<void> main() async {
           [entry.key], await rootBundle.loadString(entry.value));
     }
   });
-  await initializeDateFormatting('zh_CN');
-
   final sessionStore = SecureSessionStore();
   final notificationService = LocalNotificationService();
   final widgetSnapshotService = WidgetSnapshotService();
@@ -85,13 +83,19 @@ Future<void> main() async {
   );
   InteractionFeedback.systemClickPrefs = () => assignmentStore.display;
 
-  await notificationService.initializeSafely();
-  await launchRestoredApp(assignmentStore, () {
-    runApp(StudyAssistantApp(
-      assignmentStore: assignmentStore,
-      notificationService: notificationService,
-    ));
-  });
+  await launchRestoredApp(
+    assignmentStore,
+    () {
+      runApp(StudyAssistantApp(
+        assignmentStore: assignmentStore,
+        notificationService: notificationService,
+      ));
+    },
+    startupTasks: [
+      () => initializeDateFormatting('zh_CN'),
+      notificationService.initializeSafely,
+    ],
+  );
 }
 
 void _installAppLogHandlers(AppLogRecorder recorder) {
@@ -129,10 +133,21 @@ void _installAppLogHandlers(AppLogRecorder recorder) {
 }
 
 /// Notification navigation must not observe an empty, unrestored snapshot.
-/// Keep this ordering shared by production startup and its gated regression.
+/// Independent startup tasks run in parallel with session restore, and all
+/// complete before [launch] mounts the app.
 Future<void> launchRestoredApp(
-    AssignmentStore store, VoidCallback launch) async {
-  await store.restoreSession();
+  AssignmentStore store,
+  VoidCallback launch, {
+  List<Future<void> Function()> startupTasks = const [],
+}) async {
+  if (startupTasks.isEmpty) {
+    await store.restoreSession();
+  } else {
+    await Future.wait<void>([
+      for (final task in startupTasks) task(),
+      store.restoreSession(),
+    ]);
+  }
   launch();
 }
 

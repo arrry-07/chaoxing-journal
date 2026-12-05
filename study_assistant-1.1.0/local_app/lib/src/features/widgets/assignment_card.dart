@@ -1046,16 +1046,38 @@ class _CourseStateLine extends StatelessWidget {
   });
 
   static final RegExp _trailingPunctuation = RegExp(r'[（(\[【《「『·\-—\s]+$');
+  static const int _maxCacheEntries = 128;
+  static final Map<Object, ({bool wrap, String displayCourse})> _layoutCache =
+      <Object, ({bool wrap, String displayCourse})>{};
 
   final String course;
   final Color courseDot;
   final Text state;
   final TextStyle style;
 
-  @override
-  Widget build(BuildContext context) {
-    final scaler = MediaQuery.textScalerOf(context);
-    final direction = Directionality.of(context);
+  ({bool wrap, String displayCourse}) _resolveLayout({
+    required String stateText,
+    required double maxWidth,
+    required TextScaler scaler,
+    required TextDirection direction,
+  }) {
+    final widthKey = maxWidth.isFinite ? (maxWidth * 2).floor() : -1;
+    final key = (
+      course,
+      stateText,
+      widthKey,
+      scaler.scale(14.0),
+      direction,
+      style.fontFamily,
+      style.fontSize,
+      style.fontWeight,
+      style.letterSpacing,
+    );
+    final cached = _layoutCache.remove(key);
+    if (cached != null) {
+      _layoutCache[key] = cached;
+      return cached;
+    }
 
     double measure(String text) {
       final painter = TextPainter(
@@ -1069,16 +1091,63 @@ class _CourseStateLine extends StatelessWidget {
       return width;
     }
 
+    final dotWidth = measure('·');
+    final stateWidth = measure(stateText);
+    final available = maxWidth -
+        dotWidth -
+        stateWidth -
+        10.0 -
+        JournalCourseLabel.leadingWidth;
+    final ({bool wrap, String displayCourse}) result;
+    if (available < measure('…') + 1.0) {
+      result = (wrap: true, displayCourse: course);
+    } else {
+      var displayCourse = course;
+      if (measure(course) > available - 0.5) {
+        final runes = course.runes.toList();
+        final fitWidth = (available - 1.0).clamp(0.0, available);
+        var low = 1;
+        var high = runes.length;
+        var best = 0;
+        while (low <= high) {
+          final mid = (low + high) ~/ 2;
+          final candidate = '${String.fromCharCodes(runes.take(mid))}…';
+          if (measure(candidate) <= fitWidth) {
+            best = mid;
+            low = mid + 1;
+          } else {
+            high = mid - 1;
+          }
+        }
+        final raw = String.fromCharCodes(runes.take(best)).trimRight();
+        final trimmed = raw.replaceFirst(_trailingPunctuation, '');
+        displayCourse = '$trimmed…';
+      }
+      result = (wrap: false, displayCourse: displayCourse);
+    }
+
+    if (_layoutCache.length >= _maxCacheEntries) {
+      _layoutCache.remove(_layoutCache.keys.first);
+    }
+    _layoutCache[key] = result;
+    return result;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    final stateText = state.data ?? state.textSpan!.toPlainText();
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final dotWidth = measure('·');
-        final stateWidth = measure(state.data ?? state.textSpan!.toPlainText());
-        final available = constraints.maxWidth -
-            dotWidth -
-            stateWidth -
-            10.0 -
-            JournalCourseLabel.leadingWidth;
-        if (available < measure('…') + 1.0) {
+        final resolved = _resolveLayout(
+          stateText: stateText,
+          maxWidth: constraints.maxWidth,
+          scaler: scaler,
+          direction: direction,
+        );
+        if (resolved.wrap) {
           return Wrap(
             spacing: 5,
             runSpacing: 2,
@@ -1094,28 +1163,6 @@ class _CourseStateLine extends StatelessWidget {
           );
         }
 
-        var displayCourse = course;
-        if (measure(course) > available - 0.5) {
-          final runes = course.runes.toList();
-          final fitWidth = (available - 1.0).clamp(0.0, available);
-          var low = 1;
-          var high = runes.length;
-          var best = 0;
-          while (low <= high) {
-            final mid = (low + high) ~/ 2;
-            final candidate = '${String.fromCharCodes(runes.take(mid))}…';
-            if (measure(candidate) <= fitWidth) {
-              best = mid;
-              low = mid + 1;
-            } else {
-              high = mid - 1;
-            }
-          }
-          final raw = String.fromCharCodes(runes.take(best)).trimRight();
-          final trimmed = raw.replaceFirst(_trailingPunctuation, '');
-          displayCourse = '$trimmed…';
-        }
-
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1123,7 +1170,7 @@ class _CourseStateLine extends StatelessWidget {
               child: JournalCourseLabel(
                 color: courseDot,
                 label: Text(
-                  displayCourse,
+                  resolved.displayCourse,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: style,

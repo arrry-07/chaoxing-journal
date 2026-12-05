@@ -476,16 +476,6 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
           final pressProgress = (!reduced && scaleSpan > 1e-4)
               ? ((1.0 - currentScale) / scaleSpan).clamp(0.0, 1.25)
               : 0.0;
-          final Widget inner = reduced && _pressed && widget.enabled
-              ? DecoratedBox(
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    color: journal.stateLayerPressed,
-                    borderRadius: JournalRadius.mdBorder,
-                  ),
-                  child: child,
-                )
-              : child!;
           return Transform(
             alignment: Alignment.center,
             transform: Matrix4.identity()
@@ -496,7 +486,16 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
                 1.0,
               )
               ..scaleByDouble(currentScale, currentScale, 1.0, 1.0),
-            child: inner,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: reduced && _pressed && widget.enabled
+                  ? BoxDecoration(
+                      color: journal.stateLayerPressed,
+                      borderRadius: JournalRadius.mdBorder,
+                    )
+                  : const BoxDecoration(),
+              child: child,
+            ),
           );
         },
         child: widget.child,

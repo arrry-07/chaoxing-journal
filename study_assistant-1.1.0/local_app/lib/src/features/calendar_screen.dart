@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
@@ -29,6 +29,7 @@ import 'widgets/journal_buttons.dart';
 import 'widgets/journal_context_menu.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
+import 'widgets/journal_sliver_grouped_card.dart';
 import 'widgets/journal_swipe_tile.dart';
 import 'widgets/manual_agenda_entry_row.dart';
 
@@ -78,7 +79,115 @@ class _CalendarScreenState extends State<CalendarScreen>
   bool _isCurrentRoute = true;
   bool _reducedMotion = false;
   bool _manualBusy = false;
+  bool _cameoMeasureScheduled = false;
   final _feedback = TransientFeedbackController();
+
+  // Cached calendar aggregation (UI-091) keyed by store data references & minute.
+  _CalendarDataCache? _calendarDataCache;
+  // Single-slot month label width cache (UI-091) to avoid TextPainter per build.
+  String? _cachedMonthLabelText;
+  double? _cachedMonthTextScale;
+  String? _cachedMonthFontFamily;
+  double? _cachedMonthFontSize;
+  double _cachedMonthLabelWidth = 0.0;
+
+  _CalendarDataCache _resolveCalendarData(DateTime now) {
+    final store = widget.store;
+    final courseSources = store.courseAssignments;
+    final displayIndex = store.homeDisplayIndex;
+    final coursework = store.courseworkState;
+    final notebookEntries = store.notebook.entries;
+    final nowMinute = now.millisecondsSinceEpoch ~/ 60000;
+    final cached = _calendarDataCache;
+    if (cached != null &&
+        identical(cached.courseSources, courseSources) &&
+        identical(cached.displayIndex, displayIndex) &&
+        identical(cached.coursework, coursework) &&
+        identical(cached.notebookEntries, notebookEntries) &&
+        cached.nowMinute == nowMinute) {
+      return cached;
+    }
+    final all =
+        AssignmentQuery.projectDisplay(courseSources, index: displayIndex);
+    final assignmentsByDay = AssignmentQuery.groupCalendarByDay(
+      all,
+      now,
+      coursework: coursework,
+    );
+    final manualByDay = <DateTime, List<ManualEntry>>{};
+    for (final entry in notebookEntries) {
+      final at = entry.at;
+      if (entry.done || at == null) continue;
+      final day = AssignmentQuery.dayKey(at);
+      (manualByDay[day] ??= []).add(entry);
+    }
+    for (final entries in manualByDay.values) {
+      entries.sort((a, b) => a.at!.compareTo(b.at!));
+    }
+    final dayWorkloadCounts = CalendarDayWorkload.countsByDay(
+      assignmentsByDay: assignmentsByDay,
+      manualByDay: manualByDay,
+      now: now,
+      coursework: coursework,
+    );
+    final noDeadlineCount = all
+        .where((a) => AssignmentRecoveryScope.noDeadline.matches(
+              a,
+              now,
+              coursework: coursework,
+            ))
+        .length;
+    final pendingDeadlineCount = all
+        .where((a) => AssignmentRecoveryScope.deadlinePending.matches(
+              a,
+              now,
+              coursework: coursework,
+            ))
+        .length;
+    final next = _CalendarDataCache(
+      courseSources: courseSources,
+      displayIndex: displayIndex,
+      coursework: coursework,
+      notebookEntries: notebookEntries,
+      nowMinute: nowMinute,
+      all: all,
+      assignmentsByDay: assignmentsByDay,
+      manualByDay: manualByDay,
+      dayWorkloadCounts: dayWorkloadCounts,
+      noDeadlineCount: noDeadlineCount,
+      pendingDeadlineCount: pendingDeadlineCount,
+    );
+    _calendarDataCache = next;
+    return next;
+  }
+
+  double _measureMonthLabelWidth(
+    String monthLabelText,
+    TextStyle style,
+    TextDirection direction,
+    TextScaler textScaler,
+  ) {
+    final scaleKey = textScaler.scale(14.0);
+    if (_cachedMonthLabelText == monthLabelText &&
+        _cachedMonthTextScale == scaleKey &&
+        _cachedMonthFontFamily == style.fontFamily &&
+        _cachedMonthFontSize == style.fontSize) {
+      return _cachedMonthLabelWidth;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: monthLabelText, style: style),
+      textDirection: direction,
+      textScaler: textScaler,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    _cachedMonthLabelText = monthLabelText;
+    _cachedMonthTextScale = scaleKey;
+    _cachedMonthFontFamily = style.fontFamily;
+    _cachedMonthFontSize = style.fontSize;
+    _cachedMonthLabelWidth = width;
+    return width;
+  }
 
   ClawdCompanionController _ensureClawdController() {
     if (_clawdController != null) return _clawdController!;
@@ -87,24 +196,9 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   ClawdPageContextSnapshot _buildCalendarSnapshot() {
-    final now = _now;
-    final coursework = widget.store.courseworkState;
-    final all = AssignmentQuery.projectDisplay(
-      widget.store.courseAssignments,
-      index: widget.store.homeDisplayIndex,
-    );
-    final assignmentsByDay = AssignmentQuery.groupCalendarByDay(
-      all,
-      now,
-      coursework: coursework,
-    );
-    final manualByDay = <DateTime, List<ManualEntry>>{};
-    for (final entry in widget.store.notebook.entries) {
-      final at = entry.at;
-      if (entry.done || at == null) continue;
-      final day = AssignmentQuery.dayKey(at);
-      (manualByDay[day] ??= []).add(entry);
-    }
+    final data = _resolveCalendarData(_now);
+    final assignmentsByDay = data.assignmentsByDay;
+    final manualByDay = data.manualByDay;
     final selectedDay = selected;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     var monthItemCount = 0;
@@ -222,7 +316,10 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   void _scheduleCameoAnchorMeasure() {
+    if (_cameoMeasureScheduled) return;
+    _cameoMeasureScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _cameoMeasureScheduled = false;
       _measureCameoAnchorNow();
     });
   }
@@ -840,46 +937,16 @@ class _CalendarScreenState extends State<CalendarScreen>
         builder: (context, _) {
           final journal = Journal.of(context);
           final now = _now;
-          final coursework = widget.store.courseworkState;
-          final courseSources = widget.store.courseAssignments;
-          final displayIndex = widget.store.homeDisplayIndex;
-          final all = AssignmentQuery.projectDisplay(courseSources,
-              index: displayIndex);
-          final assignmentsByDay = AssignmentQuery.groupCalendarByDay(
-            all,
-            now,
-            coursework: coursework,
-          );
-          final manualByDay = <DateTime, List<ManualEntry>>{};
-          for (final entry in widget.store.notebook.entries) {
-            final at = entry.at;
-            if (entry.done || at == null) continue;
-            final day = AssignmentQuery.dayKey(at);
-            (manualByDay[day] ??= []).add(entry);
-          }
-          for (final entries in manualByDay.values) {
-            entries.sort((a, b) => a.at!.compareTo(b.at!));
-          }
-          final dayWorkloadCounts = CalendarDayWorkload.countsByDay(
-            assignmentsByDay: assignmentsByDay,
-            manualByDay: manualByDay,
-            now: now,
-            coursework: coursework,
-          );
-          final noDeadlineCount = all
-              .where((a) => AssignmentRecoveryScope.noDeadline.matches(
-                    a,
-                    now,
-                    coursework: coursework,
-                  ))
-              .length;
-          final pendingDeadlineCount = all
-              .where((a) => AssignmentRecoveryScope.deadlinePending.matches(
-                    a,
-                    now,
-                    coursework: coursework,
-                  ))
-              .length;
+          final aggregated = _resolveCalendarData(now);
+          final coursework = aggregated.coursework;
+          final courseSources = aggregated.courseSources;
+          final displayIndex = aggregated.displayIndex;
+          final all = aggregated.all;
+          final assignmentsByDay = aggregated.assignmentsByDay;
+          final manualByDay = aggregated.manualByDay;
+          final dayWorkloadCounts = aggregated.dayWorkloadCounts;
+          final noDeadlineCount = aggregated.noDeadlineCount;
+          final pendingDeadlineCount = aggregated.pendingDeadlineCount;
           final selectedDay = selected;
           final List<Assignment> agenda;
           final List<ManualEntry> manualAgenda;
@@ -1123,14 +1190,12 @@ class _CalendarScreenState extends State<CalendarScreen>
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       );
-                      final painter = TextPainter(
-                        text: TextSpan(
-                            text: monthLabelText, style: journal.section),
-                        textDirection: Directionality.of(context),
-                        textScaler: textScaler,
-                      )..layout();
-                      final labelWidth = painter.width;
-                      painter.dispose();
+                      final labelWidth = _measureMonthLabelWidth(
+                        monthLabelText,
+                        journal.section,
+                        Directionality.of(context),
+                        textScaler,
+                      );
 
                       final todayPill = !isOffToday
                           ? null
@@ -1601,196 +1666,229 @@ class _CalendarScreenState extends State<CalendarScreen>
 
           final agendaFailed =
               widget.store.syncReport.phase == SyncPhase.failed;
-          final agendaSection = [
-            if (agenda.isEmpty && manualAgenda.isEmpty)
-              JournalGroupedCard(
-                padding: agendaFailed
-                    ? EdgeInsets.zero
-                    : const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-                children: [
-                  if (agendaFailed)
-                    Material(
-                      type: MaterialType.transparency,
-                      child: InkWell(
-                        key: const ValueKey('calendar-empty-sync-retry'),
-                        onTap: _openSyncStatus,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 48),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 14),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '本次读取失败，请到同步详情重试',
-                                    style: journal.metadata.copyWith(
-                                      color: journal.berry,
-                                    ),
+          final planDay = PersonalWorkspace.dayKey(now);
+          final totalAgendaItems = agenda.length + manualAgenda.length;
+          Widget buildAgendaItem(BuildContext context, int index) {
+            if (index < agenda.length) {
+              final a = agenda[index];
+              final inTodayPlan = widget.store.personal.plans.any(
+                (p) => p.day == planDay && p.assignmentId == a.id,
+              );
+              final canPin = widget.store.canTogglePin(a);
+              final isPinned = widget.store.isPinned(a);
+              return JournalSwipeTile(
+                key: ValueKey('calendar-swipe-${a.id}'),
+                displayPrefs: widget.store.display,
+                rightAction: widget.store.isEffectivelyCompleted(a)
+                    ? null
+                    : JournalSwipeAction(
+                        label: inTodayPlan ? '移出计划' : '今日计划',
+                        icon: inTodayPlan
+                            ? Icons.playlist_remove_rounded
+                            : Icons.playlist_add_check_rounded,
+                        color: journal.accent,
+                        backgroundColor: journal.sage,
+                        onTrigger: () => unawaited(_toggleTodayPlan(a)),
+                      ),
+                leftAction: !canPin
+                    ? null
+                    : JournalSwipeAction(
+                        label: isPinned ? '取消置顶' : '置顶',
+                        icon: isPinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                        color: journal.ink,
+                        backgroundColor: journal.parchment,
+                        onTrigger: () => unawaited(_togglePin(a)),
+                      ),
+                child: AssignmentCard(
+                  assignment: a,
+                  examSources: courseSources,
+                  displayIndex: displayIndex,
+                  courseworkEntry: widget.store.courseworkEntryFor(a),
+                  now: now,
+                  compact: widget.store.display.compact,
+                  countdown: widget.store.display.countdown,
+                  showFullDeadline: selected == null,
+                  showDivider: false,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  onTap: () =>
+                      context.push('/assignments/${Uri.encodeComponent(a.id)}'),
+                ),
+              );
+            }
+            final e = manualAgenda[index - agenda.length];
+            final canPin = widget.store.canToggleManualPin(e);
+            final isPinned = widget.store.isManualPinned(e);
+            return Builder(
+              builder: (rowContext) => JournalSwipeTile(
+                key: ValueKey('calendar-manual-swipe-${e.id}'),
+                displayPrefs: widget.store.display,
+                enabled: !_manualBusy,
+                rightAction: JournalSwipeAction(
+                  label: '标记完成',
+                  icon: Icons.check_rounded,
+                  color: journal.todoGreen,
+                  backgroundColor: journal.todoGreenBg,
+                  onTrigger: () => unawaited(_toggleManualDoneWithUndo(e)),
+                ),
+                leftAction: !canPin
+                    ? null
+                    : JournalSwipeAction(
+                        label: isPinned ? '取消置顶' : '置顶',
+                        icon: isPinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                        color: journal.ink,
+                        backgroundColor: journal.parchment,
+                        onTrigger: () => unawaited(_toggleManualPinWithUndo(e)),
+                      ),
+                child: ManualAgendaEntryRow(
+                  entry: e,
+                  now: now,
+                  busy: _manualBusy,
+                  toggleButtonKey: ValueKey('calendar-manual-toggle-${e.id}'),
+                  onToggleDone: () => unawaited(_toggleManualDoneWithUndo(e)),
+                  onTap: () => _openManualDetail(e),
+                  onLongPress: () =>
+                      unawaited(_openManualEntryMenu(rowContext, e)),
+                ),
+              ),
+            );
+          }
+
+          List<Widget> buildAgendaSlivers({double horizontal = 0.0}) {
+            Widget pad(Widget sliver) => horizontal == 0.0
+                ? sliver
+                : SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: horizontal),
+                    sliver: sliver,
+                  );
+            return [
+              if (totalAgendaItems == 0)
+                pad(
+                  SliverToBoxAdapter(
+                    child: JournalGroupedCard(
+                      padding: agendaFailed
+                          ? EdgeInsets.zero
+                          : const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 18,
+                            ),
+                      children: [
+                        if (agendaFailed)
+                          Material(
+                            type: MaterialType.transparency,
+                            child: InkWell(
+                              key: const ValueKey('calendar-empty-sync-retry'),
+                              onTap: _openSyncStatus,
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(minHeight: 48),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 14,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '本次读取失败，请到同步详情重试',
+                                          style: journal.metadata.copyWith(
+                                            color: journal.berry,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 20,
+                                        color: journal.berry,
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 20,
-                                  color: journal.berry,
-                                ),
-                              ],
+                              ),
                             ),
+                          )
+                        else
+                          Text(
+                            widget.store.lastSyncAt == null && all.isEmpty
+                                ? '尚未获取作业，请先同步'
+                                : '所选范围没有已知日期的课业',
+                            style: journal.metadata,
                           ),
-                        ),
-                      ),
-                    )
-                  else
-                    Text(
-                      widget.store.lastSyncAt == null && all.isEmpty
-                          ? '尚未获取作业，请先同步'
-                          : '所选范围没有已知日期的课业',
-                      style: journal.metadata,
+                      ],
                     ),
-                ],
-              )
-            else
-              JournalGroupedCard(
-                dividerIndent: 16,
-                children: [
-                  for (final a in agenda)
-                    Builder(builder: (context) {
-                      final planDay = PersonalWorkspace.dayKey(now);
-                      final inTodayPlan = widget.store.personal.plans.any(
-                        (p) => p.day == planDay && p.assignmentId == a.id,
-                      );
-                      final canPin = widget.store.canTogglePin(a);
-                      final isPinned = widget.store.isPinned(a);
-                      return JournalSwipeTile(
-                        key: ValueKey('calendar-swipe-${a.id}'),
-                        displayPrefs: widget.store.display,
-                        rightAction: widget.store.isEffectivelyCompleted(a)
-                            ? null
-                            : JournalSwipeAction(
-                                label: inTodayPlan ? '移出计划' : '今日计划',
-                                icon: inTodayPlan
-                                    ? Icons.playlist_remove_rounded
-                                    : Icons.playlist_add_check_rounded,
-                                color: journal.accent,
-                                backgroundColor: journal.sage,
-                                onTrigger: () => unawaited(_toggleTodayPlan(a)),
-                              ),
-                        leftAction: !canPin
-                            ? null
-                            : JournalSwipeAction(
-                                label: isPinned ? '取消置顶' : '置顶',
-                                icon: isPinned
-                                    ? Icons.push_pin_rounded
-                                    : Icons.push_pin_outlined,
+                  ),
+                )
+              else
+                pad(
+                  JournalSliverGroupedCard(
+                    dividerIndent: 16,
+                    itemCount: totalAgendaItems,
+                    itemBuilder: buildAgendaItem,
+                  ),
+                ),
+              if (noDeadlineCount > 0 || pendingDeadlineCount > 0)
+                pad(
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            top: 20,
+                            bottom: 8,
+                            left: 2,
+                          ),
+                          child: Text('待核对课业', style: journal.section),
+                        ),
+                        JournalGroupedCard(
+                          dividerIndent: 48,
+                          children: [
+                            if (noDeadlineCount > 0)
+                              _buildRecoveryRow(
+                                key: const ValueKey(
+                                  'calendar-no-deadline-scope',
+                                ),
+                                icon: Icons.event_busy_rounded,
+                                label: '无截止日期',
+                                count: noDeadlineCount,
                                 color: journal.ink,
-                                backgroundColor: journal.parchment,
-                                onTrigger: () => unawaited(_togglePin(a)),
+                                journal: journal,
+                                onTap: () => context.go(
+                                  _recoveryLocation(
+                                    AssignmentRecoveryScope.noDeadline,
+                                  ),
+                                ),
                               ),
-                        child: AssignmentCard(
-                          assignment: a,
-                          examSources: courseSources,
-                          displayIndex: displayIndex,
-                          courseworkEntry: widget.store.courseworkEntryFor(a),
-                          now: now,
-                          compact: widget.store.display.compact,
-                          countdown: widget.store.display.countdown,
-                          showFullDeadline: selected == null,
-                          showDivider: false,
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 14),
-                          onTap: () => context.push(
-                              '/assignments/${Uri.encodeComponent(a.id)}'),
+                            if (pendingDeadlineCount > 0)
+                              _buildRecoveryRow(
+                                key: const ValueKey(
+                                  'calendar-deadline-pending-scope',
+                                ),
+                                icon: Icons.help_outline_rounded,
+                                label: '截止时间未知',
+                                count: pendingDeadlineCount,
+                                color: journal.ochre,
+                                journal: journal,
+                                onTap: () => context.go(
+                                  _recoveryLocation(
+                                    AssignmentRecoveryScope.deadlinePending,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                      );
-                    }),
-                  for (final e in manualAgenda)
-                    Builder(builder: (rowContext) {
-                      final canPin = widget.store.canToggleManualPin(e);
-                      final isPinned = widget.store.isManualPinned(e);
-                      return JournalSwipeTile(
-                        key: ValueKey('calendar-manual-swipe-${e.id}'),
-                        displayPrefs: widget.store.display,
-                        enabled: !_manualBusy,
-                        rightAction: e.done
-                            ? JournalSwipeAction(
-                                label: '恢复未完成',
-                                icon: Icons.undo_rounded,
-                                color: journal.accent,
-                                backgroundColor: journal.sage,
-                                onTrigger: () =>
-                                    unawaited(_toggleManualDoneWithUndo(e)),
-                              )
-                            : JournalSwipeAction(
-                                label: '标记完成',
-                                icon: Icons.check_rounded,
-                                color: journal.todoGreen,
-                                backgroundColor: journal.todoGreenBg,
-                                onTrigger: () =>
-                                    unawaited(_toggleManualDoneWithUndo(e)),
-                              ),
-                        leftAction: !canPin
-                            ? null
-                            : JournalSwipeAction(
-                                label: isPinned ? '取消置顶' : '置顶',
-                                icon: isPinned
-                                    ? Icons.push_pin_rounded
-                                    : Icons.push_pin_outlined,
-                                color: journal.ink,
-                                backgroundColor: journal.parchment,
-                                onTrigger: () =>
-                                    unawaited(_toggleManualPinWithUndo(e)),
-                              ),
-                        child: ManualAgendaEntryRow(
-                          entry: e,
-                          now: now,
-                          busy: _manualBusy,
-                          toggleButtonKey:
-                              ValueKey('calendar-manual-toggle-${e.id}'),
-                          onToggleDone: () =>
-                              unawaited(_toggleManualDoneWithUndo(e)),
-                          onTap: () => _openManualDetail(e),
-                          onLongPress: () =>
-                              unawaited(_openManualEntryMenu(rowContext, e)),
-                        ),
-                      );
-                    }),
-                ],
-              ),
-            if (noDeadlineCount > 0 || pendingDeadlineCount > 0) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 20, bottom: 8, left: 2),
-                child: Text('待核对课业', style: journal.section),
-              ),
-              JournalGroupedCard(
-                dividerIndent: 48,
-                children: [
-                  if (noDeadlineCount > 0)
-                    _buildRecoveryRow(
-                      key: const ValueKey('calendar-no-deadline-scope'),
-                      icon: Icons.event_busy_rounded,
-                      label: '无截止日期',
-                      count: noDeadlineCount,
-                      color: journal.ink,
-                      journal: journal,
-                      onTap: () => context.go(_recoveryLocation(
-                          AssignmentRecoveryScope.noDeadline)),
+                      ],
                     ),
-                  if (pendingDeadlineCount > 0)
-                    _buildRecoveryRow(
-                      key: const ValueKey('calendar-deadline-pending-scope'),
-                      icon: Icons.help_outline_rounded,
-                      label: '截止时间未知',
-                      count: pendingDeadlineCount,
-                      color: journal.ochre,
-                      journal: journal,
-                      onTap: () => context.go(_recoveryLocation(
-                          AssignmentRecoveryScope.deadlinePending)),
-                    ),
-                ],
-              ),
-            ],
-          ];
+                  ),
+                ),
+            ];
+          }
 
           final content = LayoutBuilder(
             builder: (context, constraints) {
@@ -1824,19 +1922,27 @@ class _CalendarScreenState extends State<CalendarScreen>
                             ),
                             const SizedBox(width: 20),
                             Expanded(
-                              child: ListView(
+                              child: CustomScrollView(
                                 controller: _scrollController,
-                                padding: EdgeInsets.only(
-                                  bottom: JournalLayout.floatingNavClearance(
-                                      context),
-                                ),
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                        bottom: 8, left: 2),
-                                    child: agendaHeadingRow,
+                                slivers: [
+                                  SliverToBoxAdapter(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 8,
+                                        left: 2,
+                                      ),
+                                      child: agendaHeadingRow,
+                                    ),
                                   ),
-                                  ...agendaSection,
+                                  ...buildAgendaSlivers(),
+                                  SliverPadding(
+                                    padding: EdgeInsets.only(
+                                      bottom:
+                                          JournalLayout.floatingNavClearance(
+                                        context,
+                                      ),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -1849,25 +1955,44 @@ class _CalendarScreenState extends State<CalendarScreen>
               }
               final horizontal =
                   math.max(16.0, (constraints.maxWidth - 680.0) / 2.0);
-              return ListView(
+              return CustomScrollView(
                 controller: _scrollController,
-                padding: EdgeInsets.fromLTRB(
-                  horizontal,
-                  14,
-                  horizontal,
-                  JournalLayout.floatingNavClearance(context),
-                ),
-                children: [
-                  headerBlock,
-                  const SizedBox(height: 2),
-                  syncStatusRow,
-                  const SizedBox(height: 12),
-                  calendarCard,
-                  Padding(
-                    padding: const EdgeInsets.only(top: 18, bottom: 8, left: 2),
-                    child: agendaHeadingRow,
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontal,
+                      14,
+                      horizontal,
+                      0,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          headerBlock,
+                          const SizedBox(height: 2),
+                          syncStatusRow,
+                          const SizedBox(height: 12),
+                          calendarCard,
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              top: 18,
+                              bottom: 8,
+                              left: 2,
+                            ),
+                            child: agendaHeadingRow,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  ...agendaSection,
+                  ...buildAgendaSlivers(horizontal: horizontal),
+                  SliverPadding(
+                    padding: EdgeInsets.only(
+                      bottom: JournalLayout.floatingNavClearance(context),
+                    ),
+                  ),
                 ],
               );
             },
@@ -2447,4 +2572,32 @@ class _CalendarLegendDot extends StatelessWidget {
       ],
     );
   }
+}
+
+class _CalendarDataCache {
+  const _CalendarDataCache({
+    required this.courseSources,
+    required this.displayIndex,
+    required this.coursework,
+    required this.notebookEntries,
+    required this.nowMinute,
+    required this.all,
+    required this.assignmentsByDay,
+    required this.manualByDay,
+    required this.dayWorkloadCounts,
+    required this.noDeadlineCount,
+    required this.pendingDeadlineCount,
+  });
+
+  final List<Assignment> courseSources;
+  final AssignmentDisplayIndex displayIndex;
+  final LocalCourseworkState coursework;
+  final List<ManualEntry> notebookEntries;
+  final int nowMinute;
+  final List<Assignment> all;
+  final Map<DateTime, List<Assignment>> assignmentsByDay;
+  final Map<DateTime, List<ManualEntry>> manualByDay;
+  final Map<DateTime, int> dayWorkloadCounts;
+  final int noDeadlineCount;
+  final int pendingDeadlineCount;
 }

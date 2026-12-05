@@ -239,6 +239,149 @@ class _JournalPickerSheetBodyState<T>
     final hasNotice =
         filtered.isNotEmpty && filterNotice != null && filterNotice.isNotEmpty;
 
+    Widget buildOptionRow(BuildContext context, int index) {
+      final opt = filtered[index];
+      final selected = opt.value == widget.selectedValue;
+      final prevGroup = index > 0 ? filtered[index - 1].group : null;
+      final showGroup = opt.group != null && opt.group != prevGroup;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (index > 0 && !showGroup)
+            Divider(
+              height: 0.6,
+              thickness: 0.6,
+              indent: opt.icon != null ? 50 : 16,
+              endIndent: 16,
+              color: journal.divider,
+            ),
+          if (showGroup) ...[
+            if (index > 0)
+              Divider(
+                height: 0.6,
+                thickness: 0.6,
+                color: journal.divider,
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+              child: Text(
+                opt.group!,
+                style: journal.dayHeading,
+              ),
+            ),
+          ],
+          Semantics(
+            container: true,
+            button: true,
+            selected: selected,
+            label: [
+              opt.label,
+              if (opt.subtitle != null && opt.subtitle!.isNotEmpty)
+                opt.subtitle!,
+              if (opt.trailingText != null) opt.trailingText!,
+            ].join('，'),
+            onTap: () {
+              if (_popped) return;
+              if (widget.displayPrefs != null) {
+                JournalMotion.tap(widget.displayPrefs!);
+              }
+              _close(opt.value);
+            },
+            excludeSemantics: true,
+            child: Material(
+              key: opt.key,
+              color: selected
+                  ? journal.sage.withValues(alpha: 0.65)
+                  : Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  if (_popped) return;
+                  if (widget.displayPrefs != null) {
+                    JournalMotion.tap(widget.displayPrefs!);
+                  }
+                  _close(opt.value);
+                },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      16,
+                      12,
+                      13,
+                      12,
+                    ),
+                    child: Row(
+                      children: [
+                        if (opt.icon != null) ...[
+                          Icon(
+                            opt.icon,
+                            size: 20,
+                            color: selected ? journal.accent : journal.ink,
+                          ),
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                opt.label,
+                                maxLines:
+                                    JournalLayout.isLargeText(context) ? 2 : 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: journal.entryTitle.copyWith(
+                                  color: journal.ink,
+                                  fontWeight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                              if (opt.subtitle != null &&
+                                  opt.subtitle!.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  opt.subtitle!,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: journal.caption,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (opt.trailingText != null) ...[
+                          const SizedBox(width: 10),
+                          Text(
+                            opt.trailingText!,
+                            style: journal.metadata.copyWith(
+                              color: opt.trailingText == '暂无'
+                                  ? journal.subtle
+                                  : journal.ink,
+                            ),
+                          ),
+                        ],
+                        if (selected)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Icon(
+                              Icons.check_rounded,
+                              size: 20,
+                              color: journal.accent,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     Widget buildListBody({required bool scrollableFallback}) {
       return KeyedSubtree(
         key: ValueKey(_activeFilterId),
@@ -276,160 +419,7 @@ class _JournalPickerSheetBodyState<T>
                       : const BouncingScrollPhysics(),
                   padding: EdgeInsets.zero,
                   itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final opt = filtered[index];
-                    final selected = opt.value == widget.selectedValue;
-                    final prevGroup =
-                        index > 0 ? filtered[index - 1].group : null;
-                    final showGroup =
-                        opt.group != null && opt.group != prevGroup;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (index > 0 && !showGroup)
-                          Divider(
-                            height: 0.6,
-                            thickness: 0.6,
-                            indent: opt.icon != null ? 50 : 16,
-                            endIndent: 16,
-                            color: journal.divider,
-                          ),
-                        if (showGroup) ...[
-                          if (index > 0)
-                            Divider(
-                              height: 0.6,
-                              thickness: 0.6,
-                              color: journal.divider,
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                            child: Text(
-                              opt.group!,
-                              style: journal.dayHeading,
-                            ),
-                          ),
-                        ],
-                        Semantics(
-                          container: true,
-                          button: true,
-                          selected: selected,
-                          label: [
-                            opt.label,
-                            if (opt.subtitle != null &&
-                                opt.subtitle!.isNotEmpty)
-                              opt.subtitle!,
-                            if (opt.trailingText != null) opt.trailingText!,
-                          ].join('，'),
-                          onTap: () {
-                            if (_popped) return;
-                            if (widget.displayPrefs != null) {
-                              JournalMotion.tap(widget.displayPrefs!);
-                            }
-                            _close(opt.value);
-                          },
-                          excludeSemantics: true,
-                          child: Material(
-                            key: opt.key,
-                            color: selected
-                                ? journal.sage.withValues(alpha: 0.65)
-                                : Colors.transparent,
-                            child: InkWell(
-                              onTap: () {
-                                if (_popped) return;
-                                if (widget.displayPrefs != null) {
-                                  JournalMotion.tap(widget.displayPrefs!);
-                                }
-                                _close(opt.value);
-                              },
-                              child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(minHeight: 48),
-                                child: Padding(
-                                  padding: const EdgeInsetsDirectional.fromSTEB(
-                                    16,
-                                    12,
-                                    13,
-                                    12,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      if (opt.icon != null) ...[
-                                        Icon(
-                                          opt.icon,
-                                          size: 20,
-                                          color: selected
-                                              ? journal.accent
-                                              : journal.ink,
-                                        ),
-                                        const SizedBox(width: 12),
-                                      ],
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              opt.label,
-                                              maxLines:
-                                                  JournalLayout.isLargeText(
-                                                          context)
-                                                      ? 2
-                                                      : 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style:
-                                                  journal.entryTitle.copyWith(
-                                                color: journal.ink,
-                                                fontWeight: selected
-                                                    ? FontWeight.w600
-                                                    : FontWeight.w500,
-                                              ),
-                                            ),
-                                            if (opt.subtitle != null &&
-                                                opt.subtitle!.isNotEmpty) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                opt.subtitle!,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: journal.caption,
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                      if (opt.trailingText != null) ...[
-                                        const SizedBox(width: 10),
-                                        Text(
-                                          opt.trailingText!,
-                                          style: journal.metadata.copyWith(
-                                            color: opt.trailingText == '暂无'
-                                                ? journal.subtle
-                                                : journal.ink,
-                                          ),
-                                        ),
-                                      ],
-                                      if (selected)
-                                        Padding(
-                                          padding:
-                                              const EdgeInsets.only(left: 8),
-                                          child: Icon(
-                                            Icons.check_rounded,
-                                            size: 20,
-                                            color: journal.accent,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+                  itemBuilder: buildOptionRow,
                 ),
               ),
       );
@@ -557,18 +547,67 @@ class _JournalPickerSheetBodyState<T>
                     final scrollableFallback =
                         innerConstraints.maxHeight < minChromeForFixed;
                     if (scrollableFallback) {
-                      return SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ...headerWidgets,
-                            widget.filterOptions.isNotEmpty
-                                ? buildAnimatedList(scrollableFallback: true)
-                                : buildListBody(scrollableFallback: true),
-                            if (noticeWidget != null) noticeWidget,
-                          ],
-                        ),
+                      final edge =
+                          BorderSide(color: journal.cardBorder, width: 0.8);
+                      const corner = Radius.circular(16);
+                      return CustomScrollView(
+                        shrinkWrap: !useFixedHeight,
+                        slivers: [
+                          SliverToBoxAdapter(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: headerWidgets,
+                            ),
+                          ),
+                          if (filtered.isEmpty)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 20),
+                                child: Text(
+                                  widget.emptyText,
+                                  textAlign: TextAlign.center,
+                                  style: journal.metadata,
+                                ),
+                              ),
+                            )
+                          else
+                            SliverList.builder(
+                              key: ValueKey('picker-sliver-$_activeFilterId'),
+                              itemCount: filtered.length,
+                              itemBuilder: (context, index) {
+                                final first = index == 0;
+                                final last = index == filtered.length - 1;
+                                final radius = BorderRadius.vertical(
+                                  top: first ? corner : Radius.zero,
+                                  bottom: last ? corner : Radius.zero,
+                                );
+                                return Material(
+                                  color: journal.sheet,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: radius,
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: DecoratedBox(
+                                    position: DecorationPosition.foreground,
+                                    decoration: BoxDecoration(
+                                      borderRadius: radius,
+                                      border: Border(
+                                        top: first ? edge : BorderSide.none,
+                                        right: edge,
+                                        bottom: last ? edge : BorderSide.none,
+                                        left: edge,
+                                      ),
+                                    ),
+                                    child: buildOptionRow(context, index),
+                                  ),
+                                );
+                              },
+                            ),
+                          if (noticeWidget != null)
+                            SliverToBoxAdapter(child: noticeWidget),
+                        ],
                       );
                     }
                     return Column(

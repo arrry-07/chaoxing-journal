@@ -9,18 +9,26 @@ class JournalSliverGroupedCard extends StatelessWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.dividerIndent = 16.0,
+    this.emphasized = false,
     this.findChildIndexCallback,
   });
 
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
   final double dividerIndent;
+  final bool emphasized;
   final ChildIndexGetter? findChildIndexCallback;
 
   @override
   Widget build(BuildContext context) {
+    if (itemCount <= 0) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
     final journal = Journal.of(context);
-    final edge = BorderSide(color: journal.cardBorder, width: 0.9);
+    final edge = BorderSide(
+      color: emphasized ? journal.sageBorder : journal.cardBorder,
+      width: 0.9,
+    );
     const corner = Radius.circular(JournalRadius.lg);
     final findIndex = findChildIndexCallback;
     return DecoratedSliver(
@@ -43,6 +51,12 @@ class JournalSliverGroupedCard extends StatelessWidget {
             bottom: last ? corner : Radius.zero,
           );
           final body = CustomPaint(
+            painter: emphasized
+                ? _SliverEmphasisTintPainter(
+                    startColor: journal.cardEmphasisTintStart,
+                    endColor: journal.cardEmphasisTintEnd,
+                  )
+                : null,
             foregroundPainter: first
                 ? JournalTopHighlightPainter(
                     highlightColor: journal.cardTopHighlight,
@@ -90,4 +104,33 @@ class JournalSliverGroupedCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SliverEmphasisTintPainter extends CustomPainter {
+  const _SliverEmphasisTintPainter({
+    required this.startColor,
+    required this.endColor,
+  });
+
+  final Color startColor;
+  final Color endColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [startColor, endColor],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SliverEmphasisTintPainter oldDelegate) =>
+      oldDelegate.startColor != startColor || oldDelegate.endColor != endColor;
 }

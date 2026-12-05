@@ -16,6 +16,7 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
+import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_manual_sections.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_buttons.dart';
@@ -1355,6 +1356,65 @@ JournalGroupedCard(
       } finally {
         handle.dispose();
       }
+    });
+
+    test(
+        'UI-032 guard: attachment gallery has zero build-time existsSync and sets cacheWidth',
+        () {
+      final gallerySource =
+          File('lib/src/features/widgets/manual_attachment_gallery.dart')
+              .readAsStringSync();
+      expect(gallerySource.contains('existsSync('), isFalse);
+      expect('cacheWidth:'.allMatches(gallerySource).length,
+          greaterThanOrEqualTo(2));
+    });
+
+    testWidgets(
+        'UI-012 guard: long home timeline virtualizes off-screen AssignmentCards lazily',
+        (tester) async {
+      await initializeDateFormatting('zh_CN');
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      FlutterSecureStorage.setMockInitialValues({});
+      final now = DateTime.utc(2026, 11, 20, 4);
+      final store = AssignmentStore(
+        sessionStore: _Session(),
+        notificationService: _Notifications(),
+        widgetSnapshotService: _Snapshot(),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final sixty = [
+        for (var i = 0; i < 60; i++)
+          Assignment(
+            id: 'cx:work:1:2:virt-$i',
+            courseName: '数据结构',
+            title: '虚拟化测试任务 #$i',
+            deadlineAt: now.add(Duration(hours: 2 + i % 6)),
+            deadlineTrusted: true,
+            requirementsText: '',
+            status: 'pending',
+            lastSyncedAt: now,
+          ),
+      ];
+      await store.repository.mergeAndSave(sixty);
+      await store.restoreSession();
+
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: AssignmentListScreen(store: store, clock: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final mountedCards = find.byType(AssignmentCard).evaluate().length;
+      expect(mountedCards, greaterThan(0));
+      expect(mountedCards, lessThan(25));
     });
   });
 }

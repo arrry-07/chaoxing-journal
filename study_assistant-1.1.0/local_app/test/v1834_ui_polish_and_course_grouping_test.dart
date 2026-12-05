@@ -1145,7 +1145,8 @@ void main() {
         final headerFinder = find.byType(JournalFloatingDetailHeader);
         expect(backFinder, findsOneWidget);
         expect(pinFinder, findsOneWidget);
-        expect(find.text('置顶'), findsOneWidget);
+        // At textScale >= 1.5, JournalFloatingActionCapsule switches to compact icon-only while preserving Tooltip/Semantics.
+        expect(find.byTooltip('置顶'), findsOneWidget);
         expect(
           find.descendant(of: headerFinder, matching: find.byType(Opacity)),
           findsNothing,
@@ -1559,6 +1560,7 @@ void main() {
         find.byKey(const ValueKey('course-list-search')),
         '线性代数',
       );
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
 
       final selectAllFinder =
@@ -1635,8 +1637,8 @@ void main() {
           expect(find.byType(AnimatedSize), findsNothing);
         } else {
           final size = tester.widget<AnimatedSize>(find.byType(AnimatedSize));
-          expect(size.duration, const Duration(milliseconds: 220));
-          expect(size.curve, JournalMotion.easeDrawer);
+          expect(size.duration, const Duration(milliseconds: 200));
+          expect(size.curve, JournalMotion.easeOut);
         }
 
         Transform chevronTransform() => tester.widget<Transform>(

@@ -8,6 +8,7 @@ import '../services/assignment_query.dart';
 import '../services/assignment_store.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
+import 'widgets/journal_sliver_grouped_card.dart';
 
 class AssignmentChangesScreen extends StatelessWidget {
   const AssignmentChangesScreen({super.key, required this.store});
@@ -100,41 +101,64 @@ class AssignmentChangesScreen extends StatelessWidget {
             body: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 540),
-                child: ListView(
-                  padding: JournalLayout.subpagePadding(context),
-                  children: [
-                    if (events.isEmpty)
-                      JournalGroupedCard(
-                        padding: const EdgeInsets.all(20),
-                        children: [
-                          Text(
-                            '暂无变化记录。下次同步后，有新增课业或可信时间、提交状态变化时会显示在这里。',
-                            style: journal.metadata,
+                child: Builder(
+                  builder: (context) {
+                    final pad = JournalLayout.subpagePadding(context);
+                    final nowBeijing = AssignmentQuery.beijing(DateTime.now());
+                    return CustomScrollView(
+                      slivers: [
+                        if (events.isEmpty)
+                          SliverPadding(
+                            padding: pad,
+                            sliver: SliverToBoxAdapter(
+                              child: JournalGroupedCard(
+                                padding: const EdgeInsets.all(20),
+                                children: [
+                                  Text(
+                                    '暂无变化记录。下次同步后，有新增课业或可信时间、提交状态变化时会显示在这里。',
+                                    style: journal.metadata,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        else ...[
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              pad.left + 4,
+                              pad.top,
+                              pad.right,
+                              8,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: Text(
+                                '以下时间均为北京时间',
+                                style: journal.metadata,
+                              ),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              pad.left,
+                              0,
+                              pad.right,
+                              pad.bottom,
+                            ),
+                            sliver: JournalSliverGroupedCard(
+                              dividerIndent: 52,
+                              itemCount: events.length,
+                              itemBuilder: (context, index) => _buildEventTile(
+                                context,
+                                journal,
+                                events[index],
+                                nowBeijing,
+                              ),
+                            ),
                           ),
                         ],
-                      )
-                    else ...[
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4, bottom: 8),
-                        child: Text(
-                          '以下时间均为北京时间',
-                          style: journal.metadata,
-                        ),
-                      ),
-                      JournalGroupedCard(
-                        dividerIndent: 52,
-                        children: [
-                          for (final event in events)
-                            _buildEventTile(
-                              context,
-                              journal,
-                              event,
-                              AssignmentQuery.beijing(DateTime.now()),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ],
+                      ],
+                    );
+                  },
                 ),
               ),
             ),

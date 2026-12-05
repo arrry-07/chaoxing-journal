@@ -1099,6 +1099,9 @@ void main() {
       find.byKey(const ValueKey('course-list-search')),
       'Eve导师',
     );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('班级 100 · Alice教师'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.textContaining('班级 101 · Eve导师'), findsOneWidget);
     expect(find.textContaining('班级 100 · Alice教师'), findsNothing);

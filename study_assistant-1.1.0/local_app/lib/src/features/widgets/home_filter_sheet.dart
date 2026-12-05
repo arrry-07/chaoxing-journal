@@ -73,6 +73,15 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
   late AssignmentDeadlineFilter _deadline;
   late AssignmentTypeFilter _type;
   late HomeSortOrder _sortOrder;
+  HomeCoursePickerProjection? _cachedProjection;
+  Object? _cachedCatalog;
+  Object? _cachedCourses;
+  Object? _cachedTermCatalog;
+  Object? _cachedCoursework;
+  Object? _cachedNotebookEntries;
+  int? _cachedAccountEpoch;
+  String? _cachedCourseKey;
+  int? _cachedNowMinute;
 
   @override
   void initState() {
@@ -101,12 +110,44 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
     return key;
   }
 
-  HomeCoursePickerProjection _coursePickerProjection(AssignmentStore store) =>
-      computeHomeCoursePickerProjection(
-        store: store,
-        now: widget.clock?.call() ?? DateTime.now(),
-        selectedCourseKey: _effectiveCourseKey(store),
-      );
+  HomeCoursePickerProjection _coursePickerProjection(AssignmentStore store) {
+    final now = widget.clock?.call() ?? DateTime.now();
+    final nowMinute = now.millisecondsSinceEpoch ~/ 60000;
+    final effectiveKey = _effectiveCourseKey(store);
+    final catalog = store.homeCatalogAssignments;
+    final courses = store.courses;
+    final termCatalog = store.termCatalog;
+    final coursework = store.courseworkState;
+    final entries = store.isAuthenticated ? store.notebook.entries : null;
+    final epoch = store.accountEpoch;
+    final cached = _cachedProjection;
+    if (cached != null &&
+        identical(_cachedCatalog, catalog) &&
+        identical(_cachedCourses, courses) &&
+        identical(_cachedTermCatalog, termCatalog) &&
+        identical(_cachedCoursework, coursework) &&
+        identical(_cachedNotebookEntries, entries) &&
+        _cachedAccountEpoch == epoch &&
+        _cachedCourseKey == effectiveKey &&
+        _cachedNowMinute == nowMinute) {
+      return cached;
+    }
+    final next = computeHomeCoursePickerProjection(
+      store: store,
+      now: now,
+      selectedCourseKey: effectiveKey,
+    );
+    _cachedProjection = next;
+    _cachedCatalog = catalog;
+    _cachedCourses = courses;
+    _cachedTermCatalog = termCatalog;
+    _cachedCoursework = coursework;
+    _cachedNotebookEntries = entries;
+    _cachedAccountEpoch = epoch;
+    _cachedCourseKey = effectiveKey;
+    _cachedNowMinute = nowMinute;
+    return next;
+  }
 
   @override
   Widget build(BuildContext context) {

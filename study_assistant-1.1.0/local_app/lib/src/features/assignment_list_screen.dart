@@ -367,6 +367,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             query: _query,
             deadlineFilter: _deadlineFilter,
             typeFilter: _typeFilter,
+            sortOrder: _sortOrder,
             completingManualIds: _completingManualIds,
           );
 

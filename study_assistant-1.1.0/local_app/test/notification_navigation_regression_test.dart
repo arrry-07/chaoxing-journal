@@ -79,6 +79,45 @@ void main() {
     await startup;
     expect(launched, isTrue);
   });
+  test(
+      'launchRestoredApp runs startupTasks concurrently with restoreSession before launch',
+      () async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    final session = _GatedSession();
+    final store = _Store(session: session);
+    addTearDown(store.dispose);
+    await store.repository.activateAccount('A');
+    await store.repository.mergeAndSave([f.sample('parallel')]);
+
+    final extraTaskGate = Completer<void>();
+    var extraStarted = false;
+    var launched = false;
+    final startup = launchRestoredApp(
+      store,
+      () {
+        launched = true;
+        expect(store.isAuthenticated, isTrue);
+      },
+      startupTasks: [
+        () {
+          extraStarted = true;
+          return extraTaskGate.future;
+        },
+      ],
+    );
+    await Future<void>.delayed(Duration.zero);
+    // Both restoreSession and extraTask started in parallel before either completes.
+    expect(extraStarted, isTrue);
+    expect(launched, isFalse);
+
+    session.gate.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(launched, isFalse);
+
+    extraTaskGate.complete();
+    await startup;
+    expect(launched, isTrue);
+  });
   test('digest payload never performs assignment lookup; missing ID is safe',
       () {
     for (final payload in [

@@ -36,6 +36,7 @@ import 'home_manual_actions.dart';
 import 'home_manual_sections.dart';
 import 'journal_buttons.dart';
 import 'journal_grouped_card.dart';
+import 'journal_sliver_grouped_card.dart';
 import 'journal_swipe_tile.dart';
 
 class HomeViewData {
@@ -496,86 +497,22 @@ HomeViewData prepareHomeViewData({
   required String query,
   required AssignmentDeadlineFilter deadlineFilter,
   required AssignmentTypeFilter typeFilter,
+  HomeSortOrder sortOrder = HomeSortOrder.deadlineAsc,
   required Set<String> completingManualIds,
 }) {
-  final coursework = store.courseworkState;
-  final catalogAssignments = courseKey == null
-      ? store.homeCatalogAssignments
-      : store.homeCatalogAssignmentsWithSelectedCourse(courseKey);
-  final displayIndex = courseKey == null
-      ? store.homeDisplayIndex
-      : AssignmentDisplayIndex.from(catalogAssignments);
-  final dueSummary = HomeDueSummary.from(
-    catalogAssignments,
+  final data = prepareHomeViewData(
+    store: store,
     now: now,
-    index: displayIndex,
-    coursework: coursework,
-    manualEntries: store.isAuthenticated ? store.notebook.entries : const [],
-  );
-  final displayAssignments = AssignmentQuery.currentDisplay(
-    catalogAssignments,
-    now,
-    index: displayIndex,
-    coursework: coursework,
-  );
-  final items = AssignmentQuery.filterHome(
-    catalogAssignments,
-    query: query,
+    busy: isBusy,
+    recoveryActive: false,
     courseKey: courseKey,
-    deadline: deadlineFilter,
-    type: typeFilter,
-    includeHistorical: false,
-    index: displayIndex,
-    now: now,
-    coursework: coursework,
-  );
-  final selectedCourseName = courseKey == null
-      ? null
-      : store.courses
-              .where((course) => course.key == courseKey)
-              .firstOrNull
-              ?.name ??
-          catalogAssignments
-              .where((assignment) => assignment.courseKey == courseKey)
-              .firstOrNull
-              ?.courseName;
-  final manualItems = HomeManualTimeline.filterManualEntries(
-    store.isAuthenticated ? store.notebook.entries : const <ManualEntry>[],
     query: query,
-    selectedCourseName: selectedCourseName,
-    deadline: deadlineFilter,
-    type: typeFilter,
-    keepVisibleIds: completingManualIds,
-    now: now,
+    deadlineFilter: deadlineFilter,
+    typeFilter: typeFilter,
+    sortOrder: sortOrder,
+    completingManualIds: completingManualIds,
   );
-  final showDueSummary = catalogAssignments.isNotEmpty ||
-      displayAssignments.isNotEmpty ||
-      manualItems.isNotEmpty ||
-      store.syncReport.phase == SyncPhase.success ||
-      store.syncReport.lastDataSuccessAt != null ||
-      store.lastSyncAt != null;
-  final mood = isBusy
-      ? JournalPixelBuddyMood.syncing
-      : dueSummary.dueToday > 0
-          ? JournalPixelBuddyMood.dueToday
-          : (showDueSummary &&
-                  dueSummary.dueToday == 0 &&
-                  (dueSummary.completedToday > 0 ||
-                      (items.isEmpty && manualItems.isEmpty)))
-              ? JournalPixelBuddyMood.allClear
-              : JournalPixelBuddyMood.idle;
-  final followedCourses =
-      store.courses.where((c) => store.follows(c.key)).length;
-  final activeAgenda = store.notebook.entries.where((e) => !e.done).length;
-  final snapshot = _buildClawdSnapshot(
-    store,
-    now,
-    displayAssignments,
-    dueSummary,
-    followedCourses,
-    activeAgenda,
-  );
-  return (mood: mood, snapshot: snapshot);
+  return (mood: data.buddyMood, snapshot: data.homeSnapshot);
 }
 
 ClawdPageContextSnapshot _buildClawdSnapshot(
@@ -642,66 +579,6 @@ ValueNotifier<int?> _overdueExpandedNotifierFor(AssignmentStore store) =>
 void resetHomeOverdueGroupExpandedForTesting() {
   _overdueExpandedEpochByStore =
       Expando<ValueNotifier<int?>>('homeOverdueExpandedEpoch');
-}
-
-/// Bottom overdue tier: collapsed by default, expanded for the current account
-/// epoch once tapped. Collapsed rows are not built at all.
-class _HomeOverdueGroup extends StatelessWidget {
-  const _HomeOverdueGroup({
-    required this.store,
-    required this.group,
-    required this.top,
-    required this.buildSection,
-  });
-
-  final AssignmentStore store;
-  final HomeOverdueGroup group;
-  final double top;
-  final Widget Function(HomeTimelineSection section, int sectionIndex)
-      buildSection;
-
-  @override
-  Widget build(BuildContext context) {
-    final expandedEpoch = _overdueExpandedNotifierFor(store);
-    return ValueListenableBuilder<int?>(
-      valueListenable: expandedEpoch,
-      builder: (context, activeEpoch, _) {
-        final currentEpoch = store.accountEpoch;
-        final expanded = activeEpoch == currentEpoch;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            HomeOverdueGroupHeading(
-              count: group.count,
-              expanded: expanded,
-              top: top,
-              onToggle: () {
-                final tapEpoch = store.accountEpoch;
-                expandedEpoch.value =
-                    expandedEpoch.value == tapEpoch ? null : tapEpoch;
-              },
-            ),
-            AnimatedSize(
-              duration: JournalLayout.motionDuration(context),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: !expanded
-                  ? const SizedBox.shrink()
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var index = 0;
-                            index < group.sections.length;
-                            index++)
-                          buildSection(group.sections[index], index),
-                      ],
-                    ),
-            ),
-          ],
-        );
-      },
-    );
-  }
 }
 
 class HomeTimelineList extends StatelessWidget {
@@ -1114,158 +991,92 @@ class HomeTimelineList extends StatelessWidget {
 
     final bottomClearance =
         JournalLayout.floatingNavClearance(context) + (isRecovery ? 0.0 : 68.0);
-    Widget constrainItem(Widget child) => Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720.0),
-            child: child,
-          ),
-        );
+    final expandedEpoch = _overdueExpandedNotifierFor(store);
 
-    final list = ListView.builder(
-      controller: scrollController,
-      physics: const AlwaysScrollableScrollPhysics(),
-      key: PageStorageKey(
-        !isRecovery ? 'home-list' : 'home-recovery-$recoveryQueryValue',
-      ),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        topPadding,
-        16,
-        bottomClearance,
-      ),
-      itemCount: 1 +
-          (timelineSections.isEmpty && overdueGroup == null
-              ? 1
-              : timelineSections.length + (overdueGroup == null ? 0 : 1)),
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          if (campusSlot == null) return constrainItem(headerBlock);
-          return constrainItem(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                headerBlock,
-                campusSlot!,
-              ],
-            ),
-          );
-        }
-        if (overdueGroup != null && index == timelineSections.length + 1) {
-          return constrainItem(
-            _HomeOverdueGroup(
-              store: store,
-              group: overdueGroup,
-              top: compactDensity
-                  ? (timelineSections.isEmpty ? 4 : 10)
-                  : (timelineSections.isEmpty ? 8 : 18),
-              buildSection: (section, sectionIndex) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (section.heading != null)
-                    HomeDayHeading(
-                      label: section.heading!,
-                      top: sectionIndex == 0 ? 0 : (compactDensity ? 10 : 18),
-                      bottom: compactDensity ? 4 : 8,
-                      tone: section.tone,
-                      badge: section.badge,
+    final list = LayoutBuilder(
+      builder: (context, constraints) {
+        final horizontal = math.max(16.0, (constraints.maxWidth - 720.0) / 2.0);
+        Widget padSliver(Widget sliver) => SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: horizontal),
+              sliver: sliver,
+            );
+
+        Widget buildReorderablePinnedCard(HomeTimelineSection section) {
+          final sectionItems = section.items;
+          return JournalGroupedCard(
+            emphasized: section.pinned,
+            children: [
+              Builder(
+                builder: (context) {
+                  final visualKeys = [
+                    for (final item in sectionItems) item.pinKey,
+                  ];
+                  final activePinnedKeys = [
+                    for (final key in visualKeys)
+                      if (!completingPinnedKeys.contains(key)) key,
+                  ];
+                  final accountEpoch = store.accountEpoch;
+                  return ReorderableListView.builder(
+                    key: ValueKey((store, accountEpoch)),
+                    shrinkWrap: true,
+                    primary: false,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    proxyDecorator: (child, index, animation) => Material(
+                      color: journal.sheetElevated,
+                      elevation: 4,
+                      shadowColor: Colors.black.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(12),
+                      clipBehavior: Clip.antiAlias,
+                      child: child,
                     ),
-                  JournalGroupedCard(
-                    dividerIndent: dynamicDividerIndent,
-                    children: [
-                      for (final item in section.items) timelineCard(item),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-        if (timelineSections.isEmpty) return constrainItem(buildEmptyState());
-        final sectionIndex = index - 1;
-        final section = timelineSections[sectionIndex];
-        final sectionItems = section.items;
-        final isEmphasizedSection = section.pinned;
-        final useReorderablePinned = section.pinned &&
-            (sectionItems.length >= 2 ||
-                (completingPinnedKeys.isNotEmpty &&
-                    (completingPinnedSnapshot?.keys.length ?? 0) >= 2));
-        final groupCard = useReorderablePinned
-            ? JournalGroupedCard(
-                emphasized: isEmphasizedSection,
-                children: [
-                  Builder(
-                    builder: (context) {
-                      final visualKeys = [
-                        for (final item in sectionItems) item.pinKey,
-                      ];
-                      final activePinnedKeys = [
-                        for (final key in visualKeys)
+                    onReorderStart: (_) =>
+                        JournalMotion.selectionTick(store.display),
+                    onReorderItem: (oldIndex, newIndex) {
+                      if (oldIndex == newIndex ||
+                          store.accountEpoch != accountEpoch) {
+                        return;
+                      }
+                      final nextVisualKeys = List<String>.of(visualKeys);
+                      final moved = nextVisualKeys.removeAt(oldIndex);
+                      nextVisualKeys.insert(newIndex, moved);
+                      final nextActiveKeys = [
+                        for (final key in nextVisualKeys)
                           if (!completingPinnedKeys.contains(key)) key,
                       ];
-                      final accountEpoch = store.accountEpoch;
-                      return ReorderableListView.builder(
-                        key: ValueKey((store, accountEpoch)),
-                        shrinkWrap: true,
-                        primary: false,
-                        physics: const NeverScrollableScrollPhysics(),
-                        buildDefaultDragHandles: false,
-                        proxyDecorator: (child, index, animation) => Material(
-                          color: journal.sheetElevated,
-                          elevation: 4,
-                          shadowColor: Colors.black.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(12),
-                          clipBehavior: Clip.antiAlias,
-                          child: child,
-                        ),
-                        onReorderStart: (_) =>
-                            JournalMotion.selectionTick(store.display),
-                        onReorderItem: (oldIndex, newIndex) {
-                          if (oldIndex == newIndex ||
-                              store.accountEpoch != accountEpoch) {
-                            return;
-                          }
-                          final nextVisualKeys = List<String>.of(visualKeys);
-                          final moved = nextVisualKeys.removeAt(oldIndex);
-                          nextVisualKeys.insert(newIndex, moved);
-                          final nextActiveKeys = [
-                            for (final key in nextVisualKeys)
-                              if (!completingPinnedKeys.contains(key)) key,
-                          ];
-                          if (nextActiveKeys.length < 2) return;
-                          unawaited(store.reorderPinned(nextActiveKeys));
-                        },
-                        itemCount: sectionItems.length,
-                        itemBuilder: (context, itemIndex) {
-                          final item = sectionItems[itemIndex];
-                          final isCompletingItem =
-                              completingPinnedKeys.contains(item.pinKey);
-                          final activeIndex =
-                              activePinnedKeys.indexOf(item.pinKey);
-                          final dragCustomActions =
-                              <CustomSemanticsAction, VoidCallback>{
-                            if (activeIndex > 0)
-                              const CustomSemanticsAction(label: '置顶上移'): () {
-                                if (store.accountEpoch != accountEpoch) return;
-                                final next = List<String>.of(activePinnedKeys);
-                                final moved = next.removeAt(activeIndex);
-                                next.insert(activeIndex - 1, moved);
-                                JournalMotion.selectionTick(store.display);
-                                unawaited(store.reorderPinned(next));
-                              },
-                            if (activeIndex >= 0 &&
-                                activeIndex < activePinnedKeys.length - 1)
-                              const CustomSemanticsAction(label: '置顶下移'): () {
-                                if (store.accountEpoch != accountEpoch) return;
-                                final next = List<String>.of(activePinnedKeys);
-                                final moved = next.removeAt(activeIndex);
-                                next.insert(activeIndex + 1, moved);
-                                JournalMotion.selectionTick(store.display);
-                                unawaited(store.reorderPinned(next));
-                              },
-                          };
-                          final dragHandle = isCompletingItem ||
-                                  activePinnedKeys.length < 2
+                      if (nextActiveKeys.length < 2) return;
+                      unawaited(store.reorderPinned(nextActiveKeys));
+                    },
+                    itemCount: sectionItems.length,
+                    itemBuilder: (context, itemIndex) {
+                      final item = sectionItems[itemIndex];
+                      final isCompletingItem =
+                          completingPinnedKeys.contains(item.pinKey);
+                      final activeIndex = activePinnedKeys.indexOf(item.pinKey);
+                      final dragCustomActions =
+                          <CustomSemanticsAction, VoidCallback>{
+                        if (activeIndex > 0)
+                          const CustomSemanticsAction(label: '置顶上移'): () {
+                            if (store.accountEpoch != accountEpoch) return;
+                            final next = List<String>.of(activePinnedKeys);
+                            final moved = next.removeAt(activeIndex);
+                            next.insert(activeIndex - 1, moved);
+                            JournalMotion.selectionTick(store.display);
+                            unawaited(store.reorderPinned(next));
+                          },
+                        if (activeIndex >= 0 &&
+                            activeIndex < activePinnedKeys.length - 1)
+                          const CustomSemanticsAction(label: '置顶下移'): () {
+                            if (store.accountEpoch != accountEpoch) return;
+                            final next = List<String>.of(activePinnedKeys);
+                            final moved = next.removeAt(activeIndex);
+                            next.insert(activeIndex + 1, moved);
+                            JournalMotion.selectionTick(store.display);
+                            unawaited(store.reorderPinned(next));
+                          },
+                      };
+                      final dragHandle =
+                          isCompletingItem || activePinnedKeys.length < 2
                               ? null
                               : Semantics(
                                   container: true,
@@ -1321,63 +1132,181 @@ class HomeTimelineList extends StatelessWidget {
                                     ),
                                   ),
                                 );
-                          return Column(
-                            key: ValueKey('pinned-reorder-${item.pinKey}'),
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              timelineCard(
-                                item,
-                                pinned: true,
-                                dragHandle: dragHandle,
-                                pinnedVisibleKeys: activePinnedKeys,
+                      return Column(
+                        key: ValueKey('pinned-reorder-${item.pinKey}'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          timelineCard(
+                            item,
+                            pinned: true,
+                            dragHandle: dragHandle,
+                            pinnedVisibleKeys: activePinnedKeys,
+                          ),
+                          if (itemIndex < sectionItems.length - 1)
+                            Padding(
+                              padding: EdgeInsets.only(
+                                left: section.pinned
+                                    ? pinnedDividerIndent
+                                    : dynamicDividerIndent,
                               ),
-                              if (itemIndex < sectionItems.length - 1)
-                                Padding(
-                                  padding: EdgeInsets.only(
-                                    left: section.pinned
-                                        ? pinnedDividerIndent
-                                        : dynamicDividerIndent,
-                                  ),
-                                  child: Divider(
-                                    height: 1,
-                                    thickness: 0.8,
-                                    color: journal.rule,
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
+                              child: Divider(
+                                height: 1,
+                                thickness: 0.8,
+                                color: journal.rule,
+                              ),
+                            ),
+                        ],
                       );
                     },
-                  ),
-                ],
-              )
-            : JournalGroupedCard(
-                emphasized: isEmphasizedSection,
-                dividerIndent:
-                    section.pinned ? pinnedDividerIndent : dynamicDividerIndent,
-                children: [
-                  for (final item in sectionItems)
-                    timelineCard(item, pinned: section.pinned),
-                ],
-              );
-        if (section.heading == null) return constrainItem(groupCard);
-        return constrainItem(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              HomeDayHeading(
-                label: section.heading!,
-                top: compactDensity
-                    ? (sectionIndex == 0 ? 4 : 10)
-                    : (sectionIndex == 0 ? 8 : 18),
-                bottom: compactDensity ? 4 : 8,
-                tone: section.tone,
-                badge: section.badge,
+                  );
+                },
               ),
-              groupCard,
             ],
-          ),
+          );
+        }
+
+        return ValueListenableBuilder<int?>(
+          valueListenable: expandedEpoch,
+          builder: (context, activeEpoch, _) {
+            final overdueExpanded =
+                overdueGroup != null && activeEpoch == store.accountEpoch;
+            return CustomScrollView(
+              controller: scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              key: PageStorageKey(
+                !isRecovery ? 'home-list' : 'home-recovery-$recoveryQueryValue',
+              ),
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontal,
+                    topPadding,
+                    horizontal,
+                    0,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: campusSlot == null
+                        ? headerBlock
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              headerBlock,
+                              campusSlot!,
+                            ],
+                          ),
+                  ),
+                ),
+                if (timelineSections.isEmpty && overdueGroup == null)
+                  padSliver(SliverToBoxAdapter(child: buildEmptyState()))
+                else ...[
+                  for (var sectionIndex = 0;
+                      sectionIndex < timelineSections.length;
+                      sectionIndex++)
+                    ...() {
+                      final section = timelineSections[sectionIndex];
+                      final sectionItems = section.items;
+                      final useReorderablePinned = section.pinned &&
+                          (sectionItems.length >= 2 ||
+                              (completingPinnedKeys.isNotEmpty &&
+                                  (completingPinnedSnapshot?.keys.length ??
+                                          0) >=
+                                      2));
+                      return <Widget>[
+                        if (section.heading != null)
+                          padSliver(
+                            SliverToBoxAdapter(
+                              child: HomeDayHeading(
+                                label: section.heading!,
+                                top: compactDensity
+                                    ? (sectionIndex == 0 ? 4 : 10)
+                                    : (sectionIndex == 0 ? 8 : 18),
+                                bottom: compactDensity ? 4 : 8,
+                                tone: section.tone,
+                                badge: section.badge,
+                              ),
+                            ),
+                          ),
+                        if (useReorderablePinned)
+                          padSliver(
+                            SliverToBoxAdapter(
+                              child: buildReorderablePinnedCard(section),
+                            ),
+                          )
+                        else
+                          padSliver(
+                            JournalSliverGroupedCard(
+                              emphasized: section.pinned,
+                              dividerIndent: section.pinned
+                                  ? pinnedDividerIndent
+                                  : dynamicDividerIndent,
+                              itemCount: sectionItems.length,
+                              itemBuilder: (context, itemIndex) => timelineCard(
+                                sectionItems[itemIndex],
+                                pinned: section.pinned,
+                              ),
+                            ),
+                          ),
+                      ];
+                    }(),
+                  if (overdueGroup != null) ...[
+                    padSliver(
+                      SliverToBoxAdapter(
+                        child: HomeOverdueGroupHeading(
+                          count: overdueGroup.count,
+                          expanded: overdueExpanded,
+                          top: compactDensity
+                              ? (timelineSections.isEmpty ? 4 : 10)
+                              : (timelineSections.isEmpty ? 8 : 18),
+                          onToggle: () {
+                            final tapEpoch = store.accountEpoch;
+                            expandedEpoch.value =
+                                expandedEpoch.value == tapEpoch
+                                    ? null
+                                    : tapEpoch;
+                          },
+                        ),
+                      ),
+                    ),
+                    if (overdueExpanded)
+                      for (var sectionIndex = 0;
+                          sectionIndex < overdueGroup.sections.length;
+                          sectionIndex++)
+                        ...() {
+                          final section = overdueGroup.sections[sectionIndex];
+                          return <Widget>[
+                            if (section.heading != null)
+                              padSliver(
+                                SliverToBoxAdapter(
+                                  child: HomeDayHeading(
+                                    label: section.heading!,
+                                    top: sectionIndex == 0
+                                        ? 0
+                                        : (compactDensity ? 10 : 18),
+                                    bottom: compactDensity ? 4 : 8,
+                                    tone: section.tone,
+                                    badge: section.badge,
+                                  ),
+                                ),
+                              ),
+                            padSliver(
+                              JournalSliverGroupedCard(
+                                dividerIndent: dynamicDividerIndent,
+                                itemCount: section.items.length,
+                                itemBuilder: (context, itemIndex) =>
+                                    timelineCard(section.items[itemIndex]),
+                              ),
+                            ),
+                          ];
+                        }(),
+                  ],
+                ],
+                SliverPadding(
+                  padding: EdgeInsets.only(bottom: bottomClearance),
+                ),
+              ],
+            );
+          },
         );
       },
     );
