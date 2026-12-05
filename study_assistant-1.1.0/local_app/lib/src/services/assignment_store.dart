@@ -744,6 +744,7 @@ class AssignmentStore extends ChangeNotifier {
 
   DisplayPreferences display = const DisplayPreferences();
   Future<void>? _displayWrites;
+  bool _widgetThemeSyncPending = false;
 
   Future<String?> saveDisplay(DisplayPreferences next) => _saveDisplay(next);
 

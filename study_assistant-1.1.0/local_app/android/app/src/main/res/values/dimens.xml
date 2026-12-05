@@ -3,7 +3,7 @@
     <dimen name="widget_corner_radius">18dp</dimen>
     <dimen name="widget_padding_horizontal">14dp</dimen>
     <dimen name="widget_padding_top">4dp</dimen>
-    <dimen name="widget_padding_bottom">12dp</dimen>
+    <dimen name="widget_padding_bottom">8dp</dimen>
     <dimen name="widget_header_min_height">48dp</dimen>
     <dimen name="widget_header_end_padding">2dp</dimen>
     <dimen name="widget_refresh_touch_size">48dp</dimen>

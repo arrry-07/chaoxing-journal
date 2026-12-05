@@ -1369,9 +1369,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
         display.themeMode == next.themeMode) {
       try {
         await widgetSnapshotService.syncThemeMode(next.themeMode);
+        _widgetThemeSyncPending = false;
       } on MissingPluginException {
-        // Unsupported host or test VM without the native home_widget plugin.
+        _widgetThemeSyncPending = false;
       } catch (_) {
+        _widgetThemeSyncPending = true;
         widgetError ??= '显示设置已保存，小组件更新失败，请稍后刷新';
       }
     }

@@ -86,39 +86,75 @@ class AssignmentWidgetProviderTest {
         val portraitCtx = context.createConfigurationContext(
             Configuration(context.resources.configuration).apply {
                 orientation = Configuration.ORIENTATION_PORTRAIT
+                fontScale = 1.0f
             },
         )
-        val options = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 120)
+        val density = portraitCtx.resources.displayMetrics.density
+        fun measureAtDp(view: View, widthDp: Int, heightDp: Int) {
+            val w = (widthDp * density).roundToInt()
+            val h = (heightDp * density).roundToInt()
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+            )
+            view.layout(0, 0, w, h)
         }
-        val views = AssignmentWidgetProvider().buildViews(portraitCtx, options)
-        val parent = FrameLayout(portraitCtx)
-        val inflated = views.apply(portraitCtx, parent)
 
-        val header = inflated.findViewById<TextView>(R.id.widget_header)
-        val footer = inflated.findViewById<TextView>(R.id.widget_footer)
-        val row1 = inflated.findViewById<View>(R.id.assignment_row_1)
-        val row2 = inflated.findViewById<View>(R.id.assignment_row_2)
-        assertNull(inflated.findViewById<View>(R.id.assignment_row_3))
+        // At 110dp, hide footer so the 48dp header + 48dp first row never clip.
+        val compact110Options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
+        }
+        val inflated110 = AssignmentWidgetProvider().buildViews(portraitCtx, compact110Options)
+            .apply(portraitCtx, FrameLayout(portraitCtx))
+        measureAtDp(inflated110, 220, 110)
 
-        assertEquals("待完成 3 项", header.text.toString())
-        assertEquals(View.VISIBLE, row1.visibility)
-        assertEquals(View.GONE, row2.visibility)
-        assertEquals(View.VISIBLE, footer.visibility)
-        assertEquals("还有 2 项未展示 · 点击查看全部", footer.text.toString())
+        val header110 = inflated110.findViewById<TextView>(R.id.widget_header)
+        val footer110 = inflated110.findViewById<TextView>(R.id.widget_footer)
+        val row1At110 = inflated110.findViewById<View>(R.id.assignment_row_1)
+        val row2At110 = inflated110.findViewById<View>(R.id.assignment_row_2)
+        assertNull(inflated110.findViewById<View>(R.id.assignment_row_3))
+        assertEquals("待完成 3 项", header110.text.toString())
+        assertEquals(View.VISIBLE, row1At110.visibility)
+        assertEquals(View.GONE, row2At110.visibility)
+        assertEquals(View.GONE, footer110.visibility)
+        assertTrue(
+            "row 1 clipped at 110dp (${row1At110.bottom} > ${inflated110.height - inflated110.paddingBottom})",
+            row1At110.bottom <= inflated110.height - inflated110.paddingBottom,
+        )
+
+        // At 145dp, 1 row + overflow footer fit completely without clipping.
+        val compact145Options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 145)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 145)
+        }
+        val inflated145 = AssignmentWidgetProvider().buildViews(portraitCtx, compact145Options)
+            .apply(portraitCtx, FrameLayout(portraitCtx))
+        measureAtDp(inflated145, 220, 145)
+        val footer145 = inflated145.findViewById<TextView>(R.id.widget_footer)
+        assertEquals(View.VISIBLE, inflated145.findViewById<View>(R.id.assignment_row_1).visibility)
+        assertEquals(View.GONE, inflated145.findViewById<View>(R.id.assignment_row_2).visibility)
+        assertEquals(View.VISIBLE, footer145.visibility)
+        assertEquals("还有 2 项未展示 · 点击查看全部", footer145.text.toString())
+        assertTrue(
+            "footer clipped at 145dp (${footer145.bottom} > ${inflated145.height - inflated145.paddingBottom})",
+            footer145.height > 0 && footer145.bottom <= inflated145.height - inflated145.paddingBottom,
+        )
 
         val twoRowOptions = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 187)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 183)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 190)
         }
         val twoRowInflated = AssignmentWidgetProvider().buildViews(portraitCtx, twoRowOptions)
             .apply(portraitCtx, FrameLayout(portraitCtx))
+        measureAtDp(twoRowInflated, 220, 190)
+        val twoRowFooter = twoRowInflated.findViewById<TextView>(R.id.widget_footer)
         assertEquals(View.VISIBLE, twoRowInflated.findViewById<View>(R.id.assignment_row_1).visibility)
         assertEquals(View.VISIBLE, twoRowInflated.findViewById<View>(R.id.assignment_row_2).visibility)
-        assertEquals(
-            "还有 1 项未展示 · 点击查看全部",
-            twoRowInflated.findViewById<TextView>(R.id.widget_footer).text.toString(),
+        assertEquals("还有 1 项未展示 · 点击查看全部", twoRowFooter.text.toString())
+        assertTrue(
+            "footer clipped at 190dp",
+            twoRowFooter.height > 0 && twoRowFooter.bottom <= twoRowInflated.height - twoRowInflated.paddingBottom,
         )
     }
 
@@ -205,7 +241,7 @@ class AssignmentWidgetProviderTest {
             },
         )
         val options = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 150)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 165)
         }
         val inflated = AssignmentWidgetProvider().buildViews(largeTextContext, options)
             .apply(largeTextContext, FrameLayout(largeTextContext))

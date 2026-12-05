@@ -129,12 +129,34 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
             meta.authenticated && availableRows > 1
         ) {
             // Some launchers report grid sizes larger than the area they render.
-            // Let the host choose a layout using its measured content size.
-            val variants = (1..availableRows).associate { rows ->
-                val height = if (rows == 1) 0f else {
-                    AssignmentWidgetLayoutPolicy.minimumHeightDp(rows, configuration.fontScale)
-                }
-                SizeF(0f, height) to renderViews(context, rows, items, meta, stamp, themeMode)
+            // Let the host choose a layout using its measured content size,
+            // including a footerless 1-row fallback below minimumHeightDp(1)
+            // so compact 110dp cells never clip the first row or overflow label.
+            val variants = linkedMapOf<SizeF, RemoteViews>(
+                SizeF(0f, 0f) to renderViews(
+                    context,
+                    1,
+                    items,
+                    meta,
+                    stamp,
+                    themeMode,
+                    showFooter = false,
+                ),
+            )
+            for (rows in 1..availableRows) {
+                val height = AssignmentWidgetLayoutPolicy.minimumHeightDp(
+                    rows,
+                    configuration.fontScale,
+                )
+                variants[SizeF(0f, height)] = renderViews(
+                    context,
+                    rows,
+                    items,
+                    meta,
+                    stamp,
+                    themeMode,
+                    showFooter = true,
+                )
             }
             return RemoteViews(variants)
         }
@@ -146,7 +168,10 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
         val maxRows = AssignmentWidgetLayoutPolicy.visibleRowCount(
             effectiveHeight, configuration.fontScale,
         )
-        return renderViews(context, maxRows, items, meta, stamp, themeMode)
+        val showFooter = AssignmentWidgetLayoutPolicy.canShowFooter(
+            effectiveHeight, configuration.fontScale,
+        )
+        return renderViews(context, maxRows, items, meta, stamp, themeMode, showFooter)
     }
 
     private fun renderViews(
@@ -156,6 +181,7 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
         meta: WidgetSnapshotMeta,
         stamp: String?,
         themeMode: WidgetThemeMode,
+        showFooter: Boolean,
     ): RemoteViews {
         val tier = when {
             maxRows <= 2 -> 2
@@ -238,10 +264,14 @@ class AssignmentWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(slot.containerId, rowPendingIntent)
         }
 
-        val overflow = AssignmentWidgetLayoutPolicy.overflowText(
-            totalCount = meta.totalCount,
-            shownCount = shownCount,
-        )
+        val overflow = if (showFooter) {
+            AssignmentWidgetLayoutPolicy.overflowText(
+                totalCount = meta.totalCount,
+                shownCount = shownCount,
+            )
+        } else {
+            null
+        }
         if (overflow != null) {
             views.setTextViewText(R.id.widget_footer, overflow)
             views.setViewVisibility(R.id.widget_footer, View.VISIBLE)
@@ -539,12 +569,18 @@ internal object AssignmentWidgetLayoutPolicy {
         } ?: 1
     }
 
+    fun canShowFooter(heightDp: Int, fontScale: Float): Boolean {
+        if (heightDp <= 0) return true
+        return heightDp >= minimumHeightDp(1, safeFontScale(fontScale))
+    }
+
     fun minimumHeightDp(rows: Int, fontScale: Float): Float {
         val safeScale = safeFontScale(fontScale)
         // Account for the 48dp header/refresh chrome, 48dp minimum touch rows,
         // 12sp metadata/footer, and CJK line metrics at large font scales.
+        // Fixed chrome: 4dp top + 1dp divider + 6dp footer gap + 8dp bottom = 19dp.
         val headerDp = maxOf(48f, 14f + 18f * safeScale)
-        val chromeDp = 23f + headerDp + 18f * safeScale
+        val chromeDp = 19f + headerDp + 18f * safeScale
         val rowDp = maxOf(49f, 12f + 36f * safeScale)
         return ceil(chromeDp + rows * rowDp)
     }

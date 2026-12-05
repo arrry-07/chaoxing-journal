@@ -1079,9 +1079,11 @@ extension _AssignmentStoreSession on AssignmentStore {
       if (_manageBackgroundSchedule) {
         try {
           await widgetSnapshotService.syncThemeMode(display.themeMode);
+          _widgetThemeSyncPending = false;
         } on MissingPluginException {
-          // Host without native home_widget plugin.
+          _widgetThemeSyncPending = false;
         } catch (widgetError) {
+          _widgetThemeSyncPending = true;
           debugPrint(
               '[WidgetSnapshot] restore_theme: ${widgetError.runtimeType}');
         }

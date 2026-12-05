@@ -49,10 +49,10 @@ class AssignmentWidgetLayoutPolicyTest {
         assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(0))
         assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(110))
         assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(145))
-        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(230))
-        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(236))
-        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(333))
-        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(334))
+        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(231))
+        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(232))
+        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(329))
+        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(330))
         assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(390))
     }
 
@@ -62,13 +62,13 @@ class AssignmentWidgetLayoutPolicyTest {
             0 to 2,
             110 to 1,
             145 to 1,
-            186 to 1,
-            187 to 2,
-            230 to 2,
-            236 to 3,
-            285 to 4,
-            334 to 5,
-            383 to 6,
+            182 to 1,
+            183 to 2,
+            231 to 2,
+            232 to 3,
+            281 to 4,
+            330 to 5,
+            379 to 6,
         )) {
             for (scale in listOf(1.0f, Float.NaN, 0f, Float.POSITIVE_INFINITY)) {
                 assertEquals(
@@ -78,6 +78,13 @@ class AssignmentWidgetLayoutPolicyTest {
                 )
             }
         }
+        assertTrue(AssignmentWidgetLayoutPolicy.canShowFooter(0, 1.0f))
+        assertFalse(AssignmentWidgetLayoutPolicy.canShowFooter(110, 1.0f))
+        assertFalse(AssignmentWidgetLayoutPolicy.canShowFooter(133, 1.0f))
+        assertTrue(AssignmentWidgetLayoutPolicy.canShowFooter(134, 1.0f))
+        assertTrue(AssignmentWidgetLayoutPolicy.canShowFooter(145, 1.0f))
+        assertFalse(AssignmentWidgetLayoutPolicy.canShowFooter(150, 1.5f))
+        assertTrue(AssignmentWidgetLayoutPolicy.canShowFooter(160, 1.5f))
     }
 
     @Test

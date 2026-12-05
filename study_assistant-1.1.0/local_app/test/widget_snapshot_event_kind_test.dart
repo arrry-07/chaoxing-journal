@@ -596,9 +596,13 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final data = <String, Object?>{};
     var updateCount = 0;
+    var failThemeWrite = false;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'saveWidgetData') {
         final args = call.arguments as Map;
+        if (failThemeWrite && args['id'] == 'assignment_theme_mode') {
+          throw PlatformException(code: 'widget_busy', message: 'busy');
+        }
         data[args['id'] as String] = args['data'];
       } else if (call.method == 'updateWidget') {
         updateCount++;
@@ -661,6 +665,17 @@ void main() {
     // Stale background isolate completes sync afterwards -> themeMode stays 'dark'.
     await bgStore.syncAssignments();
     expect(data['assignment_theme_mode'], 'dark');
+
+    // If foreground themeMode write fails transiently, the next foreground sync retries it.
+    failThemeWrite = true;
+    final transientErr = await store.saveDisplay(
+      store.display.copyWith(themeMode: JournalThemeMode.light),
+    );
+    expect(transientErr, contains('小组件更新失败'));
+    expect(data['assignment_theme_mode'], 'dark');
+    failThemeWrite = false;
+    await store.syncAssignments();
+    expect(data['assignment_theme_mode'], 'light');
     expect(identical(store.courses, store.courses), isTrue);
   });
 }
