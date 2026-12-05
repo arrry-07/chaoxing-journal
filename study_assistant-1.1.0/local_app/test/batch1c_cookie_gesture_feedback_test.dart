@@ -443,6 +443,7 @@ void main() {
         await tester.pumpAndSettle();
 
         kinds.clear();
+        InteractionFeedback.debugReset();
         syncOk = true;
         await tester.tap(find.byTooltip('手动同步通知'));
         await tester.pumpAndSettle();
@@ -456,6 +457,7 @@ void main() {
         await tester.pumpAndSettle();
 
         kinds.clear();
+        InteractionFeedback.debugReset();
         chapterOk = true;
         await tester.tap(find.byTooltip('刷新课程章节'));
         await tester.pumpAndSettle();
@@ -468,10 +470,81 @@ void main() {
         expect(kinds.where((k) => k == 'syncDone'), isEmpty);
 
         kinds.clear();
+        InteractionFeedback.debugReset();
         chapterOk = true;
         await tester.tap(find.byTooltip('刷新 高等数学 章节进度'));
         await tester.pumpAndSettle();
         expect(kinds.where((k) => k == 'syncDone'), ['syncDone']);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    test(
+        'per-kind 80ms throttle, swipeThreshold isolation, and systemClick double-feedback suppression',
+        () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      InteractionFeedback.debugReset();
+      addTearDown(() {
+        InteractionFeedback.systemClickPrefs = null;
+        InteractionFeedback.debugReset();
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        const channel = MethodChannel('study_assistant/interaction_sound');
+        final calls = <Map<Object?, Object?>>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'feedback') {
+            calls.add(Map<Object?, Object?>.from(call.arguments as Map));
+          }
+          return null;
+        });
+        addTearDown(() => TestDefaultBinaryMessengerBinding
+            .instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null));
+
+        var clock = DateTime.utc(2026, 12, 5, 10, 0, 0);
+        InteractionFeedback.now = () => clock;
+        const prefs = DisplayPreferences(
+          soundEnabled: true,
+          hapticsEnabled: true,
+        );
+        InteractionFeedback.systemClickPrefs = () => prefs;
+
+        // Milestone feedback suppresses overlapping systemClick within 80ms.
+        InteractionFeedback.trigger(prefs, kind: InteractionSoundKind.complete);
+        clock = clock.add(const Duration(milliseconds: 20));
+        InteractionFeedback.systemClick();
+        expect(calls.length, 1);
+        expect(calls.single['kind'], 'complete');
+
+        // Same milestone kind is throttled within 80ms.
+        clock = clock.add(const Duration(milliseconds: 30));
+        InteractionFeedback.trigger(prefs, kind: InteractionSoundKind.complete);
+        expect(calls.length, 1);
+
+        // swipeThreshold emits haptics-only without sound and throttles within 80ms.
+        clock = clock.add(const Duration(milliseconds: 100));
+        InteractionFeedback.trigger(
+          prefs,
+          kind: InteractionSoundKind.swipeThreshold,
+        );
+        clock = clock.add(const Duration(milliseconds: 40));
+        InteractionFeedback.trigger(
+          prefs,
+          kind: InteractionSoundKind.swipeThreshold,
+        );
+        expect(calls.length, 2);
+        expect(calls.last['kind'], 'swipeThreshold');
+        expect(calls.last['sound'], isFalse);
+        expect(calls.last['haptics'], isTrue);
+
+        // After 80ms cooldown, systemClick works normally again.
+        clock = clock.add(const Duration(milliseconds: 90));
+        InteractionFeedback.systemClick();
+        expect(calls.length, 3);
+        expect(calls.last['kind'], 'tap');
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }

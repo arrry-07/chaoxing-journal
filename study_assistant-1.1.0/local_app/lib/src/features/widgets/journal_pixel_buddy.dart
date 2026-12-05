@@ -505,44 +505,58 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
         ? 0.0
         : _hasPoseOverride
             ? (widget.poseProgress ??
-                (_actionController.isAnimating ? _actionController.value : 0.5))
+                (_actionController.isAnimating
+                    ? _actionController.value
+                    : (_actionController.status == AnimationStatus.completed
+                        ? 1.0
+                        : 0.0)))
             : _actionController.value;
 
-    final paintBox = SizedBox.square(
-      dimension: effectiveSize,
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_jumpController, _actionController]),
-        builder: (context, _) {
-          final currentAction = _reducedMotion
-              ? _BuddyActionKind.none
-              : _hasPoseOverride
-                  ? _mapPoseOverride(widget.poseOverride!)
-                  : _activeAction;
-          final currentProgress = _reducedMotion
-              ? 0.0
-              : _hasPoseOverride
-                  ? (widget.poseProgress ??
-                      (_actionController.isAnimating
-                          ? _actionController.value
-                          : 0.5))
-                  : _actionController.value;
-          return CustomPaint(
-            painter: _JournalPixelBuddyPainter(
-              mood: widget.mood,
-              prop: widget.prop,
-              isDark: journal.isDark,
-              accent: journal.accent,
-              devicePixelRatio: dpr,
-              actionKind: currentAction,
-              actionProgress: currentAction == _BuddyActionKind.none
-                  ? 0.0
-                  : currentProgress,
-              peekSign: _hasPoseOverride ? widget.facingSign : _peekSign,
-              syncTick: _reducedMotion ? 0 : _effectiveSyncTick,
-              jumpOffset: _reducedMotion ? 0.0 : _jumpController.value,
-            ),
-          );
-        },
+    final paintBox = RepaintBoundary(
+      child: SizedBox.square(
+        dimension: effectiveSize,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_jumpController, _actionController]),
+          builder: (context, _) {
+            final currentAction = _reducedMotion
+                ? _BuddyActionKind.none
+                : _hasPoseOverride
+                    ? _mapPoseOverride(widget.poseOverride!)
+                    : _activeAction;
+            final currentProgress = _reducedMotion
+                ? 0.0
+                : _hasPoseOverride
+                    ? (widget.poseProgress ??
+                        (_actionController.isAnimating
+                            ? _actionController.value
+                            : (_actionController.status ==
+                                    AnimationStatus.completed
+                                ? 1.0
+                                : 0.0)))
+                    : _actionController.value;
+            return CustomPaint(
+              painter: _JournalPixelBuddyPainter(
+                mood: widget.mood,
+                prop: widget.prop,
+                isDark: journal.isDark,
+                accent: journal.accent,
+                bodyColor: journal.buddyBody,
+                shadowColor: journal.buddyShadow,
+                highlightColor: journal.buddyHighlight,
+                eyeColor: journal.buddyEye,
+                heartColor: journal.buddyHeart,
+                devicePixelRatio: dpr,
+                actionKind: currentAction,
+                actionProgress: currentAction == _BuddyActionKind.none
+                    ? 0.0
+                    : currentProgress,
+                peekSign: _hasPoseOverride ? widget.facingSign : _peekSign,
+                syncTick: _reducedMotion ? 0 : _effectiveSyncTick,
+                jumpOffset: _reducedMotion ? 0.0 : _jumpController.value,
+              ),
+            );
+          },
+        ),
       ),
     );
 
@@ -588,6 +602,11 @@ class _JournalPixelBuddyPainter extends CustomPainter {
     required this.prop,
     required this.isDark,
     required this.accent,
+    required this.bodyColor,
+    required this.shadowColor,
+    required this.highlightColor,
+    required this.eyeColor,
+    required this.heartColor,
     required this.devicePixelRatio,
     required this.actionKind,
     required this.actionProgress,
@@ -599,22 +618,15 @@ class _JournalPixelBuddyPainter extends CustomPainter {
   static const int _gridCols = 14;
   static const int _gridRows = 12;
 
-  static const Color _lightBody = Color(0xFFD97757);
-  static const Color _lightShadow = Color(0xFFB85D40);
-  static const Color _lightHighlight = Color(0xFFEDA083);
-  static const Color _lightEye = Color(0xFF1F2328);
-  static const Color _lightHeart = Color(0xFFE25B4B);
-
-  static const Color _darkBody = Color(0xFFE5896B);
-  static const Color _darkShadow = Color(0xFFC46B4E);
-  static const Color _darkHighlight = Color(0xFFF3AD94);
-  static const Color _darkEye = Color(0xFF191816);
-  static const Color _darkHeart = Color(0xFFF27B6D);
-
   final JournalPixelBuddyMood mood;
   final ClawdBuddyProp prop;
   final bool isDark;
   final Color accent;
+  final Color bodyColor;
+  final Color shadowColor;
+  final Color highlightColor;
+  final Color eyeColor;
+  final Color heartColor;
   final double devicePixelRatio;
   final _BuddyActionKind actionKind;
   final double actionProgress;
@@ -634,12 +646,6 @@ class _JournalPixelBuddyPainter extends CustomPainter {
 
     final originX = snap((size.width - cell * _gridCols) * 0.5);
     final originY = snap((size.height - cell * _gridRows) * 0.5 + jumpOffset);
-
-    final bodyColor = isDark ? _darkBody : _lightBody;
-    final shadowColor = isDark ? _darkShadow : _lightShadow;
-    final highlightColor = isDark ? _darkHighlight : _lightHighlight;
-    final eyeColor = isDark ? _darkEye : _lightEye;
-    final heartColor = isDark ? _darkHeart : _lightHeart;
 
     final paint = Paint()..isAntiAlias = false;
 
@@ -1184,6 +1190,11 @@ class _JournalPixelBuddyPainter extends CustomPainter {
       oldDelegate.prop != prop ||
       oldDelegate.isDark != isDark ||
       oldDelegate.accent != accent ||
+      oldDelegate.bodyColor != bodyColor ||
+      oldDelegate.shadowColor != shadowColor ||
+      oldDelegate.highlightColor != highlightColor ||
+      oldDelegate.eyeColor != eyeColor ||
+      oldDelegate.heartColor != heartColor ||
       oldDelegate.devicePixelRatio != devicePixelRatio ||
       oldDelegate.actionKind != actionKind ||
       oldDelegate.actionProgress != actionProgress ||

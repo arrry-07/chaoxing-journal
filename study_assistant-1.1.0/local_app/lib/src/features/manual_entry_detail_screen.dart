@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -98,26 +100,30 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
     JournalPalette journal,
     ManualEntry entry,
   ) {
+    Future<void> copyNote() async {
+      try {
+        await Clipboard.setData(ClipboardData(text: entry.note.trim()));
+        if (context.mounted) {
+          showJournalMessage(context, '已复制备注');
+        }
+      } catch (_) {
+        if (context.mounted) {
+          showJournalMessage(context, '无法写入剪贴板，请手动长按复制');
+        }
+      }
+    }
+
     return Semantics(
       button: true,
       label: '复制备注',
+      excludeSemantics: true,
+      onTap: copyNote,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
           key: const ValueKey('manual-detail-copy-note'),
           borderRadius: BorderRadius.circular(999),
-          onTap: () async {
-            try {
-              await Clipboard.setData(ClipboardData(text: entry.note.trim()));
-              if (context.mounted) {
-                showJournalMessage(context, '已复制备注');
-              }
-            } catch (_) {
-              if (context.mounted) {
-                showJournalMessage(context, '无法写入剪贴板，请手动长按复制');
-              }
-            }
-          },
+          onTap: copyNote,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             child: Center(
@@ -134,15 +140,14 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.copy_outlined,
+                      Icons.copy_rounded,
                       size: 14,
                       color: journal.ink,
                     ),
                     const SizedBox(width: 4),
                     Text(
                       '复制',
-                      style: journal.metadata.copyWith(
-                        fontSize: 12,
+                      style: journal.caption.copyWith(
                         fontWeight: FontWeight.w600,
                         color: journal.ink,
                       ),
@@ -195,6 +200,51 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _togglePin(ManualEntry entry) async {
+    if (_busy || !widget.store.canToggleManualPin(entry)) return;
+    final epoch = widget.store.accountEpoch;
+    final pinned = !widget.store.isManualPinned(entry);
+    setState(() => _busy = true);
+    try {
+      final ok = await widget.store.toggleManualPin(entry);
+      if (!mounted) return;
+      if (ok && widget.store.isManualPinned(entry) == pinned) {
+        JournalMotion.pin(widget.store.display, pinned: pinned);
+        showJournalMessage(
+          context,
+          pinned ? '已置顶' : '已取消置顶',
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              unawaited(() async {
+                if (widget.store.accountEpoch != epoch ||
+                    !widget.store.canToggleManualPin(entry) ||
+                    widget.store.isManualPinned(entry) != pinned) {
+                  return;
+                }
+                final undone = await widget.store.toggleManualPin(entry);
+                if (!mounted || widget.store.accountEpoch != epoch) return;
+                if (!undone) {
+                  showJournalMessage(
+                    context,
+                    widget.store.operationError ?? '撤销失败，请稍后重试',
+                  );
+                }
+              }());
+            },
+          ),
+        );
+      } else {
+        showJournalMessage(
+          context,
+          widget.store.operationError ?? '置顶状态保存失败，请稍后重试',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _toggleDone(ManualEntry entry) async {
@@ -353,6 +403,26 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                     title: headerTitle,
                     progressListenable: _headerProgress,
                     onBack: () => _navigateBack(context),
+                    trailing: entry != null &&
+                            widget.store.canToggleManualPin(entry)
+                        ? ValueListenableBuilder<double>(
+                            valueListenable: _headerProgress,
+                            builder: (context, progress, _) {
+                              final pinned = widget.store.isManualPinned(entry);
+                              return JournalFloatingActionCapsule(
+                                buttonKey: const ValueKey('manual-detail-pin'),
+                                label: pinned ? '已置顶' : '置顶',
+                                icon: pinned
+                                    ? Icons.push_pin_rounded
+                                    : Icons.push_pin_outlined,
+                                active: pinned,
+                                enabled: !_busy,
+                                scrollProgress: progress,
+                                onPressed: () => _togglePin(entry),
+                              );
+                            },
+                          )
+                        : null,
                   ),
                 ),
               ],
@@ -397,7 +467,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
       controller: _scrollController,
       padding: EdgeInsets.fromLTRB(
         18,
-        MediaQuery.paddingOf(context).top + 64,
+        JournalFloatingDetailHeader.contentTopPadding(context),
         18,
         JournalLayout.floatingNavClearance(context),
       ),
@@ -411,8 +481,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                 Text(
                   entry.title.trim(),
                   key: const ValueKey('manual-detail-title'),
-                  style: journal.section.copyWith(
-                    fontSize: 20.5,
+                  style: journal.detailTitle.copyWith(
                     height: 1.34,
                     fontWeight: FontWeight.w700,
                   ),
@@ -429,10 +498,6 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                       tone: isExam
                           ? CourseworkPillTone.exam
                           : CourseworkPillTone.todo,
-                    ),
-                    const CourseworkStatusPill(
-                      label: '自己添加',
-                      tone: CourseworkPillTone.neutral,
                     ),
                     if (entry.done)
                       const CourseworkStatusPill(
@@ -471,7 +536,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                   if (entry.course.trim().isNotEmpty) ...[
                     const SizedBox(height: 10),
                     _DetailMetaRow(
-                      icon: Icons.menu_book_outlined,
+                      icon: Icons.menu_book_rounded,
                       label: '课程',
                       value: entry.course.trim(),
                     ),
@@ -479,7 +544,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                   if (entry.location.trim().isNotEmpty) ...[
                     const SizedBox(height: 10),
                     _DetailMetaRow(
-                      icon: Icons.location_on_outlined,
+                      icon: Icons.location_on_rounded,
                       label: '地点',
                       value: entry.location.trim(),
                     ),
@@ -487,14 +552,14 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                   if (entry.minutes > 0) ...[
                     const SizedBox(height: 10),
                     _DetailMetaRow(
-                      icon: Icons.timer_outlined,
+                      icon: Icons.timer_rounded,
                       label: '预计耗时',
                       value: '${entry.minutes} 分钟',
                     ),
                   ],
                   const SizedBox(height: 10),
                   _DetailMetaRow(
-                    icon: Icons.notifications_active_outlined,
+                    icon: Icons.notifications_active_rounded,
                     label: '提醒',
                     value: reminderSummary,
                   ),
@@ -522,7 +587,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: Icon(
-                              Icons.notifications_paused_outlined,
+                              Icons.notifications_paused_rounded,
                               size: 16,
                               color: journal.ochre,
                             ),
@@ -594,13 +659,13 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
         const SizedBox(height: 10),
         LayoutBuilder(
           builder: (context, constraints) {
-            final stackButtons = constraints.maxWidth < 320 ||
-                MediaQuery.textScalerOf(context).scale(14) >= 18.0;
+            final stackButtons = constraints.maxWidth < 380 ||
+                MediaQuery.textScalerOf(context).scale(14) >= 16.5;
             final editBtn = JournalSecondaryButton(
               buttonKey: const ValueKey('manual-detail-edit-button'),
               height: 48,
               outlined: true,
-              icon: Icons.edit_outlined,
+              icon: Icons.edit_rounded,
               label: '编辑',
               padding: stackButtons
                   ? null
@@ -612,6 +677,8 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
               buttonKey: const ValueKey('manual-detail-delete'),
               height: 48,
               outlined: true,
+              foregroundColor: journal.berry,
+              borderColor: journal.berryBorder,
               icon: Icons.delete_outline_rounded,
               label: '删除',
               padding: stackButtons

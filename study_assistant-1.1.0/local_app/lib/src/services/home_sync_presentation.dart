@@ -170,10 +170,18 @@ class HomeSyncPresentation {
         );
       }
       final local = updated.toLocal();
+      final nowLocal = now.toLocal();
+      final hm =
+          '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+      final dayDiff = DateTime(nowLocal.year, nowLocal.month, nowLocal.day)
+          .difference(DateTime(local.year, local.month, local.day))
+          .inDays;
       return HomeSyncPresentation(
           elapsed.inMinutes < 1
               ? '刚刚更新'
-              : '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')} 更新',
+              : dayDiff == 1
+                  ? '昨天 $hm 更新'
+                  : '$hm 更新',
           HomeSyncAction.none);
     }
     return const HomeSyncPresentation('尚未读取作业', HomeSyncAction.read);
@@ -229,7 +237,11 @@ class HomeDueSummary {
       final deadline = resolved.at;
       final dueDay = AssignmentQuery.dayKey(deadline);
       if (CourseworkDeadline.isEffectivelyCompleted(assignment, coursework)) {
-        if (dueDay == todayDay && resolved.isOfficial) completedToday++;
+        if (dueDay == todayDay &&
+            resolved.isOfficial &&
+            assignment.isCompleted) {
+          completedToday++;
+        }
         continue;
       }
       if (!assignment.isPendingConfirmed ||

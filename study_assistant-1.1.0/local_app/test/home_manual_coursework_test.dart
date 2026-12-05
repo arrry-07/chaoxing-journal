@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -14,11 +16,14 @@ import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dar
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
+import 'package:study_assistant_mobile/src/models/display_preferences.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
+import 'package:study_assistant_mobile/src/models/platform_channels.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/home_manual_timeline.dart';
+import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -159,7 +164,7 @@ void main() {
     addTearDown(store.dispose);
     await _pumpHome(tester, store, now);
 
-    await tester.tap(find.byKey(const ValueKey('home-add-manual')));
+    await tester.tap(find.byKey(const ValueKey('home-add-fab')));
     await tester.pumpAndSettle();
     expect(find.text('添加个人安排'), findsOneWidget);
     expect(find.text('标题'), findsOneWidget);
@@ -174,7 +179,7 @@ void main() {
     addTearDown(store.dispose);
     await _pumpHome(tester, store, now);
 
-    await tester.tap(find.byKey(const ValueKey('home-add-manual')));
+    await tester.tap(find.byKey(const ValueKey('home-add-fab')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), '新手动待办');
     await tester.enterText(find.byType(TextFormField).at(1), '高等数学');
@@ -544,18 +549,16 @@ void main() {
         find.byKey(const ValueKey('complete-manual-m-inline')),
       );
       expect(
-        titleRect.right,
-        lessThanOrEqualTo(completeRect.left),
+        completeRect.right,
+        lessThanOrEqualTo(titleRect.left),
         reason: 'pinned=$pinned',
       );
       if (pinned) {
         final handleRect = tester.getRect(
           find.byKey(const ValueKey('manual-drag-handle')),
         );
+        expect(titleRect.right, lessThanOrEqualTo(handleRect.left));
         expect(handleRect.right, closeTo(cardRect.right - 8, 0.01));
-        expect(completeRect.right, closeTo(handleRect.left, 0.01));
-      } else {
-        expect(completeRect.right, closeTo(cardRect.right - 2, 0.01));
       }
     }
   });
@@ -591,14 +594,100 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const ValueKey('home-add-manual')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-add-fab')), findsOneWidget);
     expect(find.text('窄屏手动待办'), findsOneWidget);
 
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -320));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(
-        find.byKey(const ValueKey('home-sliver-add-manual')), findsOneWidget);
+        find.byKey(const ValueKey('home-sliver-agenda-entry')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('home-sliver-sound-toggle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-sliver-more-menu')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-sliver-agenda-entry')),
+        matching: find.text('待办'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-sliver-sound-toggle')),
+        matching: find.text('音效'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-sliver-more-menu')),
+        matching: find.text('更多'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('home-sliver-agenda-entry')))
+          .height,
+      greaterThanOrEqualTo(48.0),
+    );
+  });
+
+  testWidgets(
+      'Option X local completion does not show 今日已交完 and emits only complete feedback without double tap/cheer',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final calls = <MethodCall>[];
+    const channel = MethodChannel(PlatformChannels.interactionSound);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    InteractionFeedback.debugReset();
+    try {
+      final dueToday = Assignment(
+        id: 'cx:work:1:2:today-optx',
+        courseName: '高等数学',
+        title: '今日唯一作业',
+        deadlineAt: now.add(const Duration(hours: 2)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final store = await _store([dueToday], clock: () => now);
+      await store.saveDisplay(
+        const DisplayPreferences(soundEnabled: true, hapticsEnabled: true),
+      );
+      addTearDown(store.dispose);
+
+      await _pumpHome(tester, store, now);
+      await tester.tap(
+        find.byKey(
+            const ValueKey('local-complete-assignment-cx:work:1:2:today-optx')),
+      );
+      await tester.pumpAndSettle();
+      calls.clear();
+
+      await tester
+          .tap(find.byKey(const ValueKey('local-complete-confirm-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('今日已交完'), findsNothing);
+      final kinds = calls
+          .where((c) => c.method == 'feedback')
+          .map((c) => (c.arguments as Map)['kind'])
+          .toList();
+      expect(kinds, [InteractionSoundKind.complete.name]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+      InteractionFeedback.debugReset();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    }
   });
 
   test('manual editor routes register before the assignment detail route', () {

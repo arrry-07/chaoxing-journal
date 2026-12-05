@@ -7,6 +7,7 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
@@ -72,7 +73,7 @@ void main() {
         routerConfig: router,
       ),
     );
-    final reminderRow = find.widgetWithText(ListTile, '提醒与通知');
+    final reminderRow = find.widgetWithText(JournalGroupTile, '提醒与通知');
     await t.scrollUntilVisible(
       reminderRow,
       240,
@@ -93,25 +94,31 @@ void main() {
     await t.tap(choice);
     await t.pumpAndSettle();
     expect(store.reminderOffsetsMinutes, contains(10));
-    await t.tap(find.byTooltip('返回我的'));
+    await t.tap(find.byTooltip('返回'));
     await t.pumpAndSettle();
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
-    final row = find.widgetWithText(ListTile, '同步学习通');
+    final row = find.widgetWithText(JournalGroupTile, '同步学习通');
     await t.ensureVisible(row);
     await t.pumpAndSettle();
     await t.tap(row);
     await t.pumpAndSettle();
-    expect(find.text('通知触发与提醒设置'), findsOneWidget);
+    final triggerBtn = find.text('通知触发与提醒设置');
+    await t.scrollUntilVisible(
+      triggerBtn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(triggerBtn, findsOneWidget);
     expect(find.byKey(const ValueKey('auto-sync-option-60')), findsNothing);
-    await t.tap(find.byTooltip('返回我的'));
+    await t.tap(find.byTooltip('返回'));
     await t.pumpAndSettle();
     expect(find.byType(ProfileScreen), findsOneWidget);
     expect(store.backgroundCheckIntervalMinutes, 240);
     expect(await store.reminderRuleStore.loadOffsetsMinutes(), contains(10));
-    await t.ensureVisible(find.widgetWithText(ListTile, '提醒与通知'));
+    await t.ensureVisible(find.widgetWithText(JournalGroupTile, '提醒与通知'));
     await t.pumpAndSettle();
-    await t.tap(find.widgetWithText(ListTile, '提醒与通知'));
+    await t.tap(find.widgetWithText(JournalGroupTile, '提醒与通知'));
     await t.pumpAndSettle();
     final persisted = find.widgetWithText(CheckboxListTile, '提前 10 分钟');
     expect(t.widget<CheckboxListTile>(persisted).value, isTrue);

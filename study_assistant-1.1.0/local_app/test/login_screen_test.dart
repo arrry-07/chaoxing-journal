@@ -88,7 +88,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('登录失败'), findsOneWidget);
-    expect(find.byIcon(Icons.info_outline), findsOneWidget);
+    expect(find.byIcon(Icons.info_outline_rounded), findsOneWidget);
   });
 
   testWidgets('agreement links navigate independently', (tester) async {

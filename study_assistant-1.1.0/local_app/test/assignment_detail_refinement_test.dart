@@ -17,6 +17,7 @@ import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart
 import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_change.dart';
@@ -176,13 +177,10 @@ void main() {
     final last = find.byKey(const ValueKey('assignment-detail-hide'));
     await reveal(last);
     expect(last.hitTestable(), findsOneWidget);
-    final hideTextButton = tester.widget<TextButton>(
-      find.descendant(of: last, matching: find.byType(TextButton)),
-    );
-    expect(
-      hideTextButton.style?.foregroundColor?.resolve(const <WidgetState>{}),
-      Journal.ink,
-    );
+    final hideTile = tester.widget<JournalGroupTile>(last);
+    expect(hideTile.titleColor, JournalPalette.light.berry);
+    expect(hideTile.iconColor, JournalPalette.light.berry);
+    expect(hideTile.showChevron, isFalse);
     expect(tester.takeException(), isNull);
 
     final back = find.byKey(const ValueKey('assignment-detail-back'));
@@ -699,6 +697,8 @@ void main() {
     expect(
         find.descendant(of: pin, matching: find.text('已置顶')), findsOneWidget);
     await tap(find.byKey(const ValueKey('assignment-detail-hide')));
+    expect(find.text('在本机隐藏此作业？'), findsOneWidget);
+    await tap(find.text('确认隐藏'));
     expect(homeIds(), [near.id, overdue.id]);
     expect(pinHeading, findsNothing);
     expect(store.isPinned(hide), isFalse);
@@ -947,14 +947,9 @@ void main() {
         final openRect = tester.getRect(open);
         final webRect = tester.getRect(web);
         expect(webRect.width, closeTo(openRect.width, 1.0));
-        if (scale <= 1.0) {
-          expect(webRect.height, closeTo(openRect.height, 0.5));
-          expect(webRect.top, closeTo(openRect.top, 0.5));
-        } else {
-          expect(openRect.height, greaterThanOrEqualTo(48));
-          expect(webRect.height, greaterThanOrEqualTo(48));
-          expect(webRect.top, greaterThan(openRect.bottom));
-        }
+        expect(openRect.height, greaterThanOrEqualTo(48));
+        expect(webRect.height, greaterThanOrEqualTo(48));
+        expect(webRect.top, greaterThan(openRect.bottom));
       }
     }
 
@@ -1215,14 +1210,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.isLocallyCompleted(work), isTrue);
-    expect(find.text('本机标记'), findsOneWidget);
+    expect(find.text('本机已完成'), findsOneWidget);
     expect(find.text('撤销本机完成标记'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('assignment-tools-result')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('assignment-records-result')),
+      findsNothing,
+    );
 
     await tester.ensureVisible(toggleBtn);
     await tester.tap(toggleBtn);
     await tester.pumpAndSettle();
     expect(store.isLocallyCompleted(work), isFalse);
-    expect(find.text('本机标记'), findsNothing);
+    expect(find.text('本机已完成'), findsNothing);
     expect(find.text('标记为本机已完成'), findsOneWidget);
 
     // Mark local completed again, then official server confirms submitted -> official wins!
@@ -1237,7 +1240,7 @@ void main() {
     await store.refreshAssignments();
     await mount(tag: 'official');
     expect(find.text('已提交'), findsOneWidget);
-    expect(find.text('本机标记'), findsNothing);
+    expect(find.text('本机已完成'), findsNothing);
     expect(
       find.byKey(const ValueKey('assignment-detail-local-complete')),
       findsNothing,
@@ -1430,8 +1433,7 @@ void main() {
         event1.effectiveChangeId);
     expect(tester.takeException(), isNull);
 
-    // Succeeding persist retains banner during visit but marks store acknowledged,
-    // and reopening hides the confirmed banner.
+    // Succeeding visit keeps banner AND stays unacknowledged until explicit tap on 「知道了」.
     repo.failAckWrites = false;
     final passRouter = await mountDetail('pass');
     addTearDown(passRouter.dispose);
@@ -1439,13 +1441,56 @@ void main() {
       find.byKey(const ValueKey('assignment-detail-deadline-alert')),
       findsOneWidget,
     );
+    expect(store.activeDeadlineAlertFor(work), isNotNull);
+
+    // Reopening without tapping 「知道了」 still preserves the alert.
+    final unackedReopenRouter = await mountDetail('reopen-unacked');
+    addTearDown(unackedReopenRouter.dispose);
+    expect(
+      find.byKey(const ValueKey('assignment-detail-deadline-alert')),
+      findsOneWidget,
+    );
+
+    // If ack write fails when user taps 「知道了」, alert remains active.
+    repo.failAckWrites = true;
+    final ackBtn =
+        find.byKey(const ValueKey('assignment-detail-deadline-alert-ack'));
+    await Scrollable.ensureVisible(tester.element(ackBtn), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(ackBtn);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('assignment-detail-deadline-alert')),
+      findsOneWidget,
+    );
+    expect(store.activeDeadlineAlertFor(work), isNotNull);
+
+    // Succeeding persist on explicit 「知道了」 marks acknowledged, leaves low-noise summary,
+    // and hides the active banner on reopen.
+    repo.failAckWrites = false;
+    await Scrollable.ensureVisible(tester.element(ackBtn), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(ackBtn);
+    await tester.pumpAndSettle();
     expect(store.activeDeadlineAlertFor(work), isNull);
+    expect(
+      find.byKey(const ValueKey('assignment-detail-deadline-alert')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('assignment-detail-deadline-history-summary')),
+      findsOneWidget,
+    );
 
     final reopenRouter = await mountDetail('reopen');
     addTearDown(reopenRouter.dispose);
     expect(
       find.byKey(const ValueKey('assignment-detail-deadline-alert')),
       findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('assignment-detail-deadline-history-summary')),
+      findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });

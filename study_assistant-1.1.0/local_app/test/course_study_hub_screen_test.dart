@@ -491,7 +491,9 @@ void main() {
     expect(find.text('已关联通知二'), findsOneWidget);
     expect(find.text('平台竞赛邀请'), findsNothing);
 
-    await tester.tap(find.byTooltip('全部标为已读'));
+    await tester.tap(find.byKey(const ValueKey('course-hub-more-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部标为已读'));
     await tester.pumpAndSettle();
     expect(
       store.courseNotices.items
@@ -519,7 +521,9 @@ void main() {
     );
     expect(find.text('平台竞赛邀请'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('全部标为已读'));
+    await tester.tap(find.byKey(const ValueKey('course-hub-more-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部标为已读'));
     await tester.pumpAndSettle();
     expect(store.courseNotices.items.every((n) => n.localRead), isTrue);
   }, timeout: const Timeout(Duration(seconds: 15)));
@@ -664,7 +668,10 @@ void main() {
     await tester.ensureVisible(addTodo);
     await tester.pumpAndSettle();
     expect(addTodo.hitTestable(), findsOneWidget);
+    // UI-092: Cancelling date picker must abort creation without silent write.
     await tester.tap(addTodo);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chapter-todo-with-reminder')));
     await tester.pumpAndSettle();
     final picker = find.byType(DatePickerDialog);
     expect(picker, findsOneWidget);
@@ -672,6 +679,13 @@ void main() {
       of: picker,
       matching: find.textContaining(RegExp(r'^cancel$', caseSensitive: false)),
     ));
+    await tester.pumpAndSettle();
+    expect(store.notebook.entries, isEmpty);
+
+    // Explicitly choosing '仅加入待办' creates todo without reminder.
+    await tester.tap(addTodo);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chapter-todo-only')));
     await tester.pumpAndSettle();
     expect(store.notebook.entries.single.title, '[章节任务点] 1.2 反向传播');
     expect(find.text('已加待办'), findsOneWidget);
@@ -959,8 +973,18 @@ void main() {
         .widget<JournalFloatingNavBar>(find.byType(JournalFloatingNavBar));
     expect(nav.selectedIndex, 3);
 
-    // Verify SyncStatusScreen diagnostic copy button.
+    // Verify SyncStatusScreen diagnostic copy button inside collapsed tools.
     router.go('/sync');
+    await tester.pumpAndSettle();
+    final moreTools = find.byKey(const ValueKey('sync-more-tools'));
+    await tester.scrollUntilVisible(
+      moreTools,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(moreTools);
+    await tester.pumpAndSettle();
+    await tester.tap(moreTools);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('复制脱敏同步诊断摘要'),
@@ -1063,7 +1087,7 @@ void main() {
     expect(find.textContaining('班级 101 · Eve导师'), findsOneWidget);
     final listSub =
         tester.widget<Text>(find.textContaining('班级 100 · Alice教师'));
-    expect(listSub.maxLines, 2);
+    expect(listSub.maxLines, 4);
     expect(listSub.overflow, TextOverflow.ellipsis);
     expect(tester.takeException(), isNull);
 
@@ -1075,6 +1099,9 @@ void main() {
       find.byKey(const ValueKey('course-list-search')),
       'Eve导师',
     );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('班级 100 · Alice教师'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.textContaining('班级 101 · Eve导师'), findsOneWidget);
     expect(find.textContaining('班级 100 · Alice教师'), findsNothing);
@@ -1332,5 +1359,55 @@ void main() {
       final inactiveTabText = tester.widget<Text>(find.text('章节任务点 (0)'));
       expect(inactiveTabText.style?.color, palette.subtle, reason: label);
     }
+  });
+
+  testWidgets(
+      'course slice card distinguishes local completion from online submission (UI-002)',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.utc(2026, 11, 20, 4);
+    final store = AssignmentStore(
+      sessionStore: _TestSessionStore(),
+      notificationService: _TestNotificationService(),
+      widgetSnapshotService: _TestWidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    final localDone = Assignment(
+      id: 'cx:work:1:10:local-done',
+      courseName: '高等数学',
+      title: '仅本机勾选的作业',
+      deadlineAt: now.add(const Duration(days: 3)),
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: now,
+    );
+    final onlineDone = Assignment(
+      id: 'cx:work:1:10:online-done',
+      courseName: '高等数学',
+      title: '线上已交作业',
+      deadlineAt: now.add(const Duration(days: 2)),
+      requirementsText: '',
+      status: 'submitted',
+      lastSyncedAt: now,
+    );
+    await store.repository
+        .mergeAndSave([localDone, onlineDone], completeSync: true);
+    await store.restoreSession();
+    await store.setLocallyCompleted(localDone, true);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: CourseStudyHubScreen(store: store, initialCourseKey: '1:10'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+        find.byKey(const ValueKey('course-hub-course-slice')), findsOneWidget);
+    expect(find.text('本机已完成（未同步线上）'), findsOneWidget);
+    expect(find.text('已完成作业'), findsOneWidget);
   });
 }

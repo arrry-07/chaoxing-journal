@@ -984,6 +984,14 @@ class AssignmentQuery {
       if (order == HomeSortOrder.courseName) {
         final course = _compareKey(left.course, right.course);
         if (course != 0) return course;
+        // Keep overdue rows at the bottom within each course (`UI-065`).
+        final leftOverdue =
+            left.bucket == AssignmentDeadlineBucket.overdue ? 1 : 0;
+        final rightOverdue =
+            right.bucket == AssignmentDeadlineBucket.overdue ? 1 : 0;
+        if (leftOverdue != rightOverdue) {
+          return leftOverdue.compareTo(rightOverdue);
+        }
         final l = left.displayAt;
         final r = right.displayAt;
         if (l == null && r != null) return 1;

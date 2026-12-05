@@ -13,7 +13,7 @@
 
 ## 日常开发与正式发布
 
-- 日常在 `dev` 工作，通过定向快检后提交并轻量推送 `origin/dev`（无需重复确认；阶段收口或停机交接时同步更新 [dev 本地状态](docs/ai-workflow/DEV_STATE.md)，里程碑/打包收口时更新 [PROJECT_STATE.md](docs/ai-workflow/PROJECT_STATE.md)，不必为每个中间小提交重复刷写），细则见[日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)。
+- 日常在 `dev` 工作，通过定向快检并提交后，按[日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)核对已验 SHA，用 `git push origin HEAD:refs/heads/dev` 推送并回读远端 SHA（无需重复确认）。阶段收口或停机交接更新 [dev 本地状态](docs/ai-workflow/DEV_STATE.md)，里程碑/打包收口时更新 [PROJECT_STATE.md](docs/ai-workflow/PROJECT_STATE.md)。
 - 同一阶段的规则更新与验收补记按[日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)集中推送。
 - 推送 `origin/dev` 前必查 `git status` 与提交 Diff，排除凭据、Cookie、账号响应、敏感日志、`docs/feedback/`、`scripts/demo-video/`、个人材料及 APK 等大体积二进制。接到「做到发布前」的执行任务时，先按[两阶段门禁](docs/ai-workflow/VALIDATION.md#集成验收与正式发布)确定 PR、CI 和审查终点。
 - 推送完成后，在最终回复末尾固定附两行供代码走查：最新 `origin/dev` 提交号（完整 SHA 与简短信息），以及对比链接 `https://github.com/arrry-07/chaoxing-journal/compare/main...dev` 与核心修改文件的 `dev` 直达链接。
@@ -32,7 +32,7 @@
 
 ## 事实源与归档
 
-- 大迭代 Stage 1 收口按[文档清单](docs/README.md#stage-1-收口文档清单)核对状态、台账、架构和本地验收证据。
+- 开发收口、全量文档整理和重要文档变更按[文档验收门禁](docs/ai-workflow/VALIDATION.md#docs-acceptance)核对覆盖范围、事实源和适用审查。大迭代 Stage 1 的入口见[文档清单](docs/README.md#stage-1-收口文档清单)。
 - [PROJECT_STATE.md](docs/ai-workflow/PROJECT_STATE.md) 维护当前迭代和最近两版入口；[CHANGELOG.md](CHANGELOG.md) 维护已交付行为，版本身份核对源码、Git 和 GitHub Release；测试和产物的详细证据归对应发布记录。
 - `docs/plans/` 保留最多两份正在执行或待执行的方案；复杂任务换手时才写交接，`docs/ai-workflow/handoffs/` 只留当前有效的一份。完成或失效即用 `git mv` 移入对应归档。
 - 新增计划、交接、验收统一命名 `YYYY-MM-DD-vX.Y.Z-<主题>.md`：`dev` 分支日常开发与方案一律使用当前/下个 `dev` 修订号（如 `v1.97.1`、`v1.97.2`），严禁提前冠名未获授权的下一正式版号（如 `v1.98.0`）；仅在维护者明确下达正式发版指令后才切换正式版号。正式发布收口的同一提交归档本轮已完成方案、过期交接、第三旧及更早验收与其证据，并滚动归档工程状态。步骤与目标路径见[文档索引](docs/README.md#发布收口与归档)。

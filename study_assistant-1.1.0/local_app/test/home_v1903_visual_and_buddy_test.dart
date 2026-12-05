@@ -13,6 +13,7 @@ import 'package:study_assistant_mobile/src/features/widgets/home_list_sections.d
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_buttons.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_header.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
@@ -211,14 +212,20 @@ Future<void> _pumpHome(
   await tester.pumpAndSettle();
 }
 
-JournalGroupedCard _sectionCardForText(WidgetTester tester, String text) {
+bool _sectionEmphasizedForText(WidgetTester tester, String text) {
   final itemFinder = find.text(text);
   expect(itemFinder, findsOneWidget);
-  return tester.widget<JournalGroupedCard>(
-    find
-        .ancestor(of: itemFinder, matching: find.byType(JournalGroupedCard))
-        .first,
+  final groupedFinder =
+      find.ancestor(of: itemFinder, matching: find.byType(JournalGroupedCard));
+  if (groupedFinder.evaluate().isNotEmpty) {
+    return tester.widget<JournalGroupedCard>(groupedFinder.first).emphasized;
+  }
+  final sliverFinder = find.ancestor(
+    of: itemFinder,
+    matching: find.byType(JournalSliverGroupedCard),
   );
+  expect(sliverFinder, findsAtLeastNWidgets(1));
+  return tester.widget<JournalSliverGroupedCard>(sliverFinder.first).emphasized;
 }
 
 void main() {
@@ -308,13 +315,13 @@ void main() {
       expect(glow.warmGlow, palette.ambientWarmGlow);
       expect(glow.warmGlow.a, greaterThan(0));
 
-      final add = find.byKey(const ValueKey('home-add-manual'));
-      final addLabel = find.descendant(of: add, matching: find.text('添加'));
+      final add = find.byKey(const ValueKey('home-add-fab'));
+      final addLabel = find.descendant(of: add, matching: find.text('记一条'));
       expect(tester.widget<Text>(addLabel).style!.color, palette.onPrimaryFill);
-      final addPill = tester.widget<Container>(
-        find.descendant(of: add, matching: find.byType(Container)).first,
+      final addPill = tester.widget<Material>(
+        find.ancestor(of: add, matching: find.byType(Material)).first,
       );
-      expect((addPill.decoration! as BoxDecoration).color, palette.primaryFill);
+      expect(addPill.color, palette.primaryFill);
       final dueSummary = find.byKey(const ValueKey('home-due-summary'));
       expect(tester.getSize(dueSummary).height, greaterThanOrEqualTo(48));
       final duePill = tester.widget<Container>(
@@ -325,7 +332,7 @@ void main() {
       // Top 4 action buttons & status/summary stay unframed.
       for (final key in const [
         ValueKey('home-agenda-entry'),
-        ValueKey('home-theme-toggle'),
+        ValueKey('home-sound-toggle'),
         ValueKey('home-more-menu'),
         ValueKey('home-sync-status'),
         ValueKey('home-due-summary'),
@@ -352,28 +359,28 @@ void main() {
       expect(statusMaterial.type, MaterialType.transparency);
 
       // Only pinned cards carry section-level emphasized: true; today items use entry-level urgency bars.
-      expect(_sectionCardForText(tester, '置顶课程实验').emphasized, isTrue);
-      expect(_sectionCardForText(tester, '今天到期作业').emphasized, isFalse);
+      expect(_sectionEmphasizedForText(tester, '置顶课程实验'), isTrue);
+      expect(_sectionEmphasizedForText(tester, '今天到期作业'), isFalse);
       expect(
         find.byKey(
             const ValueKey('assignment-urgency-bar-cx:work:1:2:today-1')),
         findsOneWidget,
       );
-      expect(_sectionCardForText(tester, '明天到期作业').emphasized, isFalse);
+      expect(_sectionEmphasizedForText(tester, '明天到期作业'), isFalse);
 
       await tester.scrollUntilVisible(
         find.text('未来常规作业'),
         220,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(_sectionCardForText(tester, '未来常规作业').emphasized, isFalse);
+      expect(_sectionEmphasizedForText(tester, '未来常规作业'), isFalse);
 
       await tester.scrollUntilVisible(
         find.text('无截止作业'),
         220,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(_sectionCardForText(tester, '无截止作业').emphasized, isFalse);
+      expect(_sectionEmphasizedForText(tester, '无截止作业'), isFalse);
 
       final overdueHeader =
           find.byKey(const ValueKey('home-overdue-group-header'));
@@ -405,7 +412,7 @@ void main() {
       await tester.tap(overdueHeader);
       await tester.pumpAndSettle();
       expect(
-        _sectionCardForText(tester, '逾期未交作业').emphasized,
+        _sectionEmphasizedForText(tester, '逾期未交作业'),
         isFalse,
       );
 
@@ -1207,7 +1214,6 @@ void main() {
       for (final finder in [
         find.text('搜索与筛选'),
         find.byKey(const ValueKey('current-home-sort')),
-        find.byKey(const ValueKey('home-add-manual')),
       ]) {
         final pressable = tester.widget<JournalPressableScale>(
           find
@@ -1219,9 +1225,18 @@ void main() {
         );
         expect(pressable.pressScale, 0.97);
       }
+      final fabPressable = tester.widget<JournalPressableScale>(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('home-add-fab')),
+              matching: find.byType(JournalPressableScale),
+            )
+            .first,
+      );
+      expect(fabPressable.pressScale, 0.96);
 
-      // Press down on add pill -> scales below 1.0, release -> settles back to 1.0.
-      final addPill = find.byKey(const ValueKey('home-add-manual'));
+      // Press down on add FAB -> scales below 1.0, release -> settles back to 1.0.
+      final addPill = find.byKey(const ValueKey('home-add-fab'));
       final pressScaleFinder = find
           .ancestor(
             of: addPill,

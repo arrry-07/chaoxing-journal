@@ -22,6 +22,57 @@ void main() {
     expect(stats.percentages[0], 65);
     expect(stats.percentages.reduce((a, b) => a + b), 100);
   });
+  test(
+      'completion percentage clamps to 99% while incomplete and >= 1% when partially completed (UI-097)',
+      () {
+    final nearlyDone = AssignmentStatistics([
+      for (var i = 0; i < 199; i++)
+        Assignment(
+          id: 'cx:work:1:2:d$i',
+          courseName: '课',
+          title: '题',
+          deadlineAt: null,
+          requirementsText: '',
+          status: 'submitted',
+          lastSyncedAt: DateTime(2026),
+        ),
+      Assignment(
+        id: 'cx:work:1:2:p0',
+        courseName: '课',
+        title: '未完成',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime(2026),
+      ),
+    ], now: DateTime(2026));
+    expect(nearlyDone.percentages[0], 99);
+    expect(nearlyDone.percentages.reduce((a, b) => a + b), 100);
+
+    final barelyStarted = AssignmentStatistics([
+      Assignment(
+        id: 'cx:work:1:2:done0',
+        courseName: '课',
+        title: '已完成',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'submitted',
+        lastSyncedAt: DateTime(2026),
+      ),
+      for (var i = 0; i < 999; i++)
+        Assignment(
+          id: 'cx:work:1:2:todo$i',
+          courseName: '课',
+          title: '题',
+          deadlineAt: null,
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: DateTime(2026),
+        ),
+    ], now: DateTime(2026));
+    expect(barelyStarted.percentages[0], 1);
+    expect(barelyStarted.percentages.reduce((a, b) => a + b), 100);
+  });
   test('statistics partitions 31 records and percentages sum to 100', () {
     final stats = AssignmentStatistics([
       for (var i = 0; i < 31; i++)
@@ -458,6 +509,25 @@ void main() {
       expect(noneToday.completedToday, 0);
       expect(noneToday.dueIn3Days, 0);
       expect(noneToday.label(compact: true), '今日无待交');
+
+      final localDoneTodayWork = work(
+        'cx:work:1:2:local-only-today',
+        due: DateTime.utc(2026, 11, 20, 10, 0),
+        status: 'pending',
+      );
+      final localOnlyToday = HomeDueSummary.from(
+        [localDoneTodayWork],
+        now: now,
+        coursework: LocalCourseworkState().withLocallyCompleted(
+          localDoneTodayWork.id,
+          const [],
+          true,
+        ),
+      );
+      expect(localOnlyToday.dueToday, 0);
+      expect(localOnlyToday.completedToday, 0);
+      expect(localOnlyToday.label(compact: true), '今日无待交');
+      expect(localOnlyToday.label(compact: false), '今日无待交');
     });
 
     test(

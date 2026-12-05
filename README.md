@@ -6,11 +6,11 @@
 [![Release](https://img.shields.io/github/v/release/arrry-07/chaoxing-journal)](https://github.com/arrry-07/chaoxing-journal/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-243e34.svg)](LICENSE)
 
-**[下载 Android 安装包：2.0.0+166](https://github.com/arrry-07/chaoxing-journal/releases/download/v2.0.0/chaoxing-journal-2.0.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.0.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
+**[下载 Android 安装包：2.1.0+168](https://github.com/arrry-07/chaoxing-journal/releases/download/v2.1.0/chaoxing-journal-2.1.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.1.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
 
 这是社区维护的第三方工具，与学习通官方没有隶属关系。作业作答与提交仍需在学习通完成。
 
-**2.0.0（166）** 支持同账号设备加密同步正式作业和课堂活动的本机完成标记与手动截止，整理首页、日历和统计，并改进云同步重试与恢复。已有恢复码可继续使用。历次变更见[版本记录](CHANGELOG.md)。
+**2.1.0（168）** 全面焕新「纸墨·轻陶」浅深色手记界面与长列表流畅度，重构首页、详情、日历、统计、课程与个人设置，支持宽屏可滚动侧栏、Android 14+ 预测性返回及锁色桌面小组件。已有恢复码与本机数据可直接覆盖保留。[安装与使用](docs/guides/安装与使用.md) · [版本记录](CHANGELOG.md)
 
 ## 功能
 
@@ -36,27 +36,27 @@
 
 ## 下载安装
 
-**当前正式包为 2.0.0（166）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
+**当前正式包为 2.1.0（168）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
 
-1. [下载 chaoxing-journal-2.0.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v2.0.0/chaoxing-journal-2.0.0.apk)。发布说明及校验文件见 [2.0.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.0.0)。
+1. [下载 chaoxing-journal-2.1.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v2.1.0/chaoxing-journal-2.1.0.apk)。发布说明及校验文件见 [2.1.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.1.0)。
 2. 按[安装指南](docs/guides/安装与使用.md#下载安装)核对 SHA-256，在手机上打开 APK 并按系统提示安装。
 3. 使用自己的学习通账号登录并等待自动同步。遇到验证提示时按应用指引处理。
 
 <details>
-<summary>已经安装：如何升级到 2.0.0？</summary>
+<summary>已经安装：如何升级到 2.1.0？</summary>
 
-打开「我的 → 检查更新」，或从上方 GitHub 发布页下载安装包，核对 SHA-256 后直接覆盖安装。详见[更新渠道指南](docs/guides/更新渠道与国内分发.md)。
+打开「我的 → 检查更新」，或从上方 GitHub 发布页下载安装包，核对 SHA-256 后直接覆盖安装。当前手动通道提供 `2.0.0+166`，稳定清单仍为 `1.95.0+150`。[更新渠道指南](docs/guides/更新渠道与国内分发.md)
 
 </details>
 
-正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。2.0.0 继续沿用既有包名与体验证书。
+正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。2.1.0 继续沿用既有包名与体验证书。
 
 ## 使用边界
 
-- 登录与同步直接连接学习通，账号凭据保存在本机安全存储；课程作业记录保存在本机偏好文件。头像、GitHub 链接与已配置的更新检查也可能联网，详见[隐私与安全](docs/guides/隐私与安全.md)。
+- 登录与同步直接连接学习通，账号凭据保存在本机安全存储。课程作业记录保存在本机偏好文件。待办云同步和意见反馈由用户主动开启或提交，分别按对应范围联网。[隐私与安全](docs/guides/隐私与安全.md)
 - 读取失败不代表没有作业，“提交未知”不代表未交或过期。重要截止和提交结果请核对学习通原页面。
 - 学习通作业后台检查由 Android WorkManager 和一次性任务链执行，08:00 只是目标而非准点承诺；系统省电、强行停止、厂商后台限制和网络状态仍可能延迟或跳过。通知监听默认关闭，必须由用户授予系统通知使用权；通知投递另受通知权限和渠道设置影响。个人待办、手动考试与每日摘要沿用原规则，不受学习通作业白天窗口限制。
-- “我的 → 检查更新”按更新渠道规则读取本仓库正式 Release（手动检查可发现静默补丁），支持应用内下载与后台收起；安装前校验 SHA-256、包名、签名和版本，再由 Android 确认安装。首次安装请从 Releases 下载；旧版未接通的更新入口不会因仓库公开而自动修复。
+- 「我的 → 检查更新」并行检查 Gitee 手动清单和 GitHub 正式 Release，支持应用内下载与后台收起。安装前校验 SHA-256、包名、签名和版本，再由 Android 确认安装。首次安装请从 Releases 下载。[更新渠道指南](docs/guides/更新渠道与国内分发.md)
 - Android 是当前交付目标；仓库保留 iOS 工程，但尚未完成 iOS 构建验收。
 
 ## 本地开发
@@ -67,7 +67,7 @@
 git clone https://github.com/arrry-07/chaoxing-journal.git
 cd chaoxing-journal/study_assistant-1.1.0/local_app
 flutter pub get --enforce-lockfile
-flutter analyze --no-pub
+dart analyze lib test
 flutter test --no-pub
 flutter build apk --debug --no-pub --target-platform android-arm64,android-x64
 ```

@@ -205,7 +205,7 @@ void main() {
       );
       expect(
         themeOutlined.side!.resolve(const <WidgetState>{}),
-        BorderSide.none,
+        BorderSide(color: journal.controlBorder, width: 1.0),
         reason: label,
       );
 

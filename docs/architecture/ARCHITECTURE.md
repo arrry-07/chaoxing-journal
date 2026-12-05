@@ -2,6 +2,7 @@
 
 - **基线 Commit**　架构总图与同步数据流锚定 `216cc8411d7467303cbeb0ae06e10eb9eb4dbf77`（含 1.99.0 正式版主线的集成提交）。SQLite v11 物理表图锚定 `48ebea4`，架构漫游锚定 `13d2a94`，两份旧图用于查各自基线。
 - **更新日期** 2026-12-04
+- **图件与发布身份**。总图基线早于 `v2.0.0` 冻结，两者之间 Flutter 运行代码只变更 `AppVersion`，另有应用版本标记与更新策略测试调整。图件保留原始生成基线，线上身份见[正式验收记录](../reviews/2026-12-04-v2.0.0-正式课业加密同步正式发布验收记录.md)。
 - **适用范围**：`study_assistant-1.1.0/local_app/`（Flutter 业务层与 Android 原生宿主/后台层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考
 
 ## 架构与数据流图入口
@@ -87,10 +88,10 @@
    - 用户在「我的 → 记录与备份 → 待办云同步」生成或输入 256-bit 恢复码，`CloudSyncRecoveryCode` 本机解析校验，`CloudSyncKeyMaterial` 经 HKDF-SHA256 绑定账号哈希派生 `vaultAuthKey` 与 `dataEncKey`；主密钥由 `SecureSessionStore` 经 Android Keystore 按账号哈希保存。
    - 本机仓储在保存 `ManualEntry` 时记录变更，并维护账号级 `cloud_sync_meta_v1` 元数据。它保存条目版本、墓碑、待推 ID 和本机写入证明所用的随机种子。`AssignmentStore` 保证同一账号同时只运行一次同步，`ManualCloudSyncEngine` 按拉取、合并、推送的顺序执行。
    - 首次恢复已有云库时，先拉取并验证远端记录，再持久化目标库、写入身份和待推队列。若仍有待推条目，页面显示数量（`recoveredPending`），由下一轮上传。AES-256-GCM 密文内的写入证明让本机能在回执丢失后识别自己的写入。接近单条容量上限时使用可逆的紧凑数组保留证明。
-   - `SupabaseCloudSyncTransport` 携带 `x-sync-auth` 调用 `cloud_sync_pull`/`cloud_sync_push`；Supabase 私有 schema 仅保存 `vaultId`、`SHA-256(authProof)` 与密文，无法读取明文内容。
+   - `SupabaseCloudSyncTransport` 携带 `x-sync-auth` 调用 `cloud_sync_pull` / `cloud_sync_push`。Supabase 私有 schema 保存待办密文，以及库标识、鉴权摘要、条目标识、版本、游标、删除标记和同步时间等元数据。内容解密使用客户端保存的密钥。
    - `SettingsCloudSyncEngine` 在待办同步后走独立 RPC，持久化并重放精确信封。置顶按 39 片整组比较版本，课程设置和课业状态按字段三方合并。`w-` 只用于身份可验证的正式作业和课堂活动。旧 pull 过滤 `w-`，首次 v2 pull 从零补齐。服务端保留每条设置最近 16 个密文哈希，在冲突外层返回 `applied_earlier`。置顶、课程、课业状态及同步元数据用同一个本机检查点提交和恢复；发现检查点损坏时暂停云同步推送与备份导出。
 5. **双源应用更新与口令加密备份链路**
-   - 更新模块在冷启动仅查稳定清单，手动检查则并行合并 Gitee 清单与 GitHub Release，下载后经原生宿主校验包名、原体验签名指纹、递增版本码、SDK 与双 ABI（`arm64-v8a` / `x86_64`）再拉起安装；备份模块经原生 `BackupCrypto` 与系统文件选择器完成口令加密快照导入导出。
+   - 更新模块冷启动先查 Gitee 稳定清单，失败时可回退 GitHub `releases/latest`。手动检查并行合并 Gitee 手动清单与 GitHub Release。原生预检核对包名、与已安装应用的签名一致性、递增版本码和最低 SDK。包含原生库的架构均须有 Flutter 引擎，其中至少一种架构须受本机支持。正式包的 ARM64 / x86_64 双 ABI 在发布时校验。备份模块通过原生 `BackupCrypto` 和系统文件选择器导入导出口令加密快照。
    - GitHub Release 触发 Gitee 小索引同步。镜像 APK 完整回下载并核对签名与哈希后，更新清单才将 Gitee 设为主链。
 
 ---

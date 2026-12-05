@@ -110,20 +110,43 @@ class AssignmentStatistics {
   int get completed => officialCompleted + localCompleted;
   int get total => completed + pending + expired + unknown;
   List<int> get counts => [completed, pending, expired, unknown];
-  // Keep the headline completion rate conventionally rounded, independent of
+  // Keep the headline completion rate conventionally rounded, clamped to 99%
+  // while incomplete (and >= 1% when at least one item is done), independent of
   // how unfinished work is split. Apportion the remaining labels to total 100;
-  // the ring angles always use the exact counts.
+  // the bar widths always use the exact counts.
   List<int> get percentages {
     if (total == 0) return [0, 0, 0, 0];
     final out = counts.map((n) => n * 100 ~/ total).toList();
-    out[0] = (completed * 100 / total).round();
+    var headline = (completed * 100 / total).round();
+    if (completed < total && headline >= 100) {
+      headline = 99;
+    } else if (completed > 0 && headline <= 0) {
+      headline = 1;
+    }
+    out[0] = headline;
     final order = [1, 2, 3]..sort((a, b) {
         final c = (counts[b] * 100 % total).compareTo(counts[a] * 100 % total);
         return c == 0 ? a.compareTo(b) : c;
       });
     final remainder = 100 - out.reduce((a, b) => a + b);
-    for (var i = 0; i < remainder; i++) {
-      out[order[i]]++;
+    if (remainder > 0) {
+      for (var i = 0; i < remainder; i++) {
+        out[order[i % order.length]]++;
+      }
+    } else if (remainder < 0) {
+      final rev = order.reversed.toList();
+      var deficit = -remainder;
+      while (deficit > 0) {
+        var changed = false;
+        for (final idx in rev) {
+          if (deficit > 0 && out[idx] > 0) {
+            out[idx]--;
+            deficit--;
+            changed = true;
+          }
+        }
+        if (!changed) break;
+      }
     }
     return out;
   }

@@ -347,6 +347,9 @@ void main() {
   });
 
   testWidgets('dirtyPersonalEditorBlocksTabReplacement', (tester) async {
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await _launchApp(tester, _personalLocation);
     expect(find.byType(PersonalWorkScreen), findsOneWidget);
     expect(find.byType(JournalFloatingNavBar), findsNothing);
@@ -934,6 +937,9 @@ void main() {
   testWidgets(
       'Phase 5A quick-add ManualEntryEditor from CalendarScreen guards dirty exit on back and notification',
       (tester) async {
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final notifications = _CapturingNotifications();
     final store = await _launchApp(
       tester,

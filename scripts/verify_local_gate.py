@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import codecs
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 import os
 from pathlib import Path
 import re
@@ -19,6 +19,7 @@ import time
 DEFAULT_TEST_CASE_TIMEOUT = "30s"
 DEFAULT_QUICK_FLUTTER_TIMEOUT_SECONDS = 300
 DEFAULT_FULL_FLUTTER_TIMEOUT_SECONDS = 900
+DEFAULT_WINDOWS_FULL_FLUTTER_CONCURRENCY = 2
 FORMAT_BATCH_SIZE = 40
 _FLUTTER_PROGRESS_RE = re.compile(r"^\d+:\d{2}(?::\d{2})?\s+[+\-~]")
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -32,9 +33,37 @@ def _resolve_tool(*names: str) -> str:
     raise FileNotFoundError(f"Tool not found in PATH: {', '.join(names)}")
 
 
-def _run_step(label: str, cmd: list[str], cwd: Path) -> None:
+def _python_utf8_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Return a copy of the environment forcing UTF-8 I/O for Python subprocesses."""
+    env = dict(os.environ if base_env is None else base_env)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def _resolve_flutter_concurrency(
+    requested: int | None,
+    *,
+    is_full_suite: bool,
+    platform: str = sys.platform,
+) -> int | None:
+    """Resolve `flutter test --concurrency`, capping Windows full-suite runs to avoid OOM."""
+    if requested is not None:
+        return requested if requested > 0 else None
+    if is_full_suite and platform == "win32":
+        return DEFAULT_WINDOWS_FULL_FLUTTER_CONCURRENCY
+    return None
+
+
+def _run_step(
+    label: str,
+    cmd: list[str],
+    cwd: Path,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> None:
     print(f"==> {label}")
-    proc = subprocess.run(cmd, cwd=cwd)
+    proc = subprocess.run(cmd, cwd=cwd, env=env)
     if proc.returncode != 0:
         raise RuntimeError(f"[FAIL] {label} (exit={proc.returncode})")
     print(f"[PASS] {label}")
@@ -45,6 +74,7 @@ def _build_flutter_test_cmd(
     tests: Sequence[str],
     *,
     test_case_timeout: str | None = DEFAULT_TEST_CASE_TIMEOUT,
+    concurrency: int | None = None,
 ) -> list[str]:
     cmd = [flutter_cmd, "--no-version-check", "test", "--no-pub"]
     normalized = (test_case_timeout or "").strip()
@@ -55,6 +85,8 @@ def _build_flutter_test_cmd(
                 "none" if normalized.lower() == "none" else normalized,
             ]
         )
+    if concurrency is not None and concurrency > 0:
+        cmd.extend(["--concurrency", str(concurrency)])
     if tests:
         cmd.extend(tests)
     return cmd
@@ -327,6 +359,15 @@ def main(argv: list[str] | None = None) -> int:
             f"{DEFAULT_FULL_FLUTTER_TIMEOUT_SECONDS}s full; <=0 disables)"
         ),
     )
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=None,
+        help=(
+            "Concurrency forwarded to `flutter test --concurrency` "
+            f"(defaults to {DEFAULT_WINDOWS_FULL_FLUTTER_CONCURRENCY} on Windows --mode full; <=0 disables)"
+        ),
+    )
     args = parser.parse_args(argv)
     if args.mode == "quick" and not args.tests and not args.skip_flutter_tests:
         print(
@@ -342,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     dart_cmd = _resolve_tool("dart.bat", "dart")
     flutter_cmd = _resolve_tool("flutter.bat", "flutter")
 
+    py_env = _python_utf8_env()
     try:
         # 0. Git hooks activation check (local developer machines)
         if os.environ.get("CI", "").lower() != "true":
@@ -364,6 +406,7 @@ def main(argv: list[str] | None = None) -> int:
             "Repo safety scan (--worktree)",
             [py, str(repo / "scripts" / "check_repo_safety.py"), "--worktree"],
             repo,
+            env=py_env,
         )
 
         # 2. Shared documentation freshness and L0 budget gate.
@@ -371,13 +414,14 @@ def main(argv: list[str] | None = None) -> int:
             "Documentation freshness",
             [py, str(repo / "scripts" / "check_docs_freshness.py")],
             repo,
+            env=py_env,
         )
 
         # 3. Release metadata check
         meta_cmd = [py, str(app_dir / "tool" / "check_release_metadata.py")]
         if _should_allow_dev_metadata(repo, args.release):
             meta_cmd.append("--allow-dev")
-        _run_step("Release metadata check", meta_cmd, app_dir)
+        _run_step("Release metadata check", meta_cmd, app_dir, env=py_env)
 
         # 4. Changed Dart formatting (chunked to avoid Windows cmd.exe 8191-char limit)
         changed_dart = _changed_dart_files(repo, app_dir, args.format_base)
@@ -411,9 +455,9 @@ def main(argv: list[str] | None = None) -> int:
                 *(app_dir / "tool").glob("*.py"),
             ]
         )
-        _run_step("Python syntax compile", [py, "-m", "py_compile", *py_files], repo)
+        _run_step("Python syntax compile", [py, "-m", "py_compile", *py_files], repo, env=py_env)
         for test_script in _discover_python_test_scripts(repo):
-            _run_step(f"Python tests ({test_script.name})", [py, str(test_script)], repo)
+            _run_step(f"Python tests ({test_script.name})", [py, str(test_script)], repo, env=py_env)
 
         # 7. Flutter tests
         if args.skip_flutter_tests:
@@ -430,6 +474,10 @@ def main(argv: list[str] | None = None) -> int:
                 if args.flutter_timeout is not None
                 else default_timeout
             )
+            flutter_concurrency = _resolve_flutter_concurrency(
+                args.concurrency,
+                is_full_suite=not is_targeted,
+            )
             label = (
                 f"Targeted Flutter tests ({len(args.tests)} files)"
                 if is_targeted
@@ -441,6 +489,7 @@ def main(argv: list[str] | None = None) -> int:
                     flutter_cmd,
                     args.tests if is_targeted else (),
                     test_case_timeout=args.test_case_timeout,
+                    concurrency=flutter_concurrency,
                 ),
                 app_dir,
                 timeout_seconds=flutter_timeout,

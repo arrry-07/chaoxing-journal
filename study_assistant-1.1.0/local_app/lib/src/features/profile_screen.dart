@@ -7,6 +7,8 @@ import 'widgets/appearance_controls.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
 import 'widgets/journal_buttons.dart';
+import 'widgets/journal_feature_card.dart';
+import 'widgets/journal_grouped_card.dart';
 import 'widgets/update_scope.dart';
 import 'widgets/update_dialog.dart';
 import 'open_source_screen.dart';
@@ -285,240 +287,273 @@ class _ProfileScreenState extends State<ProfileScreen>
                     accountLabel: _maskAccount(store.account),
                     titleRowKey: _titleRowKey,
                     titleTrailing: showCameo
-                        ? KeyedSubtree(
-                            key: _cameoKey,
-                            child: ClawdTabCameo(
-                              key: const ValueKey('profile-pixel-buddy'),
-                              controller: controller,
-                              snapshotBuilder: () {
-                                _measureCameoAnchorNow();
-                                return profileSnapshot;
-                              },
+                        ? ValueListenableBuilder<double>(
+                            valueListenable: _scrollOffset,
+                            builder: (context, offset, child) => TickerMode(
+                              enabled: offset < 96.0,
+                              child: child!,
+                            ),
+                            child: KeyedSubtree(
+                              key: _cameoKey,
+                              child: ClawdTabCameo(
+                                key: const ValueKey('profile-pixel-buddy'),
+                                controller: controller,
+                                snapshotBuilder: () {
+                                  _measureCameoAnchorNow();
+                                  return profileSnapshot;
+                                },
+                              ),
                             ),
                           )
                         : null,
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Card(
-                          key: const ValueKey('profile-group-courses'),
-                          color: journal.sheet,
-                          clipBehavior: Clip.antiAlias,
-                          child: IconTheme.merge(
-                            data: IconThemeData(color: journal.ink),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 680),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            JournalGroupedCard(
+                              key: const ValueKey('profile-group-courses'),
                               children: [
-                                _SettingsTile(
-                                  icon: Icons.school_outlined,
+                                JournalGroupTile(
+                                  icon: Icons.school_rounded,
                                   title: '我的课程',
                                   subtitle: store.courses.isEmpty
                                       ? '暂无课程，前往查看与同步'
                                       : '已同步 ${store.courses.length} 门课程',
-                                  compactSubtitle: true,
                                   onTap: () => context.push('/courses'),
                                 ),
                               ],
                             ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        AppearanceControls(
-                          store: store,
-                          onMore: () {
-                            final router = GoRouter.maybeOf(context);
-                            if (router != null) {
-                              router.push('/profile/display');
-                            } else {
-                              Navigator.of(context, rootNavigator: true).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      DisplaySettingsScreen(store: store),
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                        _SettingsCard(
-                          title: '其他入口',
-                          accentColor: journal.ink,
-                          children: [
-                            _SettingsTile(
-                              icon: Icons.library_books_outlined,
-                              title: '课程通知与章节',
-                              subtitle: store.courseNotices.items.isEmpty &&
-                                      store.courseChapters.byCourse.isEmpty
-                                  ? '手动查看课程通知与章节任务点进度'
-                                  : '未读通知 ${store.unreadCourseNoticeCount} 条 · 待完成小节 ${store.pendingChapterSectionCount} 处',
-                              compactSubtitle: true,
-                              onTap: () => context.push('/course-hub'),
+                            const SizedBox(height: 12),
+                            JournalFeatureCard(
+                              key:
+                                  const ValueKey('profile-campus-service-slot'),
+                              icon: Icons.account_balance_rounded,
+                              title: '长沙理工校园服务',
+                              badge: '扩展槽位',
+                              subtitle: '课表、教务与校园快捷服务将在此接入',
+                              onTap: () => showJournalMessage(
+                                context,
+                                '长沙理工校园服务扩展槽位已预留，敬请期待后续版本',
+                              ),
                             ),
-                            _SettingsTile(
-                              icon: Icons.event_note_outlined,
-                              title: '个人待办与考试',
-                              subtitle: store.notebook.entries.isEmpty
-                                  ? '手动记录待办与考试'
-                                  : '进行中 $activeAgendaCount 项 · 已完成 $doneAgendaCount 项',
-                              compactSubtitle: true,
-                              onTap: () => context.push('/agenda'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        _SettingsCard(
-                          title: '同步与提醒',
-                          accentColor: journal.ink,
-                          children: [
-                            _SettingsTile(
-                              icon: Icons.sync,
-                              title: '同步学习通',
-                              subtitle: '更新课业与调整白天后台检查',
-                              compactSubtitle: true,
-                              onTap: () => context.push('/sync'),
-                            ),
-                            _SettingsTile(
-                              icon: Icons.notifications_none_rounded,
-                              title: '提醒与通知',
-                              subtitle: '权限状态、提前提醒时间与每日摘要',
-                              compactSubtitle: true,
-                              onTap: () => context.push('/reminders'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        _SettingsCard(
-                          title: '记录与备份',
-                          accentColor: journal.ink,
-                          children: [
-                            _SettingsTile(
-                              icon: Icons.inventory_2_outlined,
-                              title: '学习记录',
-                              subtitle:
-                                  '${store.localRecordGroups.length} 项课业 · ${store.changes.length} 条变化',
-                              onTap: () => context.push('/profile/records'),
-                            ),
-                            _SettingsTile(
-                              icon: Icons.enhanced_encryption_outlined,
-                              title: '加密备份与恢复',
-                              subtitle: '仅备份本机课业记录，不含登录凭据',
-                              onTap: () => context.push('/backup'),
-                            ),
-                            _SettingsTile(
-                              icon: Icons.cloud_sync_outlined,
-                              title: '待办云同步',
-                              subtitle:
-                                  cloudSyncEntrySummary(store.cloudSyncState),
-                              onTap: () => context.push('/settings/cloud-sync'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        _SettingsCard(
-                          title: '关于与更新',
-                          accentColor: journal.ink,
-                          children: [
-                            _SettingsTile(
-                              icon: Icons.help_outline,
-                              title: '帮助与反馈',
-                              subtitle: '查看使用说明，反馈问题与建议',
-                              compactSubtitle: true,
-                              onTap: () => context.push('/help'),
-                            ),
-                            _SettingsTile(
-                              icon: Icons.info_outline,
-                              title: '关于我们',
-                              subtitle:
-                                  'arrry-07 · MIT License · v${AppVersion.display}',
-                              onTap: () => _showAbout(context),
-                            ),
-                            _SettingsTile(
-                              icon: Icons.description_outlined,
-                              title: '开源许可',
-                              subtitle: '查看应用使用的开源组件及许可证',
-                              compactSubtitle: true,
-                              onTap: () {
+                            const SizedBox(height: 12),
+                            AppearanceControls(
+                              store: store,
+                              onMore: () {
                                 final router = GoRouter.maybeOf(context);
                                 if (router != null) {
-                                  router.push('/open-source');
+                                  router.push('/profile/display');
                                 } else {
                                   Navigator.of(context, rootNavigator: true)
                                       .push(
                                     MaterialPageRoute<void>(
-                                      builder: (_) => const OpenSourceScreen(),
+                                      builder: (_) =>
+                                          DisplaySettingsScreen(store: store),
                                     ),
                                   );
                                 }
                               },
                             ),
-                            _SettingsTile(
-                              icon: Icons.system_update_alt,
-                              title: '检查更新',
-                              subtitle: '在应用内检查版本和下载更新',
-                              onTap: () => _checkForUpdates(context),
+                            const SizedBox(height: 12),
+                            JournalGroupedCard(
+                              title: '其他入口',
+                              headerKey: const ValueKey('profile-group-其他入口'),
+                              dividerIndent: 52,
+                              children: [
+                                JournalGroupTile(
+                                  icon: Icons.library_books_rounded,
+                                  title: '课程通知与章节',
+                                  subtitle: store.courseNotices.items.isEmpty &&
+                                          store.courseChapters.byCourse.isEmpty
+                                      ? '手动查看课程通知与章节任务点进度'
+                                      : '未读通知 ${store.unreadCourseNoticeCount} 条 · 待完成小节 ${store.pendingChapterSectionCount} 处',
+                                  onTap: () => context.push('/course-hub'),
+                                ),
+                                JournalGroupTile(
+                                  icon: Icons.event_note_rounded,
+                                  title: '个人待办与考试',
+                                  subtitle: store.notebook.entries.isEmpty
+                                      ? '手动记录待办与考试'
+                                      : '进行中 $activeAgendaCount 项 · 已完成 $doneAgendaCount 项',
+                                  onTap: () => context.push('/agenda'),
+                                ),
+                              ],
                             ),
-                            _SettingsTile(
-                              icon: Icons.star_outline_rounded,
-                              title: 'GitHub 项目',
-                              subtitle: '如果课业手记帮到你，欢迎去 GitHub 点个 Star 支持',
-                              compactSubtitle: true,
-                              onTap: () => _openGithub(context),
-                              trailingWidget: JournalPressableScale(
-                                pressScale: 0.92,
-                                child: JournalTrailingIconButton(
-                                  key: const ValueKey('profile-github-copy'),
-                                  tooltip: '复制仓库链接',
-                                  onPressed: () {
-                                    InteractionFeedback.trigger(store.display);
-                                    unawaited(_copyGithubUrl(context));
+                            const SizedBox(height: 12),
+                            JournalGroupedCard(
+                              title: '同步与提醒',
+                              headerKey: const ValueKey('profile-group-同步与提醒'),
+                              dividerIndent: 52,
+                              children: [
+                                JournalGroupTile(
+                                  icon: Icons.sync_rounded,
+                                  title: '同步学习通',
+                                  subtitle: '更新课业与调整白天后台检查',
+                                  onTap: () => context.push('/sync'),
+                                ),
+                                JournalGroupTile(
+                                  icon: Icons.notifications_none_rounded,
+                                  title: '提醒与通知',
+                                  subtitle: '权限状态、提前提醒时间与每日摘要',
+                                  onTap: () => context.push('/reminders'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            JournalGroupedCard(
+                              title: '记录与备份',
+                              headerKey: const ValueKey('profile-group-记录与备份'),
+                              dividerIndent: 52,
+                              children: [
+                                JournalGroupTile(
+                                  icon: Icons.inventory_2_rounded,
+                                  title: '学习记录',
+                                  subtitle:
+                                      '${store.localRecordGroups.length} 项课业 · ${store.changes.length} 条变化',
+                                  onTap: () => context.push('/profile/records'),
+                                ),
+                                JournalGroupTile(
+                                  icon: Icons.enhanced_encryption_rounded,
+                                  title: '加密备份与恢复',
+                                  subtitle: '仅备份本机课业记录，不含登录凭据',
+                                  onTap: () => context.push('/backup'),
+                                ),
+                                JournalGroupTile(
+                                  icon: Icons.cloud_sync_rounded,
+                                  title: '待办云同步',
+                                  subtitle: cloudSyncEntrySummary(
+                                      store.cloudSyncState),
+                                  onTap: () =>
+                                      context.push('/settings/cloud-sync'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            JournalGroupedCard(
+                              title: '关于与更新',
+                              headerKey: const ValueKey('profile-group-关于与更新'),
+                              dividerIndent: 52,
+                              children: [
+                                JournalGroupTile(
+                                  icon: Icons.help_outline_rounded,
+                                  title: '帮助与反馈',
+                                  subtitle: '查看使用说明，反馈问题与建议',
+                                  onTap: () => context.push('/help'),
+                                ),
+                                JournalGroupTile(
+                                  icon: Icons.info_outline_rounded,
+                                  title: '关于我们',
+                                  subtitle:
+                                      'arrry-07 · MIT License · v${AppVersion.display}',
+                                  onTap: () => _showAbout(context),
+                                ),
+                                JournalGroupTile(
+                                  icon: Icons.description_rounded,
+                                  title: '开源许可',
+                                  subtitle: '查看应用使用的开源组件及许可证',
+                                  onTap: () {
+                                    final router = GoRouter.maybeOf(context);
+                                    if (router != null) {
+                                      router.push('/open-source');
+                                    } else {
+                                      Navigator.of(context, rootNavigator: true)
+                                          .push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              const OpenSourceScreen(),
+                                        ),
+                                      );
+                                    }
                                   },
-                                  icon: Icon(
-                                    Icons.copy_rounded,
-                                    size: 18,
-                                    color: journal.muted,
+                                ),
+                                JournalGroupTile(
+                                  icon: Icons.system_update_alt_rounded,
+                                  title: '检查更新',
+                                  subtitle: '在应用内检查版本和下载更新',
+                                  onTap: () => _checkForUpdates(context),
+                                ),
+                                JournalGroupTile(
+                                  icon: Icons.star_outline_rounded,
+                                  title: 'GitHub 项目',
+                                  subtitle: '如果课业手记帮到你，欢迎去 GitHub 点个 Star 支持',
+                                  onTap: () => _openGithub(context),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      JournalPressableScale(
+                                        pressScale: 0.92,
+                                        child: JournalTrailingIconButton(
+                                          key: const ValueKey(
+                                              'profile-github-copy'),
+                                          tooltip: '复制仓库链接',
+                                          onPressed: () {
+                                            InteractionFeedback.trigger(
+                                                store.display);
+                                            unawaited(_copyGithubUrl(context));
+                                          },
+                                          icon: Icon(
+                                            Icons.copy_rounded,
+                                            size: 18,
+                                            color: journal.muted,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      ExcludeSemantics(
+                                        child: Icon(
+                                          Icons.open_in_new_rounded,
+                                          size: 18,
+                                          color: journal.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 18),
+                            SizedBox(
+                              width: double.infinity,
+                              child: JournalPressableScale(
+                                enabled: !store.isLoading,
+                                pressScale: 0.97,
+                                child: OutlinedButton(
+                                  onPressed: store.isLoading
+                                      ? null
+                                      : () => _confirmLogout(context),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: journal.berry,
+                                    side: BorderSide(
+                                      color: journal.berryBorder,
+                                      width: 1.0,
+                                    ),
+                                    backgroundColor: journal.sheet,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 16,
+                                    ),
+                                    shape: const RoundedRectangleBorder(
+                                      borderRadius: JournalRadius.mdBorder,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    '退出登录并清理本机记录',
+                                    textAlign: TextAlign.center,
                                   ),
                                 ),
                               ),
                             ),
+                            SizedBox(
+                                height: JournalLayout.floatingNavClearance(
+                                    context)),
                           ],
                         ),
-                        const SizedBox(height: 18),
-                        SizedBox(
-                          width: double.infinity,
-                          child: JournalPressableScale(
-                            enabled: !store.isLoading,
-                            pressScale: 0.97,
-                            child: OutlinedButton(
-                              onPressed: store.isLoading
-                                  ? null
-                                  : () => _confirmLogout(context),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: journal.ink,
-                                side:
-                                    BorderSide(color: journal.rule, width: 0.8),
-                                backgroundColor: journal.sheet,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 16,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              child: const Text(
-                                '退出登录并清理本机记录',
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                            height:
-                                JournalLayout.floatingNavClearance(context)),
-                      ],
+                      ),
                     ),
                   ),
                 ],
@@ -570,32 +605,56 @@ class _ProfileScreenState extends State<ProfileScreen>
   Future<void> _confirmLogout(BuildContext context) async {
     final action = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('退出并清理本机记录？'),
-        content: const SingleChildScrollView(
-          child: Text(
-            '退出将清除本机保存的账号密码、课程作业、隐藏状态、课程关注、个人计划与备注清单、文件关联、提醒与摘要设置、同步记录、仓库损坏备份和账号切换备份（含其他账号），并清理作业通知与小组件。自动同步间隔会保留。\n\n学习通服务器上的课程作业不会删除。需要重新登录后同步；个人记录请先加密备份，本地文件关联需重新选择。建议先导出加密备份。',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'backup'),
-            child: const Text('先备份'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'cancel'),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, 'logout'),
-            style: FilledButton.styleFrom(
-              backgroundColor: Journal.of(context).berry,
-              foregroundColor: Journal.of(context).sheet,
+      builder: (dialogContext) {
+        final journal = Journal.of(dialogContext);
+        return AlertDialog(
+          title: const Text('退出并清理本机记录？'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '将清除：',
+                  style: journal.entryTitle.copyWith(color: journal.berry),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '· 本机账号凭据、课程作业、隐藏状态、个人计划、待办备注与文件关联\n'
+                  '· 本机提醒与摘要设置、同步记录、损坏备份，以及已排程通知与桌面小组件',
+                  style: journal.metadata.copyWith(color: journal.ink),
+                ),
+                const SizedBox(height: 12),
+                Text('不会影响：', style: journal.entryTitle),
+                const SizedBox(height: 4),
+                Text(
+                  '· 学习通服务器上的课程作业不会删除，重新登录后可再次同步\n'
+                  '· 自动同步间隔会保留；个人记录建议先导出加密备份',
+                  style: journal.metadata.copyWith(color: journal.ink),
+                ),
+              ],
             ),
-            child: const Text('退出并清理本机记录'),
           ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'backup'),
+              child: const Text('先备份'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'cancel'),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, 'logout'),
+              style: FilledButton.styleFrom(
+                backgroundColor: journal.berry,
+                foregroundColor: journal.onPrimaryFill,
+              ),
+              child: const Text('确认退出并清理'),
+            ),
+          ],
+        );
+      },
     );
     if (action == 'backup' && context.mounted) {
       await context.push('/backup');
@@ -644,15 +703,84 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   void _showAbout(BuildContext context) {
-    showAboutDialog(
+    showDialog<void>(
       context: context,
-      applicationName: '学习通课业手记',
-      applicationVersion: AppVersion.display,
-      applicationLegalese: '维护者 arrry-07',
-      children: const [
-        SizedBox(height: 8),
-        Text('本应用用于本地同步学习通作业提醒，账号和作业数据仅保存在本机。'),
-      ],
+      builder: (dialogContext) {
+        final journal = Journal.of(dialogContext);
+        return Dialog(
+          key: const ValueKey('profile-about-dialog'),
+          backgroundColor: journal.sheetElevated,
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: JournalRadius.xlBorder,
+            side: BorderSide(color: journal.cardBorder, width: 0.9),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: journal.sage,
+                          borderRadius: JournalRadius.smBorder,
+                          border:
+                              Border.all(color: journal.sageBorder, width: 0.8),
+                        ),
+                        child: Icon(
+                          Icons.menu_book_rounded,
+                          size: 21,
+                          color: journal.accent,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('学习通课业手记', style: journal.section),
+                            const SizedBox(height: 2),
+                            Text(
+                              'v${AppVersion.display}',
+                              style: journal.metadata,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    '本应用用于本地同步学习通作业提醒，账号和作业数据仅保存在本机。',
+                    style: journal.metadata.copyWith(color: journal.ink),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '维护者 arrry-07 · MIT License',
+                    style: journal.metadata,
+                  ),
+                  const SizedBox(height: 16),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('知道了'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -687,69 +815,74 @@ class _ProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final url = _profileAvatarUrl(avatarUrl);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            key: titleRowKey,
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Flexible(
-                child: JournalHeading('我的手帐', bookTitle: true),
-              ),
-              if (titleTrailing != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: titleTrailing!,
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(1.5),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: journal.rule, width: 1),
-                ),
-                child: CircleAvatar(
-                  radius: 24,
-                  backgroundColor: journal.sage,
-                  child: url == null
-                      ? const Icon(Icons.face_outlined)
-                      : ClipOval(
-                          child: Image.network(
-                            url,
-                            width: 48,
-                            height: 48,
-                            fit: BoxFit.cover,
-                            headers: _profileAvatarHeaders(url),
-                            errorBuilder: (_, __, ___) =>
-                                const Icon(Icons.face_outlined),
-                          ),
-                        ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      displayName,
-                      style: Theme.of(context).textTheme.titleLarge,
+              Row(
+                key: titleRowKey,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const Flexible(
+                    child: JournalHeading('我的手记', bookTitle: true),
+                  ),
+                  if (titleTrailing != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: titleTrailing!,
                     ),
-                    Text(accountLabel),
-                  ],
-                ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(1.5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: journal.rule, width: 1),
+                    ),
+                    child: CircleAvatar(
+                      radius: 24,
+                      backgroundColor: journal.sage,
+                      child: url == null
+                          ? const Icon(Icons.face_rounded)
+                          : ClipOval(
+                              child: Image.network(
+                                url,
+                                width: 48,
+                                height: 48,
+                                fit: BoxFit.cover,
+                                headers: _profileAvatarHeaders(url),
+                                errorBuilder: (_, __, ___) =>
+                                    const Icon(Icons.face_rounded),
+                              ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          displayName,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        Text(accountLabel, style: journal.metadata),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -794,156 +927,4 @@ Map<String, String>? _profileAvatarHeaders(String? avatarUrl) {
     'User-Agent':
         'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
   };
-}
-
-class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({
-    required this.title,
-    required this.accentColor,
-    required this.children,
-  });
-
-  final String title;
-  final Color accentColor;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final journal = Journal.of(context);
-    final foreground = Color.lerp(journal.ink, accentColor, .50)!;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: IconTheme.merge(
-        data: IconThemeData(color: foreground),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              key: ValueKey('profile-group-$title'),
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: journal.sectionHeaderFill,
-                border: Border(
-                  bottom: BorderSide(color: journal.divider, width: 0.6),
-                ),
-              ),
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-              child: Text(
-                title,
-                style: journal.section.copyWith(
-                  color: foreground,
-                  fontSize: 17,
-                ),
-              ),
-            ),
-            for (var i = 0; i < children.length; i += 1) ...[
-              children[i],
-              if (i != children.length - 1)
-                const Divider(height: 1, indent: 56, endIndent: 16),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsTile extends StatelessWidget {
-  const _SettingsTile({
-    required this.icon,
-    required this.title,
-    this.onTap,
-    this.subtitle,
-    this.compactSubtitle = false,
-    this.trailingWidget,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final bool compactSubtitle;
-  final VoidCallback? onTap;
-  final Widget? trailingWidget;
-
-  @override
-  Widget build(BuildContext context) {
-    final journal = Journal.of(context);
-    final largeText = JournalLayout.isLargeText(context);
-    final narrowScaled = MediaQuery.sizeOf(context).width <= 380 &&
-        MediaQuery.textScalerOf(context).scale(14) >= 18.0;
-    final stackTrailingBelow =
-        trailingWidget != null && (largeText || narrowScaled);
-    final subtitleStyle = compactSubtitle
-        ? Theme.of(context).textTheme.bodySmall?.copyWith(
-              fontSize: 12,
-              height: 1.4,
-              color: journal.muted,
-            )
-        : null;
-
-    if (stackTrailingBelow) {
-      return JournalPressableScale(
-        enabled: onTap != null,
-        pressScale: 0.985,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 13, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Icon(
-                    icon,
-                    color: IconTheme.of(context).color,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: journal.entryTitle),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 2),
-                        Text(subtitle!, style: subtitleStyle),
-                      ],
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: trailingWidget!,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return JournalPressableScale(
-      enabled: onTap != null,
-      pressScale: 0.985,
-      child: ListTile(
-        // The copy and chevron glyphs have different right-side bearings.
-        contentPadding: EdgeInsetsDirectional.only(
-          start: 16,
-          end: trailingWidget != null ? 13 : (onTap != null ? 8 : 16),
-        ),
-        leading: Icon(icon, color: IconTheme.of(context).color, size: 22),
-        title: Text(title, style: journal.entryTitle),
-        subtitle: subtitle == null ? null : Text(subtitle!),
-        subtitleTextStyle: subtitleStyle,
-        trailing: trailingWidget ??
-            (onTap == null
-                ? null
-                : Icon(Icons.chevron_right, color: journal.muted)),
-        onTap: onTap,
-      ),
-    );
-  }
 }

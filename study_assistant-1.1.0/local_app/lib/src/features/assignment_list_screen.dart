@@ -10,7 +10,6 @@ import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../models/assignment.dart';
 import '../models/assignment_sync_progress.dart';
-import '../models/display_preferences.dart';
 import '../models/home_filters.dart';
 import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
@@ -35,6 +34,7 @@ import 'widgets/home_filter_sheet.dart';
 import 'widgets/home_list_sections.dart';
 import 'widgets/home_manual_actions.dart';
 import 'widgets/home_timeline_list.dart';
+import 'widgets/journal_buttons.dart';
 import 'widgets/journal_context_menu.dart';
 import 'widgets/journal_pixel_buddy.dart';
 import 'widgets/journal_sliver_header.dart';
@@ -367,6 +367,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             query: _query,
             deadlineFilter: _deadlineFilter,
             typeFilter: _typeFilter,
+            sortOrder: _sortOrder,
             completingManualIds: _completingManualIds,
           );
 
@@ -397,11 +398,11 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         controller.lastVisitedTab == ClawdPrimaryTab.home;
   }
 
-  void _triggerBuddyCheer() {
+  void _triggerBuddyCheer({bool withSound = false}) {
     if (!mounted || _reducedMotion) return;
     final controller = _ensureClawdController();
     if (_canCheerOnCurrentRoute(controller)) {
-      controller.triggerCheer();
+      controller.triggerCheer(withSound: withSound);
     }
   }
 
@@ -764,10 +765,12 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
               }
             : null);
     final effectiveLabel = actionLabel ?? (details ? '查看详情' : null);
+    final hasFab = AssignmentRecoveryScope.of(context) == null;
     _feedback.show(
       context,
       SnackBar(
         behavior: SnackBarBehavior.floating,
+        margin: hasFab ? const EdgeInsets.fromLTRB(16, 5, 16, 74) : null,
         backgroundColor: journal.ink,
         content: Text(
           message,
@@ -796,6 +799,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
   Future<void> _togglePin(Assignment assignment) async {
     if (!store.canTogglePin(assignment)) return;
+    final epoch = store.accountEpoch;
     final pinned = !store.isPinned(assignment);
     final ok = await store.togglePin(assignment);
     if (!mounted || !ok || store.isPinned(assignment) != pinned) return;
@@ -804,7 +808,27 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     if (pinned) {
       _triggerBuddyCheer();
     }
-    feedback(pinned ? '已置顶' : '已取消置顶');
+    feedback(
+      pinned ? '已置顶' : '已取消置顶',
+      actionLabel: '撤销',
+      action: () {
+        unawaited(() async {
+          if (store.accountEpoch != epoch ||
+              !store.canTogglePin(assignment) ||
+              store.isPinned(assignment) != pinned) {
+            return;
+          }
+          final undone = await store.togglePin(assignment);
+          if (!mounted || store.accountEpoch != epoch) return;
+          if (!undone) {
+            feedback(store.operationError ?? '撤销失败，请稍后重试');
+            return;
+          }
+          JournalMotion.pin(store.display, pinned: !pinned);
+          _triggerCardPulse(AssignmentStore.pinKeyOf(assignment));
+        }());
+      },
+    );
   }
 
   late final HomeManualActions _manualActions = HomeManualActions(
@@ -867,7 +891,28 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       );
     } else {
       JournalMotion.tap(store.display);
-      feedback('已移出今日计划');
+      final removedPlan = existing;
+      feedback(
+        '已移出今日计划',
+        actionLabel: '撤销',
+        action: () {
+          unawaited(() async {
+            if (store.accountEpoch != epoch) return;
+            final undone = await store.savePersonal(
+              (w) => w.withPlans([
+                ...w.plans.where(
+                    (p) => p.day != day || p.assignmentId != assignment.id),
+                removedPlan,
+              ]),
+              epoch,
+            );
+            if (!mounted || store.accountEpoch != epoch) return;
+            if (!undone) {
+              feedback(store.operationError ?? '撤销失败，请稍后重试');
+            }
+          }());
+        },
+      );
     }
   }
 
@@ -952,22 +997,18 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       context: context,
       anchorRect: anchorRect,
       displayPrefs: store.display,
+      useSelectionFeedback: true,
       actions: [
         JournalContextMenuAction(
-          label: '添加课业或待办',
-          icon: Icons.add_rounded,
-          onSelected: () => _manualActions.openEditor(context),
-        ),
-        JournalContextMenuAction(
           label: '每日计划',
-          icon: Icons.today_outlined,
+          icon: Icons.today_rounded,
           onSelected: () {
             if (mounted) context.push('/plan');
           },
         ),
         JournalContextMenuAction(
           label: '复制近 7 天待办',
-          icon: Icons.copy_all_outlined,
+          icon: Icons.copy_all_rounded,
           onSelected: () => unawaited(
             _copyNext7DaysTodos(now: widget.clock?.call() ?? DateTime.now()),
           ),
@@ -1053,13 +1094,13 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       if (url != null)
         JournalContextMenuAction(
           label: '复制链接',
-          icon: Icons.copy_outlined,
+          icon: Icons.copy_rounded,
           onSelected: () => _copyLinkWithConfirm(assignment),
         ),
       if (!assignment.isCompleted)
         JournalContextMenuAction(
           label: '在本机隐藏',
-          icon: Icons.visibility_off_outlined,
+          icon: Icons.visibility_off_rounded,
           destructive: true,
           onSelected: () => _hideWithUndo(assignment),
         ),
@@ -1166,20 +1207,79 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     }
   }
 
-  void _cycleTheme(BuildContext context) {
+  Future<void> _requestLocalComplete(
+    BuildContext context,
+    Assignment assignment,
+  ) async {
+    final epoch = store.accountEpoch;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final journal = Journal.of(dialogContext);
+        return AlertDialog(
+          title: const Text('标记为本机已完成？'),
+          content: Text(
+            '仅在本机与加密云同步归档，不会同步提交到学习通。可随时在作业详情或本地记录中撤销。',
+            style: journal.metadata.copyWith(color: journal.ink),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const ValueKey('local-complete-confirm-button'),
+              style: FilledButton.styleFrom(enableFeedback: false),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('标记本机完成'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted || !context.mounted) return;
+    if (store.accountEpoch != epoch) return;
+    final ok = await store.setLocallyCompleted(assignment, true);
+    if (!mounted || !context.mounted || store.accountEpoch != epoch) return;
+    if (!ok) {
+      feedback(store.operationError ?? '标记失败，请稍后重试');
+      return;
+    }
+    InteractionFeedback.trigger(
+      store.display,
+      kind: InteractionSoundKind.complete,
+    );
+    _triggerBuddyCheer();
+    feedback(
+      '已标记「${assignment.title}」为本机已完成（未同步线上）',
+      actionLabel: '撤销',
+      action: () {
+        unawaited(() async {
+          if (store.accountEpoch != epoch) return;
+          final undone = await store.setLocallyCompleted(assignment, false);
+          if (!mounted || store.accountEpoch != epoch) return;
+          if (!undone) {
+            feedback(store.operationError ?? '撤销失败，请稍后重试');
+          }
+        }());
+      },
+    );
+  }
+
+  void _toggleSound(BuildContext context) {
     final display = store.display;
-    final system = MediaQuery.platformBrightnessOf(context) == Brightness.dark
-        ? JournalThemeMode.dark
-        : JournalThemeMode.light;
-    final mode = switch (display.themeMode) {
-      JournalThemeMode.system => system == JournalThemeMode.dark
-          ? JournalThemeMode.light
-          : JournalThemeMode.dark,
-      final current when current != system => system,
-      _ => JournalThemeMode.system,
-    };
-    InteractionFeedback.trigger(display);
-    saveDisplaySetting(context, store, display.copyWith(themeMode: mode));
+    final nextEnabled = !display.soundEnabled;
+    final next = display.copyWith(soundEnabled: nextEnabled);
+    if (nextEnabled) {
+      InteractionFeedback.trigger(
+        next.copyWith(hapticsEnabled: false),
+        preview: true,
+      );
+    } else {
+      JournalMotion.selectionTick(next);
+    }
+    saveDisplaySetting(context, store, next);
+    feedback(nextEnabled ? '已开启交互音效' : '已静音交互音效');
   }
 
   String _syncProgressLabel(AssignmentStore store) {
@@ -1390,7 +1490,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       final stageTop = inputs.topPadding - actualOffset;
       final stageBottom =
           inputs.topPadding - actualOffset + anchor.stageBottomY;
-      final minTop = math.max(0.0, stageTop - 14.0);
+      final minTop = math.max(
+        2.0,
+        math.min(stageTop - 6.0, stageBottom - inputs.minTwoLineBodyHeight),
+      );
       final maxBottom = stageBottom;
       final availableHeight = maxBottom - minTop;
       if (bodyWidth >= ClawdSpeechBubble.minSlotWidth &&
@@ -1511,7 +1614,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
               pointerDirection: placement.mode == _HomeBubbleMode.sideways
                   ? ClawdBubblePointerDirection.left
                   : ClawdBubblePointerDirection.up,
-              shortcutsAxis: Axis.horizontal,
+              shortcutsAxis: (JournalLayout.isLargeText(context) ||
+                      inputs.screenWidth < 360.0)
+                  ? Axis.vertical
+                  : Axis.horizontal,
               onTap: controller.onBubbleTapped,
               onOpenShortcuts: controller.openShortcuts,
               onShortcut: controller.tapShortcut,
@@ -1558,7 +1664,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           sortOrder: _sortOrder,
           completingManualIds: _completingManualIds,
         );
-        final reduceMotion = MediaQuery.disableAnimationsOf(context);
+        final reduceMotion = JournalMotion.isReducedMotion(context);
         _reducedMotion = reduceMotion;
         final showPixelBuddy = store.display.showPixelBuddy;
         final controller = _ensureClawdController();
@@ -1638,6 +1744,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             buddyMood: data.buddyMood,
             homeSnapshot: data.homeSnapshot,
             stageAnchor: _stageAnchor,
+            scrollOffsetListenable: _scrollOffset,
             statusRowKey: _syncStatusRowKey,
             statusControlKey: _syncStatusControlKey,
             summaryKey: _dueSummaryKey,
@@ -1682,7 +1789,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                 account,
               ));
             },
-            onCycleTheme: () => _cycleTheme(context),
+            onToggleSound: () => _toggleSound(context),
             onOpenMoreMenu: (anchorContext) =>
                 unawaited(_openMoreMenu(anchorContext)),
             onExitRecoveryScope: () => _exitRecoveryScope(context),
@@ -1801,18 +1908,21 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           onToggleTodayPlan: _toggleTodayPlan,
           onTogglePin: _togglePin,
           onOpenContextMenu: _openContextMenu,
+          onRequestLocalComplete: (a) => _requestLocalComplete(context, a),
+          onRefresh: () => refresh(syncAction),
           onPullRefresh: canPullRefresh ? () => refresh(syncAction) : null,
         );
 
         final headerActions = buildHomeSliverActions(
           context,
-          themeMode: store.display.themeMode,
+          soundEnabled: store.display.soundEnabled,
           recoveryActive: recoveryScope != null,
           busy: busy,
-          onAddManual: () => _manualActions.openEditor(context),
           onOpenAgenda: () => context.push('/agenda'),
           onRefresh: () => refresh(syncAction),
-          onCycleTheme: () => _cycleTheme(context),
+          onToggleSound: () => _toggleSound(context),
+          onOpenMoreMenu: (anchorContext) =>
+              unawaited(_openMoreMenu(anchorContext)),
         );
         final Widget? sliverSyncStatus = syncBusyWithBuddy
             ? HomeSliverSyncStatus(
@@ -1873,17 +1983,19 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                     if (syncBusyWithBuddy) {
                       effectiveSliverStatus = sliverSyncStatus;
                     } else if (placement.mode == _HomeBubbleMode.sliver) {
+                      final actionsWidth = headerActions.fold<double>(
+                        0.0,
+                        (sum, action) =>
+                            sum +
+                            (action is SizedBox ? (action.width ?? 0.0) : 48.0),
+                      );
                       final titleAvailable = math.max(
                         12.0,
-                        screenWidth -
-                            36.0 -
-                            headerActions.length * 48.0 -
-                            5.0 -
-                            26.0,
+                        screenWidth - 36.0 - actionsWidth - 5.0 - 26.0,
                       );
                       final measuredTitleWidth = _measureSliverTitleWidth(
                         context,
-                        journal.pageTitle.copyWith(fontSize: 19.5),
+                        journal.pageTitle,
                       );
                       final titleW =
                           math.min(measuredTitleWidth, titleAvailable);
@@ -1897,7 +2009,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                           maxWidth: sliverMaxWidth,
                           pointerDirection: ClawdBubblePointerDirection.up,
                           pointerOffsetFromLeft: titleW + 5.0 + 13.0,
-                          shortcutsAxis: Axis.horizontal,
+                          shortcutsAxis: (JournalLayout.isLargeText(context) ||
+                                  screenWidth < 360.0)
+                              ? Axis.vertical
+                              : Axis.horizontal,
                           onTap: controller.onBubbleTapped,
                           onOpenShortcuts: controller.openShortcuts,
                           onShortcut: controller.tapShortcut,
@@ -1940,6 +2055,80 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
               controller: controller,
               inputs: bubbleInputs,
             ),
+            if (recoveryScope == null)
+              Positioned(
+                right: 16,
+                bottom: MediaQuery.paddingOf(context).bottom + 14.0,
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  label: '添加课业或待办',
+                  excludeSemantics: true,
+                  onTap: () => _manualActions.openEditor(
+                    context,
+                    initialKind: _typeFilter == AssignmentTypeFilter.exam
+                        ? ManualEntry.kindExam
+                        : ManualEntry.kindTodo,
+                  ),
+                  child: Tooltip(
+                    message: '添加课业或待办',
+                    child: JournalPressableScale(
+                      pressScale: 0.96,
+                      child: Material(
+                        color: journal.primaryFill,
+                        elevation: 2,
+                        shadowColor: journal.cardShadowAmbient,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: JournalRadius.fullBorder,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const ValueKey('home-add-fab'),
+                          enableFeedback: false,
+                          onTap: () => _manualActions.openEditor(
+                            context,
+                            initialKind:
+                                _typeFilter == AssignmentTypeFilter.exam
+                                    ? ManualEntry.kindExam
+                                    : ManualEntry.kindTodo,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.add_rounded,
+                                    size: 19,
+                                    color: journal.onPrimaryFill,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '记一条',
+                                    style: journal.dayHeading.copyWith(
+                                      color: journal.onPrimaryFill,
+                                      height: 1.0,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       });

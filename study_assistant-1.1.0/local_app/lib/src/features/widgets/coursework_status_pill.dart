@@ -79,7 +79,7 @@ class CourseworkStatusPill extends StatelessWidget {
           fg: journal.examOrange,
           bg: journal.examOrangeBg,
           border: journal.examOrangeBorder,
-          defaultIcon: Icons.school_outlined,
+          defaultIcon: Icons.school_rounded,
         ),
       CourseworkPillTone.todo => (
           fg: journal.todoGreen,
@@ -105,7 +105,7 @@ class CourseworkStatusPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
         color: palette.bg,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: JournalRadius.xsBorder,
         border: palette.border == null
             ? null
             : Border.all(color: palette.border!, width: 0.7),
@@ -120,8 +120,7 @@ class CourseworkStatusPill extends StatelessWidget {
           Flexible(
             child: Text(
               label,
-              style: journal.metadata.copyWith(
-                fontSize: 12,
+              style: journal.caption.copyWith(
                 height: 1.25,
                 fontWeight: FontWeight.w600,
                 color: palette.fg,

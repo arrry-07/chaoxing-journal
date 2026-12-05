@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="assignment_widget_description">桌面查看学习通待办作业、考试倒计时与手动改期提醒，支持跟随或锁定应用浅/深色主题。</string>
+    <string name="assignment_widget_refresh">刷新小组件</string>
+    <string name="assignment_widget_preview_header">待完成 3 项</string>
+    <string name="assignment_widget_preview_updated">12/5 09:30</string>
+    <string name="assignment_widget_preview_title_1">数据结构实验三：二叉树遍历</string>
+    <string name="assignment_widget_preview_meta_1">今天 23:59 · 2小时 · 数据结构</string>
+    <string name="assignment_widget_preview_title_2">高等数学（上）期中测验</string>
+    <string name="assignment_widget_preview_meta_2">12月8日 09:00 · 距开考 3天 · 高等数学</string>
+    <string name="assignment_widget_preview_footer">还有 1 项未展示 · 点击查看全部</string>
+</resources>

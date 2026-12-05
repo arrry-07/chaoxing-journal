@@ -141,7 +141,21 @@ void main() {
     expect(unknownWithin72h, hasLength(1));
     expect(unknownWithin72h.single.effectiveBeforeUtc, isNull);
     expect(unknownWithin72h.single.before, '');
+    expect(unknownWithin72h.single.beforeNoDeadline, isFalse);
     expect(unknownWithin72h.single.isAdvanceDeadlineAlert, isTrue);
+
+    final trustedNoDeadlineToDue = AssignmentChange.compare(
+      [row('2b', trusted: true, due: null)],
+      [row('2b', trusted: true, due: at.add(const Duration(days: 2)))],
+      {'2b'},
+      at,
+    );
+    expect(trustedNoDeadlineToDue, hasLength(1));
+    expect(trustedNoDeadlineToDue.single.before, '');
+    expect(trustedNoDeadlineToDue.single.beforeNoDeadline, isTrue);
+    final decodedTrusted =
+        AssignmentChange.fromJson(trustedNoDeadlineToDue.single.toJson());
+    expect(decodedTrusted.beforeNoDeadline, isTrue);
 
     final unknownBeyond72h = AssignmentChange.compare(
       [row('2', trusted: false)],

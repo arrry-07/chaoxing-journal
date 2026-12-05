@@ -24,7 +24,7 @@ class DataRecoveryWarning extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
-                Icons.warning_amber_outlined,
+                Icons.warning_amber_rounded,
                 color: journal.berry,
               ),
               const SizedBox(width: 10),

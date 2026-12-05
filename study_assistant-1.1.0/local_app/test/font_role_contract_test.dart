@@ -96,7 +96,7 @@ void main() {
         child: StatsScreen(store: store, clock: () => now),
       ),
       (
-        title: '我的手帐',
+        title: '我的手记',
         child: ProfileScreen(store: store),
       ),
     ];
@@ -110,11 +110,12 @@ void main() {
       final titleStyle = _renderedStyle(tester, find.text(page.title));
       expect(titleStyle.fontFamily, Journal.titleFamily,
           reason: '${page.title} title family');
-      expect(titleStyle.fontWeight, FontWeight.w400,
+      expect(titleStyle.fontWeight, Journal.tabTitle.fontWeight,
           reason: '${page.title} title weight');
       expect(titleStyle.fontSize, Journal.tabTitle.fontSize,
           reason: '${page.title} title size');
-      expect(titleStyle.height, 1.25, reason: '${page.title} title height');
+      expect(titleStyle.height, Journal.tabTitle.height,
+          reason: '${page.title} title height');
     }
 
     await tester.pumpWidget(MaterialApp(
@@ -176,7 +177,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('关于我们'));
     await tester.pumpAndSettle();
-    expect(find.byType(AboutDialog), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile-about-dialog')), findsOneWidget);
     expect(
       _renderedStyle(tester, find.text('学习通课业手记')).fontFamily,
       Journal.bodyFamily,
@@ -422,6 +423,6 @@ void main() {
     final systemTitle = systemStyles['课业手记']!;
     expect(systemTitle.fontFamily, isNot('LXGW WenKai Screen'));
     expect(systemTitle.fontSize, Journal.tabTitle.fontSize);
-    expect(systemTitle.fontWeight, FontWeight.w400);
+    expect(systemTitle.fontWeight, Journal.tabTitle.fontWeight);
   });
 }

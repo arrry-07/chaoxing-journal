@@ -14,6 +14,7 @@ import 'package:study_assistant_mobile/src/features/local_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/open_source_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
 import 'package:study_assistant_mobile/src/models/display_preferences.dart';
@@ -84,21 +85,27 @@ void main() {
       await t.scrollUntilVisible(find.text('检查更新'), 200);
       final settings = find.ancestor(
         of: find.text('检查更新'),
-        matching: find.byType(ListTile),
+        matching: find.byType(JournalGroupTile),
       );
       final chevron = find.descendant(
         of: settings,
-        matching: find.byIcon(Icons.chevron_right),
+        matching: find.byIcon(Icons.chevron_right_rounded),
       );
-      final settingsRight = t.getRect(chevron).right - 8;
+      expect(chevron, findsOneWidget);
       await t.scrollUntilVisible(find.text('GitHub 项目'), 200);
       final target = find.byKey(const ValueKey('profile-github-copy'));
       await t.ensureVisible(target);
       await t.pumpAndSettle();
       expect(t.getSize(target), const Size(48, 48));
       expect(
-        t.getRect(find.byIcon(Icons.copy_rounded)).right - 2.9,
-        closeTo(settingsRight, 2),
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('GitHub 项目'),
+            matching: find.byType(JournalGroupTile),
+          ),
+          matching: find.byIcon(Icons.open_in_new_rounded),
+        ),
+        findsOneWidget,
       );
       expect(t.takeException(), isNull);
     }
@@ -122,12 +129,16 @@ void main() {
       home: Scaffold(body: ProfileScreen(store: store)),
     ));
 
-    final courses = tester
-        .widget<Card>(find.byKey(const ValueKey('profile-group-courses')));
-    expect(courses.color, JournalPalette.light.sheet);
+    final courses = tester.widget<JournalGroupedCard>(
+        find.byKey(const ValueKey('profile-group-courses')));
+    expect(courses.backgroundColor, isNull);
     expect(
-      tester.widget<Icon>(find.byIcon(Icons.school_outlined)).color,
+      tester.widget<Icon>(find.byIcon(Icons.school_rounded)).color,
       Journal.ink,
+    );
+    expect(
+      find.byKey(const ValueKey('profile-campus-service-slot')),
+      findsOneWidget,
     );
 
     for (final (title, accent) in [
@@ -155,7 +166,7 @@ void main() {
         expect(tester.widget<Icon>(healthIcon).color, foreground);
       }
       if (title == '关于与更新') {
-        final updateIcon = find.byIcon(Icons.system_update_alt);
+        final updateIcon = find.byIcon(Icons.system_update_alt_rounded);
         expect(tester.widget<Icon>(updateIcon).color, foreground);
       }
     }
@@ -172,7 +183,7 @@ void main() {
     );
     expect(
       logout.style?.foregroundColor?.resolve(const <WidgetState>{}),
-      Journal.ink,
+      Journal.berry,
     );
     expect(
       logout.style?.backgroundColor?.resolve(const <WidgetState>{}),
@@ -180,7 +191,7 @@ void main() {
     );
     expect(
       logout.style?.side?.resolve(const <WidgetState>{}),
-      BorderSide(color: Journal.rule, width: 0.8),
+      BorderSide(color: JournalPalette.light.berryBorder, width: 1.0),
     );
     expect(
       StudyAssistantTheme.light.textButtonTheme.style?.foregroundColor
@@ -190,11 +201,15 @@ void main() {
     await tester.tap(find.text('退出登录并清理本机记录'));
     await tester.pumpAndSettle();
     final dangerous = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '退出并清理本机记录'),
+      find.widgetWithText(FilledButton, '确认退出并清理'),
     );
     expect(
       dangerous.style?.backgroundColor?.resolve(const <WidgetState>{}),
       Journal.berry,
+    );
+    expect(
+      dangerous.style?.foregroundColor?.resolve(const <WidgetState>{}),
+      JournalPalette.light.onPrimaryFill,
     );
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
@@ -540,9 +555,12 @@ void main() {
     await t.ensureVisible(find.text('关于我们'));
     await t.tap(find.text('关于我们'));
     await t.pumpAndSettle();
-    expect(find.byType(AboutDialog), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile-about-dialog')), findsOneWidget);
+    expect(find.text('查看许可'), findsNothing);
     expect(find.textContaining('基于 HY'), findsNothing);
     expect(find.textContaining('维护者 arrry-07'), findsOneWidget);
+    await t.tap(find.text('知道了'));
+    await t.pumpAndSettle();
   });
 
   testWidgets('profile settings contain reminder and sync entries',
@@ -608,7 +626,7 @@ void main() {
     }
 
     // Tap the row's padding, rather than just its title or arrow.
-    final entry = find.widgetWithText(ListTile, '我的课程');
+    final entry = find.widgetWithText(JournalGroupTile, '我的课程');
     await tester.tapAt(tester.getTopLeft(entry) + const Offset(8, 8));
     await tester.pumpAndSettle();
     expect(find.byType(CourseListScreen), findsOneWidget);
@@ -662,15 +680,20 @@ void main() {
                 child: child!),
             routerConfig: router));
         for (final entry in entries.entries) {
-          final row = find.widgetWithText(ListTile, entry.key);
+          final row = find.widgetWithText(JournalGroupTile, entry.key);
           await tester.scrollUntilVisible(row, 180);
           await tester.ensureVisible(row);
           await tester.pumpAndSettle();
-          final tile = tester.widget<ListTile>(row);
-          expect((tile.subtitle! as Text).data, entry.value.$1);
-          expect(tile.subtitleTextStyle?.fontSize, 12);
-          expect(tile.subtitleTextStyle?.color, Journal.muted);
-          expect((tile.title! as Text).style, Journal.entryTitle);
+          final tile = tester.widget<JournalGroupTile>(row);
+          expect(tile.subtitle, entry.value.$1);
+          final subtitleText = tester.widget<Text>(
+            find.descendant(of: row, matching: find.text(entry.value.$1)),
+          );
+          expect(subtitleText.style?.color, Journal.muted);
+          final titleText = tester.widget<Text>(
+            find.descendant(of: row, matching: find.text(entry.key)),
+          );
+          expect(titleText.style, Journal.entryTitle);
           expect(tester.takeException(), isNull);
           await tester.tap(row);
           await tester.pumpAndSettle();

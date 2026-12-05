@@ -1,24 +1,75 @@
 import 'package:flutter/material.dart';
-import 'package:study_assistant_mobile/src/models/home_filters.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
+import 'package:study_assistant_mobile/src/models/home_filters.dart';
+import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
+import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
+import 'package:study_assistant_mobile/src/services/home_upcoming_exam.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+class _Batch2Notifications extends LocalNotificationService {
+  @override
+  Future<void> cancelPrivateSchedules() async {}
+
+  @override
+  Future<void> rescheduleAssignments(
+    List<Assignment> assignments, {
+    List<int>? offsetsMinutes,
+  }) async {}
+
+  @override
+  Future<void> rescheduleManual(List<ManualEntry> items) async {}
+
+  @override
+  Future<void> rescheduleSummary(
+    List<Assignment> items,
+    PersonalWorkspace personal,
+    DateTime? lastSync,
+  ) async {}
+}
+
+class _Batch2Snapshot extends WidgetSnapshotService {
+  @override
+  Future<void> saveAssignments(List<Assignment> assignments) async {}
+}
+
+class _Batch2Session extends SecureSessionStore {
+  @override
+  Future<String?> readChaoxingAccount() async => 'student-batch2';
+
+  @override
+  Future<String?> readChaoxingPassword() async => 'secret';
+
+  @override
+  Future<String?> readChaoxingDisplayName() async => '手记同学';
+
+  @override
+  Future<String?> readChaoxingAvatarUrl() async => null;
+}
+
 class _Store extends AssignmentStore {
-  _Store({super.clock})
-      : super(
-            sessionStore: SecureSessionStore(),
-            notificationService: LocalNotificationService(),
-            widgetSnapshotService: WidgetSnapshotService());
+  _Store({
+    super.clock,
+    SecureSessionStore? sessionStore,
+    LocalNotificationService? notificationService,
+    WidgetSnapshotService? widgetSnapshotService,
+  }) : super(
+          sessionStore: sessionStore ?? SecureSessionStore(),
+          notificationService: notificationService ?? _Batch2Notifications(),
+          widgetSnapshotService: widgetSnapshotService ?? _Batch2Snapshot(),
+        );
   int syncCalls = 0;
   int testEpoch = 0;
   List<Assignment> previewAssignments = [];
@@ -76,10 +127,6 @@ Assignment work(int i,
 Future<void> tapSheetOption(WidgetTester tester, String label,
     {Key? key}) async {
   final target = key == null ? find.text(label) : find.byKey(key);
-  if (label == '应用') {
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-  }
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
   await tester.tap(target);
@@ -183,9 +230,19 @@ void main() {
     await tapSheetOption(t, '应用');
     expect(find.text('高等数学练习'), findsNothing);
     expect(find.text('逾期的实验报告'), findsOneWidget);
+
+    // Search field submits directly on TextInputAction.search / done (UI-027).
+    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'English');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+    expect(s.homeFilters.query, 'English');
     expect(find.text('待确认作业'), findsNothing);
 
     await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('清空搜索'));
     await t.pumpAndSettle();
     await tapSheetOption(t, '未逾期', key: const ValueKey('deadline-notExpired'));
     await tapSheetOption(t, '应用');
@@ -396,7 +453,107 @@ void main() {
     s.replaceAssignmentsForTest([work(0, status: 'unknown')]);
     s.changed();
     await t.pumpAndSettle();
-    expect(find.text('待确认'), findsOneWidget);
-    expect(find.text('0%'), findsNothing);
+    expect(find.text('状态待确认'), findsNWidgets(2));
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Text && w.data == '0%' && (w.style?.fontSize ?? 0) >= 24,
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets(
+      'Batch 2 regressions: Option X local complete + undo, empty refresh, UI-059/060/065',
+      (t) async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    FlutterSecureStorage.setMockInitialValues({});
+    final now = _filterTestClock();
+    final yesterday = now.subtract(const Duration(hours: 20));
+    final store = _Store(
+      clock: _filterTestClock,
+      sessionStore: _Batch2Session(),
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    final item =
+        work(1, title: '今天待办作业', due: now.add(const Duration(hours: 4)));
+    await store.repository.mergeAndSave([item]);
+    await store.restoreSession();
+    store
+      ..replaceAssignmentsForTest([item])
+      ..syncReport = SyncReport(
+        phase: SyncPhase.success,
+        lastDataSuccessAt: yesterday,
+      );
+
+    await t.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: Scaffold(
+          body: AssignmentListScreen(store: store, clock: _filterTestClock),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    // UI-060: cross-day <24h timestamp displays yesterday prefix.
+    expect(find.textContaining('昨天 '), findsOneWidget);
+
+    // Decision 2 Option X: left local-complete button opens confirmation dialog + undo.
+    final localBtn = find.byKey(
+      const ValueKey('local-complete-assignment-cx:work:1:9999:1'),
+    );
+    expect(localBtn, findsOneWidget);
+    await t.tap(localBtn);
+    await t.pumpAndSettle();
+    expect(find.text('标记为本机已完成？'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('local-complete-confirm-button')));
+    await t.pumpAndSettle();
+    expect(
+      store.courseworkState.entries['cx:work:1:9999:1']?.locallyCompleted,
+      isTrue,
+    );
+    expect(find.text('撤销'), findsOneWidget);
+    await t.tap(find.text('撤销'));
+    await t.pumpAndSettle();
+    expect(
+      store.courseworkState.entries['cx:work:1:9999:1']?.locallyCompleted,
+      isNot(true),
+    );
+
+    // UI-059: upcoming exam prefix places countdown before title.
+    final exam = Assignment(
+      id: 'cx:exam:1:8888:e1',
+      source: AssignmentSource.exam,
+      courseName: '计算机网络',
+      title: '期末集中机试',
+      deadlineAt: null,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: now,
+      exam: ExamInfo(
+        examId: 'e1',
+        courseId: '1',
+        clazzId: '8888',
+        startAt: now.add(const Duration(days: 3)),
+        startTrusted: true,
+        lifecycle: 'scheduled',
+      ),
+    );
+    expect(
+        HomeUpcomingExam.select([exam], now: now)?.label, '3 天后考试 · 《期末集中机试》');
+
+    // UI-060: unsynced/empty home exposes immediate refresh CTA that triggers sync.
+    store
+      ..replaceAssignmentsForTest([])
+      ..syncReport = const SyncReport(phase: SyncPhase.idle)
+      ..changed();
+    await t.pumpAndSettle();
+    final emptyRefresh = find.text('立即刷新');
+    expect(emptyRefresh, findsOneWidget);
+    final beforeSyncCalls = store.syncCalls;
+    await t.tap(emptyRefresh);
+    await t.pumpAndSettle();
+    expect(store.syncCalls, greaterThan(beforeSyncCalls));
   });
 }

@@ -25,41 +25,62 @@ class _ArchivesState extends State<TermArchivesScreen> {
     final name = TextEditingController();
     final label = await showDialog<String>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('保存学期快照'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '将当前账号本机作业、个人笔记、计划与手动安排存为只读快照，原记录保持不变。',
-                style: Journal.of(c).metadata,
+      builder: (c) {
+        var attemptedEmpty = false;
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final trimmed = name.text.trim();
+            final canSave = trimmed.isNotEmpty;
+            return AlertDialog(
+              title: const Text('保存学期快照'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '将当前账号本机作业、个人笔记、计划与手动安排存为只读快照，原记录保持不变。',
+                      style: Journal.of(dialogContext).metadata,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: name,
+                      maxLength: 80,
+                      onChanged: (_) => setDialogState(() {
+                        if (name.text.trim().isNotEmpty) {
+                          attemptedEmpty = false;
+                        }
+                      }),
+                      decoration: InputDecoration(
+                        labelText: '名称，例如 2026秋季学期',
+                        errorText:
+                            attemptedEmpty && !canSave ? '请先输入快照名称' : null,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: name,
-                maxLength: 80,
-                decoration: const InputDecoration(labelText: '名称，例如 2026秋季学期'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (name.text.trim().isNotEmpty) {
-                Navigator.pop(c, name.text.trim());
-              }
-            },
-            child: const Text('保存快照'),
-          ),
-        ],
-      ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final current = name.text.trim();
+                    if (current.isNotEmpty) {
+                      Navigator.pop(dialogContext, current);
+                    } else {
+                      setDialogState(() => attemptedEmpty = true);
+                    }
+                  },
+                  child: const Text('保存快照'),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
     Future<void>.delayed(const Duration(milliseconds: 350), name.dispose);
     if (!mounted || label == null) return;
@@ -152,7 +173,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
               ],
             ),
             body: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+              padding: JournalLayout.subpagePadding(context),
               children: [
                 if (terms.isEmpty)
                   JournalGroupedCard(
@@ -178,7 +199,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                           title: Text(term.label, style: journal.entryTitle),
                           subtitle: Text(
                             '${manualTime(term.createdAt)} · ${term.rows.length} 份作业 · ${term.entries.length} 项安排',
-                            style: journal.metadata.copyWith(fontSize: 12.5),
+                            style: journal.metaCompact,
                           ),
                           onTap: busy
                               ? null
@@ -223,7 +244,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                 ],
                 const SizedBox(height: 12),
                 JournalPrimaryButton(
-                  icon: Icons.inventory_2_outlined,
+                  icon: Icons.inventory_2_rounded,
                   label: '保存当前学期快照',
                   onPressed: busy || widget.store.notebook.terms.length >= 12
                       ? null
@@ -234,7 +255,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Text(
                     '只读快照不作提交证明，最多保留 12 份，且不含作业链接与本地文件关联。',
-                    style: journal.metadata.copyWith(fontSize: 12.5),
+                    style: journal.metaCompact,
                   ),
                 ),
               ],
@@ -274,7 +295,7 @@ class TermArchiveDetail extends StatelessWidget {
                     ),
                   )
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                    padding: JournalLayout.subpagePadding(context),
                     children: [
                       JournalGroupedCard(
                         padding: const EdgeInsets.all(16),
@@ -302,8 +323,7 @@ class TermArchiveDetail extends StatelessWidget {
                               const SizedBox(height: 6),
                               Text(
                                 '预计耗时来自手动填写，平台状态为保存时的本机记录。',
-                                style:
-                                    journal.metadata.copyWith(fontSize: 12.5),
+                                style: journal.metaCompact,
                               ),
                             ],
                           ),

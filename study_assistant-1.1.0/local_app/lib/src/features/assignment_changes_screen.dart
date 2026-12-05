@@ -8,32 +8,48 @@ import '../services/assignment_query.dart';
 import '../services/assignment_store.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
+import 'widgets/journal_sliver_grouped_card.dart';
 
 class AssignmentChangesScreen extends StatelessWidget {
   const AssignmentChangesScreen({super.key, required this.store});
   final AssignmentStore store;
 
-  String _deadline(String raw) {
+  String _formatBeijing(DateTime at, DateTime nowBeijing) {
+    final bj = AssignmentQuery.beijing(at);
+    final fmt = bj.year != nowBeijing.year ? 'yyyy年M月d日 HH:mm' : 'M月d日 HH:mm';
+    return DateFormat(fmt).format(bj);
+  }
+
+  String _deadline(String raw, DateTime nowBeijing, {bool? noDeadline}) {
     final at = DateTime.tryParse(raw);
-    return at == null
-        ? '未设置截止'
-        : DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(at));
+    if (at != null) {
+      return _formatBeijing(at, nowBeijing);
+    }
+    return noDeadline == true ? '未设置截止' : '待确认';
   }
 
   ({String label, IconData icon, Color color, Color pillBg}) _meta(
-    AssignmentChangeKind kind,
+    AssignmentChange event,
     JournalPalette journal,
   ) {
-    return switch (kind) {
+    final item = store.findAnyAssignment(event.assignmentId);
+    final publishedLabel = item == null
+        ? '新增课业'
+        : item.isExam
+            ? '新增考试'
+            : item.isSupportedClassroomTask
+                ? '新增课堂任务'
+                : '新增课业';
+    return switch (event.kind) {
       AssignmentChangeKind.published => (
-          label: '新增作业',
+          label: publishedLabel,
           icon: Icons.add_circle_outline_rounded,
           color: journal.accent,
           pillBg: journal.sage,
         ),
       AssignmentChangeKind.deadline => (
           label: '截止调整',
-          icon: Icons.event_outlined,
+          icon: Icons.event_rounded,
           color: journal.ochre,
           pillBg: journal.ochreBg,
         ),
@@ -82,28 +98,69 @@ class AssignmentChangesScreen extends StatelessWidget {
                 SizedBox(width: 4),
               ],
             ),
-            body: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-              children: [
-                if (events.isEmpty)
-                  JournalGroupedCard(
-                    padding: const EdgeInsets.all(20),
-                    children: [
-                      Text(
-                        '暂无变化记录。下次同步后，有新增作业或可信时间、提交状态变化时会显示在这里。',
-                        style: journal.metadata,
-                      ),
-                    ],
-                  )
-                else
-                  JournalGroupedCard(
-                    dividerIndent: 52,
-                    children: [
-                      for (final event in events)
-                        _buildEventTile(context, journal, event),
-                    ],
-                  ),
-              ],
+            body: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 540),
+                child: Builder(
+                  builder: (context) {
+                    final pad = JournalLayout.subpagePadding(context);
+                    final nowBeijing = AssignmentQuery.beijing(DateTime.now());
+                    return CustomScrollView(
+                      slivers: [
+                        if (events.isEmpty)
+                          SliverPadding(
+                            padding: pad,
+                            sliver: SliverToBoxAdapter(
+                              child: JournalGroupedCard(
+                                padding: const EdgeInsets.all(20),
+                                children: [
+                                  Text(
+                                    '暂无变化记录。下次同步后，有新增课业或可信时间、提交状态变化时会显示在这里。',
+                                    style: journal.metadata,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        else ...[
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              pad.left + 4,
+                              pad.top,
+                              pad.right,
+                              8,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: Text(
+                                '以下时间均为北京时间',
+                                style: journal.metadata,
+                              ),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              pad.left,
+                              0,
+                              pad.right,
+                              pad.bottom,
+                            ),
+                            sliver: JournalSliverGroupedCard(
+                              dividerIndent: 52,
+                              itemCount: events.length,
+                              itemBuilder: (context, index) => _buildEventTile(
+                                context,
+                                journal,
+                                events[index],
+                                nowBeijing,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ),
             ),
           );
         },
@@ -113,12 +170,13 @@ class AssignmentChangesScreen extends StatelessWidget {
     BuildContext context,
     JournalPalette journal,
     AssignmentChange event,
+    DateTime nowBeijing,
   ) {
-    final meta = _meta(event.kind, journal);
+    final meta = _meta(event, journal);
     final summary = switch (event.kind) {
       AssignmentChangeKind.published => event.after,
       AssignmentChangeKind.deadline =>
-        '截止：${_deadline(event.before)} → ${_deadline(event.after)}',
+        '截止：${_deadline(event.before, nowBeijing, noDeadline: event.beforeNoDeadline)} → ${_deadline(event.after, nowBeijing, noDeadline: event.afterNoDeadline)}',
       AssignmentChangeKind.status => '${event.before} → ${event.after}',
     };
     return Material(
@@ -157,17 +215,15 @@ class AssignmentChangesScreen extends StatelessWidget {
                           ),
                           child: Text(
                             meta.label,
-                            style: journal.pillLabel.copyWith(
-                              fontSize: 12,
-                              color: meta.color,
-                            ),
+                            style: journal.caption.copyWith(
+                                color: meta.color, fontWeight: FontWeight.w500),
                           ),
                         ),
                         Text(
-                          DateFormat('M月d日 HH:mm').format(
-                            AssignmentQuery.beijing(event.at),
+                          _formatBeijing(event.at, nowBeijing),
+                          style: journal.metadata.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
-                          style: journal.metadata,
                         ),
                       ],
                     ),

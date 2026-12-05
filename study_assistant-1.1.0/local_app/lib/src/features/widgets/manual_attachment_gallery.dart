@@ -51,11 +51,11 @@ class AttachmentImageThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     final file = service.resolveLocalFile(
       attachment.relativePath,
       rootPath: rootPath,
     );
-    final hasFile = file != null && file.existsSync();
     return Container(
       decoration: BoxDecoration(
         color: journal.parchment,
@@ -63,15 +63,26 @@ class AttachmentImageThumbnail extends StatelessWidget {
         border: Border.all(color: journal.cardBorder, width: 0.7),
       ),
       clipBehavior: Clip.antiAlias,
-      child: hasFile
-          ? Image.file(
-              file,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _PlaceholderImageTile(
-                name: attachment.name,
-              ),
-            )
-          : _PlaceholderImageTile(name: attachment.name),
+      child: file == null
+          ? _PlaceholderImageTile(name: attachment.name)
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final logicalWidth = constraints.hasBoundedWidth &&
+                        constraints.maxWidth.isFinite &&
+                        constraints.maxWidth > 0
+                    ? constraints.maxWidth
+                    : 120.0;
+                final cacheWidth = (logicalWidth * dpr).round().clamp(1, 2048);
+                return Image.file(
+                  file,
+                  fit: BoxFit.cover,
+                  cacheWidth: cacheWidth,
+                  errorBuilder: (_, __, ___) => _PlaceholderImageTile(
+                    name: attachment.name,
+                  ),
+                );
+              },
+            ),
     );
   }
 }
@@ -91,7 +102,7 @@ class _PlaceholderImageTile extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.image_outlined, size: 22, color: journal.muted),
+            Icon(Icons.image_rounded, size: 22, color: journal.muted),
             const SizedBox(height: 4),
             Flexible(
               child: Text(
@@ -99,7 +110,7 @@ class _PlaceholderImageTile extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: journal.metadata.copyWith(fontSize: 11),
+                style: journal.micro,
               ),
             ),
           ],
@@ -148,12 +159,13 @@ class _AttachmentFullscreenViewerState
 
   @override
   Widget build(BuildContext context) {
+    final journal = Journal.of(context);
     final current = widget.images[_index];
     return Scaffold(
-      backgroundColor: const Color(0xFF121110),
+      backgroundColor: journal.mediaViewerBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF121110),
-        foregroundColor: const Color(0xFFEAE6DF),
+        backgroundColor: journal.mediaViewerBg,
+        foregroundColor: journal.mediaViewerInk,
         leading: IconButton(
           key: const ValueKey('attachment-viewer-close'),
           tooltip: '关闭预览',
@@ -163,7 +175,10 @@ class _AttachmentFullscreenViewerState
         title: Text(
           '${_index + 1} / ${widget.images.length}',
           key: const ValueKey('attachment-viewer-counter'),
-          style: const TextStyle(color: Color(0xFFEAE6DF)),
+          style: journal.pageTitle.copyWith(
+            color: journal.mediaViewerInk,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
       ),
       body: Column(
@@ -179,15 +194,19 @@ class _AttachmentFullscreenViewerState
                   item.relativePath,
                   rootPath: widget.rootPath,
                 );
-                final exists = file != null && file.existsSync();
+                final screenWidth = MediaQuery.sizeOf(context).width;
+                final dpr = MediaQuery.devicePixelRatioOf(context);
+                final maxFullCacheWidth =
+                    (screenWidth * dpr * 2.0).round().clamp(1, 4096);
                 return InteractiveViewer(
                   minScale: 0.8,
                   maxScale: 4.0,
                   child: Center(
-                    child: exists
+                    child: file != null
                         ? Image.file(
                             file,
                             fit: BoxFit.contain,
+                            cacheWidth: maxFullCacheWidth,
                             errorBuilder: (_, __, ___) => _MissingFullImage(
                               name: item.name,
                             ),
@@ -207,9 +226,8 @@ class _AttachmentFullscreenViewerState
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFFC4BFB6),
-                  fontSize: 13.5,
+                style: journal.metadata.copyWith(
+                  color: journal.mediaViewerMuted,
                 ),
               ),
             ),
@@ -227,21 +245,24 @@ class _MissingFullImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final journal = Journal.of(context);
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.broken_image_outlined,
+          Icon(
+            Icons.broken_image_rounded,
             size: 44,
-            color: Color(0xFFC4BFB6),
+            color: journal.mediaViewerMuted,
           ),
           const SizedBox(height: 10),
           Text(
             '$name\n图片文件已不存在于本机私有目录',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFFC4BFB6), fontSize: 14),
+            style: journal.metadata.copyWith(
+              color: journal.mediaViewerMuted,
+            ),
           ),
         ],
       ),
@@ -266,7 +287,7 @@ class ManualAttachmentGallery extends StatefulWidget {
 
 class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
   String? _rootPath;
-  bool _opening = false;
+  String? _openingAttachmentId;
 
   @override
   void initState() {
@@ -293,8 +314,8 @@ class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
   }
 
   Future<void> _openFile(ManualAttachment attachment) async {
-    if (_opening) return;
-    setState(() => _opening = true);
+    if (_openingAttachmentId != null) return;
+    setState(() => _openingAttachmentId = attachment.id);
     try {
       final status = await widget.service.openAttachment(attachment);
       if (!mounted) return;
@@ -309,7 +330,7 @@ class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
           showJournalMessage(context, '无法打开附件，请稍后重试');
       }
     } finally {
-      if (mounted) setState(() => _opening = false);
+      if (mounted) setState(() => _openingAttachmentId = null);
     }
   }
 
@@ -344,8 +365,8 @@ class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: images.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 120,
                     crossAxisSpacing: 8,
                     mainAxisSpacing: 8,
                     childAspectRatio: 1,
@@ -389,6 +410,8 @@ class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
                 _DetailFileTile(
                   attachment: files[i],
                   journal: journal,
+                  opening: _openingAttachmentId == files[i].id,
+                  busy: _openingAttachmentId != null,
                   onTap: () => _openFile(files[i]),
                 ),
               ],
@@ -404,59 +427,83 @@ class _DetailFileTile extends StatelessWidget {
   const _DetailFileTile({
     required this.attachment,
     required this.journal,
+    required this.opening,
+    required this.busy,
     required this.onTap,
   });
 
   final ManualAttachment attachment;
   final JournalPalette journal;
+  final bool opening;
+  final bool busy;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: journal.parchment,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        key: ValueKey('detail-attachment-file-${attachment.id}'),
-        onTap: onTap,
+    return Semantics(
+      button: true,
+      enabled: !busy,
+      label: opening
+          ? '正在打开文件 ${attachment.name}'
+          : '打开文件 ${attachment.name}，${attachment.formattedSize}',
+      onTap: busy ? null : onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: journal.parchment,
         borderRadius: BorderRadius.circular(10),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.insert_drive_file_outlined,
-                  size: 20,
-                  color: journal.accent,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        attachment.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: journal.entryTitle.copyWith(fontSize: 14.5),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        attachment.formattedSize,
-                        style: journal.metadata,
-                      ),
-                    ],
+        child: InkWell(
+          key: ValueKey('detail-attachment-file-${attachment.id}'),
+          onTap: busy ? null : onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.insert_drive_file_rounded,
+                    size: 20,
+                    color: journal.accent,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.open_in_new_rounded,
-                  size: 18,
-                  color: journal.muted,
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          attachment.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: journal.body
+                              .copyWith(fontWeight: FontWeight.w500),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          opening ? '正在打开…' : attachment.formattedSize,
+                          style: journal.metadata,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (opening)
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: journal.accent,
+                      ),
+                    )
+                  else
+                    Icon(
+                      Icons.open_in_new_rounded,
+                      size: 18,
+                      color: journal.muted,
+                    ),
+                ],
+              ),
             ),
           ),
         ),

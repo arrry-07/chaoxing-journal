@@ -132,13 +132,13 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
         return;
       }
       setState(() => _error = error.message);
-    } catch (error) {
+    } catch (_) {
       if (!mounted ||
           token != _requestToken ||
           startIdentity != _currentIdentity()) {
         return;
       }
-      setState(() => _error = '提醒原因暂时无法读取：$error');
+      setState(() => _error = '提醒原因暂时无法读取，请稍后重试');
     } finally {
       if (mounted && token == _requestToken) {
         setState(() => _loading = false);
@@ -225,9 +225,9 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
             : '提醒恢复仍有未完成项：${warnings.join('；')}';
       });
       await _load(force: true);
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
-      setState(() => _message = '提醒恢复仍未完成：$error');
+      setState(() => _message = '提醒恢复仍未完成，请稍后重试');
     } finally {
       if (mounted) setState(() => _retrying = false);
     }
@@ -252,7 +252,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        padding: JournalLayout.subpagePadding(context),
         children: [
           if (_loading) ...[
             const LinearProgressIndicator(minHeight: 2),
@@ -289,7 +289,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
                     child: Icon(
-                      Icons.notifications_off_outlined,
+                      Icons.notifications_off_rounded,
                       size: 16,
                       color: journal.ochre,
                     ),
@@ -345,7 +345,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 children: [
                   Text(
                     explanation.displayName,
-                    style: journal.section.copyWith(fontSize: 21),
+                    style: journal.detailTitle,
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -393,28 +393,31 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
               runSpacing: 10,
               children: [
                 if (widget.kind == 'assignment')
-                  OutlinedButton(
-                    style: _secondaryStyle(journal),
+                  JournalSecondaryButton(
+                    expanded: false,
+                    height: 42,
+                    label: '查看课业详情',
                     onPressed: () async {
                       await context.push(
                         '/assignments/${Uri.encodeComponent(widget.id)}',
                       );
                       if (mounted) await _load(force: true);
                     },
-                    child: const Text('查看课业详情'),
                   ),
-                OutlinedButton(
-                  style: _secondaryStyle(journal),
+                JournalSecondaryButton(
+                  expanded: false,
+                  height: 42,
+                  label: '打开提醒设置',
                   onPressed: () async {
                     await context.push('/reminders');
                     if (mounted) await _load(force: true);
                   },
-                  child: const Text('打开提醒设置'),
                 ),
-                OutlinedButton(
-                  style: _secondaryStyle(journal),
+                JournalSecondaryButton(
+                  expanded: false,
+                  height: 42,
+                  label: '系统通知设置',
                   onPressed: _openSystemSettings,
-                  child: const Text('系统通知设置'),
                 ),
               ],
             ),
@@ -451,15 +454,6 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
     );
   }
 
-  ButtonStyle _secondaryStyle(JournalPalette journal) =>
-      OutlinedButton.styleFrom(
-        backgroundColor: journal.sheet,
-        foregroundColor: journal.ink,
-        side: BorderSide(color: journal.cardBorder, width: 0.8),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      );
-
   Widget _buildCategoryItem(
     JournalPalette journal,
     ReminderCategoryExplanation category,
@@ -489,10 +483,8 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 ),
                 child: Text(
                   _statusLabel(category.status),
-                  style: journal.pillLabel.copyWith(
-                    fontSize: 12.5,
-                    color: statusColors.fg,
-                  ),
+                  style: journal.metaCompact.copyWith(
+                      color: statusColors.fg, fontWeight: FontWeight.w500),
                 ),
               ),
             ],

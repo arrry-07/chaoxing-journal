@@ -104,6 +104,38 @@ void main() {
       prefs.getString('personal_workspace_v1_recovery_backup'),
       '{personal-broken',
     );
+    // UI-034: failed export preserves entered passphrase instead of clearing.
+    expect(
+      t.widget<TextField>(find.byType(TextField).at(0)).controller?.text,
+      'password',
+    );
+  });
+
+  testWidgets(
+      'import loading isolates export spinner and formats reminder durations',
+      (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = _Store();
+    addTearDown(store.dispose);
+    final pendingService = _PendingService();
+    await t.pumpWidget(
+      MaterialApp(home: BackupScreen(store: store, service: pendingService)),
+    );
+    await t.enterText(find.byType(TextField).at(0), 'pass1234');
+    await t.tap(find.text('选择备份并预览'));
+    await t.pump();
+
+    // Only import button spins; export label remains visible and non-spinning.
+    expect(find.text('导出加密备份'), findsOneWidget);
+    expect(find.text('选择备份并预览'), findsNothing);
+
+    // Cancel picker (null) preserves passphrase.
+    pendingService.pending.complete(null);
+    await t.pumpAndSettle();
+    expect(
+      t.widget<TextField>(find.byType(TextField).at(0)).controller?.text,
+      'pass1234',
+    );
   });
 }
 

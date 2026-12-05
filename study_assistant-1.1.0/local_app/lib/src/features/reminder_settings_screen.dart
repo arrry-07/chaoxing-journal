@@ -61,6 +61,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
   String? _healthMessage;
   String? _healthError;
   String? _backgroundError;
+  String? _customInputError;
   DateTime? _healthCheckedAt;
   DateTime? _backgroundCheckedAt;
   bool _backgroundUnsupported = false;
@@ -507,7 +508,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
       title = _healthBusy ? '正在核对系统通知与渠道状态…' : '通知体检准备就绪';
       detail = '自动检查通知权限、通知渠道与精确闹钟状态。';
       accent = journal.muted;
-      icon = Icons.hourglass_top_outlined;
+      icon = Icons.hourglass_top_rounded;
     } else if (issues.isNotEmpty) {
       title = '有 ${issues.length} 项提醒状态需关注';
       detail = issues.join('、');
@@ -524,7 +525,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
           ? '精确闹钟未开启，提醒可能受系统省电策略顺延。'
           : '建议发一条测试通知，确认锁屏与横幅正常显示。';
       accent = journal.ink;
-      icon = Icons.verified_outlined;
+      icon = Icons.verified_rounded;
     } else {
       title = '基础通知状态暂待系统确认';
       detail = '当前环境未返回明确状态，可发送测试通知确认。';
@@ -600,17 +601,16 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                 ),
               ],
               if (current?.isPhoneMutedOrVibrate == true) ...[
+                const SizedBox(height: 10),
+                Divider(height: 0.6, thickness: 0.6, color: journal.divider),
                 const SizedBox(height: 8),
                 Container(
                   key: const ValueKey('reminder-health-ringer-warning'),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
-                    color: journal.ochreBg.withValues(
-                      alpha: journal.isDark ? 0.65 : 0.72,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: journal.ochreBorder, width: 0.7),
+                    color: journal.ochreBg,
+                    borderRadius: JournalRadius.smBorder,
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -618,7 +618,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       Padding(
                         padding: const EdgeInsets.only(top: 1),
                         child: Icon(
-                          Icons.volume_off_outlined,
+                          Icons.volume_off_rounded,
                           size: 16,
                           color: journal.ochre,
                         ),
@@ -644,11 +644,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
-                    color: journal.ochreBg.withValues(
-                      alpha: journal.isDark ? 0.65 : 0.72,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: journal.ochreBorder, width: 0.7),
+                    color: journal.ochreBg,
+                    borderRadius: JournalRadius.smBorder,
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -656,7 +653,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       Padding(
                         padding: const EdgeInsets.only(top: 1),
                         child: Icon(
-                          Icons.notifications_off_outlined,
+                          Icons.notifications_off_rounded,
                           size: 16,
                           color: journal.ochre,
                         ),
@@ -684,11 +681,8 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
-                    color: journal.ochreBg.withValues(
-                      alpha: journal.isDark ? 0.65 : 0.72,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: journal.ochreBorder, width: 0.7),
+                    color: journal.ochreBg,
+                    borderRadius: JournalRadius.smBorder,
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -696,7 +690,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       Padding(
                         padding: const EdgeInsets.only(top: 1),
                         child: Icon(
-                          Icons.do_not_disturb_on_outlined,
+                          Icons.do_not_disturb_on_rounded,
                           size: 16,
                           color: journal.ochre,
                         ),
@@ -767,7 +761,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                         const ValueKey('preview-notification-chime-button'),
                     expanded: false,
                     height: 42,
-                    icon: Icons.music_note_outlined,
+                    icon: Icons.music_note_rounded,
                     label: _previewingChime ? '试听中…' : '试听清铃',
                     onPressed:
                         _healthBusy || _previewingChime ? null : _previewChime,
@@ -779,6 +773,61 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     onPressed:
                         _healthBusy ? null : () => _loadHealth(force: false),
                   ),
+                  if (current?.scheduleRecoveryPending == true)
+                    JournalSecondaryButton(
+                      expanded: false,
+                      height: 42,
+                      label: '重试提醒恢复',
+                      onPressed: _healthBusy
+                          ? null
+                          : () async {
+                              setState(() => _healthBusy = true);
+                              try {
+                                await widget.assignmentStore
+                                    .retryReminderRecovery();
+                                if (mounted) {
+                                  setState(
+                                      () => _healthMessage = '提醒恢复已执行，请核对状态');
+                                }
+                              } catch (_) {
+                                if (mounted) {
+                                  setState(
+                                      () => _healthMessage = '提醒恢复仍未完成，请稍后重试');
+                                }
+                              }
+                              if (mounted) setState(() => _healthBusy = false);
+                              if (mounted) await _loadHealth(force: true);
+                            },
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        JournalGroupTile(
+          icon: Icons.history_rounded,
+          title: '提醒记录与原因',
+          subtitle: '查看最近安排、延后、撤销和受阻记录',
+          onTap: () => context.push('/reminder-history'),
+        ),
+        JournalExpansionTile(
+          initiallyExpanded: widget.initialExpandHealth,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+          title: Text('权限、通知渠道与技术详情', style: journal.entryTitle),
+          subtitle: Text('核对系统权限、四条通知渠道、待办测试与系统设置', style: journal.metadata),
+          children: [
+            Divider(
+                height: 0.6,
+                thickness: 0.6,
+                indent: 16,
+                endIndent: 16,
+                color: journal.divider),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
                   JournalSecondaryButton(
                     buttonKey:
                         const ValueKey('send-test-manual-notification-button'),
@@ -827,58 +876,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       destination: '系统通知设置',
                     ),
                   ),
-                  if (current?.scheduleRecoveryPending == true)
-                    JournalSecondaryButton(
-                      expanded: false,
-                      height: 42,
-                      label: '重试提醒恢复',
-                      onPressed: _healthBusy
-                          ? null
-                          : () async {
-                              setState(() => _healthBusy = true);
-                              try {
-                                await widget.assignmentStore
-                                    .retryReminderRecovery();
-                                if (mounted) {
-                                  setState(
-                                      () => _healthMessage = '提醒恢复已执行，请核对状态');
-                                }
-                              } catch (error) {
-                                if (mounted) {
-                                  setState(
-                                      () => _healthMessage = '提醒恢复仍未完成：$error');
-                                }
-                              }
-                              if (mounted) setState(() => _healthBusy = false);
-                              if (mounted) await _loadHealth(force: true);
-                            },
-                    ),
                 ],
               ),
-            ],
-          ),
-        ),
-        JournalGroupTile(
-          icon: Icons.history_rounded,
-          title: '提醒记录与原因',
-          subtitle: '查看最近安排、延后、撤销和受阻记录',
-          onTap: () => context.push('/reminder-history'),
-        ),
-        JournalExpansionTile(
-          initiallyExpanded: widget.initialExpandHealth,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-          title: Text('权限、通知渠道与技术详情', style: journal.entryTitle),
-          subtitle: Text('点击核对系统权限、四条通知渠道与后台计数', style: journal.metadata),
-          children: [
-            Divider(
-                height: 0.6,
-                thickness: 0.6,
-                indent: 16,
-                endIndent: 16,
-                color: journal.divider),
+            ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.notifications_active_outlined),
+              leading: const Icon(Icons.notifications_active_rounded),
               title: const Text('通知权限'),
               subtitle: Text(_stateText(_health?.notifications)),
               contentPadding:
@@ -888,7 +891,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.lock_clock_outlined),
+              leading: const Icon(Icons.lock_clock_rounded),
               title: const Text('截止提醒通知渠道'),
               subtitle: Text(_channelStateText(_health?.assignmentChannel)),
               contentPadding:
@@ -901,7 +904,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.sync_outlined),
+              leading: const Icon(Icons.sync_rounded),
               title: const Text('新增作业通知渠道'),
               subtitle:
                   Text(_channelStateText(_health?.assignmentUpdatesChannel)),
@@ -915,7 +918,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.summarize_outlined),
+              leading: const Icon(Icons.summarize_rounded),
               title: const Text('每日摘要通知渠道'),
               subtitle: Text(_channelStateText(_health?.summaryChannel)),
               contentPadding:
@@ -928,7 +931,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.event_note_outlined),
+              leading: const Icon(Icons.event_note_rounded),
               title: const Text('个人日程通知渠道'),
               subtitle: Text(_channelStateText(_health?.manualChannel)),
               contentPadding:
@@ -941,7 +944,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.alarm_on_outlined),
+              leading: const Icon(Icons.alarm_on_rounded),
               title: const Text('精确闹钟'),
               subtitle: Text(_exactAlarmText),
               contentPadding:
@@ -954,7 +957,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.notifications_paused_outlined),
+              leading: const Icon(Icons.notifications_paused_rounded),
               title: const Text('学习通通知使用权'),
               subtitle: Text(_notificationListenerText),
               contentPadding:
@@ -971,7 +974,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.battery_saver_outlined),
+              leading: const Icon(Icons.battery_saver_rounded),
               title: const Text('本应用电池与后台设置'),
               subtitle: Text(_batterySettingsText),
               contentPadding:
@@ -993,7 +996,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     '下次后台检查：${_backgroundHealth?.nextCheckAt == null ? widget.assignmentStore.nextBackgroundCheckAt?.toLocal().toString().substring(0, 16) ?? '未安排' : _backgroundHealth!.nextCheckAt!.toLocal().toString().substring(0, 16)}'
                     '${_backgroundError != null && _backgroundHealth?.nextCheckAt != null ? '（上次结果）' : ''}\n'
                     '最近完整同步：${widget.assignmentStore.lastSyncAt?.toLocal().toString().substring(0, 16) ?? '尚无完整同步'}',
-                    style: journal.metadata.copyWith(fontSize: 12),
+                    style: journal.caption,
                   ),
                   if (_backgroundHealth?.migrationPending == true) ...[
                     const SizedBox(height: 6),
@@ -1037,7 +1040,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
           appBar: AppBar(
             backgroundColor: journal.paper,
             leading: IconButton(
-              tooltip: '返回我的',
+              tooltip: '返回',
               icon: const Icon(Icons.arrow_back_rounded),
               onPressed: () =>
                   context.canPop() ? context.pop() : context.go('/profile'),
@@ -1045,7 +1048,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             title: const Text('提醒与通知'),
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            padding: JournalLayout.subpagePadding(context, top: 12),
             children: [
               _buildHealthSummaryCard(journal),
               const SizedBox(height: 14),
@@ -1171,6 +1174,14 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           controller: _customHoursController,
                           enabled: !_saving,
                           keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          onChanged: (_) {
+                            if (_customInputError != null) {
+                              setState(() => _customInputError = null);
+                            }
+                          },
                           decoration: buildTimeInputDecoration(
                             '小时',
                             Icons.schedule_rounded,
@@ -1180,47 +1191,75 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           controller: _customMinutesController,
                           enabled: !_saving,
                           keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          onChanged: (_) {
+                            if (_customInputError != null) {
+                              setState(() => _customInputError = null);
+                            }
+                          },
                           decoration: buildTimeInputDecoration(
                             '分钟',
-                            Icons.timer_outlined,
+                            Icons.timer_rounded,
                           ),
                         );
 
                         final stacked = constraints.maxWidth < 276 ||
                             JournalLayout.isLargeText(context);
-                        if (stacked) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
+                        final Widget inputRow = stacked
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(child: hoursField),
+                                      const SizedBox(width: 8),
+                                      Expanded(child: minutesField),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  JournalPrimaryButton(
+                                    expanded: true,
+                                    height: 44,
+                                    label: '添加',
+                                    onPressed:
+                                        _saving ? null : _addCustomOffset,
+                                  ),
+                                ],
+                              )
+                            : Row(
                                 children: [
                                   Expanded(child: hoursField),
                                   const SizedBox(width: 8),
                                   Expanded(child: minutesField),
+                                  const SizedBox(width: 8),
+                                  JournalPrimaryButton(
+                                    expanded: false,
+                                    height: 44,
+                                    label: '添加',
+                                    onPressed:
+                                        _saving ? null : _addCustomOffset,
+                                  ),
                                 ],
-                              ),
-                              const SizedBox(height: 8),
-                              JournalPrimaryButton(
-                                expanded: true,
-                                height: 44,
-                                label: '添加',
-                                onPressed: _saving ? null : _addCustomOffset,
+                              );
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            inputRow,
+                            if (_customInputError != null) ...[
+                              const SizedBox(height: 6),
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  _customInputError!,
+                                  key: const ValueKey(
+                                      'reminder-custom-input-error'),
+                                  style: journal.metadata
+                                      .copyWith(color: journal.berry),
+                                ),
                               ),
                             ],
-                          );
-                        }
-                        return Row(
-                          children: [
-                            Expanded(child: hoursField),
-                            const SizedBox(width: 8),
-                            Expanded(child: minutesField),
-                            const SizedBox(width: 8),
-                            JournalPrimaryButton(
-                              expanded: false,
-                              height: 44,
-                              label: '添加',
-                              onPressed: _saving ? null : _addCustomOffset,
-                            ),
                           ],
                         );
                       },
@@ -1229,7 +1268,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                   for (final offset in customOffsets)
                     ListTile(
                       leading: const Icon(
-                        Icons.notifications_active_outlined,
+                        Icons.notifications_active_rounded,
                         size: 20,
                       ),
                       title: Text(_labelFor(offset), style: journal.entryTitle),
@@ -1237,14 +1276,15 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           const EdgeInsetsDirectional.only(start: 16, end: 11),
                       trailing: JournalTrailingIconButton(
                         onPressed: _saving ? null : () => _removeOffset(offset),
-                        icon: const Icon(Icons.delete_outline),
-                        tooltip: '删除',
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        tooltip: '删除 ${_labelFor(offset)}',
                       ),
                     ),
                   SwitchListTile(
                     key: const ValueKey('night-breakthrough-switch'),
                     contentPadding: journalSwitchTilePadding,
-                    title: Text('允许 ≤1 小时死线穿透夜间静音', style: journal.entryTitle),
+                    title:
+                        Text('允许 ≤1 小时紧急截止穿透夜间静音', style: journal.entryTitle),
                     subtitle: Text(
                       '默认 23:30 至次日 07:30 静音并提前于 22:30 提醒；开启后仅距截止 ≤1 小时可穿透（仍受系统音量与勿扰限制）',
                       style: journal.metadata,
@@ -1290,51 +1330,28 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     value: widget.assignmentStore.notificationDetails,
                     onChanged: _saving ? null : _savePrivacy,
                   ),
-                  SwitchListTile(
-                    key: const ValueKey('background-check-switch'),
-                    contentPadding: journalSwitchTilePadding,
-                    title: Text('白天后台检查', style: journal.entryTitle),
-                    subtitle: Text(
-                      '白天 08:00–24:00 定时轮询检查更新（非实时推送），实际执行受系统省电与国产 ROM 策略影响',
-                      style: journal.metadata,
-                    ),
-                    value: widget.assignmentStore.backgroundCheckEnabled,
-                    onChanged: _saving ? null : _saveBackgroundCheckEnabled,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final minutes in DaytimeCheckPolicy
-                            .allowedIntervalsMinutes.reversed)
-                          ChoiceChip(
-                            key: ValueKey('background-interval-$minutes'),
-                            label: Text(
-                              minutes ==
-                                      DaytimeCheckPolicy.mediumIntervalMinutes
-                                  ? '中频 · 每 1 小时'
-                                  : '低频 · 每 4 小时',
-                            ),
-                            selected: widget.assignmentStore
+                  JournalGroupTile(
+                    key: const ValueKey('reminder-background-check-link'),
+                    icon: Icons.sync_rounded,
+                    title: '白天后台检查',
+                    trailingText: widget.assignmentStore.backgroundCheckEnabled
+                        ? (widget.assignmentStore
                                     .backgroundCheckIntervalMinutes ==
-                                minutes,
-                            onSelected: _saving ||
-                                    !widget
-                                        .assignmentStore.backgroundCheckEnabled
-                                ? null
-                                : (_) => _saveBackgroundInterval(minutes),
-                          ),
-                      ],
-                    ),
+                                DaytimeCheckPolicy.mediumIntervalMinutes
+                            ? '中频 · 每 1 小时'
+                            : '低频 · 每 4 小时')
+                        : '已关闭',
+                    subtitle: widget.assignmentStore.backgroundCheckEnabled
+                        ? '白天 08:00–24:00 定时检查更新（非实时推送），前往同步页调整'
+                        : '已关闭白天定时检查，前往同步页开启或调整频率',
+                    onTap: () => context.push('/sync'),
                   ),
                   if (widget.assignmentStore.backgroundCheckEnabled &&
                       widget.assignmentStore.backgroundCheckIntervalMinutes ==
                           DaytimeCheckPolicy.mediumIntervalMinutes &&
                       _health?.ignoringBatteryOptimizations == false)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1343,7 +1360,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           JournalSecondaryButton(
                             expanded: false,
                             height: 40,
-                            icon: Icons.battery_saver_outlined,
+                            icon: Icons.battery_saver_rounded,
                             label: '打开电池与后台设置',
                             onPressed: _openBatterySettings,
                           ),
@@ -1409,7 +1426,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           },
                   ),
                   JournalGroupTile(
-                    icon: Icons.fact_check_outlined,
+                    icon: Icons.fact_check_rounded,
                     title: '每日摘要提醒状态',
                     subtitle: '查看摘要规则、系统渠道与最近排期证据',
                     onTap: () => context.push('/reminder-status/summary/0'),
@@ -1530,48 +1547,38 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
 
   void _addCustomOffset() {
     if (_saving) return;
-    final hours = int.tryParse(_customHoursController.text.trim()) ?? 0;
-    final minutes = int.tryParse(_customMinutesController.text.trim()) ?? 0;
-    if (hours < 0 || minutes < 0) {
-      _showMessage('请输入有效的小时和分钟');
+    final rawHours = _customHoursController.text.trim();
+    final rawMinutes = _customMinutesController.text.trim();
+    final parsedHours = rawHours.isEmpty ? 0 : int.tryParse(rawHours);
+    final parsedMinutes = rawMinutes.isEmpty ? 0 : int.tryParse(rawMinutes);
+    if (parsedHours == null ||
+        parsedMinutes == null ||
+        parsedHours < 0 ||
+        parsedMinutes < 0) {
+      setState(() => _customInputError = '请输入有效的小时和分钟（仅支持整数）');
       return;
     }
-    final totalMinutes = hours * 60 + minutes;
+    final totalMinutes = parsedHours * 60 + parsedMinutes;
     if (totalMinutes <= 0) {
-      _showMessage('请输入大于 0 的提醒时间');
+      setState(() => _customInputError = '请输入大于 0 的提醒时间');
       return;
     }
     if (totalMinutes > ReminderRuleLimits.maxOffsetMinutes) {
-      _showMessage('自定义提醒最长提前 365 天');
+      setState(() => _customInputError = '自定义提醒最长提前 365 天');
       return;
     }
     if (!_offsets.contains(totalMinutes) &&
         _offsets.length >= ReminderRuleLimits.maxRuleCount) {
-      _showMessage('最多保存 32 条提醒规则');
+      setState(() => _customInputError = '最多保存 32 条提醒规则');
       return;
+    }
+    if (_customInputError != null) {
+      setState(() => _customInputError = null);
     }
     final next = Set<int>.of(_offsets)..add(totalMinutes);
     _customHoursController.clear();
     _customMinutesController.clear();
     unawaited(_applyOffsetMutation(next));
-  }
-
-  Future<void> _saveBackgroundCheckEnabled(bool value) async {
-    setState(() => _saving = true);
-    try {
-      final saved =
-          await widget.assignmentStore.saveBackgroundCheckEnabled(value);
-      if (mounted) {
-        _showMessage(saved
-            ? value
-                ? '白天后台检查已开启'
-                : '白天后台检查已关闭；通知监听和缓存截止提醒不受影响'
-            : widget.assignmentStore.operationError ?? '设置保存失败，请重试');
-        if (saved) unawaited(_loadHealth(force: true));
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
   }
 
   Future<void> _requestNotificationPermission() async {
@@ -1604,22 +1611,6 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
           destination: '通知设置',
         );
       }
-    }
-  }
-
-  Future<void> _saveBackgroundInterval(int minutes) async {
-    setState(() => _saving = true);
-    try {
-      final saved = await widget.assignmentStore
-          .saveBackgroundCheckIntervalMinutes(minutes);
-      if (mounted) {
-        _showMessage(saved
-            ? '后台检查间隔已保存'
-            : widget.assignmentStore.operationError ?? '设置保存失败，请重试');
-        if (saved) unawaited(_loadHealth(force: true));
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -1682,7 +1673,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ? widget.assignmentStore.serviceWarnings.isNotEmpty
                 ? '夜间穿透设置已保存，但提醒仍需处理：${widget.assignmentStore.serviceWarnings.first}'
                 : value
-                    ? '已允许 ≤1 小时紧急死线在夜间静音时段提醒'
+                    ? '已允许 ≤1 小时紧急截止在夜间静音时段提醒'
                     : '已关闭夜间静音穿透，23:30–07:30 默认静音'
             : widget.assignmentStore.operationError ?? '设置保存失败，请重试');
         if (saved) unawaited(_loadHealth(force: true));

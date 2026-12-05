@@ -28,31 +28,22 @@ class AgreementScreen extends StatelessWidget {
         title: Text(kind.title),
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          10,
-          16,
-          28 + MediaQuery.paddingOf(context).bottom,
-        ),
+        padding: JournalLayout.subpagePadding(context),
         children: [
           for (var i = 0; i < sections.length; i++) ...[
             if (i > 0) const SizedBox(height: 12),
-            Semantics(
-              header: true,
-              child: JournalGroupedCard(
-                title: sections[i].$1,
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                children: [
-                  SelectableText(
-                    sections[i].$2,
-                    style: journal.metadata.copyWith(
-                      color: journal.ink,
-                      fontSize: 14.5,
-                      height: 1.7,
-                    ),
+            JournalGroupedCard(
+              title: sections[i].$1,
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              children: [
+                SelectableText(
+                  sections[i].$2,
+                  style: journal.body.copyWith(
+                    color: journal.ink,
+                    height: 1.7,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ],

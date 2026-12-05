@@ -180,8 +180,6 @@ hints, not identity. Confirm the role before every install.
   final-HEAD PR review record is reused by default, or include fact-checked
   findings if an extra release audit was explicitly run.
 
-## Known time sinks
-
 ## Lessons from v2.0.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-04-v2.0.0-发布复盘与防再犯清单.md).
@@ -211,8 +209,8 @@ See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.99.0-发�
 - If a `push` CI run on `main` or a newly pushed Tag does not queue within 5–10
   minutes, check `githubstatus.com` first; during GitHub Actions webhook delays,
   `gh workflow run flutter-checks.yml --ref <tag>` executes the same strict
-  `--tag` matrix and cleanly yields to the delayed `push` run via the concurrency
-  group.
+  `--tag` matrix when the workflow at that Tag can verify the checkout. If the
+  workflow at the Tag fails on checkout, follow the replay procedure above.
 - Record pre-flight `GITEE_TOKEN` availability and `chaoxing-journal-site` backup
   workflow authorization before publishing so Gitee local fallback or website
   sync gaps are flagged upfront rather than discovered after Step B fast-fail.
@@ -276,6 +274,8 @@ record. The items below are the standing gates this skill enforces.
 - Plan the Gitee upload-timeout fallback (local upload of the same APK,
   anonymous full redownload and hash check, then primary switch) as a normal
   branch, and the website backup sync when the dispatch token is absent.
+
+## Known time sinks
 
 - Rediscovering paths or versions already stated in current docs: use the
   release ledger and query only live remote occupancy.

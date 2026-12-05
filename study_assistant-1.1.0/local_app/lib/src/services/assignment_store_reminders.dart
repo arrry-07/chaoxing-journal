@@ -711,15 +711,23 @@ extension _AssignmentStoreReminders on AssignmentStore {
           SyncTimingStage.widgetAndChanges,
           () => _runScopedWrite(
             snap,
-            (_) {
+            (_) async {
               widgetSnapshotService.clock = _clock;
               widgetSnapshotService.courseworkState = effectiveCoursework;
               widgetSnapshotService.termCatalog = activeCatalog;
-              return widgetSnapshotService.saveAssignmentsForContext(
+              await widgetSnapshotService.saveAssignmentsForContext(
                 widgetItems,
                 authenticated: snap.authenticated,
                 range: display.widgetRange,
               );
+              if (_widgetThemeSyncPending && !_disposed) {
+                try {
+                  await widgetSnapshotService.syncThemeMode(display.themeMode);
+                  _widgetThemeSyncPending = false;
+                } on MissingPluginException {
+                  _widgetThemeSyncPending = false;
+                }
+              }
             },
           ),
         );

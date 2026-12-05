@@ -1,12 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
+import '../../app/transient_feedback.dart';
 import '../../models/manual_attachment.dart';
 import '../../services/manual_attachment_service.dart';
 import 'journal_grouped_card.dart';
 import 'manual_attachment_gallery.dart';
 
-class ManualAttachmentPickerSection extends StatelessWidget {
+class ManualAttachmentPickerSection extends StatefulWidget {
   const ManualAttachmentPickerSection({
     super.key,
     required this.attachments,
@@ -31,7 +34,46 @@ class ManualAttachmentPickerSection extends StatelessWidget {
   final ValueChanged<ManualAttachment> onRemove;
 
   @override
+  State<ManualAttachmentPickerSection> createState() =>
+      _ManualAttachmentPickerSectionState();
+}
+
+class _ManualAttachmentPickerSectionState
+    extends State<ManualAttachmentPickerSection> {
+  String? _openingFileId;
+
+  Future<void> _openFile(ManualAttachment attachment) async {
+    if (widget.busy || _openingFileId != null) return;
+    setState(() => _openingFileId = attachment.id);
+    try {
+      final status = await widget.service.openAttachment(attachment);
+      if (!mounted) return;
+      switch (status) {
+        case AttachmentOpenStatus.ok:
+          break;
+        case AttachmentOpenStatus.missingFile:
+          showJournalMessage(context, '附件文件已缺失或被清理，无法打开');
+        case AttachmentOpenStatus.noApp:
+          showJournalMessage(context, '未找到可打开此类型文件的应用');
+        case AttachmentOpenStatus.failed:
+          showJournalMessage(context, '无法打开附件，请稍后重试');
+      }
+    } finally {
+      if (mounted) setState(() => _openingFileId = null);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final attachments = widget.attachments;
+    final service = widget.service;
+    final busy = widget.busy;
+    final rootPath = widget.rootPath;
+    final statusHint = widget.statusHint;
+    final onCapturePhoto = widget.onCapturePhoto;
+    final onPickImages = widget.onPickImages;
+    final onPickFile = widget.onPickFile;
+    final onRemove = widget.onRemove;
     final journal = Journal.of(context);
     final images = [
       for (final item in attachments)
@@ -75,7 +117,7 @@ class ManualAttachmentPickerSection extends StatelessWidget {
                     ),
                   ),
                   onPressed: canAddImage ? onCapturePhoto : null,
-                  icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                  icon: const Icon(Icons.photo_camera_rounded, size: 18),
                   label: const Text('拍照'),
                 ),
                 OutlinedButton.icon(
@@ -88,7 +130,7 @@ class ManualAttachmentPickerSection extends StatelessWidget {
                     ),
                   ),
                   onPressed: canAddImage ? onPickImages : null,
-                  icon: const Icon(Icons.photo_library_outlined, size: 18),
+                  icon: const Icon(Icons.photo_library_rounded, size: 18),
                   label: const Text('相册'),
                 ),
                 OutlinedButton.icon(
@@ -125,7 +167,7 @@ class ManualAttachmentPickerSection extends StatelessWidget {
                 key: const ValueKey('attachment-picker-feedback'),
                 liveRegion: true,
                 child: Text(
-                  statusHint!,
+                  statusHint,
                   style: journal.metadata.copyWith(color: journal.ochre),
                 ),
               ),
@@ -136,8 +178,8 @@ class ManualAttachmentPickerSection extends StatelessWidget {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: images.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 120,
                   crossAxisSpacing: 8,
                   mainAxisSpacing: 8,
                   childAspectRatio: 1,
@@ -202,14 +244,15 @@ class ManualAttachmentPickerSection extends StatelessWidget {
                                       child: Container(
                                         width: 28,
                                         height: 28,
-                                        decoration: const BoxDecoration(
-                                          color: Color(0xB3191816),
+                                        decoration: BoxDecoration(
+                                          color: journal.mediaViewerBg
+                                              .withValues(alpha: 0.72),
                                           shape: BoxShape.circle,
                                         ),
-                                        child: const Icon(
+                                        child: Icon(
                                           Icons.close_rounded,
                                           size: 16,
-                                          color: Color(0xFFFFFFFF),
+                                          color: journal.mediaViewerInk,
                                         ),
                                       ),
                                     ),
@@ -231,35 +274,83 @@ class ManualAttachmentPickerSection extends StatelessWidget {
                 if (i > 0) const SizedBox(height: 8),
                 Container(
                   key: ValueKey('editor-attachment-file-${files[i].id}'),
-                  padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
                   decoration: BoxDecoration(
                     color: journal.parchment,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: journal.cardBorder, width: 0.7),
                   ),
+                  clipBehavior: Clip.antiAlias,
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.insert_drive_file_outlined,
-                        size: 19,
-                        color: journal.accent,
-                      ),
-                      const SizedBox(width: 10),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              files[i].name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: journal.entryTitle.copyWith(fontSize: 14),
+                        child: Semantics(
+                          button: true,
+                          enabled: !busy && _openingFileId == null,
+                          label: '预览文件 ${files[i].name}',
+                          onTap: busy || _openingFileId != null
+                              ? null
+                              : () => unawaited(_openFile(files[i])),
+                          excludeSemantics: true,
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: InkWell(
+                              onTap: busy || _openingFileId != null
+                                  ? null
+                                  : () => unawaited(_openFile(files[i])),
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(minHeight: 48),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    8,
+                                    8,
+                                    8,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      if (_openingFileId == files[i].id)
+                                        SizedBox(
+                                          width: 19,
+                                          height: 19,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: journal.accent,
+                                          ),
+                                        )
+                                      else
+                                        Icon(
+                                          Icons.insert_drive_file_rounded,
+                                          size: 19,
+                                          color: journal.accent,
+                                        ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              files[i].name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: journal.label,
+                                            ),
+                                            Text(
+                                              _openingFileId == files[i].id
+                                                  ? '正在打开…'
+                                                  : files[i].formattedSize,
+                                              style: journal.metadata,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
-                            Text(
-                              files[i].formattedSize,
-                              style: journal.metadata,
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                       IconButton(

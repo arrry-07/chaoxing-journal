@@ -24,7 +24,7 @@ class OpenSourceScreen extends StatelessWidget {
         title: const Text('开源许可'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        padding: JournalLayout.subpagePadding(context),
         children: [
           JournalGroupedCard(
             title: '应用与查询参考',
@@ -80,7 +80,7 @@ class OpenSourceScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
               '保留各开源项目的版权与许可声明。',
-              style: journal.metadata.copyWith(fontSize: 12.5),
+              style: journal.metaCompact,
             ),
           ),
         ],
@@ -99,8 +99,8 @@ class OpenSourceScreen extends StatelessWidget {
         subtitle: purpose,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) {
-              final journal = Journal.of(context);
+            builder: (routeContext) {
+              final journal = Journal.of(routeContext);
               return Scaffold(
                 backgroundColor: journal.paper,
                 appBar: AppBar(
@@ -108,29 +108,53 @@ class OpenSourceScreen extends StatelessWidget {
                   leading: IconButton(
                     tooltip: '返回',
                     icon: const Icon(Icons.arrow_back_rounded),
-                    onPressed: () => Navigator.of(context).maybePop(),
+                    onPressed: () => Navigator.of(routeContext).maybePop(),
                   ),
                   title: Text(name),
                 ),
                 body: FutureBuilder<String>(
                   future: rootBundle.loadString(asset),
-                  builder: (context, s) => s.hasData
-                      ? ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                          children: [
-                            JournalGroupedCard(
+                  builder: (builderContext, s) {
+                    if (s.hasError) {
+                      return ListView(
+                        padding: JournalLayout.subpagePadding(builderContext),
+                        children: [
+                          Semantics(
+                            liveRegion: true,
+                            child: JournalGroupedCard(
+                              backgroundColor: journal.berryBg,
                               padding: const EdgeInsets.all(16),
                               children: [
-                                SelectableText(
-                                  s.data!,
+                                Text(
+                                  '未能读取许可证全文，请稍后重试或前往「完整依赖与原始许可」查看。',
                                   style: journal.metadata
-                                      .copyWith(color: journal.ink),
+                                      .copyWith(color: journal.berry),
                                 ),
                               ],
                             ),
+                          ),
+                        ],
+                      );
+                    }
+                    if (!s.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    return ListView(
+                      padding: JournalLayout.subpagePadding(builderContext),
+                      children: [
+                        JournalGroupedCard(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            SelectableText(
+                              s.data!,
+                              style:
+                                  journal.metadata.copyWith(color: journal.ink),
+                            ),
                           ],
-                        )
-                      : const Center(child: CircularProgressIndicator()),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               );
             },

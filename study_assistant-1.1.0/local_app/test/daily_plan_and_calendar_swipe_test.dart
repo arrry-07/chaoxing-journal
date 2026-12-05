@@ -589,7 +589,7 @@ void main() {
     });
 
     testWidgets(
-        'CalendarScreen manual agenda supports right-swipe complete with undo and left-swipe delete confirmation',
+        'CalendarScreen manual agenda supports right-swipe complete with undo, left-swipe pin with undo, and long-press delete confirmation',
         (tester) async {
       final now = DateTime.utc(2026, 11, 22, 2, 0);
       final m1 = ManualEntry(
@@ -642,11 +642,22 @@ void main() {
       );
       expect(find.text('日历手动待办'), findsOneWidget);
 
-      // Left swipe opens confirmation dialog and deletes on confirm.
+      // Left swipe safely pins manual entry with undo.
       final m2Tile = find.byKey(ValueKey('calendar-manual-swipe-${m2.id}'));
       await tester.ensureVisible(m2Tile);
       await tester.pumpAndSettle();
       await tester.drag(m2Tile, const Offset(-180, 0));
+      await tester.pumpAndSettle();
+      expect(store.isManualPinned(m2), isTrue);
+      expect(find.text('已置顶'), findsOneWidget);
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect(store.isManualPinned(m2), isFalse);
+
+      // Long-press menu opens delete confirmation dialog and deletes on confirm.
+      await tester.longPress(find.text('日历待删除考试'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
       await tester.pumpAndSettle();
 
       expect(find.text('删除这项个人日程？'), findsOneWidget);

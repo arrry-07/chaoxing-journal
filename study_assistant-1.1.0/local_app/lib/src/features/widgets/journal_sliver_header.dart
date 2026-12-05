@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
@@ -37,8 +35,8 @@ class JournalSliverHeader extends StatelessWidget {
     final midAlpha = reduced ? 0.93 : (isDark ? 0.91 : 0.90);
     final baseAlpha = reduced ? 0.90 : (isDark ? 0.86 : 0.84);
 
-    final titleBar = SizedBox(
-      height: 52,
+    final titleBar = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
       child: Row(
         children: [
           Expanded(
@@ -53,7 +51,7 @@ class JournalSliverHeader extends StatelessWidget {
                       title,
                       maxLines: 1,
                       softWrap: false,
-                      style: journal.pageTitle.copyWith(fontSize: 19.5),
+                      style: journal.pageTitle,
                     ),
                   ),
                 ),
@@ -70,7 +68,7 @@ class JournalSliverHeader extends StatelessWidget {
     );
 
     final bodyContainer = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -99,14 +97,7 @@ class JournalSliverHeader extends StatelessWidget {
 
     final body = IgnorePointer(
       ignoring: progress < 0.35,
-      child: reduced
-          ? bodyContainer
-          : ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0),
-                child: bodyContainer,
-              ),
-            ),
+      child: bodyContainer,
     );
 
     final feather = IgnorePointer(

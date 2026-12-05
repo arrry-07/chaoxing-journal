@@ -86,8 +86,7 @@ class ClawdSpeechBubble extends StatelessWidget {
   /// re-run [TextPainter.layout].
   static double singleLineTextHeight(BuildContext context) {
     final journal = Journal.of(context);
-    final style = journal.metadata.copyWith(
-      fontSize: 12.5,
+    final style = journal.metaCompact.copyWith(
       height: 1.32,
       color: journal.ink,
     );
@@ -125,7 +124,7 @@ class ClawdSpeechBubble extends StatelessWidget {
   /// Cached by [TextScaler], [TextDirection], and typography metrics.
   static double minHorizontalShortcutsWidth(BuildContext context) {
     final journal = Journal.of(context);
-    final style = journal.metadata.copyWith(fontSize: 12.5);
+    final style = journal.metaCompact;
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
     final key = (
@@ -205,8 +204,7 @@ class ClawdSpeechBubble extends StatelessWidget {
         math.max(36.0, pointsLeft ? maxWidth - pointerHeight : maxWidth);
     final rightAnchored = pointerOffsetFromRight != null;
 
-    final speechStyle = journal.metadata.copyWith(
-      fontSize: 12.5,
+    final speechStyle = journal.metaCompact.copyWith(
       height: 1.32,
       color: journal.ink,
     );
@@ -285,7 +283,7 @@ class ClawdSpeechBubble extends StatelessWidget {
 
     Widget buildShortcuts() {
       if (shortcutsAxis == Axis.horizontal) {
-        final shortcutTextStyle = journal.metadata.copyWith(fontSize: 12.5);
+        final shortcutTextStyle = journal.metaCompact;
         final targetWidth = math.min(
           safeBodyWidth,
           math.max(minHorizShortcutsW, 220.0),

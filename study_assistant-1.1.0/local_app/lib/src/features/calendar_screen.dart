@@ -3,12 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../models/assignment.dart';
+import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
 import '../models/study_notebook.dart';
 import '../models/sync_report.dart';
@@ -20,14 +21,17 @@ import '../services/interaction_feedback_service.dart';
 import 'assignment_list_screen.dart';
 import 'daily_plan_screen.dart';
 import 'manual_agenda_screen.dart';
+import 'manual_entry_detail_screen.dart';
 import 'widgets/assignment_card.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
-import 'widgets/coursework_status_pill.dart';
 import 'widgets/journal_buttons.dart';
+import 'widgets/journal_context_menu.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
+import 'widgets/journal_sliver_grouped_card.dart';
 import 'widgets/journal_swipe_tile.dart';
+import 'widgets/manual_agenda_entry_row.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.store, this.clock});
@@ -40,22 +44,21 @@ class CalendarScreen extends StatefulWidget {
 class _CalendarScreenState extends State<CalendarScreen>
     with WidgetsBindingObserver {
   static const int _basePageIndex = 1200;
+  static const int _baseWeekPageIndex = 1200;
   static const int _maxWeekRows = 6;
-  static const TextStyle _dateStyle = TextStyle(
-    fontSize: 14,
-    fontWeight: FontWeight.w500,
-    fontFeatures: [FontFeature.tabularFigures()],
-    height: 1.35,
-  );
 
   Timer? _clock;
   late DateTime _now;
   late DateTime today;
   late DateTime _baseMonth;
+  late DateTime _baseWeekStart;
   late DateTime month;
-  late final PageController _pageController;
+  late PageController _pageController;
+  late PageController _weekPageController;
   DateTime? selected;
+  DateTime? _weekAnchorDate;
   bool _weekCollapsed = false;
+  bool _suppressPageChange = false;
   bool _refreshing = false;
   String? _refreshMessage;
   ClawdCompanionController? _clawdController;
@@ -76,7 +79,115 @@ class _CalendarScreenState extends State<CalendarScreen>
   bool _isCurrentRoute = true;
   bool _reducedMotion = false;
   bool _manualBusy = false;
+  bool _cameoMeasureScheduled = false;
   final _feedback = TransientFeedbackController();
+
+  // Cached calendar aggregation (UI-091) keyed by store data references & minute.
+  _CalendarDataCache? _calendarDataCache;
+  // Single-slot month label width cache (UI-091) to avoid TextPainter per build.
+  String? _cachedMonthLabelText;
+  double? _cachedMonthTextScale;
+  String? _cachedMonthFontFamily;
+  double? _cachedMonthFontSize;
+  double _cachedMonthLabelWidth = 0.0;
+
+  _CalendarDataCache _resolveCalendarData(DateTime now) {
+    final store = widget.store;
+    final courseSources = store.courseAssignments;
+    final displayIndex = store.homeDisplayIndex;
+    final coursework = store.courseworkState;
+    final notebookEntries = store.notebook.entries;
+    final nowMinute = now.millisecondsSinceEpoch ~/ 60000;
+    final cached = _calendarDataCache;
+    if (cached != null &&
+        identical(cached.courseSources, courseSources) &&
+        identical(cached.displayIndex, displayIndex) &&
+        identical(cached.coursework, coursework) &&
+        identical(cached.notebookEntries, notebookEntries) &&
+        cached.nowMinute == nowMinute) {
+      return cached;
+    }
+    final all =
+        AssignmentQuery.projectDisplay(courseSources, index: displayIndex);
+    final assignmentsByDay = AssignmentQuery.groupCalendarByDay(
+      all,
+      now,
+      coursework: coursework,
+    );
+    final manualByDay = <DateTime, List<ManualEntry>>{};
+    for (final entry in notebookEntries) {
+      final at = entry.at;
+      if (entry.done || at == null) continue;
+      final day = AssignmentQuery.dayKey(at);
+      (manualByDay[day] ??= []).add(entry);
+    }
+    for (final entries in manualByDay.values) {
+      entries.sort((a, b) => a.at!.compareTo(b.at!));
+    }
+    final dayWorkloadCounts = CalendarDayWorkload.countsByDay(
+      assignmentsByDay: assignmentsByDay,
+      manualByDay: manualByDay,
+      now: now,
+      coursework: coursework,
+    );
+    final noDeadlineCount = all
+        .where((a) => AssignmentRecoveryScope.noDeadline.matches(
+              a,
+              now,
+              coursework: coursework,
+            ))
+        .length;
+    final pendingDeadlineCount = all
+        .where((a) => AssignmentRecoveryScope.deadlinePending.matches(
+              a,
+              now,
+              coursework: coursework,
+            ))
+        .length;
+    final next = _CalendarDataCache(
+      courseSources: courseSources,
+      displayIndex: displayIndex,
+      coursework: coursework,
+      notebookEntries: notebookEntries,
+      nowMinute: nowMinute,
+      all: all,
+      assignmentsByDay: assignmentsByDay,
+      manualByDay: manualByDay,
+      dayWorkloadCounts: dayWorkloadCounts,
+      noDeadlineCount: noDeadlineCount,
+      pendingDeadlineCount: pendingDeadlineCount,
+    );
+    _calendarDataCache = next;
+    return next;
+  }
+
+  double _measureMonthLabelWidth(
+    String monthLabelText,
+    TextStyle style,
+    TextDirection direction,
+    TextScaler textScaler,
+  ) {
+    final scaleKey = textScaler.scale(14.0);
+    if (_cachedMonthLabelText == monthLabelText &&
+        _cachedMonthTextScale == scaleKey &&
+        _cachedMonthFontFamily == style.fontFamily &&
+        _cachedMonthFontSize == style.fontSize) {
+      return _cachedMonthLabelWidth;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: monthLabelText, style: style),
+      textDirection: direction,
+      textScaler: textScaler,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    _cachedMonthLabelText = monthLabelText;
+    _cachedMonthTextScale = scaleKey;
+    _cachedMonthFontFamily = style.fontFamily;
+    _cachedMonthFontSize = style.fontSize;
+    _cachedMonthLabelWidth = width;
+    return width;
+  }
 
   ClawdCompanionController _ensureClawdController() {
     if (_clawdController != null) return _clawdController!;
@@ -85,24 +196,9 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   ClawdPageContextSnapshot _buildCalendarSnapshot() {
-    final now = _now;
-    final coursework = widget.store.courseworkState;
-    final all = AssignmentQuery.projectDisplay(
-      widget.store.courseAssignments,
-      index: widget.store.homeDisplayIndex,
-    );
-    final assignmentsByDay = AssignmentQuery.groupCalendarByDay(
-      all,
-      now,
-      coursework: coursework,
-    );
-    final manualByDay = <DateTime, List<ManualEntry>>{};
-    for (final entry in widget.store.notebook.entries) {
-      final at = entry.at;
-      if (entry.done || at == null) continue;
-      final day = AssignmentQuery.dayKey(at);
-      (manualByDay[day] ??= []).add(entry);
-    }
+    final data = _resolveCalendarData(_now);
+    final assignmentsByDay = data.assignmentsByDay;
+    final manualByDay = data.manualByDay;
     final selectedDay = selected;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     var monthItemCount = 0;
@@ -220,7 +316,10 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   void _scheduleCameoAnchorMeasure() {
+    if (_cameoMeasureScheduled) return;
+    _cameoMeasureScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _cameoMeasureScheduled = false;
       _measureCameoAnchorNow();
     });
   }
@@ -240,10 +339,13 @@ class _CalendarScreenState extends State<CalendarScreen>
     _now = widget.clock?.call() ?? DateTime.now();
     today = AssignmentQuery.dayKey(_now);
     _baseMonth = DateTime(today.year, today.month);
+    _baseWeekStart = _startOfWeek(today);
     month = _baseMonth;
     selected = today;
+    _weekAnchorDate = today;
     _scrollController.addListener(_onScroll);
     _pageController = PageController(initialPage: _basePageIndex);
+    _weekPageController = PageController(initialPage: _baseWeekPageIndex);
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!mounted) return;
       setState(() {
@@ -287,6 +389,7 @@ class _CalendarScreenState extends State<CalendarScreen>
   void dispose() {
     widget.store.removeListener(_onStoreChanged);
     _pageController.dispose();
+    _weekPageController.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _scrollOffset.dispose();
@@ -312,6 +415,9 @@ class _CalendarScreenState extends State<CalendarScreen>
     });
   }
 
+  static DateTime _startOfWeek(DateTime date) =>
+      DateTime(date.year, date.month, date.day - (date.weekday % 7));
+
   int _pageIndexForMonth(DateTime target) =>
       _basePageIndex +
       (target.year - _baseMonth.year) * 12 +
@@ -320,24 +426,73 @@ class _CalendarScreenState extends State<CalendarScreen>
   DateTime _monthForPageIndex(int index) =>
       DateTime(_baseMonth.year, _baseMonth.month + (index - _basePageIndex));
 
+  int _weekPageIndexForDate(DateTime date) {
+    final start = _startOfWeek(date);
+    final diffDays = DateTime.utc(start.year, start.month, start.day)
+        .difference(
+          DateTime.utc(
+            _baseWeekStart.year,
+            _baseWeekStart.month,
+            _baseWeekStart.day,
+          ),
+        )
+        .inDays;
+    return _baseWeekPageIndex + (diffDays ~/ 7);
+  }
+
+  DateTime _weekStartForPageIndex(int index) => DateTime(
+        _baseWeekStart.year,
+        _baseWeekStart.month,
+        _baseWeekStart.day + (index - _baseWeekPageIndex) * 7,
+      );
+
+  DateTime _currentWeekAnchor() {
+    if (selected != null) return selected!;
+    if (_weekAnchorDate != null &&
+        _weekAnchorDate!.year == month.year &&
+        _weekAnchorDate!.month == month.month) {
+      return _weekAnchorDate!;
+    }
+    if (today.year == month.year && today.month == month.month) {
+      return today;
+    }
+    return DateTime(month.year, month.month, 1);
+  }
+
+  void _jumpPageController(PageController controller, int targetPage,
+      {bool animate = false}) {
+    if (!controller.hasClients) return;
+    if (animate && !JournalMotion.isReducedMotion(context)) {
+      controller.animateToPage(
+        targetPage,
+        duration: const Duration(milliseconds: 260),
+        curve: JournalMotion.easeOut,
+      );
+      return;
+    }
+    _suppressPageChange = true;
+    try {
+      controller.jumpToPage(targetPage);
+    } finally {
+      _suppressPageChange = false;
+    }
+  }
+
   void move(int delta) {
     final target = DateTime(month.year, month.month + delta);
+    final targetDate = DateTime(target.year, target.month, 1);
     final targetPage = _pageIndexForMonth(target);
+    final targetWeekPage = _weekPageIndexForDate(targetDate);
     setState(() {
       month = target;
-      selected = DateTime(target.year, target.month);
+      selected = targetDate;
+      _weekAnchorDate = targetDate;
     });
     _syncClawdEnvironment(notify: false);
-    if (_pageController.hasClients) {
-      if (!JournalMotion.isReducedMotion(context)) {
-        _pageController.animateToPage(
-          targetPage,
-          duration: const Duration(milliseconds: 260),
-          curve: JournalMotion.easeOut,
-        );
-      } else {
-        _pageController.jumpToPage(targetPage);
-      }
+    if (_weekCollapsed) {
+      _jumpPageController(_weekPageController, targetWeekPage);
+    } else {
+      _jumpPageController(_pageController, targetPage, animate: true);
     }
   }
 
@@ -345,27 +500,47 @@ class _CalendarScreenState extends State<CalendarScreen>
     JournalMotion.tap(widget.store.display);
     final target = DateTime(today.year, today.month);
     final targetPage = _pageIndexForMonth(target);
-    if (_pageController.hasClients && !JournalMotion.isReducedMotion(context)) {
-      _pageController.animateToPage(
-        targetPage,
-        duration: const Duration(milliseconds: 260),
-        curve: JournalMotion.easeOut,
-      );
-    } else if (_pageController.hasClients) {
-      _pageController.jumpToPage(targetPage);
-    }
+    final targetWeekPage = _weekPageIndexForDate(today);
     setState(() {
       month = target;
       selected = today;
+      _weekAnchorDate = today;
     });
     _syncClawdEnvironment(notify: false);
+    if (_weekCollapsed) {
+      _jumpPageController(_weekPageController, targetWeekPage);
+    } else {
+      _jumpPageController(_pageController, targetPage, animate: true);
+    }
   }
 
   void _toggleWeekCollapse([bool? collapsed]) {
     final next = collapsed ?? !_weekCollapsed;
     if (next == _weekCollapsed) return;
     JournalMotion.tap(widget.store.display);
-    setState(() => _weekCollapsed = next);
+    if (next) {
+      final anchor = _currentWeekAnchor();
+      final targetWeekPage = _weekPageIndexForDate(anchor);
+      _weekPageController.dispose();
+      _weekPageController = PageController(initialPage: targetWeekPage);
+      setState(() {
+        _weekCollapsed = true;
+        _weekAnchorDate = anchor;
+      });
+    } else {
+      final targetMonthPage = _pageIndexForMonth(month);
+      _pageController.dispose();
+      _pageController = PageController(initialPage: targetMonthPage);
+      setState(() => _weekCollapsed = false);
+    }
+  }
+
+  void _openSyncStatus() {
+    JournalMotion.tap(widget.store.display);
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.push('/sync');
+    }
   }
 
   Future<void> _refresh() async {
@@ -505,17 +680,168 @@ class _CalendarScreenState extends State<CalendarScreen>
       );
     } else {
       JournalMotion.tap(widget.store.display);
-      _showFeedback('已移出今日计划');
+      final removedPlan = existing;
+      _showFeedback(
+        '已移出今日计划',
+        actionLabel: '撤销',
+        action: () {
+          unawaited(() async {
+            if (widget.store.accountEpoch != epoch) return;
+            final undone = await widget.store.savePersonal(
+              (w) => w.withPlans([
+                ...w.plans.where(
+                    (p) => p.day != day || p.assignmentId != assignment.id),
+                removedPlan,
+              ]),
+              epoch,
+            );
+            if (!mounted || widget.store.accountEpoch != epoch) return;
+            if (!undone) {
+              _showFeedback(widget.store.operationError ?? '撤销失败，请稍后重试');
+            }
+          }());
+        },
+      );
     }
   }
 
   Future<void> _togglePin(Assignment assignment) async {
     if (!widget.store.canTogglePin(assignment)) return;
+    final epoch = widget.store.accountEpoch;
     final ok = await widget.store.togglePin(assignment);
     if (!mounted || !ok) return;
     final pinned = widget.store.isPinned(assignment);
     JournalMotion.pin(widget.store.display, pinned: pinned);
-    _showFeedback(pinned ? '已置顶' : '已取消置顶');
+    _showFeedback(
+      pinned ? '已置顶' : '已取消置顶',
+      actionLabel: '撤销',
+      action: () {
+        unawaited(() async {
+          if (widget.store.accountEpoch != epoch ||
+              !widget.store.canTogglePin(assignment) ||
+              widget.store.isPinned(assignment) != pinned) {
+            return;
+          }
+          final undone = await widget.store.togglePin(assignment);
+          if (!mounted || widget.store.accountEpoch != epoch) return;
+          if (!undone) {
+            _showFeedback(widget.store.operationError ?? '撤销失败，请稍后重试');
+            return;
+          }
+          JournalMotion.pin(widget.store.display, pinned: !pinned);
+        }());
+      },
+    );
+  }
+
+  Future<void> _toggleManualPinWithUndo(ManualEntry entry) async {
+    if (_manualBusy || !widget.store.canToggleManualPin(entry)) return;
+    final epoch = widget.store.accountEpoch;
+    final pinned = !widget.store.isManualPinned(entry);
+    setState(() => _manualBusy = true);
+    final ok = await widget.store.toggleManualPin(entry);
+    if (!mounted) return;
+    setState(() => _manualBusy = false);
+    if (!ok || widget.store.isManualPinned(entry) != pinned) {
+      _showFeedback(widget.store.operationError ?? '置顶状态保存失败，请稍后重试');
+      return;
+    }
+    JournalMotion.pin(widget.store.display, pinned: pinned);
+    _showFeedback(
+      pinned ? '已置顶' : '已取消置顶',
+      actionLabel: '撤销',
+      action: () {
+        unawaited(() async {
+          if (widget.store.accountEpoch != epoch ||
+              !widget.store.canToggleManualPin(entry) ||
+              widget.store.isManualPinned(entry) != pinned) {
+            return;
+          }
+          final undone = await widget.store.toggleManualPin(entry);
+          if (!mounted || widget.store.accountEpoch != epoch) return;
+          if (!undone) {
+            _showFeedback(widget.store.operationError ?? '撤销失败，请稍后重试');
+            return;
+          }
+          JournalMotion.pin(widget.store.display, pinned: !pinned);
+        }());
+      },
+    );
+  }
+
+  void _openManualDetail(ManualEntry entry) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.push('/assignments/manual/${Uri.encodeComponent(entry.id)}');
+    } else {
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ManualEntryDetailScreen(
+            store: widget.store,
+            entryId: entry.id,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openManualEditor(ManualEntry entry) async {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      await router
+          .push('/assignments/manual/${Uri.encodeComponent(entry.id)}/edit');
+    } else {
+      await Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ManualEntryEditor(
+            store: widget.store,
+            entry: entry,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openManualEntryMenu(
+    BuildContext itemContext,
+    ManualEntry entry,
+  ) async {
+    final box = itemContext.findRenderObject() as RenderBox?;
+    Rect? anchorRect;
+    if (box != null && box.hasSize) {
+      anchorRect = box.localToGlobal(Offset.zero) & box.size;
+    }
+    final canPin = widget.store.canToggleManualPin(entry);
+    final isPinned = widget.store.isManualPinned(entry);
+    await showJournalContextMenu(
+      context: context,
+      anchorRect: anchorRect,
+      displayPrefs: widget.store.display,
+      actions: [
+        JournalContextMenuAction(
+          label: '编辑',
+          icon: Icons.edit_rounded,
+          onSelected: () => unawaited(_openManualEditor(entry)),
+        ),
+        if (canPin)
+          JournalContextMenuAction(
+            label: isPinned ? '取消置顶' : '置顶',
+            icon: isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+            onSelected: () => unawaited(_toggleManualPinWithUndo(entry)),
+          ),
+        JournalContextMenuAction(
+          label: entry.done ? '恢复未完成' : '标记完成',
+          icon: entry.done ? Icons.undo_rounded : Icons.check_rounded,
+          onSelected: () => unawaited(_toggleManualDoneWithUndo(entry)),
+        ),
+        JournalContextMenuAction(
+          label: '删除',
+          icon: Icons.delete_outline_rounded,
+          destructive: true,
+          onSelected: () => unawaited(_removeManualEntry(entry)),
+        ),
+      ],
+    );
   }
 
   Future<void> _toggleManualDoneWithUndo(ManualEntry entry) async {
@@ -611,46 +937,16 @@ class _CalendarScreenState extends State<CalendarScreen>
         builder: (context, _) {
           final journal = Journal.of(context);
           final now = _now;
-          final coursework = widget.store.courseworkState;
-          final courseSources = widget.store.courseAssignments;
-          final displayIndex = widget.store.homeDisplayIndex;
-          final all = AssignmentQuery.projectDisplay(courseSources,
-              index: displayIndex);
-          final assignmentsByDay = AssignmentQuery.groupCalendarByDay(
-            all,
-            now,
-            coursework: coursework,
-          );
-          final manualByDay = <DateTime, List<ManualEntry>>{};
-          for (final entry in widget.store.notebook.entries) {
-            final at = entry.at;
-            if (entry.done || at == null) continue;
-            final day = AssignmentQuery.dayKey(at);
-            (manualByDay[day] ??= []).add(entry);
-          }
-          for (final entries in manualByDay.values) {
-            entries.sort((a, b) => a.at!.compareTo(b.at!));
-          }
-          final dayWorkloadCounts = CalendarDayWorkload.countsByDay(
-            assignmentsByDay: assignmentsByDay,
-            manualByDay: manualByDay,
-            now: now,
-            coursework: coursework,
-          );
-          final noDeadlineCount = all
-              .where((a) => AssignmentRecoveryScope.noDeadline.matches(
-                    a,
-                    now,
-                    coursework: coursework,
-                  ))
-              .length;
-          final pendingDeadlineCount = all
-              .where((a) => AssignmentRecoveryScope.deadlinePending.matches(
-                    a,
-                    now,
-                    coursework: coursework,
-                  ))
-              .length;
+          final aggregated = _resolveCalendarData(now);
+          final coursework = aggregated.coursework;
+          final courseSources = aggregated.courseSources;
+          final displayIndex = aggregated.displayIndex;
+          final all = aggregated.all;
+          final assignmentsByDay = aggregated.assignmentsByDay;
+          final manualByDay = aggregated.manualByDay;
+          final dayWorkloadCounts = aggregated.dayWorkloadCounts;
+          final noDeadlineCount = aggregated.noDeadlineCount;
+          final pendingDeadlineCount = aggregated.pendingDeadlineCount;
           final selectedDay = selected;
           final List<Assignment> agenda;
           final List<ManualEntry> manualAgenda;
@@ -714,33 +1010,48 @@ class _CalendarScreenState extends State<CalendarScreen>
             _scheduleCameoAnchorMeasure();
           }
 
-          final listView = ListView(
-            controller: _scrollController,
-            padding: EdgeInsets.fromLTRB(
-              16,
-              14,
-              16,
-              JournalLayout.floatingNavClearance(context),
-            ),
-            children: [
+          final syncNeedsAttention = !busy &&
+              (widget.store.syncReport.phase == SyncPhase.failed ||
+                  widget.store.syncReport.phase == SyncPhase.partial ||
+                  _refreshMessage?.contains('失败') == true ||
+                  _refreshMessage?.contains('部分完成') == true ||
+                  _refreshMessage?.contains('同步详情') == true);
+          final syncStatusColor = _refreshMessage?.contains('失败') == true ||
+                  widget.store.syncReport.phase == SyncPhase.failed
+              ? journal.berry
+              : syncNeedsAttention
+                  ? journal.ochre
+                  : journal.muted;
+
+          Widget buildHeaderBlock({required bool sleepOnScroll}) =>
               Builder(builder: (context) {
                 final titleWidget = JournalTabTitleScale(
                   child: Text('课业日历', style: journal.tabTitle),
                 );
+                final cameoInner = KeyedSubtree(
+                  key: _cameoKey,
+                  child: ClawdTabCameo(
+                    key: const ValueKey('calendar-pixel-buddy'),
+                    controller: controller,
+                    snapshotBuilder: () {
+                      _measureCameoAnchorNow();
+                      return calendarSnapshot;
+                    },
+                  ),
+                );
                 final cameo = showCameo
                     ? Padding(
                         padding: const EdgeInsets.only(left: 6),
-                        child: KeyedSubtree(
-                          key: _cameoKey,
-                          child: ClawdTabCameo(
-                            key: const ValueKey('calendar-pixel-buddy'),
-                            controller: controller,
-                            snapshotBuilder: () {
-                              _measureCameoAnchorNow();
-                              return calendarSnapshot;
-                            },
-                          ),
-                        ),
+                        child: sleepOnScroll
+                            ? ValueListenableBuilder<double>(
+                                valueListenable: _scrollOffset,
+                                builder: (context, offset, child) => TickerMode(
+                                  enabled: offset < 96.0,
+                                  child: child!,
+                                ),
+                                child: cameoInner,
+                              )
+                            : cameoInner,
                       )
                     : null;
                 final refreshBtn = IconButton(
@@ -762,15 +1073,15 @@ class _CalendarScreenState extends State<CalendarScreen>
                 final agendaBtn = Semantics(
                   hint: '打开个人待办与考试',
                   child: JournalPillButton(
-                    label: '个人待办',
-                    icon: Icons.event_note_outlined,
+                    key: const ValueKey('calendar-agenda-entry'),
+                    label: '待办',
+                    icon: Icons.checklist_rounded,
                     onPressed: () => context.push('/agenda'),
                   ),
                 );
                 return LayoutBuilder(
                   builder: (context, constraints) {
                     if (!JournalLayout.isLargeText(context) &&
-                        !isOffToday &&
                         constraints.maxWidth >= 300) {
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
@@ -819,11 +1130,6 @@ class _CalendarScreenState extends State<CalendarScreen>
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            if (isOffToday)
-                              JournalPillButton(
-                                label: '回今天',
-                                onPressed: _goToday,
-                              ),
                             refreshBtn,
                             agendaBtn,
                           ],
@@ -832,528 +1138,875 @@ class _CalendarScreenState extends State<CalendarScreen>
                     );
                   },
                 );
-              }),
-              const SizedBox(height: 2),
-              Text(
-                syncStatusText,
-                style: journal.metadata.copyWith(
-                  color: _refreshMessage?.contains('失败') == true
-                      ? journal.berry
-                      : journal.muted,
-                ),
-              ),
-              const SizedBox(height: 12),
-              JournalGroupedCard(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
-                children: [
-                  Column(
-                    children: [
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final monthLabelText =
-                              DateFormat('yyyy年M月').format(month);
-                          final label = Text(
-                            monthLabelText,
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: journal.section.copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ],
-                            ),
-                          );
-                          final painter = TextPainter(
-                            text: TextSpan(
-                                text: monthLabelText, style: journal.section),
-                            textDirection: Directionality.of(context),
-                            textScaler: textScaler,
-                          )..layout();
-                          final labelWidth = painter.width;
-                          painter.dispose();
+              });
 
-                          final monthPill = GestureDetector(
-                            onTap: () {
-                              JournalMotion.tap(widget.store.display);
-                              setState(() => selected = null);
-                              _syncClawdEnvironment(notify: false);
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: selected == null
-                                    ? journal.sage
-                                    : journal.parchment,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: selected == null
-                                      ? journal.sageBorder
-                                      : Colors.transparent,
-                                  width: 0.8,
+          final syncStatusRow = syncNeedsAttention
+              ? Semantics(
+                  button: true,
+                  hint: '打开同步详情',
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      key: const ValueKey('calendar-sync-status-link'),
+                      borderRadius: BorderRadius.circular(JournalRadius.sm),
+                      onTap: _openSyncStatus,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 40),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  syncStatusText,
+                                  style: journal.metadata.copyWith(
+                                    color: syncStatusColor,
+                                  ),
                                 ),
                               ),
-                              child: Text(
-                                '本月',
-                                style: journal.pillLabel.copyWith(
-                                  fontSize: 12,
-                                  color: selected == null && journal.isDark
-                                      ? journal.accent
-                                      : journal.ink,
-                                ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: syncStatusColor,
                               ),
-                            ),
-                          );
-
-                          const infoBtn = JournalInfoButton(
-                            title: '日历统计与圆点说明',
-                            items: [
-                              '蓝点表示作业或课堂任务，橙点表示考试或考试通知，绿点表示个人待办；超过 3 项时显示“+”。',
-                              '考试按开考日展示，作业与课堂任务按截止日展示，均使用北京时间。',
-                              '今天使用蓝色加粗数字标记，带圆圈的是所选日期。',
-                              '左右滑动可切换月份；上滑或轻点底部横条可收拢为单周视图。',
                             ],
-                          );
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : Text(
+                  syncStatusText,
+                  style: journal.metadata.copyWith(color: syncStatusColor),
+                );
 
-                          final previous = IconButton(
-                            tooltip: '上个月',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                                minWidth: 34, minHeight: 36),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => move(-1),
-                            icon: const Icon(Icons.chevron_left_rounded),
-                          );
-                          final next = IconButton(
-                            tooltip: '下个月',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                                minWidth: 34, minHeight: 36),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => move(1),
-                            icon: const Icon(Icons.chevron_right_rounded),
-                          );
+          final calendarCard = JournalGroupedCard(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+            children: [
+              Column(
+                children: [
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final monthLabelText =
+                          DateFormat('yyyy年M月').format(month);
+                      final label = Text(
+                        monthLabelText,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: journal.section.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      );
+                      final labelWidth = _measureMonthLabelWidth(
+                        monthLabelText,
+                        journal.section,
+                        Directionality.of(context),
+                        textScaler,
+                      );
 
-                          final controlsEstimate = 155.0 +
-                              (textScaler.scale(12) - 12).clamp(0.0, 24.0) *
-                                  2.5;
-                          if (labelWidth + controlsEstimate <=
-                              constraints.maxWidth) {
-                            return Row(
-                              key: const ValueKey('calendar-month-inline'),
-                              children: [
-                                Expanded(
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerLeft,
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          previous,
-                                          const SizedBox(width: 2),
-                                          label,
-                                          const SizedBox(width: 2),
-                                          next,
-                                        ],
+                      final todayPill = !isOffToday
+                          ? null
+                          : Semantics(
+                              button: true,
+                              label: '回今天',
+                              excludeSemantics: true,
+                              onTap: _goToday,
+                              child: Material(
+                                type: MaterialType.transparency,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: _goToday,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                        minWidth: 48, minHeight: 48),
+                                    child: Center(
+                                      widthFactor: 1,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 9, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: journal.parchment,
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: journal.controlBorder,
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '回今天',
+                                          style: journal.badge.copyWith(
+                                            color: journal.accent,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                monthPill,
-                                const SizedBox(width: 2),
-                                infoBtn,
-                              ],
+                              ),
                             );
-                          }
-                          return Column(
-                            key: const ValueKey('calendar-month-stacked'),
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [previous, next],
+
+                      void selectWholeMonth() {
+                        JournalMotion.tap(widget.store.display);
+                        setState(() => selected = null);
+                        _syncClawdEnvironment(notify: false);
+                      }
+
+                      final monthPill = Semantics(
+                        button: true,
+                        selected: selected == null,
+                        label: '本月',
+                        excludeSemantics: true,
+                        onTap: selectWholeMonth,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: selectWholeMonth,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                  minWidth: 48, minHeight: 48),
+                              child: Center(
+                                widthFactor: 1,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: selected == null
+                                        ? journal.sage
+                                        : journal.parchment,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: selected == null
+                                          ? journal.sageBorder
+                                          : Colors.transparent,
+                                      width: 0.8,
+                                    ),
                                   ),
-                                  Row(
+                                  child: Text(
+                                    '本月',
+                                    style: journal.badge.copyWith(
+                                      color: selected == null && journal.isDark
+                                          ? journal.accent
+                                          : journal.ink,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+
+                      const infoBtn = JournalInfoButton(
+                        title: '日历统计与圆点说明',
+                        items: [
+                          '圆点表示作业或课堂任务，菱形表示考试或考试通知，方块表示个人待办；超过 3 项时显示“+”。',
+                          '考试按开考日展示，作业与课堂任务按截止日展示，均使用北京时间。',
+                          '今天带外框与底杠标记，实心圆圈为所选日期；当天安排达到 3 项时会显示柔和暖底。',
+                          '左右滑动可切换月份（收拢单周后按周切换）；上滑或轻点底部横条可切换周视图。',
+                        ],
+                      );
+
+                      final previous = IconButton(
+                        tooltip: '上个月',
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 48, minHeight: 48),
+                        onPressed: () => move(-1),
+                        icon: const Icon(Icons.chevron_left_rounded),
+                      );
+                      final next = IconButton(
+                        tooltip: '下个月',
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 48, minHeight: 48),
+                        onPressed: () => move(1),
+                        icon: const Icon(Icons.chevron_right_rounded),
+                      );
+
+                      final controlsEstimate = 164.0 +
+                          (todayPill != null ? 56.0 : 0.0) +
+                          (textScaler.scale(12) - 12).clamp(0.0, 24.0) * 3.5;
+                      if (labelWidth + controlsEstimate <=
+                          constraints.maxWidth) {
+                        return Row(
+                          key: const ValueKey('calendar-month-inline'),
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Row(
                                     mainAxisSize: MainAxisSize.min,
-                                    children: [monthPill, infoBtn],
+                                    children: [
+                                      previous,
+                                      const SizedBox(width: 2),
+                                      label,
+                                      const SizedBox(width: 2),
+                                      next,
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (todayPill != null) ...[
+                              const SizedBox(width: 4),
+                              todayPill,
+                            ],
+                            const SizedBox(width: 4),
+                            monthPill,
+                            const SizedBox(width: 2),
+                            infoBtn,
+                          ],
+                        );
+                      }
+                      return Column(
+                        key: const ValueKey('calendar-month-stacked'),
+                        children: [
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 4,
+                              runSpacing: 2,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [previous, next],
+                                ),
+                                Wrap(
+                                  spacing: 4,
+                                  runSpacing: 2,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    if (todayPill != null) todayPill,
+                                    monthPill,
+                                    infoBtn,
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: label,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 4),
+                  ExcludeSemantics(
+                    child: Row(
+                      children: [
+                        for (final label in [
+                          '日',
+                          '一',
+                          '二',
+                          '三',
+                          '四',
+                          '五',
+                          '六',
+                        ])
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                label,
+                                style: journal.metadata.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Divider(
+                    height: 0.6,
+                    thickness: 0.6,
+                    indent: 6,
+                    endIndent: 6,
+                    color: journal.divider,
+                  ),
+                  const SizedBox(height: 4),
+                  AnimatedContainer(
+                    key: const ValueKey('calendar-grid-viewport'),
+                    duration: JournalMotion.duration(
+                      context,
+                      const Duration(milliseconds: 240),
+                    ),
+                    curve: JournalMotion.easeOut,
+                    height: gridHeight,
+                    clipBehavior: Clip.hardEdge,
+                    decoration: const BoxDecoration(),
+                    child: _weekCollapsed
+                        ? PageView.builder(
+                            key: const ValueKey('calendar-week-page-view'),
+                            controller: _weekPageController,
+                            onPageChanged: (index) {
+                              if (_suppressPageChange) return;
+                              final weekStart = _weekStartForPageIndex(index);
+                              final prevAnchor = _currentWeekAnchor();
+                              final offset = prevAnchor.weekday % 7;
+                              final nextDate = DateTime(
+                                weekStart.year,
+                                weekStart.month,
+                                weekStart.day + offset,
+                              );
+                              final nextMonth =
+                                  DateTime(nextDate.year, nextDate.month);
+                              setState(() {
+                                _weekAnchorDate = nextDate;
+                                month = nextMonth;
+                                if (selected != null) {
+                                  selected = nextDate;
+                                }
+                              });
+                              _syncClawdEnvironment(notify: false);
+                            },
+                            itemBuilder: (context, index) {
+                              final weekStart = _weekStartForPageIndex(index);
+                              return _buildWeekGrid(
+                                context,
+                                weekStart: weekStart,
+                                assignmentsByDay: assignmentsByDay,
+                                manualByDay: manualByDay,
+                                dayWorkloadCounts: dayWorkloadCounts,
+                                now: now,
+                                coursework: coursework,
+                                cellHeight: cellHeight,
+                              );
+                            },
+                          )
+                        : OverflowBox(
+                            // Neighbouring months may need up to six rows while
+                            // they slide in; render that full height and let the
+                            // animated viewport clip to the current month.
+                            minHeight: cellHeight,
+                            maxHeight: _maxWeekRows * cellHeight,
+                            alignment: Alignment.topCenter,
+                            child: SizedBox(
+                              height: _maxWeekRows * cellHeight,
+                              child: PageView.builder(
+                                key: const ValueKey('calendar-month-page-view'),
+                                controller: _pageController,
+                                onPageChanged: (index) {
+                                  if (_suppressPageChange) return;
+                                  final nextMonth = _monthForPageIndex(index);
+                                  if (nextMonth.year == month.year &&
+                                      nextMonth.month == month.month) {
+                                    return;
+                                  }
+                                  setState(() {
+                                    month = nextMonth;
+                                    if (selected != null) {
+                                      selected = (nextMonth.year ==
+                                                  today.year &&
+                                              nextMonth.month == today.month)
+                                          ? today
+                                          : DateTime(nextMonth.year,
+                                              nextMonth.month, 1);
+                                      _weekAnchorDate = selected;
+                                    } else {
+                                      _weekAnchorDate = DateTime(
+                                          nextMonth.year, nextMonth.month, 1);
+                                    }
+                                  });
+                                  _syncClawdEnvironment(notify: false);
+                                },
+                                itemBuilder: (context, index) {
+                                  final pageMonth = _monthForPageIndex(index);
+                                  return _buildMonthGrid(
+                                    context,
+                                    pageMonth: pageMonth,
+                                    assignmentsByDay: assignmentsByDay,
+                                    manualByDay: manualByDay,
+                                    dayWorkloadCounts: dayWorkloadCounts,
+                                    now: now,
+                                    coursework: coursework,
+                                    cellHeight: cellHeight,
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                  ),
+                  Semantics(
+                    container: true,
+                    excludeSemantics: true,
+                    label: '图例：圆点作业，菱形考试，方块待办',
+                    child: Padding(
+                      key: const ValueKey('calendar-dot-legend'),
+                      padding: const EdgeInsets.only(top: 6, bottom: 2),
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 14,
+                        runSpacing: 6,
+                        children: [
+                          _CalendarLegendDot(
+                            kind: _CalendarMarkerKind.homework,
+                            color: journal.accent,
+                            label: '作业',
+                            textStyle: journal.metadata,
+                          ),
+                          _CalendarLegendDot(
+                            kind: _CalendarMarkerKind.exam,
+                            color: journal.examOrange,
+                            label: '考试',
+                            textStyle: journal.metadata,
+                          ),
+                          _CalendarLegendDot(
+                            kind: _CalendarMarkerKind.todo,
+                            color: journal.todoGreen,
+                            label: '待办',
+                            textStyle: journal.metadata,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    button: true,
+                    label: _weekCollapsed ? '展开月视图' : '收拢为周视图',
+                    onTap: () => _toggleWeekCollapse(),
+                    excludeSemantics: true,
+                    child: GestureDetector(
+                      onVerticalDragEnd: (details) {
+                        final v = details.primaryVelocity ?? 0;
+                        if (v < -180) {
+                          _toggleWeekCollapse(true);
+                        } else if (v > 180) {
+                          _toggleWeekCollapse(false);
+                        }
+                      },
+                      child: InkWell(
+                        key: const ValueKey('calendar-week-toggle'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _toggleWeekCollapse(),
+                        child: SizedBox(
+                          height: 48,
+                          width: double.infinity,
+                          child: Center(
+                            child: Container(
+                              width: 34,
+                              height: 4.0,
+                              decoration: BoxDecoration(
+                                color: journal.ruleStrong,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+
+          final agendaHeadingRow = Builder(builder: (context) {
+            final heading = Text(
+              selected == null
+                  ? '本月议程'
+                  : '${DateFormat('M月d日').format(selected!)} · 议程',
+              style: journal.section,
+            );
+            final canQuickAdd = widget.store.notebook.entries.length < 500;
+            final targetDay = selected ??
+                ((month.year == today.year && month.month == today.month)
+                    ? today
+                    : DateTime(month.year, month.month, 1));
+            final quickAddBtn = JournalPillButton(
+              key: const ValueKey('calendar-quick-add-entry'),
+              label: '+ 记一条',
+              onPressed: canQuickAdd
+                  ? () {
+                      JournalMotion.tap(widget.store.display);
+                      final router = GoRouter.maybeOf(context);
+                      if (router != null) {
+                        final dayParam =
+                            DateFormat('yyyy-MM-dd').format(targetDay);
+                        router.push('/calendar/new?day=$dayParam');
+                      } else {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ManualEntryEditor(
+                              store: widget.store,
+                              initialDay: targetDay,
+                              routeScope: '/calendar',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  : null,
+            );
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                if (!JournalLayout.isLargeText(context) &&
+                    constraints.maxWidth >= 240) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: heading),
+                      const SizedBox(width: 8),
+                      quickAddBtn,
+                    ],
+                  );
+                }
+                return Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [heading, quickAddBtn],
+                );
+              },
+            );
+          });
+
+          final agendaFailed =
+              widget.store.syncReport.phase == SyncPhase.failed;
+          final planDay = PersonalWorkspace.dayKey(now);
+          final totalAgendaItems = agenda.length + manualAgenda.length;
+          Widget buildAgendaItem(BuildContext context, int index) {
+            if (index < agenda.length) {
+              final a = agenda[index];
+              final inTodayPlan = widget.store.personal.plans.any(
+                (p) => p.day == planDay && p.assignmentId == a.id,
+              );
+              final canPin = widget.store.canTogglePin(a);
+              final isPinned = widget.store.isPinned(a);
+              return JournalSwipeTile(
+                key: ValueKey('calendar-swipe-${a.id}'),
+                displayPrefs: widget.store.display,
+                rightAction: widget.store.isEffectivelyCompleted(a)
+                    ? null
+                    : JournalSwipeAction(
+                        label: inTodayPlan ? '移出计划' : '今日计划',
+                        icon: inTodayPlan
+                            ? Icons.playlist_remove_rounded
+                            : Icons.playlist_add_check_rounded,
+                        color: journal.accent,
+                        backgroundColor: journal.sage,
+                        onTrigger: () => unawaited(_toggleTodayPlan(a)),
+                      ),
+                leftAction: !canPin
+                    ? null
+                    : JournalSwipeAction(
+                        label: isPinned ? '取消置顶' : '置顶',
+                        icon: isPinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                        color: journal.ink,
+                        backgroundColor: journal.parchment,
+                        onTrigger: () => unawaited(_togglePin(a)),
+                      ),
+                child: AssignmentCard(
+                  assignment: a,
+                  examSources: courseSources,
+                  displayIndex: displayIndex,
+                  courseworkEntry: widget.store.courseworkEntryFor(a),
+                  now: now,
+                  compact: widget.store.display.compact,
+                  countdown: widget.store.display.countdown,
+                  showFullDeadline: selected == null,
+                  showDivider: false,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  onTap: () =>
+                      context.push('/assignments/${Uri.encodeComponent(a.id)}'),
+                ),
+              );
+            }
+            final e = manualAgenda[index - agenda.length];
+            final canPin = widget.store.canToggleManualPin(e);
+            final isPinned = widget.store.isManualPinned(e);
+            return Builder(
+              builder: (rowContext) => JournalSwipeTile(
+                key: ValueKey('calendar-manual-swipe-${e.id}'),
+                displayPrefs: widget.store.display,
+                enabled: !_manualBusy,
+                rightAction: JournalSwipeAction(
+                  label: '标记完成',
+                  icon: Icons.check_rounded,
+                  color: journal.todoGreen,
+                  backgroundColor: journal.todoGreenBg,
+                  onTrigger: () => unawaited(_toggleManualDoneWithUndo(e)),
+                ),
+                leftAction: !canPin
+                    ? null
+                    : JournalSwipeAction(
+                        label: isPinned ? '取消置顶' : '置顶',
+                        icon: isPinned
+                            ? Icons.push_pin_rounded
+                            : Icons.push_pin_outlined,
+                        color: journal.ink,
+                        backgroundColor: journal.parchment,
+                        onTrigger: () => unawaited(_toggleManualPinWithUndo(e)),
+                      ),
+                child: ManualAgendaEntryRow(
+                  entry: e,
+                  now: now,
+                  busy: _manualBusy,
+                  toggleButtonKey: ValueKey('calendar-manual-toggle-${e.id}'),
+                  onToggleDone: () => unawaited(_toggleManualDoneWithUndo(e)),
+                  onTap: () => _openManualDetail(e),
+                  onLongPress: () =>
+                      unawaited(_openManualEntryMenu(rowContext, e)),
+                ),
+              ),
+            );
+          }
+
+          List<Widget> buildAgendaSlivers({double horizontal = 0.0}) {
+            Widget pad(Widget sliver) => horizontal == 0.0
+                ? sliver
+                : SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: horizontal),
+                    sliver: sliver,
+                  );
+            return [
+              if (totalAgendaItems == 0)
+                pad(
+                  SliverToBoxAdapter(
+                    child: JournalGroupedCard(
+                      padding: agendaFailed
+                          ? EdgeInsets.zero
+                          : const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 18,
+                            ),
+                      children: [
+                        if (agendaFailed)
+                          Material(
+                            type: MaterialType.transparency,
+                            child: InkWell(
+                              key: const ValueKey('calendar-empty-sync-retry'),
+                              onTap: _openSyncStatus,
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(minHeight: 48),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 14,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '本次读取失败，请到同步详情重试',
+                                          style: journal.metadata.copyWith(
+                                            color: journal.berry,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 20,
+                                        color: journal.berry,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          Text(
+                            widget.store.lastSyncAt == null && all.isEmpty
+                                ? '尚未获取作业，请先同步'
+                                : '所选范围没有已知日期的课业',
+                            style: journal.metadata,
+                          ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                pad(
+                  JournalSliverGroupedCard(
+                    dividerIndent: 16,
+                    itemCount: totalAgendaItems,
+                    itemBuilder: buildAgendaItem,
+                  ),
+                ),
+              if (noDeadlineCount > 0 || pendingDeadlineCount > 0)
+                pad(
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            top: 20,
+                            bottom: 8,
+                            left: 2,
+                          ),
+                          child: Text('待核对课业', style: journal.section),
+                        ),
+                        JournalGroupedCard(
+                          dividerIndent: 48,
+                          children: [
+                            if (noDeadlineCount > 0)
+                              _buildRecoveryRow(
+                                key: const ValueKey(
+                                  'calendar-no-deadline-scope',
+                                ),
+                                icon: Icons.event_busy_rounded,
+                                label: '无截止日期',
+                                count: noDeadlineCount,
+                                color: journal.ink,
+                                journal: journal,
+                                onTap: () => context.go(
+                                  _recoveryLocation(
+                                    AssignmentRecoveryScope.noDeadline,
+                                  ),
+                                ),
+                              ),
+                            if (pendingDeadlineCount > 0)
+                              _buildRecoveryRow(
+                                key: const ValueKey(
+                                  'calendar-deadline-pending-scope',
+                                ),
+                                icon: Icons.help_outline_rounded,
+                                label: '截止时间未知',
+                                count: pendingDeadlineCount,
+                                color: journal.ochre,
+                                journal: journal,
+                                onTap: () => context.go(
+                                  _recoveryLocation(
+                                    AssignmentRecoveryScope.deadlinePending,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ];
+          }
+
+          final content = LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 840.0) {
+                final horizontal =
+                    math.max(20.0, (constraints.maxWidth - 1040.0) / 2.0);
+                final usableWidth = constraints.maxWidth - horizontal * 2;
+                final leftWidth = math.min(440.0, usableWidth * 0.45);
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(horizontal, 14, horizontal, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      buildHeaderBlock(sleepOnScroll: false),
+                      const SizedBox(height: 2),
+                      syncStatusRow,
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: leftWidth,
+                              child: SingleChildScrollView(
+                                padding: EdgeInsets.only(
+                                  bottom: JournalLayout.floatingNavClearance(
+                                      context),
+                                ),
+                                child: calendarCard,
+                              ),
+                            ),
+                            const SizedBox(width: 20),
+                            Expanded(
+                              child: CustomScrollView(
+                                controller: _scrollController,
+                                slivers: [
+                                  SliverToBoxAdapter(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 8,
+                                        left: 2,
+                                      ),
+                                      child: agendaHeadingRow,
+                                    ),
+                                  ),
+                                  ...buildAgendaSlivers(),
+                                  SliverPadding(
+                                    padding: EdgeInsets.only(
+                                      bottom:
+                                          JournalLayout.floatingNavClearance(
+                                        context,
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 4),
-                                child: label,
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          for (final label in [
-                            '日',
-                            '一',
-                            '二',
-                            '三',
-                            '四',
-                            '五',
-                            '六',
-                          ])
-                            Expanded(
-                              child: Center(
-                                child: Text(
-                                  label,
-                                  style: journal.metadata.copyWith(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Divider(
-                        height: 0.6,
-                        thickness: 0.6,
-                        indent: 6,
-                        endIndent: 6,
-                        color: journal.divider,
-                      ),
-                      const SizedBox(height: 4),
-                      AnimatedContainer(
-                        key: const ValueKey('calendar-grid-viewport'),
-                        duration: JournalMotion.duration(
-                          context,
-                          const Duration(milliseconds: 240),
-                        ),
-                        curve: JournalMotion.easeOut,
-                        height: gridHeight,
-                        clipBehavior: Clip.hardEdge,
-                        decoration: const BoxDecoration(),
-                        child: OverflowBox(
-                          // Neighbouring months may need up to six rows while
-                          // they slide in; render that full height and let the
-                          // animated viewport clip to the current month.
-                          minHeight: cellHeight,
-                          maxHeight: _maxWeekRows * cellHeight,
-                          alignment: Alignment.topCenter,
-                          child: SizedBox(
-                            height: _maxWeekRows * cellHeight,
-                            child: PageView.builder(
-                              controller: _pageController,
-                              onPageChanged: (index) {
-                                final nextMonth = _monthForPageIndex(index);
-                                if (nextMonth.year == month.year &&
-                                    nextMonth.month == month.month) {
-                                  return;
-                                }
-                                setState(() {
-                                  month = nextMonth;
-                                  if (selected != null) {
-                                    selected = (nextMonth.year == today.year &&
-                                            nextMonth.month == today.month)
-                                        ? today
-                                        : DateTime(
-                                            nextMonth.year, nextMonth.month, 1);
-                                  }
-                                });
-                                _syncClawdEnvironment(notify: false);
-                              },
-                              itemBuilder: (context, index) {
-                                final pageMonth = _monthForPageIndex(index);
-                                return _buildMonthGrid(
-                                  context,
-                                  pageMonth: pageMonth,
-                                  assignmentsByDay: assignmentsByDay,
-                                  manualByDay: manualByDay,
-                                  dayWorkloadCounts: dayWorkloadCounts,
-                                  now: now,
-                                  cellHeight: cellHeight,
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        key: const ValueKey('calendar-dot-legend'),
-                        padding: const EdgeInsets.only(top: 6, bottom: 2),
-                        child: Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 14,
-                          runSpacing: 6,
-                          children: [
-                            _CalendarLegendDot(
-                              color: journal.accent,
-                              label: '作业',
-                              textStyle:
-                                  journal.metadata.copyWith(fontSize: 12),
-                            ),
-                            _CalendarLegendDot(
-                              color: journal.examOrange,
-                              label: '考试',
-                              textStyle:
-                                  journal.metadata.copyWith(fontSize: 12),
-                            ),
-                            _CalendarLegendDot(
-                              color: journal.todoGreen,
-                              label: '待办',
-                              textStyle:
-                                  journal.metadata.copyWith(fontSize: 12),
                             ),
                           ],
-                        ),
-                      ),
-                      Semantics(
-                        button: true,
-                        label: _weekCollapsed ? '展开月视图' : '收拢为周视图',
-                        onTap: () => _toggleWeekCollapse(),
-                        excludeSemantics: true,
-                        child: GestureDetector(
-                          onVerticalDragEnd: (details) {
-                            final v = details.primaryVelocity ?? 0;
-                            if (v < -180) {
-                              _toggleWeekCollapse(true);
-                            } else if (v > 180) {
-                              _toggleWeekCollapse(false);
-                            }
-                          },
-                          child: InkWell(
-                            key: const ValueKey('calendar-week-toggle'),
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () => _toggleWeekCollapse(),
-                            child: SizedBox(
-                              height: 44,
-                              width: double.infinity,
-                              child: Center(
-                                child: Container(
-                                  width: 34,
-                                  height: 4.0,
-                                  decoration: BoxDecoration(
-                                    color: journal.isDark
-                                        ? journal.subtle.withValues(alpha: 0.58)
-                                        : journal.ruleStrong,
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
                         ),
                       ),
                     ],
                   ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 18, bottom: 8, left: 2),
-                child: Builder(builder: (context) {
-                  final heading = Text(
-                    selected == null
-                        ? '本月议程'
-                        : '${DateFormat('M月d日').format(selected!)} · 议程',
-                    style: journal.section,
-                  );
-                  final canQuickAdd =
-                      widget.store.notebook.entries.length < 500;
-                  final targetDay = selected ??
-                      ((month.year == today.year && month.month == today.month)
-                          ? today
-                          : DateTime(month.year, month.month, 1));
-                  final quickAddBtn = JournalPillButton(
-                    key: const ValueKey('calendar-quick-add-entry'),
-                    label: '+ 记一条',
-                    onPressed: canQuickAdd
-                        ? () {
-                            JournalMotion.tap(widget.store.display);
-                            final router = GoRouter.maybeOf(context);
-                            if (router != null) {
-                              final dayParam =
-                                  DateFormat('yyyy-MM-dd').format(targetDay);
-                              router.push('/calendar/new?day=$dayParam');
-                            } else {
-                              Navigator.of(context, rootNavigator: true).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => ManualEntryEditor(
-                                    store: widget.store,
-                                    initialDay: targetDay,
-                                    routeScope: '/calendar',
-                                  ),
-                                ),
-                              );
-                            }
-                          }
-                        : null,
-                  );
-                  return LayoutBuilder(
-                    builder: (context, constraints) {
-                      if (!JournalLayout.isLargeText(context) &&
-                          constraints.maxWidth >= 240) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(child: heading),
-                            const SizedBox(width: 8),
-                            quickAddBtn,
-                          ],
-                        );
-                      }
-                      return Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [heading, quickAddBtn],
-                      );
-                    },
-                  );
-                }),
-              ),
-              if (agenda.isEmpty && manualAgenda.isEmpty)
-                JournalGroupedCard(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-                  children: [
-                    Text(
-                      widget.store.syncReport.phase == SyncPhase.failed
-                          ? '本次读取失败，请到同步详情重试'
-                          : widget.store.lastSyncAt == null && all.isEmpty
-                              ? '尚未获取作业，请先同步'
-                              : '所选范围没有已知日期的课业',
-                      style: journal.metadata.copyWith(fontSize: 13.5),
+                );
+              }
+              final horizontal =
+                  math.max(16.0, (constraints.maxWidth - 680.0) / 2.0);
+              return CustomScrollView(
+                controller: _scrollController,
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontal,
+                      14,
+                      horizontal,
+                      0,
                     ),
-                  ],
-                )
-              else
-                JournalGroupedCard(
-                  dividerIndent: 16,
-                  children: [
-                    for (final a in agenda)
-                      Builder(builder: (context) {
-                        final planDay = PersonalWorkspace.dayKey(now);
-                        final inTodayPlan = widget.store.personal.plans.any(
-                          (p) => p.day == planDay && p.assignmentId == a.id,
-                        );
-                        final canPin = widget.store.canTogglePin(a);
-                        final isPinned = widget.store.isPinned(a);
-                        return JournalSwipeTile(
-                          key: ValueKey('calendar-swipe-${a.id}'),
-                          displayPrefs: widget.store.display,
-                          rightAction: widget.store.isEffectivelyCompleted(a)
-                              ? null
-                              : JournalSwipeAction(
-                                  label: inTodayPlan ? '移出计划' : '今日计划',
-                                  icon: inTodayPlan
-                                      ? Icons.playlist_remove_rounded
-                                      : Icons.playlist_add_check_rounded,
-                                  color: journal.accent,
-                                  backgroundColor: journal.sage,
-                                  onTrigger: () =>
-                                      unawaited(_toggleTodayPlan(a)),
-                                ),
-                          leftAction: !canPin
-                              ? null
-                              : JournalSwipeAction(
-                                  label: isPinned ? '取消置顶' : '置顶',
-                                  icon: isPinned
-                                      ? Icons.push_pin_rounded
-                                      : Icons.push_pin_outlined,
-                                  color: journal.ink,
-                                  backgroundColor: journal.parchment,
-                                  onTrigger: () => unawaited(_togglePin(a)),
-                                ),
-                          child: AssignmentCard(
-                            assignment: a,
-                            examSources: courseSources,
-                            displayIndex: displayIndex,
-                            courseworkEntry: widget.store.courseworkEntryFor(a),
-                            now: now,
-                            compact: widget.store.display.compact,
-                            countdown: widget.store.display.countdown,
-                            showFullDeadline: selected == null,
-                            showDivider: false,
-                            contentPadding:
-                                const EdgeInsets.symmetric(horizontal: 14),
-                            onTap: () => context.push(
-                                '/assignments/${Uri.encodeComponent(a.id)}'),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          buildHeaderBlock(sleepOnScroll: true),
+                          const SizedBox(height: 2),
+                          syncStatusRow,
+                          const SizedBox(height: 12),
+                          calendarCard,
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              top: 18,
+                              bottom: 8,
+                              left: 2,
+                            ),
+                            child: agendaHeadingRow,
                           ),
-                        );
-                      }),
-                    for (final e in manualAgenda)
-                      JournalSwipeTile(
-                        key: ValueKey('calendar-manual-swipe-${e.id}'),
-                        displayPrefs: widget.store.display,
-                        enabled: !_manualBusy,
-                        rightAction: e.done
-                            ? JournalSwipeAction(
-                                label: '恢复未完成',
-                                icon: Icons.undo_rounded,
-                                color: journal.accent,
-                                backgroundColor: journal.sage,
-                                onTrigger: () =>
-                                    unawaited(_toggleManualDoneWithUndo(e)),
-                              )
-                            : JournalSwipeAction(
-                                label: '标记完成',
-                                icon: Icons.check_rounded,
-                                color: journal.todoGreen,
-                                backgroundColor: journal.todoGreenBg,
-                                onTrigger: () =>
-                                    unawaited(_toggleManualDoneWithUndo(e)),
-                              ),
-                        leftAction: JournalSwipeAction(
-                          label: '删除',
-                          icon: Icons.delete_outline_rounded,
-                          color: journal.berry,
-                          backgroundColor: journal.berryBg,
-                          onTrigger: () => unawaited(_removeManualEntry(e)),
-                        ),
-                        child: _buildManualAgendaRow(context, e, journal),
+                        ],
                       ),
-                  ],
-                ),
-              if (noDeadlineCount > 0 || pendingDeadlineCount > 0) ...[
-                Padding(
-                  padding: const EdgeInsets.only(top: 20, bottom: 8, left: 2),
-                  child: Text('待核对课业', style: journal.section),
-                ),
-                JournalGroupedCard(
-                  dividerIndent: 48,
-                  children: [
-                    if (noDeadlineCount > 0)
-                      _buildRecoveryRow(
-                        key: const ValueKey('calendar-no-deadline-scope'),
-                        icon: Icons.event_busy_outlined,
-                        label: '无截止日期',
-                        count: noDeadlineCount,
-                        color: journal.ink,
-                        journal: journal,
-                        onTap: () => context.go(_recoveryLocation(
-                            AssignmentRecoveryScope.noDeadline)),
-                      ),
-                    if (pendingDeadlineCount > 0)
-                      _buildRecoveryRow(
-                        key: const ValueKey('calendar-deadline-pending-scope'),
-                        icon: Icons.help_outline_rounded,
-                        label: '截止时间未知',
-                        count: pendingDeadlineCount,
-                        color: journal.ochre,
-                        journal: journal,
-                        onTap: () => context.go(_recoveryLocation(
-                            AssignmentRecoveryScope.deadlinePending)),
-                      ),
-                  ],
-                ),
-              ],
-            ],
+                    ),
+                  ),
+                  ...buildAgendaSlivers(horizontal: horizontal),
+                  SliverPadding(
+                    padding: EdgeInsets.only(
+                      bottom: JournalLayout.floatingNavClearance(context),
+                    ),
+                  ),
+                ],
+              );
+            },
           );
           return Stack(
             key: _stackKey,
@@ -1376,7 +2029,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                   }
                   return false;
                 },
-                child: listView,
+                child: content,
               ),
               Positioned.fill(
                 child: AnimatedBuilder(
@@ -1419,6 +2072,40 @@ class _CalendarScreenState extends State<CalendarScreen>
         },
       );
 
+  Widget _buildWeekGrid(
+    BuildContext context, {
+    required DateTime weekStart,
+    required Map<DateTime, List<Assignment>> assignmentsByDay,
+    required Map<DateTime, List<ManualEntry>> manualByDay,
+    required Map<DateTime, int> dayWorkloadCounts,
+    required DateTime now,
+    required LocalCourseworkState coursework,
+    required double cellHeight,
+  }) {
+    return Row(
+      children: [
+        for (var col = 0; col < 7; col++)
+          Expanded(
+            child: _buildDayCellForDate(
+              context,
+              date: DateTime(
+                weekStart.year,
+                weekStart.month,
+                weekStart.day + col,
+              ),
+              assignmentsByDay: assignmentsByDay,
+              manualByDay: manualByDay,
+              dayWorkloadCounts: dayWorkloadCounts,
+              now: now,
+              coursework: coursework,
+              cellHeight: cellHeight,
+              syncMonthOnTap: true,
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildMonthGrid(
     BuildContext context, {
     required DateTime pageMonth,
@@ -1426,46 +2113,37 @@ class _CalendarScreenState extends State<CalendarScreen>
     required Map<DateTime, List<ManualEntry>> manualByDay,
     required Map<DateTime, int> dayWorkloadCounts,
     required DateTime now,
+    required LocalCourseworkState coursework,
     required double cellHeight,
   }) {
     final days = DateTime(pageMonth.year, pageMonth.month + 1, 0).day;
     final leading = pageMonth.weekday % 7;
     final totalRows = (leading + days + 6) ~/ 7;
 
-    int activeRow = 0;
-    if (_weekCollapsed) {
-      final anchorDay = (selected != null &&
-              selected!.year == pageMonth.year &&
-              selected!.month == pageMonth.month)
-          ? selected!.day
-          : (today.year == pageMonth.year && today.month == pageMonth.month)
-              ? today.day
-              : 1;
-      activeRow = ((leading + anchorDay - 1) ~/ 7).clamp(0, totalRows - 1);
-    }
-
-    final rowIndices =
-        _weekCollapsed ? [activeRow] : [for (var r = 0; r < totalRows; r++) r];
-
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final row in rowIndices)
+        for (var row = 0; row < totalRows; row++)
           Row(
             children: [
               for (var col = 0; col < 7; col++)
                 Expanded(
-                  child: _buildDayCell(
-                    context,
-                    pageMonth: pageMonth,
-                    day: row * 7 + col - leading + 1,
-                    daysInMonth: days,
-                    assignmentsByDay: assignmentsByDay,
-                    manualByDay: manualByDay,
-                    dayWorkloadCounts: dayWorkloadCounts,
-                    now: now,
-                    cellHeight: cellHeight,
-                  ),
+                  child: () {
+                    final day = row * 7 + col - leading + 1;
+                    if (day < 1 || day > days) {
+                      return SizedBox(height: cellHeight);
+                    }
+                    return _buildDayCellForDate(
+                      context,
+                      date: DateTime(pageMonth.year, pageMonth.month, day),
+                      assignmentsByDay: assignmentsByDay,
+                      manualByDay: manualByDay,
+                      dayWorkloadCounts: dayWorkloadCounts,
+                      now: now,
+                      coursework: coursework,
+                      cellHeight: cellHeight,
+                    );
+                  }(),
                 ),
             ],
           ),
@@ -1473,25 +2151,76 @@ class _CalendarScreenState extends State<CalendarScreen>
     );
   }
 
-  Widget _buildDayCell(
+  String _buildDaySemanticsLabel({
+    required DateTime date,
+    required bool isToday,
+    required List<Assignment> items,
+    required List<ManualEntry> manualEntries,
+    required DateTime now,
+    required LocalCourseworkState coursework,
+    required bool isBusy,
+    required int activeCount,
+  }) {
+    final prefix = '${date.month}月${date.day}日${isToday ? '，今天' : ''}';
+    if (items.isEmpty && manualEntries.isEmpty) {
+      return '$prefix，无安排';
+    }
+    var overdueHomework = 0;
+    var pendingHomework = 0;
+    var unknownHomework = 0;
+    var officialExams = 0;
+    for (final a in items) {
+      if (a.isExam) {
+        officialExams++;
+        continue;
+      }
+      final bucket = AssignmentQuery.timelineBucketAt(
+        a,
+        now,
+        coursework: coursework,
+      );
+      if (bucket == AssignmentDeadlineBucket.overdue) {
+        overdueHomework++;
+      } else if (a.isPendingConfirmed) {
+        pendingHomework++;
+      } else {
+        unknownHomework++;
+      }
+    }
+    final manualExams =
+        manualEntries.where((e) => e.kind == ManualEntry.kindExam).length;
+    final manualTodos = manualEntries.length - manualExams;
+    final parts = <String>[
+      if (overdueHomework > 0) '$overdueHomework份已逾期作业',
+      if (pendingHomework > 0) '$pendingHomework份待交作业',
+      if (unknownHomework > 0) '$unknownHomework份状态待确认作业',
+      if (officialExams > 0) '$officialExams项考试或考试通知',
+      if (manualExams > 0) '$manualExams项个人考试',
+      if (manualTodos > 0) '$manualTodos项个人待办',
+    ];
+    if (parts.isEmpty) {
+      parts.add('${items.length}项记录');
+    }
+    if (isBusy) {
+      parts.add('安排较满（共$activeCount项）');
+    }
+    return '$prefix，${parts.join('，')}';
+  }
+
+  Widget _buildDayCellForDate(
     BuildContext context, {
-    required DateTime pageMonth,
-    required int day,
-    required int daysInMonth,
+    required DateTime date,
     required Map<DateTime, List<Assignment>> assignmentsByDay,
     required Map<DateTime, List<ManualEntry>> manualByDay,
     required Map<DateTime, int> dayWorkloadCounts,
     required DateTime now,
+    required LocalCourseworkState coursework,
     required double cellHeight,
+    bool syncMonthOnTap = false,
   }) {
-    if (day < 1 || day > daysInMonth) {
-      return SizedBox(height: cellHeight);
-    }
+    final day = date.day;
     final journal = Journal.of(context);
-    final date = DateTime(pageMonth.year, pageMonth.month, day);
     final items = assignmentsByDay[date] ?? const [];
-    final unknown =
-        items.where((a) => !a.isExam && !a.isPendingConfirmed).length;
     final exams = items.where((a) => a.isExam).length;
     final manualEntries = manualByDay[date] ?? const <ManualEntry>[];
     final manualExams =
@@ -1506,6 +2235,11 @@ class _CalendarScreenState extends State<CalendarScreen>
     final isToday = date == today;
 
     final categoryCounts = <int>[homeworkCount, examCount, todoCount];
+    const categoryKinds = <_CalendarMarkerKind>[
+      _CalendarMarkerKind.homework,
+      _CalendarMarkerKind.exam,
+      _CalendarMarkerKind.todo,
+    ];
     final categoryColors = <Color>[
       journal.accent,
       journal.examOrange,
@@ -1530,187 +2264,185 @@ class _CalendarScreenState extends State<CalendarScreen>
       }
       if (!added) break;
     }
-    final dots = <Color>[
+    final markers = <({Color color, _CalendarMarkerKind kind})>[
       for (var i = 0; i < allocated.length; i++)
-        for (var j = 0; j < allocated[i]; j++) categoryColors[i],
+        for (var j = 0; j < allocated[i]; j++)
+          (color: categoryColors[i], kind: categoryKinds[i]),
     ];
     final totalEvents = homeworkCount + examCount + todoCount;
     final hasMoreDots = totalEvents > 3;
 
+    void handleSelect() {
+      JournalMotion.tap(widget.store.display);
+      setState(() {
+        selected = date;
+        _weekAnchorDate = date;
+        if (syncMonthOnTap) {
+          month = DateTime(date.year, date.month);
+        }
+      });
+      _syncClawdEnvironment(notify: false);
+    }
+
+    final busyFill = Color.alphaBlend(
+      journal.examOrange.withValues(alpha: journal.isDark ? 0.06 : 0.08),
+      journal.sheet,
+    );
+    final busyBorder = journal.examOrangeBorder.withValues(
+      alpha: journal.isDark ? 0.55 : 0.75,
+    );
     final circleSize =
         (MediaQuery.textScalerOf(context).scale(14) * 1.9).clamp(32.0, 46.0);
+    final dateTextColor = isSelected
+        ? journal.onPrimaryFill
+        : isToday
+            ? journal.accent
+            : journal.ink;
+    final isOutOfCurrentMonth = syncMonthOnTap &&
+        (date.year != month.year || date.month != month.month);
     return Semantics(
-      label:
-          '${pageMonth.month}月$day日${isToday ? '，今天' : ''}，${items.length - unknown - exams}份待交，$unknown份待确认，$exams项考试或考试通知，$personalCount项个人安排${isBusy ? '，安排较满（共$activeCount项）' : ''}',
+      label: _buildDaySemanticsLabel(
+        date: date,
+        isToday: isToday,
+        items: items,
+        manualEntries: manualEntries,
+        now: now,
+        coursework: coursework,
+        isBusy: isBusy,
+        activeCount: activeCount,
+      ),
       selected: isSelected,
       button: true,
-      onTap: () {
-        JournalMotion.tap(widget.store.display);
-        setState(() => selected = date);
-        _syncClawdEnvironment(notify: false);
-      },
+      onTap: handleSelect,
       excludeSemantics: true,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          onTap: () {
-            JournalMotion.tap(widget.store.display);
-            setState(() => selected = date);
-            _syncClawdEnvironment(notify: false);
-          },
+          onTap: handleSelect,
           borderRadius: BorderRadius.circular(12),
           child: SizedBox(
             height: cellHeight,
             child: Container(
-              key: ValueKey(
-                  'calendar-day-${pageMonth.year}-${pageMonth.month}-$day'),
+              key: ValueKey('calendar-day-${date.year}-${date.month}-$day'),
               margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1.5),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  AnimatedContainer(
-                    duration: JournalMotion.duration(
-                      context,
-                      const Duration(milliseconds: 160),
-                    ),
-                    curve: JournalMotion.easeOut,
-                    width: circleSize,
-                    height: circleSize,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isSelected ? journal.sage : Colors.transparent,
-                      border: isSelected
-                          ? Border.all(color: journal.sageBorder, width: 1.0)
-                          : null,
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '$day',
-                        maxLines: 1,
-                        softWrap: false,
-                        style: _dateStyle.copyWith(
-                          fontFamily: journal.fontFamily,
-                          fontFamilyFallback: Journal.bodyFallback,
-                          color: isToday ? journal.accent : journal.ink,
-                          fontWeight: isSelected || isToday
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
+              decoration: isBusy && !isSelected
+                  ? BoxDecoration(
+                      color: busyFill,
+                      borderRadius: BorderRadius.circular(JournalRadius.sm),
+                    )
+                  : null,
+              foregroundDecoration: isBusy && !isSelected
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(JournalRadius.sm),
+                      border: Border.all(color: busyBorder, width: 0.8),
+                    )
+                  : null,
+              child: KeyedSubtree(
+                key: isBusy && !isSelected
+                    ? ValueKey(
+                        'calendar-busy-day-${date.year}-${date.month}-$day')
+                    : null,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AnimatedContainer(
+                      duration: JournalMotion.duration(
+                        context,
+                        const Duration(milliseconds: 160),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  SizedBox(
-                    height: 7,
-                    child: dots.isEmpty
-                        ? const SizedBox.shrink()
-                        : FittedBox(
+                      curve: JournalMotion.easeOut,
+                      width: circleSize,
+                      height: circleSize,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isSelected
+                            ? journal.primaryFill
+                            : Colors.transparent,
+                        border: !isSelected && isToday
+                            ? Border.all(color: journal.accent, width: 1.5)
+                            : null,
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          FittedBox(
                             fit: BoxFit.scaleDown,
-                            child: Row(
-                              key: ValueKey('calendar-dots-$day'),
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (var i = 0; i < dots.length; i++) ...[
-                                  if (i > 0) const SizedBox(width: 2.5),
-                                  Container(
-                                    width: 4.5,
-                                    height: 4.5,
-                                    decoration: BoxDecoration(
-                                      color: dots[i],
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ],
-                                if (hasMoreDots) ...[
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    '+',
-                                    key:
-                                        ValueKey('calendar-dots-overflow-$day'),
-                                    style: journal.metadata.copyWith(
-                                      fontSize: 9.5,
-                                      height: 1.0,
-                                      fontWeight: FontWeight.w700,
-                                      color: journal.muted,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                            child: Text(
+                              '$day',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: journal.time.copyWith(
+                                color: isOutOfCurrentMonth && !isSelected
+                                    ? journal.subtle
+                                    : dateTextColor,
+                                fontWeight: isSelected || isToday
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
                             ),
                           ),
-                  ),
-                ],
+                          if (isToday)
+                            Positioned(
+                              bottom: 3,
+                              child: Container(
+                                key: ValueKey(
+                                    'calendar-today-bar-${date.year}-${date.month}-$day'),
+                                width: 10,
+                                height: 2,
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? journal.onPrimaryFill
+                                      : journal.accent,
+                                  borderRadius: BorderRadius.circular(1),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    SizedBox(
+                      height: 7,
+                      child: markers.isEmpty
+                          ? const SizedBox.shrink()
+                          : FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                key: ValueKey('calendar-dots-$day'),
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (var i = 0; i < markers.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 2.5),
+                                    _CalendarMarkerShape(
+                                      kind: markers[i].kind,
+                                      color: markers[i].color,
+                                      size: 4.5,
+                                    ),
+                                  ],
+                                  if (hasMoreDots) ...[
+                                    const SizedBox(width: 2),
+                                    Text(
+                                      '+',
+                                      key: ValueKey(
+                                          'calendar-dots-overflow-$day'),
+                                      style: journal.navLabel.copyWith(
+                                        height: 1.0,
+                                        fontWeight: FontWeight.w700,
+                                        color: journal.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildManualAgendaRow(
-      BuildContext context, ManualEntry e, JournalPalette journal) {
-    final exam = e.kind == 'exam';
-    final accent = exam ? journal.examOrange : journal.todoGreen;
-    final label = exam ? '考试' : '待办';
-    final notePreview = e.note.trim();
-    final subtitleParts = <String>[
-      manualTime(e.at),
-      if (e.course.trim().isNotEmpty) e.course.trim(),
-    ];
-    return Material(
-      type: MaterialType.transparency,
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-        leading: Icon(
-          exam ? Icons.school_outlined : Icons.event_note_outlined,
-          size: 20,
-          color: accent,
-        ),
-        title: Text(
-          e.title,
-          style: journal.entryTitle.copyWith(color: journal.ink),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 3),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                CourseworkStatusPill(
-                  label: label,
-                  tone:
-                      exam ? CourseworkPillTone.exam : CourseworkPillTone.todo,
-                ),
-                const CourseworkStatusPill(
-                  label: '自己添加',
-                  tone: CourseworkPillTone.neutral,
-                ),
-              ],
-            ),
-            const SizedBox(height: 3),
-            Text(subtitleParts.join(' · '), style: journal.metadata),
-            if (notePreview.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                notePreview,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: journal.metadata,
-              ),
-            ],
-          ],
-        ),
-        trailing:
-            Icon(Icons.chevron_right_rounded, size: 19, color: journal.muted),
-        onTap: () =>
-            context.push('/assignments/manual/${Uri.encodeComponent(e.id)}'),
       ),
     );
   }
@@ -1753,7 +2485,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                   const SizedBox(width: 2),
                   Icon(
                     Icons.chevron_right_rounded,
-                    size: 18,
+                    size: 20,
                     color: journal.muted,
                   ),
                 ],
@@ -1776,13 +2508,66 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 }
 
+enum _CalendarMarkerKind { homework, exam, todo }
+
+class _CalendarMarkerShape extends StatelessWidget {
+  const _CalendarMarkerShape({
+    required this.kind,
+    required this.color,
+    required this.size,
+  });
+
+  final _CalendarMarkerKind kind;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (kind) {
+      case _CalendarMarkerKind.homework:
+        return Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+          ),
+        );
+      case _CalendarMarkerKind.exam:
+        final diamondSide = size * 0.88;
+        return Transform.rotate(
+          angle: math.pi / 4,
+          child: Container(
+            width: diamondSide,
+            height: diamondSide,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(0.8),
+            ),
+          ),
+        );
+      case _CalendarMarkerKind.todo:
+        return Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(1.0),
+          ),
+        );
+    }
+  }
+}
+
 class _CalendarLegendDot extends StatelessWidget {
   const _CalendarLegendDot({
+    required this.kind,
     required this.color,
     required this.label,
     required this.textStyle,
   });
 
+  final _CalendarMarkerKind kind;
   final Color color;
   final String label;
   final TextStyle textStyle;
@@ -1792,17 +2577,38 @@ class _CalendarLegendDot extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
-        ),
+        _CalendarMarkerShape(kind: kind, color: color, size: 6),
         const SizedBox(width: 5),
         Text(label, style: textStyle),
       ],
     );
   }
+}
+
+class _CalendarDataCache {
+  const _CalendarDataCache({
+    required this.courseSources,
+    required this.displayIndex,
+    required this.coursework,
+    required this.notebookEntries,
+    required this.nowMinute,
+    required this.all,
+    required this.assignmentsByDay,
+    required this.manualByDay,
+    required this.dayWorkloadCounts,
+    required this.noDeadlineCount,
+    required this.pendingDeadlineCount,
+  });
+
+  final List<Assignment> courseSources;
+  final AssignmentDisplayIndex displayIndex;
+  final LocalCourseworkState coursework;
+  final List<ManualEntry> notebookEntries;
+  final int nowMinute;
+  final List<Assignment> all;
+  final Map<DateTime, List<Assignment>> assignmentsByDay;
+  final Map<DateTime, List<ManualEntry>> manualByDay;
+  final Map<DateTime, int> dayWorkloadCounts;
+  final int noDeadlineCount;
+  final int pendingDeadlineCount;
 }

@@ -5,7 +5,9 @@ import '../../app/transient_feedback.dart';
 import '../../services/app_update_controller.dart';
 import '../../services/app_update_service.dart';
 import '../../services/external_link_service.dart';
+import 'journal_buttons.dart';
 import 'journal_expansion_tile.dart';
+import 'journal_grouped_card.dart';
 import 'readable_update_notes.dart';
 
 Future<void> showUpdateDialog(
@@ -32,6 +34,7 @@ class UpdateDialog extends StatefulWidget {
 
 class _UpdateDialogState extends State<UpdateDialog> {
   late final AppUpdateController task;
+  final ScrollController _notesScrollController = ScrollController();
   bool _savingIgnore = false;
 
   Future<void> ignoreVersion() async {
@@ -62,6 +65,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
   @override
   void dispose() {
+    _notesScrollController.dispose();
     if (widget.controller == null) task.dispose();
     super.dispose();
   }
@@ -137,13 +141,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (primary != null)
-            FilledButton(
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 14)),
-                onPressed: action,
-                child: Text(primary)),
+            JournalPrimaryButton(
+              label: primary,
+              onPressed: action,
+            ),
           if (secondary.isNotEmpty) ...[
             const SizedBox(height: 8),
             LayoutBuilder(builder: (context, c) {
@@ -215,8 +216,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(title,
-                            style: journal.section.copyWith(fontSize: 23)),
+                        Text(title, style: journal.pageTitle),
                         const SizedBox(height: 16),
                         if (update != null) ...[
                           Text(
@@ -272,7 +272,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
                               constraints: BoxConstraints(
                                   maxHeight: compact ? 140 : 180),
                               child: Scrollbar(
+                                  controller: _notesScrollController,
                                   child: SingleChildScrollView(
+                                      controller: _notesScrollController,
                                       primary: false,
                                       child: _UpdateNotesView(notes: notes)))),
                         ],
@@ -284,13 +286,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
                               tilePadding: EdgeInsets.zero,
                               title: Text('下载选项', style: journal.metadata),
                               children: [
-                                SwitchListTile.adaptive(
-                                    contentPadding: EdgeInsets.zero,
+                                SwitchListTile(
+                                    contentPadding: journalSwitchTilePadding,
                                     title: Text('尝试多连接加速',
-                                        style: journal.metadata),
+                                        style: journal.entryTitle),
                                     subtitle: Text('下载较慢时可尝试，速度取决于网络。',
-                                        style: journal.metadata
-                                            .copyWith(fontSize: 12)),
+                                        style: journal.metadata),
                                     value: task.service.parallelDownloads,
                                     onChanged: (v) => setState(() =>
                                         task.service.parallelDownloads = v)),

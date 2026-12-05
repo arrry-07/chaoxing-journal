@@ -8,6 +8,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.tanh
 
 internal object InteractionSoundPolicy {
     const val SAMPLE_RATE = 48_000
@@ -33,6 +34,13 @@ internal object InteractionSoundPolicy {
         "clawdSyncTick",
     )
 
+    enum class HapticPreset(val predefinedEffectId: Int) {
+        CLICK(0),
+        DOUBLE_CLICK(1),
+        TICK(2),
+        HEAVY_CLICK(5),
+    }
+
     sealed class VibrationSpec {
         data class OneShot(val durationMs: Long, val amplitude: Int) : VibrationSpec()
 
@@ -45,7 +53,7 @@ internal object InteractionSoundPolicy {
     }
 
     fun presetPcm(kind: String): ShortArray? = when (kind) {
-        "tap" -> tone(60, 800.0, 760.0, 16.0, 0.28)
+        "tap" -> tone(38, 780.0, 720.0, 11.0, 0.24, partial = 0.02)
         "pin" -> tone(55, 660.0, 650.0, 18.0, 0.26) +
             tone(80, 880.0, 870.0, 24.0, 0.28)
         "unpin" -> tone(55, 880.0, 870.0, 18.0, 0.26) +
@@ -190,7 +198,12 @@ internal object InteractionSoundPolicy {
             }
             phase = (phase + hz / SAMPLE_RATE) % 1.0
             val raw = when (wave) {
-                ChipWave.SQUARE -> if (phase < clampedDuty) 1.0 else -1.0
+                ChipWave.SQUARE -> {
+                    // Band-limited softened pulse wave keeps playful chiptune character
+                    // without harsh aliasing spikes on phone speakers.
+                    val offset = sin(2.0 * PI * phase) + (0.5 - clampedDuty) * 1.4
+                    tanh(2.4 * offset)
+                }
                 ChipWave.TRIANGLE -> if (phase < 0.5) 4.0 * phase - 1.0 else 3.0 - 4.0 * phase
             }
             val attack = if (fadeSamples > 0.0 && i < fadeSamples) {
@@ -273,6 +286,11 @@ internal object InteractionSoundPolicy {
     const val AUDIO_MODE_RINGTONE = 1
     const val AUDIO_MODE_IN_CALL = 2
     const val AUDIO_MODE_IN_COMMUNICATION = 3
+    const val INTERRUPTION_FILTER_UNKNOWN = 0
+    const val INTERRUPTION_FILTER_ALL = 1
+    const val INTERRUPTION_FILTER_PRIORITY = 2
+    const val INTERRUPTION_FILTER_NONE = 3
+    const val INTERRUPTION_FILTER_ALARMS = 4
 
     fun shouldPlay(
         hasAudioManager: Boolean,
@@ -282,9 +300,15 @@ internal object InteractionSoundPolicy {
         readyIds: Set<Int>,
         ringerMode: Int = RINGER_MODE_NORMAL,
         audioMode: Int = AUDIO_MODE_NORMAL,
+        interruptionFilter: Int = INTERRUPTION_FILTER_ALL,
     ): Boolean {
         if (!hasAudioManager || streamVolume <= 0 || isStreamMuted) return false
         if (ringerMode != RINGER_MODE_NORMAL) return false
+        if (interruptionFilter != INTERRUPTION_FILTER_ALL &&
+            interruptionFilter != INTERRUPTION_FILTER_UNKNOWN
+        ) {
+            return false
+        }
         if (audioMode == AUDIO_MODE_RINGTONE ||
             audioMode == AUDIO_MODE_IN_CALL ||
             audioMode == AUDIO_MODE_IN_COMMUNICATION
@@ -294,7 +318,13 @@ internal object InteractionSoundPolicy {
         return soundId != null && soundId in readyIds
     }
 
+    fun shouldVibrate(
+        hasVibrator: Boolean,
+        systemHapticEnabled: Boolean,
+    ): Boolean = hasVibrator && systemHapticEnabled
+
     fun playVolume(kind: String?): Float = when (kind) {
+        "tap" -> 0.36f
         "clawdSyncTick" -> 0.22f
         "clawdJump",
         "clawdCombo2",
@@ -303,22 +333,32 @@ internal object InteractionSoundPolicy {
         "clawdGrab",
         "clawdLand",
         "clawdCheer",
-        -> 0.48f
-        else -> 0.55f
+        -> 0.44f
+        else -> 0.50f
+    }
+
+    fun predefinedHapticPreset(kind: String?): HapticPreset? = when (kind) {
+        "tap", "clawdJump", "clawdPet" -> HapticPreset.TICK
+        "swipeThreshold", "pin", "unpin", "clawdCombo2", "clawdGrab", "clawdLand" ->
+            HapticPreset.CLICK
+        "complete", "clawdCheer" -> HapticPreset.HEAVY_CLICK
+        "syncDone", "clawdCombo3" -> HapticPreset.DOUBLE_CLICK
+        else -> null
     }
 
     fun vibrationSpec(kind: String?): VibrationSpec? = when (kind) {
-        "tap" -> VibrationSpec.OneShot(30L, 160)
-        "pin", "unpin" -> VibrationSpec.OneShot(40L, 200)
-        "complete" -> VibrationSpec.OneShot(50L, 200)
-        "syncDone" -> VibrationSpec.Waveform(longArrayOf(0, 30, 60, 30), -1)
-        "clawdJump" -> VibrationSpec.OneShot(22L, 130)
-        "clawdCombo2" -> VibrationSpec.OneShot(26L, 150)
-        "clawdCombo3" -> VibrationSpec.Waveform(longArrayOf(0, 20, 35, 28), -1)
-        "clawdPet" -> VibrationSpec.OneShot(32L, 110)
-        "clawdGrab" -> VibrationSpec.OneShot(28L, 160)
-        "clawdLand" -> VibrationSpec.OneShot(30L, 175)
-        "clawdCheer" -> VibrationSpec.OneShot(40L, 185)
+        "tap" -> VibrationSpec.OneShot(12L, 72)
+        "swipeThreshold" -> VibrationSpec.OneShot(20L, 135)
+        "pin", "unpin" -> VibrationSpec.OneShot(20L, 135)
+        "complete" -> VibrationSpec.OneShot(28L, 165)
+        "syncDone" -> VibrationSpec.Waveform(longArrayOf(0, 18, 45, 22), -1)
+        "clawdJump" -> VibrationSpec.OneShot(14L, 90)
+        "clawdCombo2" -> VibrationSpec.OneShot(18L, 120)
+        "clawdCombo3" -> VibrationSpec.Waveform(longArrayOf(0, 16, 35, 20), -1)
+        "clawdPet" -> VibrationSpec.OneShot(16L, 84)
+        "clawdGrab" -> VibrationSpec.OneShot(20L, 130)
+        "clawdLand" -> VibrationSpec.OneShot(22L, 140)
+        "clawdCheer" -> VibrationSpec.OneShot(26L, 155)
         "clawdSyncTick" -> null
         else -> null
     }

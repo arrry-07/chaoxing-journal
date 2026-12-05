@@ -1,17 +1,24 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal_motion.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_buttons.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_context_menu.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_expansion_tile.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_picker_sheet.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_swipe_tile.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/display_preferences.dart';
+import 'package:study_assistant_mobile/src/models/platform_channels.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/course_term_catalog.dart';
+import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -877,6 +884,181 @@ void main() {
         await tester.tap(completeFinder, warnIfMissed: false);
         await tester.pumpAndSettle();
         expect(toggleCalls, 0);
+      }
+    });
+
+    testWidgets(
+        'showJournalContextMenu renders without clamp error at 240dp viewport',
+        (tester) async {
+      tester.view.physicalSize = const Size(240, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      var tapped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: ElevatedButton(
+                  onPressed: () => showJournalContextMenu(
+                    context: context,
+                    anchorRect: const Rect.fromLTWH(180, 40, 48, 48),
+                    actions: [
+                      JournalContextMenuAction(
+                        label: '同步设置',
+                        icon: Icons.sync_rounded,
+                        onSelected: () => tapped = true,
+                      ),
+                    ],
+                  ),
+                  child: const Text('打开菜单'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开菜单'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('同步设置'), findsOneWidget);
+      await tester.tap(find.text('同步设置'));
+      await tester.pumpAndSettle();
+      expect(tapped, isTrue);
+    });
+
+    testWidgets('JournalPillButton accepts taps across full 48dp touch height',
+        (tester) async {
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: Center(
+              child: JournalPillButton(
+                label: '筛选',
+                onPressed: () => taps++,
+              ),
+            ),
+          ),
+        ),
+      );
+      final rect = tester.getRect(find.byType(JournalPillButton));
+      expect(rect.height, greaterThanOrEqualTo(48.0));
+      await tester.tapAt(Offset(rect.center.dx, rect.top + 2));
+      await tester.pumpAndSettle();
+      expect(taps, 1);
+    });
+
+    testWidgets(
+        'JournalMotion.isReducedMotion honors accessibleNavigation independently',
+        (tester) async {
+      bool? reduced;
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            disableAnimations: false,
+            accessibleNavigation: true,
+          ),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Builder(
+              builder: (context) {
+                reduced = JournalMotion.isReducedMotion(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      expect(reduced, isTrue);
+    });
+
+    testWidgets(
+        'JournalSwipeTile rejects pointer-down edge drags and emits silent swipeThreshold on left swipe',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final calls = <MethodCall>[];
+      const channel = MethodChannel(PlatformChannels.interactionSound);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      InteractionFeedback.debugReset();
+      try {
+        var rightTriggered = 0;
+        var leftTriggered = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 390,
+                  height: 72,
+                  child: JournalSwipeTile(
+                    displayPrefs: const DisplayPreferences(
+                      soundEnabled: true,
+                      hapticsEnabled: true,
+                    ),
+                    rightAction: JournalSwipeAction(
+                      label: '完成',
+                      icon: Icons.check_rounded,
+                      color: Colors.green,
+                      backgroundColor: Colors.green.shade50,
+                      onTrigger: () => rightTriggered++,
+                    ),
+                    leftAction: JournalSwipeAction(
+                      label: '置顶',
+                      icon: Icons.push_pin_rounded,
+                      color: Colors.orange,
+                      backgroundColor: Colors.orange.shade50,
+                      onTrigger: () => leftTriggered++,
+                    ),
+                    child: const SizedBox.expand(child: Text('滑动卡片')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Starting at x=12 (<32dp) must be excluded even when dragged past 100dp.
+        final edgeGesture = await tester.startGesture(const Offset(12, 400));
+        await edgeGesture.moveBy(const Offset(140, 0));
+        await tester.pump();
+        await edgeGesture.up();
+        await tester.pumpAndSettle();
+        expect(rightTriggered, 0);
+
+        // Left swipe from interior crosses threshold using silent swipeThreshold.
+        final swipeLeft = await tester.startGesture(const Offset(300, 400));
+        await swipeLeft.moveBy(const Offset(-90, 0));
+        await tester.pump();
+        await swipeLeft.up();
+        await tester.pumpAndSettle();
+        expect(leftTriggered, 1);
+        final swipeCalls = calls
+            .where((c) => c.method == 'feedback')
+            .map((c) => Map<String, Object?>.from(c.arguments as Map))
+            .toList();
+        expect(swipeCalls, isNotEmpty);
+        expect(
+            swipeCalls.last['kind'], InteractionSoundKind.swipeThreshold.name);
+        expect(swipeCalls.last['sound'], isFalse);
+        expect(swipeCalls.last['haptics'], isTrue);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        InteractionFeedback.debugReset();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
       }
     });
   });

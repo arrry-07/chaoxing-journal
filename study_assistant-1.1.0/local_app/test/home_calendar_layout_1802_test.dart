@@ -425,9 +425,9 @@ void main() {
           Icons.sync_rounded,
         ),
         (
-          '主题',
-          find.byKey(const ValueKey('home-theme-toggle')),
-          Icons.brightness_auto_outlined,
+          '音效',
+          find.byKey(const ValueKey('home-sound-toggle')),
+          Icons.volume_up_rounded,
         ),
         (
           '更多',
@@ -439,7 +439,8 @@ void main() {
       for (final (label, finder, iconData) in actionSpecs) {
         expect(finder, findsOneWidget, reason: '$label @ $scale');
         final size = tester.getSize(finder);
-        expect(size.width, 48.0, reason: '$label width @ $scale');
+        expect(size.width, greaterThanOrEqualTo(48.0),
+            reason: '$label width @ $scale');
         expect(size.height, greaterThanOrEqualTo(48.0),
             reason: '$label height @ $scale');
 

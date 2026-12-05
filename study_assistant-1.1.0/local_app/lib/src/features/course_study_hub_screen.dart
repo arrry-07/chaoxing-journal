@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -18,11 +19,13 @@ import '../services/coursework_deadline.dart';
 import '../services/interaction_feedback_service.dart';
 import 'widgets/data_recovery_warning.dart';
 import 'widgets/journal_buttons.dart';
+import 'widgets/journal_context_menu.dart';
 import 'widgets/journal_expansion_tile.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
 import 'widgets/journal_modal_sheet.dart';
 import 'widgets/journal_picker_sheet.dart';
+import 'widgets/journal_segmented_control.dart';
 import 'widgets/journal_sliver_grouped_card.dart';
 
 class CourseStudyHubScreen extends StatefulWidget {
@@ -296,7 +299,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
 
                 return ListView(
                   controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+                  padding: JournalLayout.subpagePadding(
+                    context,
+                    horizontal: 18,
+                    top: 12,
+                    bottom: 24,
+                  ),
                   children: [
                     Center(
                       child: Container(
@@ -341,8 +349,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                       children: [
                         Text(
                           cleanBody.isEmpty ? '无补充正文内容' : cleanBody,
-                          style: journal.entryTitle.copyWith(
-                            fontSize: 14.5,
+                          style: journal.time.copyWith(
+                            fontWeight: FontWeight.w400,
                             height: 1.55,
                           ),
                         ),
@@ -361,7 +369,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                         if (linked)
                           JournalPrimaryButton(
                             expanded: false,
-                            icon: Icons.event_available_outlined,
+                            icon: Icons.event_available_rounded,
                             label: '查看已设提醒',
                             onPressed: () {
                               Navigator.pop(sheetContext);
@@ -373,7 +381,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                         else
                           JournalPrimaryButton(
                             expanded: false,
-                            icon: Icons.notifications_active_outlined,
+                            icon: Icons.notifications_active_rounded,
                             label: '设为本地提醒',
                             onPressed: widget.store.isLoading
                                 ? null
@@ -412,8 +420,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                         JournalSecondaryButton(
                           expanded: false,
                           icon: latest.localRead
-                              ? Icons.mark_email_unread_outlined
-                              : Icons.mark_email_read_outlined,
+                              ? Icons.mark_email_unread_rounded
+                              : Icons.mark_email_read_rounded,
                           label: latest.localRead ? '标为本机未读' : '标为本机已读',
                           onPressed: widget.store.isLoading
                               ? null
@@ -443,11 +451,58 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
   ) async {
     final epoch = widget.store.accountEpoch;
     final openingHash = widget.store.accountHash;
-    final picked = await _pickDateTime();
-    if (!mounted ||
+    final choice = await showJournalModalSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        final sheetJournal = Journal.of(sheetContext);
+        return JournalModalSheetShell(
+          title: '添加章节待办',
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${node.code} ${node.title}',
+                style: sheetJournal.metadata.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 14),
+              JournalPrimaryButton(
+                buttonKey: const ValueKey('chapter-todo-with-reminder'),
+                icon: Icons.notifications_active_rounded,
+                label: '设置提醒时间',
+                onPressed: () => Navigator.of(sheetContext).pop('remind'),
+              ),
+              const SizedBox(height: 10),
+              JournalSecondaryButton(
+                buttonKey: const ValueKey('chapter-todo-only'),
+                icon: Icons.playlist_add_check_rounded,
+                label: '仅加入待办',
+                outlined: true,
+                onPressed: () => Navigator.of(sheetContext).pop('only'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (choice == null ||
+        !mounted ||
         widget.store.accountEpoch != epoch ||
         widget.store.accountHash != openingHash) {
       return;
+    }
+    DateTime? picked;
+    if (choice == 'remind') {
+      picked = await _pickDateTime();
+      if (picked == null ||
+          !mounted ||
+          widget.store.accountEpoch != epoch ||
+          widget.store.accountHash != openingHash) {
+        return;
+      }
     }
     final created = await widget.store.createTodoFromChapterNode(
       snapshot,
@@ -466,6 +521,52 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     } else if (widget.store.error != null) {
       _showSnack(widget.store.error!);
     }
+  }
+
+  Future<void> _openAppBarMoreMenu(
+    BuildContext buttonContext,
+    List<CourseNotice> primaryScoped,
+    int primaryScopedUnread,
+  ) async {
+    final box = buttonContext.findRenderObject() as RenderBox?;
+    final anchorRect = box != null && box.hasSize
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+    await showJournalContextMenu(
+      context: context,
+      anchorRect: anchorRect,
+      displayPrefs: widget.store.display,
+      actions: [
+        if (_tab == 'notices' && primaryScopedUnread > 0)
+          JournalContextMenuAction(
+            label: '全部标为已读',
+            icon: Icons.done_all_rounded,
+            onSelected: () {
+              if (widget.store.isLoading) return;
+              unawaited(
+                widget.store.markAllNoticesLocalRead(
+                  noticeIds:
+                      primaryScoped.where((n) => !n.localRead).map((n) => n.id),
+                ),
+              );
+            },
+          ),
+        JournalContextMenuAction(
+          label: '查看说明',
+          icon: Icons.help_outline_rounded,
+          onSelected: () => unawaited(
+            showJournalInfoSheet(
+              context,
+              title: '课程通知与章节说明',
+              items: const [
+                '课程通知仅在前台手动同步时读取；本机已读状态仅用于手记整理，不会修改学习通平台状态。',
+                '章节任务点仅在手动按需刷新时读取，仅供个人学习安排参考，不自动学习或代完成。',
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   List<CourseNotice> _scopedNotices(List<CourseNotice> notices) {
@@ -494,34 +595,14 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           appBar: AppBar(
             backgroundColor: journal.paper,
             leading: IconButton(
-              tooltip: '返回我的',
+              tooltip: '返回',
               icon: const Icon(Icons.arrow_back_rounded),
               onPressed: () =>
                   context.canPop() ? context.pop() : context.go('/profile'),
             ),
             title: const Text('课程通知与章节'),
             actions: [
-              if (_selectedCourseKey case final courseKey?)
-                IconButton(
-                  tooltip: '刷新本课',
-                  icon: const Icon(Icons.refresh_rounded),
-                  onPressed:
-                      widget.store.isLoading || !widget.store.isAuthenticated
-                          ? null
-                          : () => widget.store.refreshSingleCourse(courseKey),
-                ),
-              if (_tab == 'notices') ...[
-                IconButton(
-                  tooltip: '全部标为已读',
-                  icon: const Icon(Icons.done_all_rounded, size: 21),
-                  onPressed: widget.store.isLoading || primaryScopedUnread == 0
-                      ? null
-                      : () => widget.store.markAllNoticesLocalRead(
-                            noticeIds: primaryScoped
-                                .where((n) => !n.localRead)
-                                .map((n) => n.id),
-                          ),
-                ),
+              if (_tab == 'notices')
                 IconButton(
                   tooltip: '手动同步通知',
                   icon: widget.store.isLoading
@@ -534,13 +615,13 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                         )
                       : const Icon(Icons.sync_rounded, size: 21),
                   onPressed: widget.store.isLoading ? null : _syncNotices,
-                ),
-              ] else ...[
+                )
+              else
                 IconButton(
                   tooltip: widget.store.isChapterSyncing ? '取消读取' : '刷新课程章节',
                   icon: Icon(
                     widget.store.isChapterSyncing
-                        ? Icons.stop_circle_outlined
+                        ? Icons.stop_circle_rounded
                         : Icons.sync_rounded,
                     size: 21,
                   ),
@@ -550,56 +631,71 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                           ? null
                           : () => _syncChapters(courseKey: _selectedCourseKey),
                 ),
-              ],
-              const JournalInfoButton(
-                title: '课程通知与章节说明',
-                items: [
-                  '课程通知仅在前台手动同步时读取；本机已读状态仅用于手记整理，不会修改学习通平台状态。',
-                  '章节任务点仅在手动按需刷新时读取，仅供个人学习安排参考，不自动学习或代完成。',
-                ],
-              ),
-            ],
-          ),
-          body: CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                sliver: SliverMainAxisGroup(
-                  slivers: [
-                    SliverList.list(
-                      children: [
-                        if (widget.store.recoveryWarning
-                            case final warning?) ...[
-                          DataRecoveryWarning(warning: warning),
-                          const SizedBox(height: 12),
-                        ],
-                        _StudyHubTabBar(
-                          tab: _tab,
-                          unreadCount: widget.store.unreadCourseNoticeCount,
-                          pendingSectionCount:
-                              widget.store.pendingChapterSectionCount,
-                          onChanged: (next) {
-                            JournalMotion.tap(widget.store.display);
-                            setState(() => _tab = next);
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                      ],
+              Builder(
+                builder: (btnContext) => IconButton(
+                  key: const ValueKey('course-hub-more-menu'),
+                  tooltip: '更多操作',
+                  icon: const Icon(Icons.more_vert_rounded, size: 21),
+                  onPressed: () => unawaited(
+                    _openAppBarMoreMenu(
+                      btnContext,
+                      primaryScoped,
+                      primaryScopedUnread,
                     ),
-                    if (_tab == 'notices')
-                      ..._buildNoticesTab(
-                        context,
-                        notices,
-                        scoped,
-                        primaryScoped,
-                        primaryScopedUnread,
-                      )
-                    else
-                      ..._buildChaptersTab(context),
-                  ],
+                  ),
                 ),
               ),
             ],
+          ),
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final horizontal =
+                  math.max(16.0, (constraints.maxWidth - 680.0) / 2.0);
+              return CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: JournalLayout.subpagePadding(
+                      context,
+                      horizontal: horizontal,
+                    ),
+                    sliver: SliverMainAxisGroup(
+                      slivers: [
+                        SliverList.list(
+                          children: [
+                            if (widget.store.recoveryWarning
+                                case final warning?) ...[
+                              DataRecoveryWarning(warning: warning),
+                              const SizedBox(height: 12),
+                            ],
+                            _StudyHubTabBar(
+                              tab: _tab,
+                              unreadCount: widget.store.unreadCourseNoticeCount,
+                              pendingSectionCount:
+                                  widget.store.pendingChapterSectionCount,
+                              onChanged: (next) {
+                                JournalMotion.tap(widget.store.display);
+                                setState(() => _tab = next);
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                        ),
+                        if (_tab == 'notices')
+                          ..._buildNoticesTab(
+                            context,
+                            notices,
+                            scoped,
+                            primaryScoped,
+                            primaryScopedUnread,
+                          )
+                        else
+                          ..._buildChaptersTab(context),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         );
       },
@@ -697,90 +793,108 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         _noticeScope == _NoticeScope.course &&
         _selectedCourseKey != null;
 
-    final controls = <Widget>[
-      Row(
-        children: [
-          Expanded(child: _buildNoticeSearch()),
-          const SizedBox(width: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 146),
-            child: JournalFilterPill(
-              key: ValueKey(
-                'notice-scope-field-${_noticeScope.name}-${_selectedCourseKey ?? ''}',
-              ),
-              label: currentScopeLabel,
-              active: _noticeScope != _NoticeScope.linked,
-              onTap: () async {
-                final picked = await showJournalPickerSheet<String>(
-                  context,
-                  title: '通知范围',
-                  selectedValue: currentScopeKey,
-                  searchable: courseOptions.length > 4 ||
-                      catalogByKey.values.any((c) => c.teacherNames.isNotEmpty),
-                  searchHint: '搜索课程或教师...',
-                  displayPrefs: widget.store.display,
-                  options: [
-                    const JournalPickerOption(
-                      value: '__linked__',
-                      label: '已关联课程',
-                      group: '默认范围',
-                      icon: Icons.link_rounded,
-                    ),
-                    const JournalPickerOption(
-                      value: '__inbox__',
-                      label: '收件箱（全部）',
-                      group: '默认范围',
-                      icon: Icons.inbox_outlined,
-                    ),
-                    for (final entry in courseOptions.entries)
-                      () {
-                        final courseMeta = catalogByKey[entry.key];
-                        final parts = entry.key.split(':');
-                        final clazzId = courseMeta?.clazzId ??
-                            (parts.length > 1 ? parts[1] : '');
-                        final duplicateName =
-                            (optionNameCounts[entry.value.trim()] ?? 0) > 1;
-                        final subtitleParts = <String>[
-                          if (duplicateName && clazzId.isNotEmpty)
-                            '班级 $clazzId',
-                          if (courseMeta != null &&
-                              courseMeta.teacherNames.isNotEmpty)
-                            courseMeta.teacherLabel,
-                        ];
-                        return JournalPickerOption(
-                          value: entry.key,
-                          label: entry.value,
-                          subtitle: subtitleParts.isEmpty
-                              ? null
-                              : subtitleParts.join(' · '),
-                          keywords: courseMeta == null ||
-                                  courseMeta.teacherNames.isEmpty
-                              ? null
-                              : courseMeta.teacherNames.join(' '),
-                          group: '按课程筛选',
-                          icon: courseIconFor(entry.value),
-                        );
-                      }(),
-                  ],
-                );
-                if (picked == null || !mounted) return;
-                setState(() {
-                  _courseSliceExpanded = false;
-                  if (picked == '__linked__') {
-                    _noticeScope = _NoticeScope.linked;
-                    _selectedCourseKey = null;
-                  } else if (picked == '__inbox__') {
-                    _noticeScope = _NoticeScope.inbox;
-                    _selectedCourseKey = null;
-                  } else {
-                    _noticeScope = _NoticeScope.course;
-                    _selectedCourseKey = picked;
-                  }
-                });
-              },
+    final scopePill = JournalFilterPill(
+      key: ValueKey(
+        'notice-scope-field-${_noticeScope.name}-${_selectedCourseKey ?? ''}',
+      ),
+      label: currentScopeLabel,
+      active: _noticeScope != _NoticeScope.linked,
+      onTap: () async {
+        final picked = await showJournalPickerSheet<String>(
+          context,
+          title: '通知范围',
+          selectedValue: currentScopeKey,
+          searchable: courseOptions.length > 4 ||
+              catalogByKey.values.any((c) => c.teacherNames.isNotEmpty),
+          searchHint: '搜索课程或教师...',
+          displayPrefs: widget.store.display,
+          options: [
+            const JournalPickerOption(
+              value: '__linked__',
+              label: '已关联课程',
+              group: '默认范围',
+              icon: Icons.link_rounded,
             ),
-          ),
-        ],
+            const JournalPickerOption(
+              value: '__inbox__',
+              label: '收件箱（全部）',
+              group: '默认范围',
+              icon: Icons.inbox_rounded,
+            ),
+            for (final entry in courseOptions.entries)
+              () {
+                final courseMeta = catalogByKey[entry.key];
+                final parts = entry.key.split(':');
+                final clazzId =
+                    courseMeta?.clazzId ?? (parts.length > 1 ? parts[1] : '');
+                final duplicateName =
+                    (optionNameCounts[entry.value.trim()] ?? 0) > 1;
+                final subtitleParts = <String>[
+                  if (duplicateName && clazzId.isNotEmpty) '班级 $clazzId',
+                  if (courseMeta != null && courseMeta.teacherNames.isNotEmpty)
+                    courseMeta.teacherLabel,
+                ];
+                return JournalPickerOption(
+                  value: entry.key,
+                  label: entry.value,
+                  subtitle:
+                      subtitleParts.isEmpty ? null : subtitleParts.join(' · '),
+                  keywords:
+                      courseMeta == null || courseMeta.teacherNames.isEmpty
+                          ? null
+                          : courseMeta.teacherNames.join(' '),
+                  group: '按课程筛选',
+                  icon: courseIconFor(entry.value),
+                );
+              }(),
+          ],
+        );
+        if (picked == null || !mounted) return;
+        setState(() {
+          _courseSliceExpanded = false;
+          if (picked == '__linked__') {
+            _noticeScope = _NoticeScope.linked;
+            _selectedCourseKey = null;
+          } else if (picked == '__inbox__') {
+            _noticeScope = _NoticeScope.inbox;
+            _selectedCourseKey = null;
+          } else {
+            _noticeScope = _NoticeScope.course;
+            _selectedCourseKey = picked;
+          }
+        });
+      },
+    );
+
+    final controls = <Widget>[
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked =
+              JournalLayout.isLargeText(context) || constraints.maxWidth < 360;
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildNoticeSearch(),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: scopePill,
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: _buildNoticeSearch()),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: scopePill,
+              ),
+            ],
+          );
+        },
       ),
       const SizedBox(height: 8),
       Wrap(
@@ -894,8 +1008,15 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
 
     String formatSliceTime(Assignment item) {
       if (hiddenIds.contains(item.id)) return '已在本机隐藏';
-      if (CourseworkDeadline.isEffectivelyCompleted(item, coursework)) {
+      if (item.isCompleted) {
         return item.isExam ? '已完成考试' : '已完成作业';
+      }
+      if (!item.isExam &&
+          CourseworkDeadline.isLocallyCompletedEntry(
+            item,
+            CourseworkDeadline.entryFor(item, coursework),
+          )) {
+        return '本机已完成（未同步线上）';
       }
       if (item.isExam) {
         final at = item.timelineAt;
@@ -921,27 +1042,46 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
       dividerIndent: 16,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-          child: Column(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: journal.section),
-              if (courseMeta != null && courseMeta.teacherNames.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  '教师：${courseMeta.teacherLabel}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: journal.metadata,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: journal.section),
+                    if (courseMeta != null &&
+                        courseMeta.teacherNames.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '教师：${courseMeta.teacherLabel}',
+                        maxLines: JournalLayout.isLargeText(context) ? null : 2,
+                        overflow: JournalLayout.isLargeText(context)
+                            ? null
+                            : TextOverflow.ellipsis,
+                        style: journal.metadata,
+                      ),
+                    ],
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        if (termEntry != null) termEntry.stateLabel,
+                        '全部课业 ${sliceItems.length} 项（含已完成/往期）',
+                      ].join(' · '),
+                      style: journal.metadata.copyWith(color: journal.ink),
+                    ),
+                  ],
                 ),
-              ],
-              const SizedBox(height: 4),
-              Text(
-                [
-                  if (termEntry != null) termEntry.stateLabel,
-                  '全部课业 ${sliceItems.length} 项（含已完成/往期）',
-                ].join(' · '),
-                style: journal.metadata.copyWith(color: journal.ink),
+              ),
+              IconButton(
+                key: const ValueKey('course-hub-refresh-single-course'),
+                tooltip: '刷新本课',
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+                onPressed:
+                    widget.store.isLoading || !widget.store.isAuthenticated
+                        ? null
+                        : () => widget.store.refreshSingleCourse(targetKey),
               ),
             ],
           ),
@@ -989,7 +1129,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                     const SizedBox(width: 8),
                     Icon(
                       Icons.chevron_right_rounded,
-                      size: 18,
+                      size: 20,
                       color: journal.muted,
                     ),
                   ],
@@ -1037,7 +1177,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
             size: 19,
             color: journal.muted,
           ),
-          title: Text('系统提醒（${systemFiltered.length}）'),
+          title: Text(
+            '系统提醒（${systemFiltered.length}）',
+            style: journal.entryTitle.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
           subtitle: Text(
             '${systemUnreadCount > 0 ? '$systemUnreadCount 条未读 · ' : ''}已自动折叠，不计入通知未读徽标',
           ),
@@ -1106,11 +1251,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                     ),
                     child: Text(
                       '未读',
-                      style: journal.pillLabel.copyWith(
-                        fontSize: 11.5,
-                        color: journal.accent,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: journal.badge.copyWith(color: journal.accent),
                     ),
                   ),
                 ],
@@ -1198,11 +1339,22 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
       if (widget.store.error != null) ...[
         const SizedBox(height: 10),
         JournalGroupedCard(
+          backgroundColor: journal.berryBg,
           padding: const EdgeInsets.all(12),
           children: [
-            Text(
-              widget.store.error!,
-              style: journal.metadata.copyWith(color: journal.berry),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.error_outline_rounded,
+                    size: 18, color: journal.berry),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.store.error!,
+                    style: journal.metadata.copyWith(color: journal.berry),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -1280,9 +1432,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 ? progressLabel
                 : '$progressLabel · 更新于 ${DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(snapshot.lastSyncedAt))}',
           ].join(' · '),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: journal.metadata,
+          maxLines: JournalLayout.isLargeText(context) ? null : 2,
+          overflow:
+              JournalLayout.isLargeText(context) ? null : TextOverflow.ellipsis,
+          style: journal.metadata.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
         trailing: IconButton(
           tooltip: '刷新 ${course.name} 章节进度',
@@ -1307,14 +1462,21 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                   dense: true,
                   title: Text(
                     '${node.code}. ${node.title}',
-                    style: journal.entryTitle.copyWith(fontSize: 15),
+                    style: journal.entryTitle.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 )
               else
                 ListTile(
                   dense: true,
                   contentPadding: const EdgeInsets.fromLTRB(26, 2, 12, 2),
-                  title: Text('${node.code} ${node.title}'),
+                  title: Text(
+                    '${node.code} ${node.title}',
+                    style: journal.entryTitle.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                   subtitle: Text(
                     switch (node.state) {
                       ChapterTaskState.completed => '已完成',
@@ -1328,20 +1490,37 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                       color: node.state == ChapterTaskState.pendingPoints
                           ? journal.accent
                           : journal.muted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                   trailing: node.state == ChapterTaskState.pendingPoints
                       ? (manualEntryIds.contains(node.linkedManualEntryId)
-                          ? TextButton(
-                              onPressed: () => context.push('/agenda'),
-                              child: const Text('已加待办'),
+                          ? Semantics(
+                              button: true,
+                              label: '查看 ${node.code} ${node.title} 已加待办',
+                              excludeSemantics: true,
+                              onTap: () => context.push('/agenda'),
+                              child: TextButton(
+                                onPressed: () => context.push('/agenda'),
+                                child: const Text('已加待办'),
+                              ),
                             )
-                          : TextButton(
-                              onPressed: widget.store.isLoading
+                          : () {
+                              final addTodo = widget.store.isLoading
                                   ? null
-                                  : () => _addChapterTodo(snapshot, node),
-                              child: const Text('设待办'),
-                            ))
+                                  : () => _addChapterTodo(snapshot, node);
+                              return Semantics(
+                                button: true,
+                                enabled: addTodo != null,
+                                label: '为 ${node.code} ${node.title} 设待办',
+                                excludeSemantics: true,
+                                onTap: addTodo,
+                                child: TextButton(
+                                  onPressed: addTodo,
+                                  child: const Text('设待办'),
+                                ),
+                              );
+                            }())
                       : null,
                 ),
         ],
@@ -1365,64 +1544,19 @@ class _StudyHubTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final journal = Journal.of(context);
-    Widget segment(String value, String label) {
-      final active = tab == value;
-      return Expanded(
-        child: GestureDetector(
-          onTap: () => onChanged(value),
-          child: AnimatedContainer(
-            duration: JournalMotion.duration(
-              context,
-              const Duration(milliseconds: 180),
-            ),
-            curve: JournalMotion.easeOut,
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            decoration: BoxDecoration(
-              color: active ? journal.segmentThumb : Colors.transparent,
-              borderRadius: BorderRadius.circular(11),
-              border: active ? journal.segmentThumbBorder : null,
-              boxShadow: active
-                  ? [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: journal.isDark ? 0.22 : 0.05,
-                        ),
-                        blurRadius: 6,
-                        offset: const Offset(0, 1),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: journal.pillLabel.copyWith(
-                fontSize: 13.5,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? journal.ink : journal.subtle,
-              ),
-            ),
-          ),
+    return JournalSegmentedControl<String>(
+      selected: tab,
+      onChanged: onChanged,
+      options: [
+        JournalSegmentOption<String>(
+          value: 'notices',
+          label: '课程通知 ($unreadCount)',
         ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(3.5),
-      decoration: BoxDecoration(
-        color: journal.segmentTrack,
-        borderRadius: BorderRadius.circular(14),
-        border: journal.segmentBorder,
-      ),
-      child: Row(
-        children: [
-          segment('notices', '课程通知 ($unreadCount)'),
-          segment('chapters', '章节任务点 ($pendingSectionCount)'),
-        ],
-      ),
+        JournalSegmentOption<String>(
+          value: 'chapters',
+          label: '章节任务点 ($pendingSectionCount)',
+        ),
+      ],
     );
   }
 }

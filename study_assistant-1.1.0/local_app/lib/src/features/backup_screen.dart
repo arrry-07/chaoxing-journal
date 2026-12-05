@@ -16,17 +16,38 @@ class BackupScreen extends StatefulWidget {
   State<BackupScreen> createState() => _BackupScreenState();
 }
 
+enum _BackupAction { export, import, restore }
+
+String _formatReminderOffset(int offsetMinutes) {
+  if (offsetMinutes % 1440 == 0) {
+    return '提前 ${offsetMinutes ~/ 1440} 天';
+  }
+  final hours = offsetMinutes ~/ 60;
+  final minutes = offsetMinutes % 60;
+  if (hours > 0 && minutes > 0) {
+    return '提前 $hours 小时 $minutes 分钟';
+  }
+  if (hours > 0) {
+    return '提前 $hours 小时';
+  }
+  return '提前 $minutes 分钟';
+}
+
 class _BackupScreenState extends State<BackupScreen> {
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
   BackupSnapshot? _preview;
   String? _previewAccount, _message;
+  bool _messageIsError = false;
   DateTime? _previewAt;
-  bool _busy = false;
+  _BackupAction? _activeAction;
+  bool _obscurePassword = true;
+  bool _obscureConfirmation = true;
   int _accountEpoch = 0;
   String? _lastAccount;
   bool _lastAuthenticated = false;
   BackupService get _service => widget.service ?? BackupService();
+  bool get _busy => _activeAction != null;
 
   @override
   void initState() {
@@ -60,16 +81,22 @@ class _BackupScreenState extends State<BackupScreen> {
     return account;
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(
+    _BackupAction actionType,
+    Future<bool> Function() action,
+  ) async {
     setState(() {
-      _busy = true;
+      _activeAction = actionType;
       _message = null;
+      _messageIsError = false;
     });
+    var succeeded = false;
     try {
-      await action();
+      succeeded = await action();
     } catch (error) {
       if (mounted) {
         setState(() {
+          _messageIsError = true;
           _message = switch (error) {
             PlatformException() => '备份操作未完成，请检查文件或口令后重试。',
             FormatException() => '备份文件损坏、超出上限或版本不受支持。',
@@ -81,14 +108,16 @@ class _BackupScreenState extends State<BackupScreen> {
       }
     } finally {
       if (mounted) {
-        _password.clear();
-        _confirmation.clear();
-        setState(() => _busy = false);
+        if (succeeded) {
+          _password.clear();
+          _confirmation.clear();
+        }
+        setState(() => _activeAction = null);
       }
     }
   }
 
-  Future<void> _export() => _run(() async {
+  Future<void> _export() => _run(_BackupAction.export, () async {
         final account = _account();
         final epoch = _accountEpoch;
         final password = _password.text;
@@ -107,10 +136,16 @@ class _BackupScreenState extends State<BackupScreen> {
         final saved = await _service.save(envelope,
             suggestedName:
                 '课业手记-${DateTime.now().toIso8601String().substring(0, 10)}.xxtbackup');
-        if (mounted && saved) setState(() => _message = '加密备份已保存。请单独妥善保管口令。');
+        if (mounted && saved) {
+          setState(() {
+            _messageIsError = false;
+            _message = '加密备份已保存。请单独妥善保管口令。';
+          });
+        }
+        return saved;
       });
 
-  Future<void> _import() => _run(() async {
+  Future<void> _import() => _run(_BackupAction.import, () async {
         final account = _account();
         final epoch = _accountEpoch;
         setState(() {
@@ -120,9 +155,9 @@ class _BackupScreenState extends State<BackupScreen> {
         final password = _password.text;
         if (password.isEmpty) throw ArgumentError('请先填写此备份的口令');
         final envelope = await _service.pick();
-        if (envelope == null) return;
+        if (envelope == null) return false;
         final snapshot = await _service.decrypt(envelope, password);
-        if (!mounted) return;
+        if (!mounted) return false;
         if (_account() != account ||
             _accountEpoch != epoch ||
             snapshot.owner != BackupSnapshot.ownerFor(account)) {
@@ -135,10 +170,12 @@ class _BackupScreenState extends State<BackupScreen> {
             _previewAccount = account;
             _previewAt = DateTime.now();
           });
+          return true;
         }
+        return false;
       });
 
-  Future<void> _restore() => _run(() async {
+  Future<void> _restore() => _run(_BackupAction.restore, () async {
         final snapshot = _preview;
         if (snapshot == null ||
             _account() != _previewAccount ||
@@ -162,7 +199,7 @@ class _BackupScreenState extends State<BackupScreen> {
                         child: const Text('确认恢复'))
                   ],
                 ));
-        if (confirmed != true || !mounted) return;
+        if (confirmed != true || !mounted) return false;
         if (_account() != _previewAccount ||
             _previewAt == null ||
             DateTime.now().difference(_previewAt!) >
@@ -175,9 +212,11 @@ class _BackupScreenState extends State<BackupScreen> {
         if (mounted) {
           setState(() {
             _preview = null;
+            _messageIsError = false;
             _message = '本机记录已补入，请同步学习通以确认状态和截止时间。';
           });
         }
+        return true;
       });
 
   @override
@@ -199,7 +238,7 @@ class _BackupScreenState extends State<BackupScreen> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          padding: JournalLayout.subpagePadding(context, top: 12),
           children: [
             JournalGroupedCard(
               title: '备份口令与操作',
@@ -221,40 +260,74 @@ class _BackupScreenState extends State<BackupScreen> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: _password,
-                      obscureText: true,
+                      obscureText: _obscurePassword,
                       enabled: !_busy,
                       enableSuggestions: false,
                       autocorrect: false,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: '备份口令',
                         helperText: '导出至少 8 个字符；口令只用于本次操作，不会保存。',
                         helperMaxLines: 2,
+                        suffixIcon: IconButton(
+                          key: const ValueKey('backup-password-visibility'),
+                          tooltip: _obscurePassword ? '显示口令' : '隐藏口令',
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_rounded
+                                : Icons.visibility_off_rounded,
+                            size: 20,
+                            color: journal.muted,
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 14),
                     TextField(
                       controller: _confirmation,
-                      obscureText: true,
+                      obscureText: _obscureConfirmation,
                       enabled: !_busy,
                       enableSuggestions: false,
                       autocorrect: false,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: '确认口令',
                         helperText: '仅导出时填写，须与上方口令相同。',
                         helperMaxLines: 2,
+                        suffixIcon: IconButton(
+                          key: const ValueKey('backup-confirm-visibility'),
+                          tooltip: _obscureConfirmation ? '显示确认口令' : '隐藏确认口令',
+                          icon: Icon(
+                            _obscureConfirmation
+                                ? Icons.visibility_rounded
+                                : Icons.visibility_off_rounded,
+                            size: 20,
+                            color: journal.muted,
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => setState(
+                                    () => _obscureConfirmation =
+                                        !_obscureConfirmation,
+                                  ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 18),
                     JournalPrimaryButton(
                       icon: Icons.lock_outline_rounded,
                       label: '导出加密备份',
-                      loading: _busy,
+                      loading: _activeAction == _BackupAction.export,
                       onPressed: _busy ? null : _export,
                     ),
                     const SizedBox(height: 10),
                     JournalSecondaryButton(
                       icon: Icons.folder_open_rounded,
                       label: '选择备份并预览',
+                      loading: _activeAction == _BackupAction.import,
                       onPressed: _busy ? null : _import,
                     ),
                     const SizedBox(height: 12),
@@ -274,15 +347,20 @@ class _BackupScreenState extends State<BackupScreen> {
             if (_message != null)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
-                child: JournalGroupedCard(
-                  padding: const EdgeInsets.all(14),
-                  children: [
-                    Text(
-                      _message!,
-                      semanticsLabel: _message,
-                      style: journal.entryTitle.copyWith(fontSize: 14.5),
-                    ),
-                  ],
+                child: Semantics(
+                  liveRegion: true,
+                  child: JournalGroupedCard(
+                    backgroundColor: _messageIsError ? journal.berryBg : null,
+                    padding: const EdgeInsets.all(14),
+                    children: [
+                      Text(
+                        _message!,
+                        style: _messageIsError
+                            ? journal.metadata.copyWith(color: journal.berry)
+                            : journal.entryTitle,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             if (_preview case final snapshot?) ...[
@@ -302,7 +380,7 @@ class _BackupScreenState extends State<BackupScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        '提醒：${snapshot.reminderOffsets.map((m) => "$m 分钟前").join("、")}\n'
+                        '提醒：${snapshot.reminderOffsets.map(_formatReminderOffset).join("、")}\n'
                         '个人备注 ${snapshot.personal.work.length} 份 · 计划 ${snapshot.personal.plans.length} 项 · 手动安排 ${snapshot.notebook.entries.length} 项 · 学期快照 ${snapshot.notebook.terms.length} 份',
                         style: journal.metadata,
                       ),
@@ -318,6 +396,7 @@ class _BackupScreenState extends State<BackupScreen> {
               const SizedBox(height: 12),
               JournalPrimaryButton(
                 label: '恢复缺少的记录',
+                loading: _activeAction == _BackupAction.restore,
                 onPressed: _busy ? null : _restore,
               ),
             ],

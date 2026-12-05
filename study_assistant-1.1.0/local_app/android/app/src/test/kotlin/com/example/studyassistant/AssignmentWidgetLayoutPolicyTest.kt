@@ -45,22 +45,46 @@ class AssignmentWidgetLayoutPolicyTest {
     }
 
     @Test
-    fun tierForHeightDpSelectsCompactMediumAndLargeAtThresholds() {
+    fun tierForHeightDpSelectsCompactMediumAndLargeAtUnifiedMinimumHeightThresholds() {
         assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(0))
-        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(144))
-        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(145))
-        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(229))
-        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(230))
-        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(360))
+        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(110))
+        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(145))
+        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(231))
+        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(232))
+        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(329))
+        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(330))
+        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(390))
     }
 
     @Test
-    fun normalAndInvalidFontScalesKeepTheOriginalHeightTiers() {
-        for ((height, expected) in listOf(0 to 2, 144 to 2, 145 to 4, 229 to 4, 230 to 6)) {
+    fun normalAndInvalidFontScalesShareUnifiedHeightBudgetWithoutClipping() {
+        for ((height, expected) in listOf(
+            0 to 2,
+            110 to 1,
+            145 to 1,
+            182 to 1,
+            183 to 2,
+            231 to 2,
+            232 to 3,
+            281 to 4,
+            330 to 5,
+            379 to 6,
+        )) {
             for (scale in listOf(1.0f, Float.NaN, 0f, Float.POSITIVE_INFINITY)) {
-                assertEquals(expected, AssignmentWidgetLayoutPolicy.visibleRowCount(height, scale))
+                assertEquals(
+                    "height=$height scale=$scale",
+                    expected,
+                    AssignmentWidgetLayoutPolicy.visibleRowCount(height, scale),
+                )
             }
         }
+        assertTrue(AssignmentWidgetLayoutPolicy.canShowFooter(0, 1.0f))
+        assertFalse(AssignmentWidgetLayoutPolicy.canShowFooter(110, 1.0f))
+        assertFalse(AssignmentWidgetLayoutPolicy.canShowFooter(133, 1.0f))
+        assertTrue(AssignmentWidgetLayoutPolicy.canShowFooter(134, 1.0f))
+        assertTrue(AssignmentWidgetLayoutPolicy.canShowFooter(145, 1.0f))
+        assertFalse(AssignmentWidgetLayoutPolicy.canShowFooter(150, 1.5f))
+        assertTrue(AssignmentWidgetLayoutPolicy.canShowFooter(160, 1.5f))
     }
 
     @Test
@@ -102,10 +126,13 @@ class AssignmentWidgetLayoutPolicyTest {
     }
 
     @Test
-    fun isUrgentDetectsCriticalOrExpiredEntries() {
+    fun isUrgentDetectsOnlyUpcomingCriticalEntriesAndMutesOverdueOrExpired() {
         assertTrue(AssignmentWidgetLayoutPolicy.isUrgent("critical", "2小时"))
-        assertTrue(AssignmentWidgetLayoutPolicy.isUrgent("normal", "已逾期"))
-        assertTrue(AssignmentWidgetLayoutPolicy.isUrgent("unknown", "已截止"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("critical", "已逾期"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("critical", "已逾期 3天"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("normal", "已逾期"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("unknown", "已截止"))
+        assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("critical", "已截止"))
         assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("critical", "已开考"))
         assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("normal", "已开考"))
         assertFalse(AssignmentWidgetLayoutPolicy.isUrgent("soon", "5小时"))
@@ -200,5 +227,25 @@ class AssignmentWidgetLayoutPolicyTest {
         assertTrue(explicit.authenticated)
         assertEquals("今日待办", explicit.rangeLabel)
         assertEquals(9, explicit.totalCount)
+    }
+
+    @Test
+    fun resolveThemeModeHonorsLockedModesAndDefaultsInvalidValuesToSystem() {
+        assertEquals(WidgetThemeMode.LIGHT, AssignmentWidgetLayoutPolicy.resolveThemeMode("light"))
+        assertEquals(WidgetThemeMode.LIGHT, AssignmentWidgetLayoutPolicy.resolveThemeMode(" LIGHT "))
+        assertEquals(WidgetThemeMode.DARK, AssignmentWidgetLayoutPolicy.resolveThemeMode("dark"))
+        assertEquals(WidgetThemeMode.DARK, AssignmentWidgetLayoutPolicy.resolveThemeMode("Dark"))
+        assertEquals(WidgetThemeMode.SYSTEM, AssignmentWidgetLayoutPolicy.resolveThemeMode("system"))
+        assertEquals(WidgetThemeMode.SYSTEM, AssignmentWidgetLayoutPolicy.resolveThemeMode(null))
+        assertEquals(WidgetThemeMode.SYSTEM, AssignmentWidgetLayoutPolicy.resolveThemeMode(""))
+        assertEquals(WidgetThemeMode.SYSTEM, AssignmentWidgetLayoutPolicy.resolveThemeMode("sepia"))
+    }
+
+    @Test
+    fun minimumHeightAccountsFor48dpRowsAndHeaderChrome() {
+        val oneRow = AssignmentWidgetLayoutPolicy.minimumHeightDp(1, 1.0f)
+        val twoRows = AssignmentWidgetLayoutPolicy.minimumHeightDp(2, 1.0f)
+        assertTrue("row delta must cover >=48dp touch row", twoRows - oneRow >= 48f)
+        assertTrue("header + 1 row must exceed 130dp", oneRow >= 130f)
     }
 }

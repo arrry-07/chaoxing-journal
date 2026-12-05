@@ -12,6 +12,7 @@ enum AssignmentDeadlineFilter {
 
 const homeDeadlineFilterChoices = [
   AssignmentDeadlineFilter.all,
+  AssignmentDeadlineFilter.next7Days,
   AssignmentDeadlineFilter.notExpired,
   AssignmentDeadlineFilter.overdue,
 ];

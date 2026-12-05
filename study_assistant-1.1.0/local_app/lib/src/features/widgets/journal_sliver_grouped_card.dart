@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
+import 'journal_grouped_card.dart';
 
 class JournalSliverGroupedCard extends StatelessWidget {
   const JournalSliverGroupedCard({
@@ -8,36 +9,32 @@ class JournalSliverGroupedCard extends StatelessWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.dividerIndent = 16.0,
+    this.emphasized = false,
     this.findChildIndexCallback,
   });
 
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
   final double dividerIndent;
+  final bool emphasized;
   final ChildIndexGetter? findChildIndexCallback;
 
   @override
   Widget build(BuildContext context) {
+    if (itemCount <= 0) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
     final journal = Journal.of(context);
-    final edge = BorderSide(color: journal.cardBorder, width: 0.8);
-    const corner = Radius.circular(16);
+    final edge = BorderSide(
+      color: emphasized ? journal.sageBorder : journal.cardBorder,
+      width: 0.9,
+    );
+    const corner = Radius.circular(JournalRadius.lg);
     final findIndex = findChildIndexCallback;
     return DecoratedSliver(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: journal.cardShadowContact,
-            blurRadius: 3,
-            offset: const Offset(0, 1),
-          ),
-          BoxShadow(
-            color: journal.cardShadowAmbient,
-            blurRadius: 14,
-            spreadRadius: -2,
-            offset: const Offset(0, 5),
-          ),
-        ],
+        borderRadius: JournalRadius.lgBorder,
+        boxShadow: JournalCardChrome.shadows(journal),
       ),
       sliver: SliverList.builder(
         itemCount: itemCount,
@@ -54,10 +51,16 @@ class JournalSliverGroupedCard extends StatelessWidget {
             bottom: last ? corner : Radius.zero,
           );
           final body = CustomPaint(
+            painter: emphasized
+                ? _SliverEmphasisTintPainter(
+                    startColor: journal.cardEmphasisTintStart,
+                    endColor: journal.cardEmphasisTintEnd,
+                  )
+                : null,
             foregroundPainter: first
-                ? _SliverTopHighlightPainter(
+                ? JournalTopHighlightPainter(
                     highlightColor: journal.cardTopHighlight,
-                    radius: 16.0,
+                    radius: JournalRadius.lg,
                   )
                 : null,
             child: Column(
@@ -103,52 +106,31 @@ class JournalSliverGroupedCard extends StatelessWidget {
   }
 }
 
-class _SliverTopHighlightPainter extends CustomPainter {
-  const _SliverTopHighlightPainter({
-    required this.highlightColor,
-    required this.radius,
+class _SliverEmphasisTintPainter extends CustomPainter {
+  const _SliverEmphasisTintPainter({
+    required this.startColor,
+    required this.endColor,
   });
 
-  static const double _highlightWidth = 0.8;
-  static const double _highlightInset = 1.2;
-
-  final Color highlightColor;
-  final double radius;
+  final Color startColor;
+  final Color endColor;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final cornerRadius = radius.clamp(0.0, size.shortestSide / 2).toDouble();
-    const inset = _highlightInset;
-    final arcRadius = cornerRadius > inset ? cornerRadius - inset : 0.0;
-    final path = Path()..moveTo(inset, inset + arcRadius);
-    if (arcRadius > 0) {
-      path.arcToPoint(
-        Offset(inset + arcRadius, inset),
-        radius: Radius.circular(arcRadius),
-        clockwise: true,
-      );
-    }
-    path.lineTo(size.width - inset - arcRadius, inset);
-    if (arcRadius > 0) {
-      path.arcToPoint(
-        Offset(size.width - inset, inset + arcRadius),
-        radius: Radius.circular(arcRadius),
-        clockwise: true,
-      );
-    }
-    canvas.drawPath(
-      path,
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
       Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = _highlightWidth
-        ..strokeCap = StrokeCap.round
-        ..color = highlightColor,
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [startColor, endColor],
+        ).createShader(rect),
     );
   }
 
   @override
-  bool shouldRepaint(covariant _SliverTopHighlightPainter oldDelegate) =>
-      oldDelegate.highlightColor != highlightColor ||
-      oldDelegate.radius != radius;
+  bool shouldRepaint(covariant _SliverEmphasisTintPainter oldDelegate) =>
+      oldDelegate.startColor != startColor || oldDelegate.endColor != endColor;
 }

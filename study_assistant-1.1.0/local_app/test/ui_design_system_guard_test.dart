@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -15,10 +16,26 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
+import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_manual_sections.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_buttons.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_context_menu.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_empty_state.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_expansion_tile.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_feature_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_floating_detail_header.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_modal_sheet.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_segmented_control.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_subpage_scaffold.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_tab_header.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_tactile_surface.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
+import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/services/home_manual_timeline.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -638,8 +655,8 @@ JournalGroupedCard(
       expect(light!.paper, isNot(equals(dark!.paper)));
       expect(light.sheet, isNot(equals(dark.sheet)));
       expect(light.ink, isNot(equals(dark.ink)));
-      expect(light.berryBorder, const Color(0xFFECD0C8));
-      expect(dark.berryBorder, const Color(0xFF61403C));
+      expect(light.berryBorder, const Color(0xFFEFC8BE));
+      expect(dark.berryBorder, const Color(0xFF6B3D32));
       expect(StudyAssistantTheme.light.colorScheme.error, light.berry);
       expect(StudyAssistantTheme.dark.colorScheme.error, dark.berry);
       expect(Journal.titleFamily, 'LXGW WenKai Screen');
@@ -685,7 +702,7 @@ JournalGroupedCard(
               child: StatsScreen(store: store, clock: () => fixedNow),
             ),
             (
-              title: '我的手帐',
+              title: '我的手记',
               child: ProfileScreen(store: store),
             ),
           ];
@@ -754,22 +771,50 @@ JournalGroupedCard(
 
     test('JournalPalette.subtle meets WCAG AA across paper/sheet/parchment',
         () {
-      expect(Journal.muted, const Color(0xFF363C44));
+      expect(Journal.muted, const Color(0xFF45403B));
       expect(Journal.entryTitle.fontSize, 15.5);
-      expect(Journal.entryTitle.height, 1.38);
-      expect(Journal.entryTitle.fontWeight, FontWeight.w400);
+      expect(Journal.entryTitle.height, 1.36);
+      expect(Journal.entryTitle.fontWeight, FontWeight.w500);
       expect(Journal.display.fontSize, 30);
-      expect(Journal.display.fontWeight, FontWeight.w400);
+      expect(Journal.display.fontWeight, FontWeight.w600);
+      expect(Journal.tabTitleMaxScale, 1.40);
 
       final light = StudyAssistantTheme.light.extension<JournalPalette>()!;
       final dark = StudyAssistantTheme.dark.extension<JournalPalette>()!;
-      expect(light.subtle, const Color(0xFF565E69));
-      expect(dark.subtle, const Color(0xFFA5A096));
+      expect(light.subtle, const Color(0xFF6E685F));
+      expect(dark.subtle, const Color(0xFF9E988E));
 
       for (final p in [light, dark]) {
         expect(contrastRatio(p.subtle, p.paper), greaterThanOrEqualTo(4.5));
         expect(contrastRatio(p.subtle, p.sheet), greaterThanOrEqualTo(4.5));
         expect(contrastRatio(p.subtle, p.parchment), greaterThanOrEqualTo(4.5));
+        expect(
+            contrastRatio(p.controlBorder, p.sheet), greaterThanOrEqualTo(3.0));
+        expect(contrastRatio(p.controlBorderOnWell, p.parchment),
+            greaterThanOrEqualTo(3.0));
+      }
+
+      // M3E 5-tier Surface Container hierarchy & unified TextTheme (`UI-132`, `UI-135`)
+      for (final theme in [
+        StudyAssistantTheme.light,
+        StudyAssistantTheme.dark
+      ]) {
+        final cs = theme.colorScheme;
+        expect(cs.surfaceTint, Colors.transparent);
+        expect(
+          {
+            cs.surfaceContainerLowest,
+            cs.surfaceContainerLow,
+            cs.surfaceContainer,
+            cs.surfaceContainerHigh,
+            cs.surfaceContainerHighest,
+          },
+          hasLength(5),
+        );
+        expect(theme.textTheme.displayLarge?.fontSize,
+            Journal.heroNumber.fontSize);
+        expect(
+            theme.textTheme.headlineLarge?.fontSize, Journal.tabTitle.fontSize);
       }
 
       final copied = light.copyWith(subtle: const Color(0xFF445566));
@@ -859,7 +904,7 @@ JournalGroupedCard(
       final bottomSheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
       expect(
         bottomSheet.backgroundColor,
-        StudyAssistantTheme.light.extension<JournalPalette>()!.sheet,
+        StudyAssistantTheme.light.extension<JournalPalette>()!.sheetElevated,
       );
       expect(bottomSheet.backgroundColor, isNot(Colors.transparent));
     });
@@ -928,6 +973,448 @@ JournalGroupedCard(
       } finally {
         semantics.dispose();
       }
+    });
+
+    testWidgets(
+        'UI-006/UI-048/UI-131/UI-137 foundation widgets and large-text thresholds hold',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        expect(JournalRadius.xs, 6.0);
+        expect(JournalRadius.sm, 10.0);
+        expect(JournalRadius.md, 14.0);
+        expect(JournalRadius.lg, 18.0);
+        expect(JournalRadius.xl, 24.0);
+        expect(JournalRadius.full, 999.0);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+              child: Builder(
+                builder: (context) {
+                  expect(JournalLayout.isLargeText(context), isTrue);
+                  return JournalSubpageScaffold(
+                    title: '基础组件检查',
+                    body: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          const JournalTabHeader(title: '标题区'),
+                          const JournalHeading('分组标题',
+                              trailing: Icon(Icons.tune)),
+                          const JournalPrimaryButton(
+                            label: '提交中按钮',
+                            loading: true,
+                            onPressed: null,
+                          ),
+                          JournalPillButton(
+                            label: '筛选胶囊',
+                            active: true,
+                            onPressed: () {},
+                          ),
+                          JournalTactileSurface(
+                            onTap: () {},
+                            child: const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Text('触感表面'),
+                            ),
+                          ),
+                          JournalSegmentedControl<int>(
+                            options: const [
+                              JournalSegmentOption(value: 0, label: '全部'),
+                              JournalSegmentOption(value: 1, label: '近期'),
+                            ],
+                            selected: 0,
+                            onChanged: (_) {},
+                          ),
+                          const JournalFeatureCard(
+                            icon: Icons.school_rounded,
+                            title: '校园服务预留卡',
+                            subtitle: 'CSUST 模块扩展位',
+                            badge: '预留',
+                          ),
+                          const JournalEmptyState(
+                            icon: Icons.inbox_outlined,
+                            title: '暂无记录',
+                          ),
+                          const CourseworkStatusPill(label: '进行中'),
+                        ],
+                      ),
+                    ),
+                    bottomNavigationBar: JournalFloatingNavBar(
+                      selectedIndex: 0,
+                      onSelected: (_) {},
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+        expect(find.bySemanticsLabel('提交中按钮，处理中'), findsOneWidget);
+        expect(find.bySemanticsLabel('首页，第 1 项，共 4 项'), findsOneWidget);
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets(
+        'UI-007/UI-120/UI-065 floating bar drops BackdropFilter, snaps on reduced motion, and course sort puts overdue last per course',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: MediaQuery(
+            data: const MediaQueryData(disableAnimations: false),
+            child: Scaffold(
+              bottomNavigationBar: JournalFloatingNavBar(
+                selectedIndex: 0,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(JournalFloatingNavBar),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+
+      // UI-120: toggling disableAnimations via MediaQuery snaps cleanly.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: Scaffold(
+              bottomNavigationBar: JournalFloatingNavBar(
+                selectedIndex: 1,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      // UI-065: course sort pushes overdue rows after active rows within the same course,
+      // and trailing non-overdue sections drop the bottom-tier badge suffix.
+      final now = DateTime.utc(2026, 11, 16, 4);
+      final store = await _seededStore(now);
+      addTearDown(store.dispose);
+      final aOverdue = Assignment(
+        id: 'cx:work:1:2:a-over',
+        courseName: 'A课程',
+        title: '逾期任务',
+        deadlineAt: now.subtract(const Duration(days: 1)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final aActive = Assignment(
+        id: 'cx:work:1:2:a-active',
+        courseName: 'A课程',
+        title: '未逾期任务',
+        deadlineAt: now.add(const Duration(days: 2)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final bActive = Assignment(
+        id: 'cx:work:2:2:b-active',
+        courseName: 'B课程',
+        title: '后续课程任务',
+        deadlineAt: now.add(const Duration(days: 3)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final sortedQuery = AssignmentQuery.sortHome(
+        [aOverdue, aActive, bActive],
+        HomeSortOrder.courseName,
+        now: now,
+      );
+      expect(sortedQuery.map((a) => a.id), [
+        'cx:work:1:2:a-active',
+        'cx:work:1:2:a-over',
+        'cx:work:2:2:b-active',
+      ]);
+      final merged = HomeManualTimeline.mergeAndSort(
+        assignments: [aOverdue, aActive, bActive],
+        manualEntries: const [],
+        order: HomeSortOrder.courseName,
+        now: now,
+      );
+      expect(merged.map((e) => e.itemId), [
+        'cx:work:1:2:a-active',
+        'cx:work:1:2:a-over',
+        'cx:work:2:2:b-active',
+      ]);
+      final sections = buildHomeTimelineSections(
+        list: merged,
+        now: now,
+        store: store,
+        recovery: false,
+        coursework: const LocalCourseworkState.empty(),
+        examSources: const [],
+        displayIndex: null,
+      );
+      final overdueSection = sections.firstWhere(
+        (s) => s.tone == HomeDayHeadingTone.overdue,
+      );
+      expect(overdueSection.badge, '已逾期');
+    });
+
+    test(
+        'UI-038/UI-133/UI-128 guard: zero hardcoded features colors/fontSizes, unified rounded icons, and >=3:1 buddy contrast',
+        () {
+      final featuresDir = Directory('lib/src/features');
+      final srcDir = Directory('lib/src');
+      expect(featuresDir.existsSync(), isTrue);
+
+      final colorHits = <String>[];
+      final fontSizeHits = <String>[];
+      final outlinedHits = <String>[];
+      final chevronHits = <String>[];
+
+      final colorRe = RegExp(r'\bColor\(0x');
+      final fontSizeRe = RegExp(r'\bfontSize\s*:');
+      final outlinedRe =
+          RegExp(r'\bIcons\.(?!push_pin_outlined\b)[a-z0-9_]+_outlined\b');
+      final chevronRe = RegExp(r'\bIcons\.chevron_right\b(?!_rounded)');
+
+      for (final entity in srcDir.listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final rel = entity.path.replaceAll('\\', '/');
+        final inFeatures = rel.contains('lib/src/features/');
+        final lines = entity.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          final line = lines[i];
+          if (inFeatures) {
+            if (colorRe.hasMatch(line)) colorHits.add('$rel:${i + 1}');
+            if (fontSizeRe.hasMatch(line)) fontSizeHits.add('$rel:${i + 1}');
+          }
+          if (outlinedRe.hasMatch(line)) outlinedHits.add('$rel:${i + 1}');
+          if (chevronRe.hasMatch(line)) chevronHits.add('$rel:${i + 1}');
+        }
+      }
+
+      expect(colorHits, isEmpty, reason: 'Hardcoded Color(0x in features/');
+      expect(fontSizeHits, isEmpty, reason: 'Hardcoded fontSize: in features/');
+      expect(outlinedHits, isEmpty,
+          reason: 'Non-pin *_outlined icons in lib/src/');
+      expect(chevronHits, isEmpty,
+          reason: 'Non-rounded chevron_right in lib/src/');
+
+      // UI-128: Light-mode pixel buddy body contrast against paper >= 3.0:1.
+      double contrast(Color a, Color b) {
+        final la = a.computeLuminance();
+        final lb = b.computeLuminance();
+        final hi = math.max(la, lb);
+        final lo = math.min(la, lb);
+        return (hi + 0.05) / (lo + 0.05);
+      }
+
+      expect(
+        contrast(JournalPalette.light.buddyBody, JournalPalette.light.paper),
+        greaterThanOrEqualTo(3.0),
+      );
+      expect(
+        contrast(JournalPalette.dark.buddyBody, JournalPalette.dark.paper),
+        greaterThanOrEqualTo(3.0),
+      );
+      final mid = JournalPalette.light.lerp(JournalPalette.dark, 0.5);
+      expect(mid.buddyBody, isNot(JournalPalette.light.buddyBody));
+      expect(mid.buddyBody, isNot(JournalPalette.dark.buddyBody));
+    });
+
+    test(
+        'Semantics(excludeSemantics: true) wrapping interactive controls always binds onTap',
+        () {
+      final srcDir = Directory('lib/src');
+      final violations = <String>[];
+      final semRe = RegExp(r'\bSemantics\(');
+      final interactiveRe = RegExp(r'\b(?:onTap|onPressed|onChanged)\s*:');
+
+      for (final file in _dartFiles(srcDir)) {
+        final source = file.readAsStringSync();
+        for (final match in semRe.allMatches(source)) {
+          final args = _balancedArgs(source, match.end);
+          final childIdx = args.indexOf('child:');
+          if (childIdx < 0) continue;
+          final head = args.substring(0, childIdx);
+          final child = args.substring(childIdx);
+          if (!head.contains('excludeSemantics: true')) continue;
+          if (head.contains('enabled: false')) continue;
+          if (head.contains('onTap:')) continue;
+          if (interactiveRe.hasMatch(child)) {
+            final line =
+                '\n'.allMatches(source.substring(0, match.start)).length + 1;
+            violations.add('${file.path.replaceAll('\\', '/')}:$line');
+          }
+        }
+      }
+      expect(
+        violations,
+        isEmpty,
+        reason: 'Semantics(excludeSemantics: true) hides child tap action; '
+            'bind onTap on outer Semantics:\n${violations.join('\n')}',
+      );
+    });
+
+    testWidgets(
+        'SemanticsAction.tap activates floating header actions and expansion chevron',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        var backCount = 0;
+        var pinCount = 0;
+        var disabledCount = 0;
+        var expandedState = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  JournalFloatingBackButton(
+                    tooltip: '返回列表',
+                    onPressed: () => backCount++,
+                  ),
+                  JournalFloatingActionCapsule(
+                    label: '置顶作业',
+                    icon: Icons.push_pin_rounded,
+                    onPressed: () => pinCount++,
+                  ),
+                  JournalFloatingActionCapsule(
+                    label: '禁用动作',
+                    icon: Icons.edit_rounded,
+                    enabled: false,
+                    onPressed: () => disabledCount++,
+                  ),
+                  StatefulBuilder(
+                    builder: (context, setInner) => JournalExpansionTile(
+                      title: const Text('可折叠区块'),
+                      trailing: const Text('附属'),
+                      initiallyExpanded: expandedState,
+                      onExpansionChanged: (v) =>
+                          setInner(() => expandedState = v),
+                      children: const [Text('内容区')],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final backNode = tester.getSemantics(find.bySemanticsLabel('返回列表'));
+        expect(
+          backNode.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+        tester.semantics.tap(find.semantics.byLabel('返回列表'));
+        await tester.pump();
+        expect(backCount, 1);
+
+        final pinNode = tester.getSemantics(find.bySemanticsLabel('置顶作业'));
+        expect(
+          pinNode.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+        tester.semantics.tap(find.semantics.byLabel('置顶作业'));
+        await tester.pump();
+        expect(pinCount, 1);
+
+        final disabledNode = tester.getSemantics(find.bySemanticsLabel('禁用动作'));
+        expect(
+          disabledNode.getSemanticsData().hasAction(SemanticsAction.tap),
+          isFalse,
+        );
+        expect(disabledCount, 0);
+
+        final chevronNode = tester.getSemantics(find.bySemanticsLabel('展开'));
+        expect(
+          chevronNode.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+        tester.semantics.tap(find.semantics.byLabel('展开'));
+        await tester.pumpAndSettle();
+        expect(expandedState, isTrue);
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    test(
+        'UI-032 guard: attachment gallery has zero build-time existsSync and sets cacheWidth',
+        () {
+      final gallerySource =
+          File('lib/src/features/widgets/manual_attachment_gallery.dart')
+              .readAsStringSync();
+      expect(gallerySource.contains('existsSync('), isFalse);
+      expect('cacheWidth:'.allMatches(gallerySource).length,
+          greaterThanOrEqualTo(2));
+    });
+
+    testWidgets(
+        'UI-012 guard: long home timeline virtualizes off-screen AssignmentCards lazily',
+        (tester) async {
+      await initializeDateFormatting('zh_CN');
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      FlutterSecureStorage.setMockInitialValues({});
+      final now = DateTime.utc(2026, 11, 20, 4);
+      final store = AssignmentStore(
+        sessionStore: _Session(),
+        notificationService: _Notifications(),
+        widgetSnapshotService: _Snapshot(),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final sixty = [
+        for (var i = 0; i < 60; i++)
+          Assignment(
+            id: 'cx:work:1:2:virt-$i',
+            courseName: '数据结构',
+            title: '虚拟化测试任务 #$i',
+            deadlineAt: now.add(Duration(hours: 2 + i % 6)),
+            deadlineTrusted: true,
+            requirementsText: '',
+            status: 'pending',
+            lastSyncedAt: now,
+          ),
+      ];
+      await store.repository.mergeAndSave(sixty);
+      await store.restoreSession();
+
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: AssignmentListScreen(store: store, clock: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final mountedCards = find.byType(AssignmentCard).evaluate().length;
+      expect(mountedCards, greaterThan(0));
+      expect(mountedCards, lessThan(25));
     });
   });
 }

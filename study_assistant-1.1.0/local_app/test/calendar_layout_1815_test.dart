@@ -359,13 +359,15 @@ void main() {
       expect(tester.takeException(), isNull, reason: '$brightness');
       expect(find.byKey(const ValueKey('calendar-busy-day-2026-12-19')),
           findsNothing);
+      // Day 28 is initially selected, so solid selection covers busy tint; Day 29 (3 items, unselected) shows warm busy tint.
       expect(find.byKey(const ValueKey('calendar-busy-day-2026-12-28')),
           findsNothing);
+      expect(find.byKey(const ValueKey('calendar-busy-day-2026-12-29')),
+          findsOneWidget);
       final todayCell = find.byKey(const ValueKey('calendar-day-2026-12-28'));
       expect(todayCell, findsOneWidget);
-      expect(tester.widget<Container>(todayCell).decoration, isNull);
 
-      // Select day 29 (also 3+ items): day 28 stays today accent bold without red box, day 29 uses sage fill.
+      // Select day 29 (also 3+ items): day 28 falls back to busy warm tint + today ring; day 29 uses solid primaryFill.
       final day29 = find.descendant(
         of: find.byKey(const ValueKey('calendar-grid-viewport')),
         matching: find.text('29'),
@@ -375,6 +377,8 @@ void main() {
       await tester.tap(day29);
       await tester.pumpAndSettle();
       expect(find.text('12月29日 · 议程'), findsOneWidget);
+      expect(find.byKey(const ValueKey('calendar-busy-day-2026-12-28')),
+          findsOneWidget);
       expect(find.byKey(const ValueKey('calendar-busy-day-2026-12-29')),
           findsNothing);
       final day29Cell = find.byKey(const ValueKey('calendar-day-2026-12-29'));
@@ -383,7 +387,7 @@ void main() {
         matching: find.byType(AnimatedContainer),
       ));
       final day29Decoration = day29Circle.decoration! as BoxDecoration;
-      expect(day29Decoration.color, palette.sage);
+      expect(day29Decoration.color, palette.primaryFill);
 
       // Week collapse toggle + cross-year navigation at 2.0x text scale.
       final weekToggle = find.byKey(const ValueKey('calendar-week-toggle'));
@@ -453,7 +457,7 @@ void main() {
 
       final weekToggle = find.byKey(const ValueKey('calendar-week-toggle'));
       expect(weekToggle, findsOneWidget, reason: label);
-      expect(tester.getSize(weekToggle).height, greaterThanOrEqualTo(44.0),
+      expect(tester.getSize(weekToggle).height, greaterThanOrEqualTo(48.0),
           reason: label);
       expect(
         find.descendant(of: weekToggle, matching: find.byType(Text)),
@@ -470,11 +474,71 @@ void main() {
           tester.widget<Container>(handleFinder).decoration! as BoxDecoration;
       expect(
         decoration.color,
-        palette.isDark
-            ? palette.subtle.withValues(alpha: 0.58)
-            : palette.ruleStrong,
+        palette.ruleStrong,
         reason: label,
       );
+    }
+  });
+
+  testWidgets(
+      'collapsed week view swipes by 7 days across month boundary and semantics skip zero counts',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final now = DateTime.utc(2026, 11, 28, 2); // Sat Nov 28, 2026 Beijing
+      final store = _Store()
+        ..replaceAssignmentsForTest([
+          _work(
+            'overdue',
+            title: '逾期作业',
+            deadlineAt: DateTime.utc(2026, 11, 25, 2),
+          ),
+        ])
+        ..notebook = StudyNotebook(entries: [
+          ManualEntry(
+            id: 'me-1',
+            title: '个人口试',
+            kind: ManualEntry.kindExam,
+            at: DateTime.utc(2026, 11, 28, 4),
+          ),
+        ]);
+      addTearDown(store.dispose);
+      await _pump(tester, store, now: now, size: const Size(390, 840));
+
+      // Blank day reports concise '无安排' without zero counts.
+      final blankLabel =
+          tester.getSemantics(_daySemantics(11, 27)).getSemanticsData().label;
+      expect(blankLabel, '11月27日，无安排');
+
+      // Overdue homework day reports '已逾期作业' and omits zero categories.
+      final overdueLabel =
+          tester.getSemantics(_daySemantics(11, 25)).getSemanticsData().label;
+      expect(overdueLabel, contains('1份已逾期作业'));
+      expect(overdueLabel, isNot(contains('0份')));
+
+      // Manual exam day reports '个人考试'.
+      final examLabel = tester
+          .getSemantics(_daySemantics(11, 28, today: true))
+          .getSemanticsData()
+          .label;
+      expect(examLabel, contains('1项个人考试'));
+
+      // Collapse to week view and swipe left -> advances +7 days to Dec 5, 2026.
+      await tester.tap(find.byKey(const ValueKey('calendar-week-toggle')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('calendar-week-page-view')),
+        findsOneWidget,
+      );
+      await tester.drag(
+        find.byKey(const ValueKey('calendar-week-page-view')),
+        const Offset(-300, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2026年12月'), findsOneWidget);
+      expect(find.text('12月5日 · 议程'), findsOneWidget);
+    } finally {
+      semantics.dispose();
     }
   });
 }

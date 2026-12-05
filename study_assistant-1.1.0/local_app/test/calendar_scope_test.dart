@@ -623,7 +623,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final title = tester.getRect(find.text('课业日历'));
-    final agendaEntry = tester.getRect(find.text('个人待办'));
+    final agendaEntry = tester.getRect(
+      find.byKey(const ValueKey('calendar-agenda-entry')),
+    );
     expect(agendaEntry.left, greaterThan(title.right));
     final agendaHeading = find.text('11月18日 · 议程');
     expect(agendaHeading.hitTestable(), findsOneWidget);
@@ -651,11 +653,11 @@ void main() {
     expect(todoTitle.style?.color, Journal.ink);
     final examTile = find.ancestor(
       of: find.text('高数考试'),
-      matching: find.byType(ListTile),
+      matching: find.byKey(const ValueKey('calendar-manual-swipe-exam')),
     );
     final todoTile = find.ancestor(
       of: find.text('交材料'),
-      matching: find.byType(ListTile),
+      matching: find.byKey(const ValueKey('calendar-manual-swipe-todo')),
     );
     expect(
       find.descendant(of: examTile, matching: find.text('考试')),
@@ -667,29 +669,15 @@ void main() {
     );
     expect(
       find.descendant(of: examTile, matching: find.text('自己添加')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('calendar-manual-toggle-exam')),
       findsOneWidget,
     );
     expect(
-      tester
-          .widget<Icon>(find
-              .descendant(
-                of: examTile,
-                matching: find.byIcon(Icons.school_outlined),
-              )
-              .first)
-          .color,
-      JournalPalette.light.examOrange,
-    );
-    expect(
-      tester
-          .widget<Icon>(find
-              .descendant(
-                of: todoTile,
-                matching: find.byIcon(Icons.event_note_outlined),
-              )
-              .first)
-          .color,
-      JournalPalette.light.todoGreen,
+      find.byKey(const ValueKey('calendar-manual-toggle-todo')),
+      findsOneWidget,
     );
 
     final pendingRow =

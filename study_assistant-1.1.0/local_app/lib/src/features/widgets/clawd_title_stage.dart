@@ -256,10 +256,18 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
   _StageChoreoKind? _activeChoreo;
   int _activeFacing = 1;
 
+  final ValueNotifier<Offset> _posNotifier = ValueNotifier<Offset>(Offset.zero);
   Offset _currentPos = Offset.zero;
   Offset _choreoStart = Offset.zero;
   Offset _choreoEnd = Offset.zero;
   double _choreoArcHeight = 0.0;
+
+  void _setPos(Offset next) {
+    _currentPos = next;
+    if (_posNotifier.value != next) {
+      _posNotifier.value = next;
+    }
+  }
 
   bool _isDragging = false;
   bool _isPetting = false;
@@ -367,8 +375,8 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
       if (_choreoController.isAnimating || _activeChoreo != null) {
         _choreoController.stop();
         _activeChoreo = null;
-        _currentPos = target;
-        _publishAnchorNow();
+        _setPos(target);
+        _publishAnchorNow(force: true);
       }
       return;
     }
@@ -381,7 +389,7 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     _choreoEnd = target;
     _choreoArcHeight = 4.0;
     _activeFacing = _choreoEnd.dx >= _choreoStart.dx ? 1 : -1;
-    _choreoController.duration = const Duration(milliseconds: 360);
+    _choreoController.duration = const Duration(milliseconds: 230);
     _choreoController.forward(from: 0.0);
   }
 
@@ -401,15 +409,22 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
 
   void _reconcileStage({bool allowNotify = true}) {
     if (!mounted) return;
-    final motionBlocked = !widget.showBuddy ||
+    final clearAllBlocked = !widget.showBuddy ||
         !widget.allowStageMotion ||
         !_appResumed ||
-        !_tickerEnabled ||
         _reducedMotion;
+    final motionBlocked = clearAllBlocked || !_tickerEnabled;
     if (motionBlocked || !widget.interactive) {
+      final pose = widget.controller.transientPose;
+      final isStageOwnedPose = _isDragging ||
+          _isPetting ||
+          pose == ClawdTransientPose.grabbed ||
+          pose == ClawdTransientPose.petting ||
+          pose == ClawdTransientPose.landing;
       _stopAllMotion(
         resetToRest: true,
-        clearTransientPose: motionBlocked,
+        clearTransientPose:
+            clearAllBlocked || (motionBlocked && isStageOwnedPose),
         allowNotify: allowNotify,
       );
       return;
@@ -440,8 +455,8 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
       }
     }
     if (resetToRest && _hasLayout) {
-      _currentPos = _restPos;
-      _publishAnchorPostFrame();
+      _setPos(_restPos);
+      _publishAnchorPostFrame(force: true);
     }
   }
 
@@ -594,6 +609,7 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     }
 
     _choreoController.forward(from: 0.0);
+    setState(() {});
   }
 
   void _onChoreoTick() {
@@ -611,17 +627,15 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
       maxY: _safeMaxY(),
       allowRoof: _hasRoofTrack,
     );
-    setState(() {
-      _currentPos = nextPos;
-    });
+    _setPos(nextPos);
     _publishAnchorNow();
   }
 
   void _onChoreoStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed || !mounted) return;
+    _setPos(_clampSafePosition(_choreoEnd));
     setState(() {
       _activeChoreo = null;
-      _currentPos = _clampSafePosition(_choreoEnd);
     });
     _publishAnchorNow();
     _schedulePatrolIfNeeded();
@@ -654,17 +668,14 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
       );
       nextPos = _clampSafePosition(raw);
     }
-    setState(() {
-      _currentPos = nextPos;
-    });
+    _setPos(nextPos);
     _publishAnchorNow();
   }
 
   void _onDropStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed || !mounted) return;
-    setState(() {
-      _currentPos = _clampSafePosition(_dropEnd);
-    });
+    _setPos(_clampSafePosition(_dropEnd));
+    setState(() {});
     _publishAnchorNow();
     widget.controller.landFromGrab();
     _schedulePatrolIfNeeded();
@@ -712,9 +723,7 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
 
   void _handlePanUpdate(DragUpdateDetails details) {
     if (!_isDragging) return;
-    setState(() {
-      _currentPos = _clampSafePosition(_currentPos + details.delta);
-    });
+    _setPos(_clampSafePosition(_currentPos + details.delta));
     _publishAnchorNow();
   }
 
@@ -790,9 +799,10 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     return JournalPixelBuddyPose.normal;
   }
 
-  void _publishAnchorNow() {
+  void _publishAnchorNow({bool force = false}) {
     final notifier = widget.anchorNotifier;
     if (notifier == null) return;
+    if (!force && widget.controller.activeBubble == null) return;
     final next = ClawdStageAnchor(
       centerX: _currentPos.dx + widget.buddySize * 0.5,
       bottomY: _currentPos.dy + widget.buddySize,
@@ -804,9 +814,10 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     }
   }
 
-  void _publishAnchorPostFrame() {
+  void _publishAnchorPostFrame({bool force = false}) {
     final notifier = widget.anchorNotifier;
     if (notifier == null) return;
+    if (!force && widget.controller.activeBubble == null) return;
     final next = ClawdStageAnchor(
       centerX: _currentPos.dx + widget.buddySize * 0.5,
       bottomY: _currentPos.dy + widget.buddySize,
@@ -835,6 +846,7 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     _dropController.removeListener(_onDropTick);
     _dropController.removeStatusListener(_onDropStatus);
     _dropController.dispose();
+    _posNotifier.dispose();
     super.dispose();
   }
 
@@ -984,24 +996,18 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
                 _activeChoreo == null &&
                 geometryChanged)) {
           _currentPos = nextRestPos;
+          _posNotifier.value = nextRestPos;
           _hasLayout = true;
         } else {
-          _currentPos = _clampSafePosition(_currentPos);
+          final clamped = _clampSafePosition(_currentPos);
+          _currentPos = clamped;
+          _posNotifier.value = clamped;
         }
-        _publishAnchorPostFrame();
+        _publishAnchorPostFrame(force: geometryChanged);
 
         final hitW = _hitWidth;
         final hitH = _hitWidth;
-        final hitLeft = (_currentPos.dx + (widget.buddySize - hitW) * 0.5)
-            .clamp(0.0, math.max(0.0, maxW - hitW))
-            .toDouble();
-        final hitTop = (_currentPos.dy + (widget.buddySize - hitH) * 0.5)
-            .clamp(0.0, math.max(0.0, _stageBaseHeight - hitH))
-            .toDouble();
-
         final pose = _resolvePose();
-        final poseProgress =
-            _choreoController.isAnimating ? _choreoController.value : null;
         final enableStageGestures = widget.interactive &&
             widget.allowStageMotion &&
             !_reducedMotion &&
@@ -1028,98 +1034,129 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
                 height: textBandHeight,
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: availableTitleW),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(widget.title, style: widget.titleStyle),
+                  child: Semantics(
+                    header: true,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: availableTitleW),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(widget.title, style: widget.titleStyle),
+                      ),
                     ),
                   ),
                 ),
               ),
               if (widget.showBuddy)
-                Positioned(
-                  left: hitLeft,
-                  top: hitTop,
-                  width: hitW,
-                  height: hitH,
-                  child: Semantics(
-                    button: widget.interactive,
-                    label: '像素伙伴，轻点或长按互动',
-                    onTap: widget.interactive ? _handleTap : null,
-                    excludeSemantics: true,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: widget.interactive ? _handleTap : null,
-                      onLongPressStart:
-                          enableStageGestures ? _handleLongPressStart : null,
-                      onLongPressEnd: enableStageGestures
-                          ? (_) => _handleLongPressEnd()
-                          : null,
-                      onLongPressCancel:
-                          enableStageGestures ? _handleLongPressEnd : null,
-                      onPanStart: enableStageGestures ? _handlePanStart : null,
-                      onPanUpdate:
-                          enableStageGestures ? _handlePanUpdate : null,
-                      onPanEnd: enableStageGestures
-                          ? (_) => _handlePanEndOrCancel()
-                          : null,
-                      onPanCancel:
-                          enableStageGestures ? _handlePanEndOrCancel : null,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Positioned(
-                            left: _currentPos.dx - hitLeft,
-                            top: _currentPos.dy - hitTop,
-                            width: widget.buddySize,
-                            height: widget.buddySize,
-                            child: JournalPixelBuddy(
-                              key: const ValueKey('home-pixel-buddy'),
-                              mood:
-                                  widget.moodOverride ?? widget.controller.mood,
-                              size: widget.buddySize,
-                              prop: widget.controller.propFor(
-                                  widget.moodOverride ??
-                                      widget.controller.mood),
-                              syncTickListenable: widget.controller.syncTick,
-                              displayPrefs: widget.controller.displayPrefs,
-                              celebratePulse: widget.controller.celebratePulse,
-                              allowTapCombo: widget.interactive,
-                              poseOverride: pose,
-                              posePulse: widget.controller.transientPulse,
-                              poseProgress: poseProgress,
-                              facingSign: _activeFacing,
-                              enableIdleActions: false,
-                              handleGestures: false,
+                AnimatedBuilder(
+                  animation:
+                      Listenable.merge([_posNotifier, _choreoController]),
+                  builder: (context, _) {
+                    final pos = _posNotifier.value;
+                    final hitLeft = (pos.dx + (widget.buddySize - hitW) * 0.5)
+                        .clamp(0.0, math.max(0.0, maxW - hitW))
+                        .toDouble();
+                    final hitTop = (pos.dy + (widget.buddySize - hitH) * 0.5)
+                        .clamp(0.0, math.max(0.0, _stageBaseHeight - hitH))
+                        .toDouble();
+                    final poseProgress = _choreoController.isAnimating
+                        ? _choreoController.value
+                        : null;
+                    return Positioned(
+                      left: hitLeft,
+                      top: hitTop,
+                      width: hitW,
+                      height: hitH,
+                      child: RepaintBoundary(
+                        child: Semantics(
+                          button: widget.interactive,
+                          label: '像素伙伴，轻点或长按互动',
+                          onTap: widget.interactive ? _handleTap : null,
+                          excludeSemantics: true,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: widget.interactive ? _handleTap : null,
+                            onLongPressStart: enableStageGestures
+                                ? _handleLongPressStart
+                                : null,
+                            onLongPressEnd: enableStageGestures
+                                ? (_) => _handleLongPressEnd()
+                                : null,
+                            onLongPressCancel: enableStageGestures
+                                ? _handleLongPressEnd
+                                : null,
+                            onPanStart:
+                                enableStageGestures ? _handlePanStart : null,
+                            onPanUpdate:
+                                enableStageGestures ? _handlePanUpdate : null,
+                            onPanEnd: enableStageGestures
+                                ? (_) => _handlePanEndOrCancel()
+                                : null,
+                            onPanCancel: enableStageGestures
+                                ? _handlePanEndOrCancel
+                                : null,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Positioned(
+                                  left: pos.dx - hitLeft,
+                                  top: pos.dy - hitTop,
+                                  width: widget.buddySize,
+                                  height: widget.buddySize,
+                                  child: JournalPixelBuddy(
+                                    key: const ValueKey('home-pixel-buddy'),
+                                    mood: widget.moodOverride ??
+                                        widget.controller.mood,
+                                    size: widget.buddySize,
+                                    prop: widget.controller.propFor(
+                                      widget.moodOverride ??
+                                          widget.controller.mood,
+                                    ),
+                                    syncTickListenable:
+                                        widget.controller.syncTick,
+                                    displayPrefs:
+                                        widget.controller.displayPrefs,
+                                    celebratePulse:
+                                        widget.controller.celebratePulse,
+                                    allowTapCombo: widget.interactive,
+                                    poseOverride: pose,
+                                    posePulse: widget.controller.transientPulse,
+                                    poseProgress: poseProgress,
+                                    facingSign: _activeFacing,
+                                    enableIdleActions: false,
+                                    handleGestures: false,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               if (showInlineBubble)
-                Positioned(
-                  left: 0.0,
-                  right: 0.0,
-                  top: math.max(
-                          _currentPos.dy + widget.buddySize, _stageBaseHeight) +
-                      4.0,
-                  height: bubble.showShortcuts ? 160.0 : 120.0,
-                  child: ClawdAnchoredSpeechBubble(
-                    bubbleKey: const ValueKey('clawd-speech-bubble'),
-                    message: bubble,
-                    anchorX: _currentPos.dx + widget.buddySize * 0.5,
-                    top: 0.0,
-                    minLeft: 0.0,
-                    safeRight: maxW,
-                    maxWidth: math.min(200.0, maxW),
-                    pointerDirection: ClawdBubblePointerDirection.up,
-                    onTap: widget.controller.onBubbleTapped,
-                    onOpenShortcuts: widget.controller.openShortcuts,
-                    onShortcut: widget.controller.tapShortcut,
+                ValueListenableBuilder<Offset>(
+                  valueListenable: _posNotifier,
+                  builder: (context, pos, _) => Positioned(
+                    left: 0.0,
+                    right: 0.0,
+                    top: math.max(pos.dy + widget.buddySize, _stageBaseHeight) +
+                        4.0,
+                    height: bubble.showShortcuts ? 160.0 : 120.0,
+                    child: ClawdAnchoredSpeechBubble(
+                      bubbleKey: const ValueKey('clawd-speech-bubble'),
+                      message: bubble,
+                      anchorX: pos.dx + widget.buddySize * 0.5,
+                      top: 0.0,
+                      minLeft: 0.0,
+                      safeRight: maxW,
+                      maxWidth: math.min(200.0, maxW),
+                      pointerDirection: ClawdBubblePointerDirection.up,
+                      onTap: widget.controller.onBubbleTapped,
+                      onOpenShortcuts: widget.controller.openShortcuts,
+                      onShortcut: widget.controller.tapShortcut,
+                    ),
                   ),
                 ),
             ],

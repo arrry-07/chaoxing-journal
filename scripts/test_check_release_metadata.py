@@ -61,7 +61,9 @@ def _make_repo(
 def _run(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(script), *args],
+        env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
         text=True,
+        encoding="utf-8",
         capture_output=True,
     )
 

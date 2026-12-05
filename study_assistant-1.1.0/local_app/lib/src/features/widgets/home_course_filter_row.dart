@@ -25,6 +25,7 @@ class HomeCourseFilterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final largeText = JournalLayout.isLargeText(context);
     return Material(
       color: journal.sheet,
       shape: RoundedRectangleBorder(
@@ -36,41 +37,45 @@ class HomeCourseFilterRow extends StatelessWidget {
         children: [
           Expanded(
             child: Semantics(
+              container: true,
               button: true,
               label: '课程：$value，点按选择',
-              child: ExcludeSemantics(
-                child: InkWell(
-                  key: tapKey,
-                  onTap: onTap,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 50),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Row(
-                        children: [
-                          Text('课程', style: journal.dayHeading),
-                          const SizedBox(width: 14),
-                          Flexible(
-                            child: Text(
-                              value,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: journal.entryTitle.copyWith(
-                                fontSize: 14.5,
-                                color: selected ? journal.accent : journal.ink,
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
+              onTap: onTap,
+              excludeSemantics: true,
+              child: InkWell(
+                key: tapKey,
+                onTap: onTap,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 50),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Text('课程', style: journal.dayHeading),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            value,
+                            maxLines: largeText ? 2 : 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: journal.time.copyWith(
+                              color: selected ? journal.accent : journal.ink,
+                              fontWeight:
+                                  selected ? FontWeight.w600 : FontWeight.w500,
                             ),
                           ),
-                          Icon(
-                            Icons.arrow_drop_down_rounded,
-                            size: 22,
-                            color: journal.ink,
-                          ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: journal.muted,
+                        ),
+                      ],
                     ),
                   ),
                 ),

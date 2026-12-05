@@ -186,7 +186,7 @@ void main() {
     final store = _Store();
     addTearDown(store.dispose);
     await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
-    expect(cloudSyncEntrySummary(store.cloudSyncState), '未开启 · 仅同步自建待办');
+    expect(cloudSyncEntrySummary(store.cloudSyncState), '未开启 · 同步待办、置顶与本机状态');
 
     await tester.enterText(find.byType(TextField), 'AAAA');
     await tester.pump();

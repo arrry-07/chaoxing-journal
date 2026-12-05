@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -126,7 +125,7 @@ class _JournalContextMenuOverlayState
     const horizontalPad = 18.0;
     const edgeInset = 8.0;
     const gap = 10.0;
-    final largeText = JournalLayout.isLargeText(context);
+    final textScale = media.textScaler.scale(1.0);
     // Rows grow with the text scale; 48dp stays the touch-target floor.
     final itemHeight = math.max(48.0, media.textScaler.scale(15) * 1.38 + 20.0);
     final naturalMenuHeight =
@@ -171,12 +170,11 @@ class _JournalContextMenuOverlayState
     final availableBelow =
         size.height - bottomSafe - anchorBottom - (hasPreview ? 0.0 : 6.0);
     final double menuHeight;
+    final double menuMaxHeight;
     final bool placeBelow;
     if (hasPreview) {
-      menuHeight = math.min(
-        naturalMenuHeight,
-        math.min(usableHeight, menuBudget),
-      );
+      menuMaxHeight = math.min(usableHeight, menuBudget);
+      menuHeight = math.min(naturalMenuHeight, menuMaxHeight);
       final stackHeight = cardHeight + gap + menuHeight;
       final fitsBelow = anchorTop + stackHeight <= size.height - bottomSafe;
       placeBelow = fitsBelow || availableBelow >= availableAbove;
@@ -185,7 +183,8 @@ class _JournalContextMenuOverlayState
           availableBelow >= availableAbove;
       final verticalRoom =
           math.max(0.0, placeBelow ? availableBelow : availableAbove);
-      menuHeight = math.min(naturalMenuHeight, verticalRoom);
+      menuMaxHeight = verticalRoom > 0.0 ? verticalRoom : usableHeight;
+      menuHeight = math.min(naturalMenuHeight, menuMaxHeight);
     }
     final stackHeight = hasPreview ? cardHeight + gap + menuHeight : menuHeight;
 
@@ -207,8 +206,11 @@ class _JournalContextMenuOverlayState
         .clamp(
             edgeInset, math.max(edgeInset, size.width - edgeInset - cardWidth))
         .toDouble();
+    final double minMenuWidth = math.min(238.0, maxCardWidth);
+    final double desiredMenuWidth =
+        (238.0 * textScale).clamp(minMenuWidth, maxCardWidth).toDouble();
     final menuWidth = math.min(
-      largeText ? 300.0 : 238.0,
+      desiredMenuWidth,
       hasPreview ? cardWidth : maxCardWidth,
     );
     final alignRight = !hasPreview &&
@@ -246,77 +248,111 @@ class _JournalContextMenuOverlayState
       (false, false) => Alignment.bottomLeft,
     };
 
+    final cachedPreviewCard = widget.previewCard == null || cardHeight <= 0
+        ? null
+        : IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: journal.sheetElevated,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: journal.cardBorder,
+                  width: 0.8,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: journal.cardShadowAmbient,
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                // Clip (never overflow) a preview taller than its share of the screen budget.
+                child: SingleChildScrollView(
+                  physics: const NeverScrollableScrollPhysics(),
+                  child: widget.previewCard,
+                ),
+              ),
+            ),
+          );
+
+    final cachedMenuCard = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: journal.cardShadowAmbient,
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: menuMaxHeight),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: SingleChildScrollView(
+            child: JournalGroupedCard(
+              backgroundColor: journal.sheetElevated,
+              elevated: false,
+              dividerIndent: 16,
+              children: [
+                for (final action in actions)
+                  _ContextMenuRow(
+                    action: action,
+                    journal: journal,
+                    onTap: () => _dismiss(
+                      afterDismiss: action.onSelected,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
     return Material(
       type: MaterialType.transparency,
       child: AnimatedBuilder(
         animation: _curved,
-        builder: (context, _) {
+        child: cachedMenuCard,
+        builder: (context, menuChild) {
           final t = _curved.value;
-          final sigma = reduced ? 0.0 : 12.0 * t;
           final scaleCard = reduced ? 1.0 : 1.0 + 0.02 * t;
           final menuScale = reduced ? 1.0 : 0.94 + 0.06 * t;
           final backdrop = ColoredBox(
-            color: (journal.isDark
-                    ? const Color(0xFF0B0A09)
-                    : const Color(0xFF1F2328))
-                .withValues(alpha: (journal.isDark ? 0.48 : 0.22) * t),
+            color: journal.scrim.withValues(alpha: journal.scrim.a * t),
           );
 
           return Stack(
             children: [
               Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                child: Semantics(
+                  button: true,
+                  label: '关闭菜单',
                   onTap: _dismiss,
-                  child: sigma < 0.4
-                      ? backdrop
-                      : BackdropFilter(
-                          filter:
-                              ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                          child: backdrop,
-                        ),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _dismiss,
+                    child: backdrop,
+                  ),
                 ),
               ),
-              if (widget.previewCard != null && cardHeight > 0)
+              if (cachedPreviewCard != null)
                 Positioned(
                   left: cardLeft,
                   top: cardTop,
                   width: cardWidth,
                   height: cardHeight,
-                  child: IgnorePointer(
-                    child: Transform.scale(
-                      scale: scaleCard,
-                      child: Opacity(
-                        opacity: t.clamp(0.0, 1.0),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: journal.sheetElevated,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: journal.cardBorder,
-                              width: 0.8,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: journal.isDark ? 0.36 : 0.14,
-                                ),
-                                blurRadius: 24,
-                                offset: const Offset(0, 10),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            // Clip (never overflow) a preview taller than its
-                            // share of the screen budget.
-                            child: SingleChildScrollView(
-                              physics: const NeverScrollableScrollPhysics(),
-                              child: widget.previewCard,
-                            ),
-                          ),
-                        ),
-                      ),
+                  child: Transform.scale(
+                    scale: scaleCard,
+                    alignment: scaleAlignment,
+                    child: Opacity(
+                      opacity: t.clamp(0.0, 1.0),
+                      child: cachedPreviewCard,
                     ),
                   ),
                 ),
@@ -330,42 +366,7 @@ class _JournalContextMenuOverlayState
                   alignment: scaleAlignment,
                   child: Opacity(
                     opacity: t.clamp(0.0, 1.0),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: journal.isDark ? 0.42 : 0.16,
-                            ),
-                            blurRadius: 26,
-                            offset: const Offset(0, 10),
-                          ),
-                        ],
-                      ),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: menuHeight),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: SingleChildScrollView(
-                            child: JournalGroupedCard(
-                              backgroundColor: journal.sheetElevated,
-                              dividerIndent: 16,
-                              children: [
-                                for (final action in actions)
-                                  _ContextMenuRow(
-                                    action: action,
-                                    journal: journal,
-                                    onTap: () => _dismiss(
-                                      afterDismiss: action.onSelected,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    child: menuChild,
                   ),
                 ),
               ),
@@ -397,10 +398,13 @@ class _ContextMenuRow extends StatelessWidget {
             ? journal.accent
             : journal.ink;
     return Semantics(
+      container: true,
+      button: true,
       selected: isSelected,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
+          enableFeedback: false,
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
@@ -408,22 +412,22 @@ class _ContextMenuRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 children: [
+                  Icon(action.icon, size: 20, color: color),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       action.label,
                       style: journal.entryTitle.copyWith(
-                        fontSize: 15,
                         color: color,
-                        fontWeight: FontWeight.w500,
+                        fontWeight:
+                            isSelected ? FontWeight.w600 : FontWeight.w500,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
                   if (isSelected) ...[
-                    Icon(Icons.check_rounded, size: 18, color: color),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
+                    Icon(Icons.check_rounded, size: 19, color: color),
                   ],
-                  Icon(action.icon, size: 19, color: color),
                 ],
               ),
             ),

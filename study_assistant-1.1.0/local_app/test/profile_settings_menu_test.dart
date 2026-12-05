@@ -78,6 +78,10 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
+    final profileScroll = find.descendant(
+      of: find.byType(ProfileScreen),
+      matching: find.byType(Scrollable),
+    );
     for (final label in [
       '我的课程',
       '课程通知与章节',
@@ -87,7 +91,11 @@ void main() {
       '学习记录',
       '加密备份与恢复',
     ]) {
-      await tester.scrollUntilVisible(find.text(label), 180);
+      await tester.scrollUntilVisible(
+        find.text(label),
+        180,
+        scrollable: profileScroll,
+      );
       expect(find.text(label), findsOneWidget);
     }
 
@@ -99,7 +107,11 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('学习记录'), 180);
+    await tester.scrollUntilVisible(
+      find.text('学习记录'),
+      180,
+      scrollable: profileScroll,
+    );
     await tester.ensureVisible(find.text('学习记录'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('学习记录'));
@@ -119,6 +131,9 @@ void main() {
 
   testWidgets('plan hides floating nav bar and returns to profile tab',
       (tester) async {
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = _store();
     addTearDown(store.dispose);

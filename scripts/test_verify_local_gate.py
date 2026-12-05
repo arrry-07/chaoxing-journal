@@ -183,6 +183,45 @@ class VerifyLocalGateTests(unittest.TestCase):
         self.assertEqual([len(b) - 4 for b in batches], [40, 40, 5])
         self.assertEqual(batches[0][:4], ["dart", "format", "--output=none", "--set-exit-if-changed"])
 
+    def test_resolve_flutter_concurrency_defaults_and_overrides(self) -> None:
+        self.assertEqual(
+            mod._resolve_flutter_concurrency(None, is_full_suite=True, platform="win32"),
+            2,
+        )
+        self.assertIsNone(
+            mod._resolve_flutter_concurrency(None, is_full_suite=False, platform="win32"),
+        )
+        self.assertIsNone(
+            mod._resolve_flutter_concurrency(None, is_full_suite=True, platform="linux"),
+        )
+        self.assertEqual(
+            mod._resolve_flutter_concurrency(4, is_full_suite=True, platform="win32"),
+            4,
+        )
+        self.assertIsNone(
+            mod._resolve_flutter_concurrency(0, is_full_suite=True, platform="win32"),
+        )
+
+    def test_build_flutter_test_cmd_forwards_concurrency_and_utf8_env(self) -> None:
+        cmd = mod._build_flutter_test_cmd("flutter", (), concurrency=2)
+        self.assertEqual(
+            [
+                "flutter",
+                "--no-version-check",
+                "test",
+                "--no-pub",
+                "--timeout",
+                mod.DEFAULT_TEST_CASE_TIMEOUT,
+                "--concurrency",
+                "2",
+            ],
+            cmd,
+        )
+        env = mod._python_utf8_env({"EXISTING": "1"})
+        self.assertEqual(env["EXISTING"], "1")
+        self.assertEqual(env["PYTHONUTF8"], "1")
+        self.assertEqual(env["PYTHONIOENCODING"], "utf-8")
+
 
 if __name__ == "__main__":
     unittest.main()

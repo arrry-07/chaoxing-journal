@@ -28,6 +28,14 @@ class AppBackNavigationPolicy {
     _lastHomeBackAt = null;
   }
 
+  /// Whether a clean-home exit has been armed and is still inside [exitWindow].
+  bool isExitArmed() {
+    final previous = _lastHomeBackAt;
+    if (previous == null) return false;
+    final elapsed = _clock().difference(previous);
+    return !elapsed.isNegative && elapsed <= exitWindow;
+  }
+
   AppBackAction decide({
     required Uri currentUri,
     required bool canPopNavigator,

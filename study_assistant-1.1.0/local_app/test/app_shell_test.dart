@@ -21,6 +21,9 @@ void main() {
   testWidgets(
       'floating bottom navigation uses 4 primary tabs and hides on secondary routes',
       (tester) async {
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -113,6 +116,9 @@ void main() {
   testWidgets(
       'floating bottom navigation stays hidden on pushed route after refreshListenable fires',
       (tester) async {
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -308,6 +314,9 @@ void main() {
     testWidgets(
         'back dismisses modal first, preserves pushed tab/scroll, recovers stackless links, and exits on 2s double-back',
         (tester) async {
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
       var now = DateTime.utc(2026, 11, 23, 2, 0, 0);
       var exitCalls = 0;
@@ -517,6 +526,229 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets(
+        'clean home arms PopScope.canPop=true during 2s window for predictive back and resets on expiry or route change (UI-039)',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      final session = f.Session();
+      final store = _ShellTestStore(sessionStore: session);
+      await store.restoreSession();
+      addTearDown(store.dispose);
+
+      final router = GoRouter(
+        initialLocation: '/assignments',
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => AppShell(
+              assignmentStore: store,
+              child: child,
+            ),
+            routes: [
+              GoRoute(
+                path: '/assignments',
+                builder: (_, __) => const Text('首页内容'),
+              ),
+              GoRoute(
+                path: '/calendar',
+                builder: (_, __) => const Text('日历页'),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(MaterialApp.router(
+        theme: StudyAssistantTheme.light,
+        routerConfig: router,
+      ));
+      await tester.pumpAndSettle();
+
+      PopScope<dynamic> rootPopScope() => tester.widget<PopScope<dynamic>>(
+            find.byWidgetPredicate((w) => w is PopScope).first,
+          );
+
+      // Initially false on clean home so first back is intercepted and arms exit.
+      expect(rootPopScope().canPop, isFalse);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.text('再滑一次退出课业手记'), findsOneWidget);
+      // Now armed -> canPop flips true so Android 14+ renders predictive-back home preview.
+      expect(rootPopScope().canPop, isTrue);
+
+      // Switching tabs immediately disarms predictive exit.
+      await tester.tap(find.text('日历'));
+      await tester.pumpAndSettle();
+      expect(rootPopScope().canPop, isFalse);
+
+      // Return to home, arm again, and verify 2s expiry disarms automatically.
+      await tester.tap(find.text('首页'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(rootPopScope().canPop, isTrue);
+
+      await tester.pump(const Duration(milliseconds: 2100));
+      expect(rootPopScope().canPop, isFalse);
+    });
+  });
+
+  testWidgets(
+      'AppShell switches to NavigationRail at >=600dp and drops bottom floatingNavClearance (UI-049)',
+      (tester) async {
+    tester.view.physicalSize = const Size(720, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(),
+      notificationService: _NoopNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+
+    double? observedClearance;
+    final router = GoRouter(
+      initialLocation: '/assignments',
+      routes: [
+        ShellRoute(
+          builder: (context, state, child) => AppShell(
+            assignmentStore: store,
+            child: child,
+          ),
+          routes: [
+            GoRoute(
+              path: '/assignments',
+              builder: (context, state) {
+                observedClearance = JournalLayout.floatingNavClearance(context);
+                return const Text('宽屏首页');
+              },
+            ),
+            GoRoute(
+              path: '/calendar',
+              builder: (_, __) => const Text('宽屏日历'),
+            ),
+            GoRoute(
+              path: '/stats',
+              builder: (_, __) => const Text('宽屏统计'),
+            ),
+            GoRoute(
+              path: '/profile',
+              builder: (_, __) => const Text('宽屏我的'),
+            ),
+            GoRoute(
+              path: '/courses',
+              builder: (_, __) => const Text('宽屏二级页'),
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(
+      theme: StudyAssistantTheme.light,
+      routerConfig: router,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('journal-nav-rail')), findsOneWidget);
+    expect(find.byType(JournalFloatingNavBar), findsNothing);
+    expect(observedClearance, lessThan(40.0));
+
+    await tester.tap(find.text('统计'));
+    await tester.pumpAndSettle();
+    expect(find.text('宽屏统计'), findsOneWidget);
+    expect(
+      tester
+          .widget<NavigationRail>(
+              find.byKey(const ValueKey('journal-nav-rail')))
+          .selectedIndex,
+      2,
+    );
+
+    unawaited(router.push('/courses'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('journal-nav-rail')), findsNothing);
+    expect(find.byType(JournalFloatingNavBar), findsNothing);
+
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('journal-nav-rail')), findsOneWidget);
+  });
+
+  testWidgets(
+      'NavigationRail enables scrolling on wide short viewports so the last tab stays reachable',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    tester.view.physicalSize = const Size(720, 220);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final store = _ShellTestStore(sessionStore: _MemorySessionStore());
+    addTearDown(store.dispose);
+    final router = GoRouter(
+      initialLocation: '/assignments',
+      routes: [
+        ShellRoute(
+          builder: (_, __, child) =>
+              AppShell(assignmentStore: store, child: child),
+          routes: [
+            GoRoute(
+              path: '/assignments',
+              builder: (_, __) => const Text('矮屏首页'),
+            ),
+            GoRoute(
+              path: '/calendar',
+              builder: (_, __) => const Text('矮屏日历'),
+            ),
+            GoRoute(
+              path: '/stats',
+              builder: (_, __) => const Text('矮屏统计'),
+            ),
+            GoRoute(
+              path: '/profile',
+              builder: (_, __) => const Text('矮屏我的'),
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(
+      theme: StudyAssistantTheme.light,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: const TextScaler.linear(1.3)),
+        child: child!,
+      ),
+      routerConfig: router,
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final railFinder = find.byKey(const ValueKey('journal-nav-rail'));
+    expect(tester.widget<NavigationRail>(railFinder).scrollable, isTrue);
+
+    final profileTab = find.text('我的');
+    await tester.scrollUntilVisible(
+      profileTab,
+      80,
+      scrollable: find.descendant(
+        of: railFinder,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(profileTab);
+    await tester.pumpAndSettle();
+    expect(find.text('矮屏我的'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

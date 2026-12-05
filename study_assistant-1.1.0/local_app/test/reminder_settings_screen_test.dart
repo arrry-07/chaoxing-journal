@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // Failure injection into the persistence boundary used by SharedPreferences.
@@ -77,11 +78,11 @@ void main() {
       await scrollTo(tester, toggle);
       await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
       await tester.pumpAndSettle();
-      final delete = find.byTooltip('删除');
+      final delete = find.byTooltip('删除 提前 45 分钟');
       expect(tester.getSize(delete), const Size(48, 48));
       final icon = find.descendant(
         of: delete,
-        matching: find.byIcon(Icons.delete_outline),
+        matching: find.byIcon(Icons.delete_outline_rounded),
       );
       final switchControl =
           find.descendant(of: toggle, matching: find.byType(Switch));
@@ -106,7 +107,6 @@ void main() {
       final statusRight = tester.getRect(chevron).right - 7;
       for (final title in [
         '通知显示详细内容',
-        '白天后台检查',
         '学习通通知触发核对',
         '新增正式作业提醒',
         '每天一次课业摘要',
@@ -362,38 +362,42 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            permissionSettingsService: permission,
+    final router = GoRouter(
+      initialLocation: '/reminders',
+      routes: [
+        GoRoute(
+          path: '/reminders',
+          builder: (_, __) => Scaffold(
+            body: ReminderSettingsScreen(
+              assignmentStore: store,
+              permissionSettingsService: permission,
+            ),
           ),
         ),
-      ),
+        GoRoute(
+          path: '/sync',
+          builder: (_, __) => const Scaffold(body: Text('目标同步页')),
+        ),
+      ],
     );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     await tester.pumpAndSettle();
 
     expect(store.backgroundCheckIntervalMinutes, 240);
-    final toggle = find.byKey(const ValueKey('background-check-switch'));
-    final low = find.byKey(const ValueKey('background-interval-240'));
-    final medium = find.byKey(const ValueKey('background-interval-60'));
+    final link = find.byKey(const ValueKey('reminder-background-check-link'));
     final shortcut = find.text('打开电池与后台设置');
-    await scrollTo(tester, medium);
-    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
-    expect(tester.widget<ChoiceChip>(low).selected, isTrue);
+    await scrollTo(tester, link);
+    expect(link, findsOneWidget);
+    expect(find.byKey(const ValueKey('background-check-switch')), findsNothing);
     expect(find.text('低频 · 每 4 小时'), findsOneWidget);
-    expect(find.text('中频 · 每 1 小时'), findsOneWidget);
-    expect(find.textContaining('非实时推送'), findsOneWidget);
-    expect(find.byKey(const ValueKey('background-interval-120')), findsNothing);
-    expect(find.byKey(const ValueKey('background-interval-360')), findsNothing);
+    expect(find.textContaining('前往同步页调整'), findsOneWidget);
     expect(shortcut, findsNothing);
 
-    await Scrollable.ensureVisible(tester.element(medium), alignment: 0.5);
+    await store.saveBackgroundCheckIntervalMinutes(60);
     await tester.pumpAndSettle();
-    await tester.tap(medium);
-    await tester.pumpAndSettle();
-    expect(store.backgroundCheckIntervalMinutes, 60);
+    expect(find.text('中频 · 每 1 小时'), findsOneWidget);
     expect(find.text('系统省电策略可能延迟中频后台检查。'), findsOneWidget);
     await scrollTo(tester, shortcut);
     await Scrollable.ensureVisible(tester.element(shortcut), alignment: 0.5);
@@ -402,15 +406,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(permission.batteryChecks, 1);
 
-    await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
+    await store.saveBackgroundCheckEnabled(false);
     await tester.pumpAndSettle();
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(store.backgroundCheckEnabled, isFalse);
+    expect(find.text('已关闭'), findsOneWidget);
     expect(shortcut, findsNothing);
     expect(find.byKey(const ValueKey('notification-listener-switch')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('new-assignment-switch')), findsOneWidget);
+
+    await Scrollable.ensureVisible(tester.element(link), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    expect(find.text('目标同步页'), findsOneWidget);
   });
 
   testWidgets('adds and removes a custom reminder time', (tester) async {
@@ -446,11 +454,11 @@ void main() {
 
     expect(find.text('提前 45 分钟'), findsOneWidget);
     await Scrollable.ensureVisible(
-      tester.element(find.byIcon(Icons.delete_outline).last),
+      tester.element(find.byIcon(Icons.delete_outline_rounded).last),
       alignment: 0.5,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.delete_outline).last);
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded).last);
     await tester.pumpAndSettle();
 
     expect(find.text('提前 45 分钟'), findsNothing);
@@ -807,7 +815,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: legacyTile,
-        matching: find.byIcon(Icons.delete_outline),
+        matching: find.byIcon(Icons.delete_outline_rounded),
       ),
     );
     await tester.pumpAndSettle();
@@ -988,7 +996,7 @@ void main() {
             .widget<FilledButton>(find.widgetWithText(FilledButton, '添加'))
             .onPressed,
         isNull);
-    final deleteIcon = find.byIcon(Icons.delete_outline);
+    final deleteIcon = find.byIcon(Icons.delete_outline_rounded);
     await scrollTo(tester, deleteIcon);
     final deleteButton = find.ancestor(
       of: deleteIcon,

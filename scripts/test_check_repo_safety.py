@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,37 @@ import check_repo_safety as mod  # noqa: E402
 
 
 class CheckRepoSafetyTests(unittest.TestCase):
+    def test_push_hook_protects_dev_for_aliases_and_direct_url(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            local = root / "local"
+            remote = root / "remote.git"
+            subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+            subprocess.run(["git", "init", "-b", "dev", str(local)], check=True, capture_output=True)
+
+            def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(["git", *args], cwd=local, capture_output=True, text=True, check=check)
+
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                "commit", "--allow-empty", "-m", "base")
+            git("remote", "add", "origin", str(remote))
+            (local / ".githooks").mkdir()
+            (local / "scripts").mkdir()
+            shutil.copy2(SCRIPTS_DIR.parent / ".githooks/pre-push", local / ".githooks/pre-push")
+            shutil.copy2(SCRIPTS_DIR / "check_repo_safety.py", local / "scripts/check_repo_safety.py")
+            git("config", "core.hooksPath", ".githooks")
+            git("push", "origin", "HEAD:refs/heads/dev")
+            git("remote", "add", "mirror", remote.as_uri())
+            for destination in ("origin", "mirror", remote.as_uri()):
+                with self.subTest(destination=destination):
+                    attempt = git("push", destination, ":refs/heads/dev", check=False)
+                    self.assertNotEqual(attempt.returncode, 0)
+                    self.assertIn("Refusing to delete", attempt.stderr)
+                    self.assertEqual(git("ls-remote", destination, "refs/heads/dev").stdout.split()[0],
+                                     git("rev-parse", "HEAD").stdout.strip())
+            git("push", "mirror", "HEAD:refs/heads/temporary")
+            git("push", "mirror", ":refs/heads/temporary")
+
     def test_blocked_paths_are_rejected(self) -> None:
         blocked = [
             "dist/chaoxing-journal.apk",

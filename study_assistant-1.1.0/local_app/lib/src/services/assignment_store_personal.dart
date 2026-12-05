@@ -1308,7 +1308,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
       if (!await prefs.setString('display_preferences_v1', next.encode())) {
         throw StateError('显示设置未能保存');
       }
-      return previous.widgetRange != next.widgetRange;
+      return (
+        rangeChanged: previous.widgetRange != next.widgetRange,
+        themeChanged: previous.themeMode != next.themeMode,
+      );
     });
     _displayWrites = write.then<void>((_) {}, onError: (Object _) {});
     _notify();
@@ -1317,50 +1320,64 @@ extension _AssignmentStorePersonal on AssignmentStore {
 
   Future<String?> _finishDisplaySave(
     DisplayPreferences next,
-    Future<bool> write,
+    Future<({bool rangeChanged, bool themeChanged})> write,
     _SessionSnapshot snap,
   ) async {
-    final bool rangeChanged;
+    final ({bool rangeChanged, bool themeChanged}) changes;
     try {
-      rangeChanged = await write;
+      changes = await write;
     } catch (_) {
       return '显示设置未能保存，当前调整仅在本次使用时生效';
     }
-    if (!rangeChanged ||
-        !_isSessionCurrent(snap) ||
-        display.widgetRange != next.widgetRange) {
-      return null;
-    }
-    final effectiveCoursework = snap.authenticated
-        ? _courseworkState
-        : const LocalCourseworkState.empty();
-    final now = _clock();
-    final activeCatalog = snap.authenticated ? termCatalog : null;
-    final items = next.forWidget(
-      snap.authenticated ? courseAssignments : <Assignment>[],
-      now,
-      coursework: effectiveCoursework,
-    );
-    try {
-      await _runScopedWrite(
-        snap,
-        (_) {
-          widgetSnapshotService.clock = _clock;
-          widgetSnapshotService.courseworkState = effectiveCoursework;
-          widgetSnapshotService.termCatalog = activeCatalog;
-          return widgetSnapshotService.saveAssignmentsForContext(
-            items,
-            authenticated: snap.authenticated,
-            range: next.widgetRange,
-          );
-        },
+    String? widgetError;
+    if (changes.rangeChanged &&
+        _isSessionCurrent(snap) &&
+        display.widgetRange == next.widgetRange) {
+      final effectiveCoursework = snap.authenticated
+          ? _courseworkState
+          : const LocalCourseworkState.empty();
+      final now = _clock();
+      final activeCatalog = snap.authenticated ? termCatalog : null;
+      final items = next.forWidget(
+        snap.authenticated ? courseAssignments : <Assignment>[],
+        now,
+        coursework: effectiveCoursework,
       );
-      return null;
-    } on StaleSessionWriteException {
-      return null;
-    } catch (_) {
-      return '显示设置已保存，小组件更新失败，请稍后刷新';
+      try {
+        await _runScopedWrite(
+          snap,
+          (_) {
+            widgetSnapshotService.clock = _clock;
+            widgetSnapshotService.courseworkState = effectiveCoursework;
+            widgetSnapshotService.termCatalog = activeCatalog;
+            return widgetSnapshotService.saveAssignmentsForContext(
+              items,
+              authenticated: snap.authenticated,
+              range: next.widgetRange,
+            );
+          },
+        );
+      } on StaleSessionWriteException {
+        // Session switched before coursework snapshot committed.
+      } catch (_) {
+        widgetError = '显示设置已保存，小组件更新失败，请稍后刷新';
+      }
     }
+    if (changes.themeChanged &&
+        _manageBackgroundSchedule &&
+        !_disposed &&
+        display.themeMode == next.themeMode) {
+      try {
+        await widgetSnapshotService.syncThemeMode(next.themeMode);
+        _widgetThemeSyncPending = false;
+      } on MissingPluginException {
+        _widgetThemeSyncPending = false;
+      } catch (_) {
+        _widgetThemeSyncPending = true;
+        widgetError ??= '显示设置已保存，小组件更新失败，请稍后刷新';
+      }
+    }
+    return widgetError;
   }
 
   Future<void> _followCourse(String key, bool followed) {

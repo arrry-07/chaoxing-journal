@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
@@ -21,14 +22,14 @@ class _SwipeHorizontalDragGestureRecognizer
     extends HorizontalDragGestureRecognizer {
   _SwipeHorizontalDragGestureRecognizer({
     super.debugOwner,
-    required this.isPointerBlocked,
+    required this.isPointerEventBlocked,
   });
 
-  final bool Function(int pointer) isPointerBlocked;
+  final bool Function(PointerEvent event) isPointerEventBlocked;
 
   @override
   bool isPointerAllowed(PointerEvent event) {
-    if (isPointerBlocked(event.pointer)) return false;
+    if (isPointerEventBlocked(event)) return false;
     return super.isPointerAllowed(event);
   }
 }
@@ -74,18 +75,21 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
   static const double _rightThreshold = 72.0;
   static const double _leftThreshold = 68.0;
   static const double _maxDrag = 108.0;
-  static const double _edgeBackExclusionWidth = 24.0;
+  static const double _minEdgeBackExclusionWidth = 32.0;
 
   late final AnimationController _snapController;
+  final ValueNotifier<double> _offsetNotifier = ValueNotifier<double>(0.0);
   // Displayed (rubber-banded) offset and the raw finger travel behind it.
   // Damping is always derived from the raw value; feeding the displayed value
   // back into the damping made the tile creep backwards on slow forward drags.
-  double _offset = 0.0;
   double _rawOffset = 0.0;
   bool _crossedRight = false;
   bool _crossedLeft = false;
   bool _ignoredEdgeDrag = false;
+  int? _activePointer;
   final Set<int> _excludedPointers = <int>{};
+
+  double get _offset => _offsetNotifier.value;
 
   @override
   void initState() {
@@ -93,11 +97,22 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
     _snapController = AnimationController.unbounded(vsync: this)
       ..addListener(() {
         if (!mounted) return;
-        setState(() {
-          _offset = _snapController.value;
-          _rawOffset = _offset;
-        });
+        _offsetNotifier.value = _snapController.value;
+        _rawOffset = _snapController.value;
       });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (JournalMotion.isReducedMotion(context) &&
+        (_snapController.isAnimating || _offset.abs() > 0.0)) {
+      _snapController.stop();
+      _offsetNotifier.value = 0.0;
+      _rawOffset = 0.0;
+      _crossedRight = false;
+      _crossedLeft = false;
+    }
   }
 
   @override
@@ -109,10 +124,11 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
     final lostLeft = _offset < 0 && widget.leftAction == null;
     if (!widget.enabled || lostRight || lostLeft) {
       _snapController.stop();
-      _offset = 0.0;
+      _offsetNotifier.value = 0.0;
       _rawOffset = 0.0;
       _crossedRight = false;
       _crossedLeft = false;
+      _activePointer = null;
       if (!widget.enabled) {
         _excludedPointers.clear();
       }
@@ -123,6 +139,7 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
   void dispose() {
     _excludedPointers.clear();
     _snapController.dispose();
+    _offsetNotifier.dispose();
     super.dispose();
   }
 
@@ -144,12 +161,21 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
     return displayed.isNegative ? -raw : raw;
   }
 
+  bool _isInEdgeExclusion(Offset globalPosition) {
+    final media = MediaQuery.maybeOf(context);
+    if (media == null) return false;
+    final screenWidth = media.size.width;
+    final leftExclusion =
+        math.max(_minEdgeBackExclusionWidth, media.systemGestureInsets.left);
+    final rightExclusion =
+        math.max(_minEdgeBackExclusionWidth, media.systemGestureInsets.right);
+    final dx = globalPosition.dx;
+    return dx < leftExclusion || dx > screenWidth - rightExclusion;
+  }
+
   void _handleDragStart(DragStartDetails details) {
     if (!widget.enabled) return;
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final dx = details.globalPosition.dx;
-    if (dx < _edgeBackExclusionWidth ||
-        dx > screenWidth - _edgeBackExclusionWidth) {
+    if (_isInEdgeExclusion(details.globalPosition)) {
       _ignoredEdgeDrag = true;
       return;
     }
@@ -187,15 +213,16 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
 
     if (nextOffset <= -_leftThreshold && !_crossedLeft) {
       _crossedLeft = true;
-      JournalMotion.selectionTick(widget.displayPrefs);
+      JournalMotion.mediumThreshold(widget.displayPrefs);
     } else if (nextOffset > -_leftThreshold + 6 && _crossedLeft) {
       _crossedLeft = false;
     }
 
-    setState(() => _offset = nextOffset);
+    _offsetNotifier.value = nextOffset;
   }
 
   void _handleDragEnd(DragEndDetails details) {
+    _activePointer = null;
     if (!widget.enabled || _ignoredEdgeDrag) {
       _ignoredEdgeDrag = false;
       return;
@@ -216,23 +243,24 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
   }
 
   void _snapBack(double velocityPxPerSec) {
+    _activePointer = null;
     if (!mounted) return;
     _crossedRight = false;
     _crossedLeft = false;
     _rawOffset = 0.0;
     _ignoredEdgeDrag = false;
     if (_offset.abs() < 0.5) {
-      setState(() => _offset = 0.0);
+      _offsetNotifier.value = 0.0;
       return;
     }
     if (JournalMotion.isReducedMotion(context)) {
-      setState(() => _offset = 0.0);
+      _offsetNotifier.value = 0.0;
       return;
     }
     _snapController.value = _offset;
     _snapController.animateWith(
       JournalMotion.springFor(
-        JournalMotion.snappySpring,
+        JournalMotion.spatialFast,
         start: _offset,
         end: 0.0,
         velocity: velocityPxPerSec.clamp(-2400.0, 2400.0),
@@ -247,129 +275,170 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
       return widget.child;
     }
     final journal = Journal.of(context);
-    final showingRight = _offset > 1.0 && widget.rightAction != null;
-    final showingLeft = _offset < -1.0 && widget.leftAction != null;
-    final activeAction = showingRight
-        ? widget.rightAction
-        : showingLeft
-            ? widget.leftAction
-            : null;
-    final threshold = showingRight ? _rightThreshold : _leftThreshold;
-    final progress = (_offset.abs() / threshold).clamp(0.0, 1.0);
-    final reached = _offset.abs() >= threshold;
     final reduced = JournalMotion.isReducedMotion(context);
-    final iconScale =
-        reduced ? 1.0 : (reached ? 1.20 : (0.86 + 0.14 * progress));
 
-    return NotificationListener<JournalSwipeExclusionNotification>(
-      onNotification: (notification) {
-        if (notification.excluded) {
-          _excludedPointers.add(notification.pointer);
-        } else {
-          _excludedPointers.remove(notification.pointer);
-        }
-        return true;
-      },
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerUp: (event) => _excludedPointers.remove(event.pointer),
-        onPointerCancel: (event) => _excludedPointers.remove(event.pointer),
-        child: RawGestureDetector(
+    final customActions = <CustomSemanticsAction, VoidCallback>{
+      if (widget.rightAction != null)
+        CustomSemanticsAction(label: widget.rightAction!.label):
+            widget.rightAction!.onTrigger,
+      if (widget.leftAction != null)
+        CustomSemanticsAction(label: widget.leftAction!.label):
+            widget.leftAction!.onTrigger,
+    };
+
+    return Semantics(
+      customSemanticsActions: customActions,
+      child: NotificationListener<JournalSwipeExclusionNotification>(
+        onNotification: (notification) {
+          if (notification.excluded) {
+            _excludedPointers.add(notification.pointer);
+          } else {
+            _excludedPointers.remove(notification.pointer);
+          }
+          return true;
+        },
+        child: Listener(
           behavior: HitTestBehavior.translucent,
-          gestures: <Type, GestureRecognizerFactory>{
-            _SwipeHorizontalDragGestureRecognizer:
-                GestureRecognizerFactoryWithHandlers<
-                    _SwipeHorizontalDragGestureRecognizer>(
-              () => _SwipeHorizontalDragGestureRecognizer(
-                debugOwner: this,
-                isPointerBlocked: (pointer) =>
-                    !widget.enabled || _excludedPointers.contains(pointer),
-              ),
-              (_SwipeHorizontalDragGestureRecognizer instance) {
-                instance
-                  ..onStart = _handleDragStart
-                  ..onUpdate = _handleDragUpdate
-                  ..onEnd = _handleDragEnd
-                  ..onCancel = () => _snapBack(0.0);
-              },
-            ),
+          onPointerDown: (event) {
+            if (_excludedPointers.contains(event.pointer)) return;
+            _activePointer ??= event.pointer;
           },
-          child: ClipRect(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (activeAction != null)
-                  Positioned.fill(
-                    child: ColoredBox(
-                      color: Color.lerp(
-                        journal.sheet,
-                        activeAction.backgroundColor,
-                        0.45 + 0.55 * progress,
-                      )!,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        child: Align(
-                          alignment: showingRight
-                              ? Alignment.centerLeft
-                              : Alignment.centerRight,
-                          child: Opacity(
-                            opacity: math.min(1.0, progress * 1.2),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (showingLeft) ...[
-                                  Text(
-                                    activeAction.label,
-                                    style: journal.pillLabel.copyWith(
-                                      color: activeAction.color,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
-                                AnimatedScale(
-                                  scale: iconScale,
-                                  duration: reduced
-                                      ? Duration.zero
-                                      : Duration(
-                                          milliseconds: reached ? 160 : 90),
-                                  curve: reached
-                                      ? Curves.easeOutBack
-                                      : JournalMotion.easeOut,
-                                  child: Icon(
-                                    activeAction.icon,
-                                    size: 20,
-                                    color: activeAction.color,
+          onPointerUp: (event) {
+            _excludedPointers.remove(event.pointer);
+            if (_activePointer == event.pointer) _activePointer = null;
+          },
+          onPointerCancel: (event) {
+            _excludedPointers.remove(event.pointer);
+            if (_activePointer == event.pointer) _activePointer = null;
+          },
+          child: RawGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            gestures: <Type, GestureRecognizerFactory>{
+              _SwipeHorizontalDragGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                      _SwipeHorizontalDragGestureRecognizer>(
+                () => _SwipeHorizontalDragGestureRecognizer(
+                  debugOwner: this,
+                  isPointerEventBlocked: (event) =>
+                      !widget.enabled ||
+                      _excludedPointers.contains(event.pointer) ||
+                      (_activePointer != null &&
+                          _activePointer != event.pointer) ||
+                      (event is PointerDownEvent &&
+                          _isInEdgeExclusion(event.position)),
+                ),
+                (_SwipeHorizontalDragGestureRecognizer instance) {
+                  instance
+                    ..onStart = _handleDragStart
+                    ..onUpdate = _handleDragUpdate
+                    ..onEnd = _handleDragEnd
+                    ..onCancel = () => _snapBack(0.0);
+                },
+              ),
+            },
+            child: ClipRect(
+              child: ValueListenableBuilder<double>(
+                valueListenable: _offsetNotifier,
+                child: widget.child,
+                builder: (context, offset, cachedChild) {
+                  final showingRight =
+                      offset > 1.0 && widget.rightAction != null;
+                  final showingLeft =
+                      offset < -1.0 && widget.leftAction != null;
+                  final activeAction = showingRight
+                      ? widget.rightAction
+                      : showingLeft
+                          ? widget.leftAction
+                          : null;
+                  final threshold =
+                      showingRight ? _rightThreshold : _leftThreshold;
+                  final progress = (offset.abs() / threshold).clamp(0.0, 1.0);
+                  final reached = offset.abs() >= threshold;
+                  final iconScale = reduced
+                      ? 1.0
+                      : (reached ? 1.20 : (0.86 + 0.14 * progress));
+
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      if (activeAction != null)
+                        Positioned.fill(
+                          child: ColoredBox(
+                            color: Color.lerp(
+                              journal.sheet,
+                              activeAction.backgroundColor,
+                              0.45 + 0.55 * progress,
+                            )!,
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 18),
+                              child: Align(
+                                alignment: showingRight
+                                    ? Alignment.centerLeft
+                                    : Alignment.centerRight,
+                                child: Opacity(
+                                  opacity: math.min(1.0, progress * 1.2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (showingLeft) ...[
+                                        Text(
+                                          activeAction.label,
+                                          style: journal.pillLabel.copyWith(
+                                            color: activeAction.color,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                      ],
+                                      AnimatedScale(
+                                        scale: iconScale,
+                                        duration: reduced
+                                            ? Duration.zero
+                                            : Duration(
+                                                milliseconds:
+                                                    reached ? 160 : 90,
+                                              ),
+                                        curve: reached
+                                            ? Curves.easeOutBack
+                                            : JournalMotion.easeOut,
+                                        child: Icon(
+                                          activeAction.icon,
+                                          size: 20,
+                                          color: activeAction.color,
+                                        ),
+                                      ),
+                                      if (showingRight) ...[
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          activeAction.label,
+                                          style: journal.pillLabel.copyWith(
+                                            color: activeAction.color,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
-                                if (showingRight) ...[
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    activeAction.label,
-                                    style: journal.pillLabel.copyWith(
-                                      color: activeAction.color,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                              ),
                             ),
                           ),
                         ),
+                      Transform.translate(
+                        key: const ValueKey('journal-swipe-foreground'),
+                        offset: Offset(offset, 0),
+                        child: ColoredBox(
+                          color: offset.abs() > 0.5
+                              ? journal.sheet
+                              : Colors.transparent,
+                          child: cachedChild,
+                        ),
                       ),
-                    ),
-                  ),
-                Transform.translate(
-                  key: const ValueKey('journal-swipe-foreground'),
-                  offset: Offset(_offset, 0),
-                  child: ColoredBox(
-                    color: _offset.abs() > 0.5
-                        ? journal.sheet
-                        : Colors.transparent,
-                    child: widget.child,
-                  ),
-                ),
-              ],
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),

@@ -44,7 +44,7 @@ String homeSortMenuLabel(HomeSortOrder order) =>
 IconData _sortMenuIcon(HomeSortOrder order) =>
     switch (normalizedHomeSort(order)) {
       HomeSortOrder.deadlineDesc => Icons.arrow_downward_rounded,
-      HomeSortOrder.courseName => Icons.menu_book_outlined,
+      HomeSortOrder.courseName => Icons.menu_book_rounded,
       _ => Icons.arrow_upward_rounded,
     };
 
@@ -78,12 +78,14 @@ class HomeActionBar extends StatelessWidget {
     this.currentAccount,
     required this.onOpenFilters,
     required this.onSelectSortOrder,
-    required this.onAddManual,
+    this.activeFilterCount = 0,
+    this.onAddManual,
     this.conditionLabel,
     this.onClearCondition,
   });
 
   final bool filtersActive;
+  final int activeFilterCount;
   final HomeSortOrder sortOrder;
   final DisplayPreferences displayPrefs;
   final int accountEpoch;
@@ -96,7 +98,7 @@ class HomeActionBar extends StatelessWidget {
     int openingEpoch,
     String? openingAccount,
   ) onSelectSortOrder;
-  final VoidCallback onAddManual;
+  final VoidCallback? onAddManual;
 
   /// When exactly one filter condition is active, its label (for example
   /// `期限：未逾期`) is shown inside the filter pill instead of a separate
@@ -118,6 +120,7 @@ class HomeActionBar extends StatelessWidget {
       final topLeft = box.localToGlobal(Offset.zero);
       anchorRect = topLeft & box.size;
     }
+    final effectiveSort = normalizedHomeSort(sortOrder);
     await showJournalContextMenu(
       context: anchorContext,
       anchorRect: anchorRect,
@@ -129,7 +132,7 @@ class HomeActionBar extends StatelessWidget {
           JournalContextMenuAction(
             label: homeSortMenuLabel(order),
             icon: _sortMenuIcon(order),
-            selected: order == sortOrder,
+            selected: order == effectiveSort,
             onSelected: () => unawaited(
               onSelectSortOrder(order, openingEpoch, openingAccount),
             ),
@@ -141,6 +144,7 @@ class HomeActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final direction = Directionality.of(context);
     final filterColor = filtersActive ? journal.accent : journal.muted;
     final filterStyle = journal.metadata.copyWith(
       color: filterColor,
@@ -150,21 +154,19 @@ class HomeActionBar extends StatelessWidget {
       color: journal.muted,
       fontWeight: FontWeight.w500,
     );
-    final addStyle = journal.metadata.copyWith(
-      color: journal.onPrimaryFill,
-      fontWeight: FontWeight.w600,
-    );
     final scaler = MediaQuery.textScalerOf(context);
     final condition = filtersActive ? conditionLabel : null;
-    final filterLabel = condition ?? (filtersActive ? '已筛选' : '搜索与筛选');
+    final filterLabel = condition ??
+        (filtersActive
+            ? (activeFilterCount > 1 ? '已筛选 ($activeFilterCount)' : '已筛选')
+            : '搜索与筛选');
     final sortLabel = homeShortSortLabel(sortOrder);
-    const addLabel = '添加';
 
     double labelWidth(String text, TextStyle style) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),
         textScaler: scaler,
-        textDirection: TextDirection.ltr,
+        textDirection: direction,
       )..layout();
       final width = painter.width.ceilToDouble();
       painter.dispose();
@@ -173,8 +175,7 @@ class HomeActionBar extends StatelessWidget {
 
     final filterWidth = 16 + 5 + labelWidth(filterLabel, filterStyle) + 22;
     final sortWidth = 16 + 5 + labelWidth(sortLabel, sortStyle) + 22;
-    final clearWidth = condition != null && onClearCondition != null ? 40 : 0;
-    final addWidth = 16 + 5 + labelWidth(addLabel, addStyle) + 22;
+    final clearWidth = condition != null && onClearCondition != null ? 48 : 0;
 
     Widget buildFilterPill({bool fullWidth = false}) {
       final message = condition != null
@@ -223,9 +224,7 @@ class HomeActionBar extends StatelessWidget {
                               fullWidth ? MainAxisSize.max : MainAxisSize.min,
                           children: [
                             Icon(
-                              filtersActive
-                                  ? Icons.tune_rounded
-                                  : Icons.search_rounded,
+                              Icons.search_rounded,
                               size: 16,
                               color: filterColor,
                             ),
@@ -239,7 +238,7 @@ class HomeActionBar extends StatelessWidget {
                                 style: filterStyle,
                               ),
                             ),
-                            if (clearWidth > 0) const SizedBox(width: 26),
+                            if (clearWidth > 0) const SizedBox(width: 34),
                           ],
                         ),
                       ),
@@ -294,7 +293,7 @@ class HomeActionBar extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.swap_vert_rounded,
+                                Icon(_sortMenuIcon(sortOrder),
                                     size: 16, color: journal.muted),
                                 if (!iconOnly) ...[
                                   const SizedBox(width: 5),
@@ -321,60 +320,6 @@ class HomeActionBar extends StatelessWidget {
       );
     }
 
-    Widget buildAddButton() {
-      const message = '添加课业或待办';
-      return Semantics(
-        button: true,
-        label: message,
-        onTap: onAddManual,
-        child: ExcludeSemantics(
-          child: Tooltip(
-            message: message,
-            child: JournalPressableScale(
-              pressScale: 0.97,
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  key: const ValueKey('home-add-manual'),
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: onAddManual,
-                  enableFeedback: false,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Center(
-                      widthFactor: 1,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 6.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: journal.primaryFill,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.add_rounded,
-                              size: 16,
-                              color: journal.onPrimaryFill,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(addLabel, style: addStyle),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
     Widget buildFilterWithClear() {
       final pill = buildFilterPill(fullWidth: true);
       if (clearWidth == 0) return pill;
@@ -397,10 +342,10 @@ class HomeActionBar extends StatelessWidget {
                   child: InkResponse(
                     key: const ValueKey('home-filter-pill-clear'),
                     onTap: onClearCondition,
-                    radius: 20,
+                    radius: 22,
                     enableFeedback: false,
                     child: SizedBox(
-                      width: 44,
+                      width: 48,
                       height: 48,
                       child: Icon(
                         Icons.close_rounded,
@@ -418,19 +363,12 @@ class HomeActionBar extends StatelessWidget {
     }
 
     return LayoutBuilder(builder: (context, constraints) {
-      // The row never wraps: when the full sort label does not fit, the sort
-      // button collapses to its icon (label stays in Semantics/Tooltip) and
-      // the filter pill ellipsizes inside the remaining width.
-      // Three pill borders (4.8px) plus the 10 + 8 gaps need ~23px of slack.
       final iconOnlySort =
-          filterWidth + clearWidth + sortWidth + addWidth + 24 >
-              constraints.maxWidth;
+          filterWidth + clearWidth + sortWidth + 16 > constraints.maxWidth;
       return Row(children: [
         Expanded(child: buildFilterWithClear()),
         const SizedBox(width: 10),
         buildSortButton(iconOnly: iconOnlySort),
-        const SizedBox(width: 8),
-        buildAddButton(),
       ]);
     });
   }

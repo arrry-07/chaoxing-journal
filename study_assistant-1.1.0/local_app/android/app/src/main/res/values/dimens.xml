@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_corner_radius">18dp</dimen>
+    <dimen name="widget_padding_horizontal">14dp</dimen>
+    <dimen name="widget_padding_top">4dp</dimen>
+    <dimen name="widget_padding_bottom">8dp</dimen>
+    <dimen name="widget_header_min_height">48dp</dimen>
+    <dimen name="widget_header_end_padding">2dp</dimen>
+    <dimen name="widget_refresh_touch_size">48dp</dimen>
+    <dimen name="widget_refresh_icon_padding">14dp</dimen>
+    <dimen name="widget_row_min_height">48dp</dimen>
+    <dimen name="widget_row_padding_vertical">4dp</dimen>
+    <dimen name="widget_footer_margin_top">6dp</dimen>
+</resources>

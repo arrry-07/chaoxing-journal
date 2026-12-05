@@ -100,7 +100,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sync-issue-raw-0')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('课程考试 · schemaChanged'), findsNWidgets(6));
+    final rawSection = find.byKey(const ValueKey('sync-issue-raw-0'));
+    expect(
+      find.descendant(
+        of: rawSection,
+        matching: find.textContaining(' · 页面结构未识别'),
+      ),
+      findsNWidgets(6),
+    );
+    expect(
+      find.descendant(of: rawSection, matching: find.text('课程考试')),
+      findsNWidgets(6),
+    );
     expect(tester.takeException(), isNull);
   });
 }

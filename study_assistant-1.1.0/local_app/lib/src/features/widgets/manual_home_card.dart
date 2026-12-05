@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -11,6 +13,7 @@ import '../../services/local_notification_service.dart';
 import 'assignment_card.dart';
 import 'coursework_status_pill.dart';
 import 'home_card_bar.dart';
+import 'journal_bookmark_ribbon.dart';
 import 'journal_buttons.dart';
 
 /// Local manual entry rendered in the same grouped timeline as coursework.
@@ -66,22 +69,23 @@ class ManualHomeCard extends StatelessWidget {
             isTrusted: at != null,
             isOverdue: overdue,
           );
+    final isExam = entry.kind == ManualEntry.kindExam;
     final Color? urgencyBarColor = homeCardBarColor(
       journal,
       tier: urgencyTier,
       active: !entry.done,
       overdue: overdue && !inPinnedSection,
+      isExam: isExam,
+      isTodo: !isExam,
+      isPinned: inPinnedSection,
     );
     final largeText = JournalLayout.isLargeText(context);
     final compactLayout = compact && !largeText;
-    final titleStyle = journal.entryTitle.copyWith(
-      fontSize: compactLayout ? 14.8 : 16.0,
-      height: 1.34,
-    );
-    final metaStyle = journal.metadata.copyWith(
-      color: journal.subtle,
-      fontSize: compactLayout ? 12.5 : null,
-    );
+    final titleStyle =
+        (compactLayout ? journal.cardTitleCompact : journal.cardTitleStandard)
+            .copyWith(height: 1.34);
+    final metaStyle = (compactLayout ? journal.metaCompact : journal.metadata)
+        .copyWith(color: journal.subtle);
     final bodyGap = compactLayout ? 2.0 : 4.0;
     final railWidth = AssignmentCard.measureRailWidth(
       context,
@@ -112,10 +116,9 @@ class ManualHomeCard extends StatelessWidget {
       if (at == null) {
         return Text(
           '—',
-          style: journal.time.copyWith(
+          style: journal.label.copyWith(
             color: railTextColor,
             fontWeight: FontWeight.w500,
-            fontSize: 14,
           ),
         );
       }
@@ -138,8 +141,7 @@ class ManualHomeCard extends StatelessWidget {
               ),
               Text(
                 AssignmentCard.compactRemaining(at, now),
-                style: journal.metadata.copyWith(
-                  fontSize: 11,
+                style: journal.micro.copyWith(
                   height: 1.22,
                   color: today ? journal.accent : journal.subtle,
                 ),
@@ -173,9 +175,8 @@ class ManualHomeCard extends StatelessWidget {
         children: [
           Text(
             dateLabel,
-            style: journal.metadata.copyWith(
+            style: journal.microBadge.copyWith(
               color: pinUrgent ? journal.accent : journal.subtle,
-              fontSize: 11.5,
               height: 1.22,
               fontWeight: pinUrgent ? FontWeight.w600 : FontWeight.w500,
             ),
@@ -191,9 +192,8 @@ class ManualHomeCard extends StatelessWidget {
           if (remaining != dateLabel)
             Text(
               remaining,
-              style: journal.metadata.copyWith(
+              style: journal.micro.copyWith(
                 color: pinUrgent ? journal.accent : journal.subtle,
-                fontSize: 11,
                 height: 1.22,
               ),
             ),
@@ -202,15 +202,10 @@ class ManualHomeCard extends StatelessWidget {
     }
 
     final course = entry.course.trim();
-    final isExam = entry.kind == ManualEntry.kindExam;
     final typeLabel = isExam ? '考试' : '待办';
     final typePill = CourseworkStatusPill(
       label: typeLabel,
       tone: isExam ? CourseworkPillTone.exam : CourseworkPillTone.todo,
-    );
-    const sourcePill = CourseworkStatusPill(
-      label: '自己添加',
-      tone: CourseworkPillTone.neutral,
     );
     final missedWindow =
         LocalNotificationService.isManualReminderWindowMissed(entry, now: now);
@@ -248,18 +243,15 @@ class ManualHomeCard extends StatelessWidget {
     final inlineActions = !largeText;
     final hasInlineDrag = inlineActions && dragHandle != null;
     final dragRightInset = hasInlineDrag ? 8.0 : 2.0;
-    final contentRight =
-        contentPadding.resolve(Directionality.of(context)).right;
-    final topRightReserve = (inlineActions ? 48.0 : 0.0) +
-        (hasInlineDrag ? 44.0 : 0.0) +
-        (inlineActions ? (dragRightInset + 4.0) : 0.0);
-    final titlePadding = EdgeInsets.only(
-      right: inlineActions
-          ? (topRightReserve - contentRight)
-              .clamp(0.0, topRightReserve)
-              .toDouble()
-          : 0.0,
-    );
+    final leftWidth = inlineActions ? math.max(railWidth, 48.0) : railWidth;
+    final resolvedPadding = contentPadding.resolve(Directionality.of(context));
+    final rowPadding = hasInlineDrag
+        ? resolvedPadding.copyWith(
+            right: resolvedPadding.right < dragRightInset
+                ? resolvedPadding.right
+                : dragRightInset,
+          )
+        : resolvedPadding;
 
     Widget completeButton() => Semantics(
           container: true,
@@ -274,10 +266,12 @@ class ManualHomeCard extends StatelessWidget {
               pressScale: 0.92,
               child: IconButton(
                 key: ValueKey('complete-manual-${entry.id}'),
+                enableFeedback: false,
                 onPressed: entry.done ? null : onToggleDone,
                 constraints:
                     const BoxConstraints.tightFor(width: 48, height: 48),
                 padding: EdgeInsets.zero,
+                alignment: const Alignment(0, 0.25),
                 icon: Icon(
                   entry.done
                       ? Icons.check_circle_rounded
@@ -290,17 +284,23 @@ class ManualHomeCard extends StatelessWidget {
           ),
         );
 
+    final visiblePills = <Widget>[
+      if (overdue)
+        CourseworkStatusPill(
+          label: overdueLabel,
+          tone: CourseworkPillTone.overdue,
+        ),
+      typePill,
+    ];
+
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: titlePadding,
-          child: Text(
-            entry.title.trim(),
-            maxLines: largeText ? null : (compactLayout ? 1 : 2),
-            overflow: largeText ? null : TextOverflow.ellipsis,
-            style: titleStyle,
-          ),
+        Text(
+          entry.title.trim(),
+          maxLines: largeText ? null : (compactLayout ? 1 : 2),
+          overflow: largeText ? null : TextOverflow.ellipsis,
+          style: titleStyle,
         ),
         SizedBox(height: bodyGap),
         Wrap(
@@ -313,13 +313,7 @@ class ManualHomeCard extends StatelessWidget {
                 color: journal.courseDotColor(course),
                 label: Text(course, style: metaStyle),
               ),
-            typePill,
-            sourcePill,
-            if (overdue)
-              CourseworkStatusPill(
-                label: overdueLabel,
-                tone: CourseworkPillTone.overdue,
-              ),
+            ...visiblePills,
           ],
         ),
         if (auxiliary.isNotEmpty) ...[
@@ -332,28 +326,14 @@ class ManualHomeCard extends StatelessWidget {
           ),
         ],
         if (entry.note.trim().isNotEmpty)
-          Container(
-            margin: EdgeInsets.only(top: compactLayout ? 2 : 5),
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-            decoration: BoxDecoration(
-              color: Color.lerp(
-                journal.sheet,
-                journal.parchment,
-                journal.isDark ? 0.45 : 0.55,
-              ),
-              borderRadius:
-                  const BorderRadius.horizontal(right: Radius.circular(6)),
-              border: Border(
-                left: BorderSide(color: journal.ruleStrong, width: 2.0),
-              ),
-            ),
+          Padding(
+            padding: EdgeInsets.only(top: compactLayout ? 2 : 5),
             child: Text(
               entry.note.trim(),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: journal.metadata.copyWith(
+              maxLines: largeText ? null : 2,
+              overflow: largeText ? null : TextOverflow.ellipsis,
+              style: journal.metaCompact.copyWith(
                 color: journal.subtle,
-                fontSize: 12.5,
                 height: 1.4,
               ),
             ),
@@ -361,117 +341,154 @@ class ManualHomeCard extends StatelessWidget {
       ],
     );
 
+    final completeSemanticLabel =
+        entry.done ? '${entry.title} 已完成' : '标记 ${entry.title} 完成';
+
+    Widget buildCardSurface(Widget inner) => Semantics(
+          button: true,
+          label: [
+            entry.title,
+            if (entry.course.trim().isNotEmpty) entry.course.trim(),
+            typeLabel,
+            if (clock.isNotEmpty) clock,
+            if (reminderLabel != null) reminderLabel,
+            if (entry.attachments.isNotEmpty) '有${entry.attachments.length}个附件',
+            if (overdue) overdueLabel,
+            if (at == null) '无截止日期',
+          ].join('，'),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          onLongPressHint: onLongPress != null ? '打开更多操作菜单' : null,
+          excludeSemantics: true,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  vertical: compact ? 5 : 12,
+                ),
+                child: inner,
+              ),
+            ),
+          ),
+        );
+
     return JournalMicroBounce(
       pulse: bouncePulse,
       child: Stack(
         children: [
-          if (urgencyBarColor != null)
-            Positioned(
-              left: 0.8,
-              top: compact ? 5.0 : 8.0,
-              bottom: compact ? 5.0 : 8.0,
-              width: 3.0,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: DecoratedBox(
-                    key: ValueKey('manual-urgency-bar-${entry.id}'),
-                    decoration: BoxDecoration(
-                      color: urgencyBarColor,
-                      borderRadius: BorderRadius.circular(1.5),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          JournalBookmarkRibbon(
+            ribbonKey: ValueKey('manual-urgency-bar-${entry.id}'),
+            color: urgencyBarColor,
+            compact: compact,
+          ),
           Padding(
-            padding: contentPadding,
+            padding: rowPadding,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: inlineActions ? 48 : 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Semantics(
-                    button: true,
-                    label: [
-                      entry.title,
-                      if (entry.course.trim().isNotEmpty) entry.course.trim(),
-                      typeLabel,
-                      if (clock.isNotEmpty) clock,
-                      if (reminderLabel != null) reminderLabel,
-                      if (entry.attachments.isNotEmpty)
-                        '有${entry.attachments.length}个附件',
-                      if (overdue) overdueLabel,
-                      if (at == null) '无截止日期',
-                    ].join('，'),
-                    onTap: onTap,
-                    excludeSemantics: true,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: InkWell(
-                        onTap: onTap,
-                        onLongPress: onLongPress,
-                        borderRadius: BorderRadius.circular(10),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            vertical: compact ? 5 : 12,
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(width: railWidth, child: buildRail()),
-                              const SizedBox(width: 10),
-                              Expanded(child: body),
-                            ],
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (inlineActions) ...[
+                        Padding(
+                          padding: EdgeInsets.only(bottom: compact ? 5 : 12),
+                          child: SizedBox(
+                            width: leftWidth,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                completeButton(),
+                                buildRail(),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ),
+                        const SizedBox(width: 10),
+                        Expanded(child: buildCardSurface(body)),
+                      ] else
+                        Expanded(
+                          child: buildCardSurface(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                buildRail(),
+                                SizedBox(height: bodyGap),
+                                body,
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (hasInlineDrag)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: compact ? 0 : 2,
+                            left: 4,
+                          ),
+                          child: dragHandle!,
+                        ),
+                    ],
                   ),
                   if (largeText)
                     Padding(
-                      padding: EdgeInsets.only(
-                        left: railWidth + 10,
-                        bottom: 8,
-                      ),
+                      padding: const EdgeInsets.only(bottom: 8),
                       child: Wrap(
                         spacing: 6,
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          JournalPressableScale(
-                            enabled: !entry.done,
-                            pressScale: 0.92,
-                            child: OutlinedButton.icon(
-                              key: ValueKey('complete-manual-${entry.id}'),
-                              onPressed: entry.done ? null : onToggleDone,
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(48, 48),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
+                          Semantics(
+                            container: true,
+                            button: !entry.done,
+                            label: completeSemanticLabel,
+                            onTap: entry.done ? null : onToggleDone,
+                            excludeSemantics: true,
+                            child: JournalPressableScale(
+                              enabled: !entry.done,
+                              pressScale: 0.92,
+                              child: OutlinedButton.icon(
+                                key: ValueKey('complete-manual-${entry.id}'),
+                                onPressed: entry.done ? null : onToggleDone,
+                                style: OutlinedButton.styleFrom(
+                                  enableFeedback: false,
+                                  minimumSize: const Size(48, 48),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  backgroundColor: journal.parchment,
+                                  disabledBackgroundColor: journal.parchment,
+                                  side: BorderSide.none,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
                                 ),
-                                backgroundColor: journal.parchment,
-                                disabledBackgroundColor: journal.parchment,
-                                side: BorderSide.none,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
+                                icon: Icon(
+                                  entry.done
+                                      ? Icons.check_circle_rounded
+                                      : Icons.radio_button_unchecked_rounded,
+                                  size: 17,
+                                  color: entry.done
+                                      ? journal.accent
+                                      : journal.muted,
                                 ),
-                              ),
-                              icon: Icon(
-                                entry.done
-                                    ? Icons.check_circle_rounded
-                                    : Icons.radio_button_unchecked_rounded,
-                                size: 17,
-                                color:
-                                    entry.done ? journal.accent : journal.muted,
-                              ),
-                              label: Text(
-                                entry.done ? '已完成' : '标记完成',
-                                style: journal.metadata.copyWith(
-                                  color:
-                                      entry.done ? journal.accent : journal.ink,
-                                  fontWeight: FontWeight.w600,
+                                label: ExcludeSemantics(
+                                  child: Text(
+                                    entry.done ? '已完成' : '标记完成',
+                                    style: journal.metadata.copyWith(
+                                      color: entry.done
+                                          ? journal.accent
+                                          : journal.ink,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -484,18 +501,6 @@ class ManualHomeCard extends StatelessWidget {
               ),
             ),
           ),
-          if (inlineActions)
-            Positioned(
-              top: compact ? 0 : 2,
-              right: dragRightInset,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  completeButton(),
-                  if (dragHandle != null) dragHandle!,
-                ],
-              ),
-            ),
         ],
       ),
     );

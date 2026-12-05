@@ -670,7 +670,7 @@ void main() {
       await tester.pump();
       expect(find.byKey(bubbleFinder), findsOneWidget);
       expect(profileController.activeBubble?.tab, ClawdPrimaryTab.profile);
-      final profileTitleBottom = tester.getRect(find.text('我的手帐')).bottom;
+      final profileTitleBottom = tester.getRect(find.text('我的手记')).bottom;
       final profileBuddyBottom = tester.getRect(profileBuddy).bottom;
       final profileBubbleRect = tester.getRect(find.byKey(bubbleFinder));
       expect(
@@ -1163,7 +1163,7 @@ void main() {
 
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      final profileTitleRect = tester.getRect(find.text('我的手帐'));
+      final profileTitleRect = tester.getRect(find.text('我的手记'));
       final profileBuddyFinder =
           find.byKey(const ValueKey('profile-pixel-buddy'));
       final profileBuddyRect = tester.getRect(profileBuddyFinder);
@@ -1269,8 +1269,8 @@ void main() {
       );
       expect(sliverBubbleFinder, findsOneWidget);
       final sliverBubbleRect = tester.getRect(sliverBubbleFinder);
-      expect(sliverBubbleRect.left, greaterThanOrEqualTo(18.0 - 0.1));
-      expect(sliverBubbleRect.right, lessThanOrEqualTo(330.0 - 18.0 + 0.1));
+      expect(sliverBubbleRect.left, greaterThanOrEqualTo(16.0 - 0.1));
+      expect(sliverBubbleRect.right, lessThanOrEqualTo(330.0 - 16.0 + 0.1));
       expect(sliverBubbleRect.top, greaterThanOrEqualTo(50.0));
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(milliseconds: 2600));
@@ -1984,7 +1984,8 @@ void main() {
       // Home micro-scroll 24dp keeps tucked bubble clear of due summary and filter row.
       await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
       await tester.pump();
-      await tester.dragFrom(const Offset(180, 420), const Offset(0, -42));
+      // Account for Android default touch slop (~18-20dp) under AlwaysScrollableScrollPhysics.
+      await tester.dragFrom(const Offset(180, 420), const Offset(0, -44));
       await tester.pumpAndSettle();
       final homeScroll =
           tester.state<ScrollableState>(find.byType(Scrollable).first).position;
@@ -2179,7 +2180,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(profileScroll.pixels, 0.0);
 
-      final profileTitleFinder = find.text('我的手帐');
+      final profileTitleFinder = find.text('我的手记');
       final profileCameoFinder =
           find.byKey(const ValueKey('profile-pixel-buddy'));
       await tester.tap(profileCameoFinder);
@@ -2250,8 +2251,10 @@ void main() {
       final titleFinder = find.text('课业日历');
       final cameoFinder = find.byKey(const ValueKey('calendar-pixel-buddy'));
       final bubbleFinder = find.byKey(const ValueKey('clawd-speech-bubble'));
-      final agendaButtonFinder = find.text('个人待办');
+      final agendaButtonFinder =
+          find.byKey(const ValueKey('calendar-agenda-entry'));
       expect(agendaButtonFinder, findsOneWidget);
+      expect(find.text('待办与考试'), findsNothing);
       expect(find.text('个人待办与考试'), findsNothing);
       expect(
         tester.getRect(agendaButtonFinder).left,
@@ -2309,7 +2312,7 @@ void main() {
       expect(find.text('2026年11月'), findsOneWidget);
 
       // 3. Vertical scroll > 0.5dp dismisses the bubble immediately.
-      final calendarListFinder = find.byType(ListView).first;
+      final calendarListFinder = find.byType(CustomScrollView).first;
       final calendarScroll = tester
           .state<ScrollableState>(
             find
@@ -2681,6 +2684,90 @@ void main() {
       await tester.pump();
       expect(ClawdTitleStage.debugTitleMetricsComputeCountForTesting, 6);
       await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'UI-037: scrolling home past sliver threshold disables ClawdTitleStage TickerMode so no two buddies animate concurrently',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      FlutterSecureStorage.setMockInitialValues({});
+      final now = DateTime.utc(2026, 11, 20, 4);
+      final store = AssignmentStore(
+        sessionStore: _Session(),
+        notificationService: _Notifications(),
+        widgetSnapshotService: _Snapshot(),
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await store.repository.mergeAndSave([
+        for (var i = 0; i < 20; i++)
+          _work(
+            'scroll-$i',
+            course: '计算机网络',
+            title: '滑动休眠测试任务 #$i',
+            due: now.add(Duration(hours: 4 + i * 2)),
+            syncedAt: now,
+          ),
+      ]);
+      await store.restoreSession();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: AssignmentListScreen(store: store, clock: () => now),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // At top: title stage is active and sliver buddy is not mounted.
+      final stageFinder = find.byType(ClawdTitleStage);
+      expect(stageFinder, findsOneWidget);
+      final stageTickerAtTop = tester.widget<TickerMode>(
+        find.ancestor(of: stageFinder, matching: find.byType(TickerMode)).first,
+      );
+      expect(stageTickerAtTop.enabled, isTrue);
+      expect(
+        find.byKey(const ValueKey('home-sliver-pixel-buddy')),
+        findsNothing,
+      );
+
+      // Scroll down past threshold (~18 + 31 = 49dp): sliver buddy mounts and title stage sleeps.
+      await tester.drag(
+          find.byType(CustomScrollView).first, const Offset(0, -140));
+      await tester.pump();
+
+      expect(
+        find.byKey(const ValueKey('home-sliver-pixel-buddy')),
+        findsOneWidget,
+      );
+      if (stageFinder.evaluate().isNotEmpty) {
+        final stageTickerScrolled = tester.widget<TickerMode>(
+          find
+              .ancestor(of: stageFinder, matching: find.byType(TickerMode))
+              .first,
+        );
+        expect(stageTickerScrolled.enabled, isFalse);
+      }
+
+      // Scroll back to top: title stage wakes and sliver buddy unmounts.
+      await tester.drag(
+          find.byType(CustomScrollView).first, const Offset(0, 200));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('home-sliver-pixel-buddy')),
+        findsNothing,
+      );
+      final stageTickerRestored = tester.widget<TickerMode>(
+        find.ancestor(of: stageFinder, matching: find.byType(TickerMode)).first,
+      );
+      expect(stageTickerRestored.enabled, isTrue);
     });
   });
 }

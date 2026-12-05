@@ -293,7 +293,7 @@ void main() {
     expect(
       spans!.whereType<TextSpan>().any((span) =>
           span.text?.contains('月') == true &&
-          span.style?.fontWeight == FontWeight.w700),
+          span.style?.fontWeight == FontWeight.w600),
       isTrue,
     );
   });
@@ -654,7 +654,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Formal exam wins over stale notice at day +1; shows +3 days.
-    expect(find.text('近期考试 · 《高数期中考试》3 天后'), findsOneWidget);
+    expect(find.text('3 天后考试 · 《高数期中考试》'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('home-upcoming-exam-strip')));
     await tester.pumpAndSettle();
@@ -730,7 +730,7 @@ void main() {
     tester.view.physicalSize = const Size(360, 780);
     await tester.pumpAndSettle();
 
-    expect(find.text('近期考试 · 《高数期中考试》3 天后'), findsOneWidget);
+    expect(find.text('3 天后考试 · 《高数期中考试》'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('home-upcoming-exam-strip')));
     await tester.pumpAndSettle();

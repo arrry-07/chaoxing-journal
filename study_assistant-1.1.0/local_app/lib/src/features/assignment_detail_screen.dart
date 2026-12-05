@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
+import '../app/transient_feedback.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
@@ -158,12 +159,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   bool _opening = false, _hiding = false, _refreshing = false;
   bool _togglingPin = false;
   bool _savingManualDeadline = false;
+  bool _acknowledgingDeadlineAlert = false;
   String? _actionMessage;
   _DetailNoticeTarget? _actionMessageTarget;
   Timer? _clock;
   late DateTime _now;
-  AssignmentChange? _presentedDeadlineAlert;
-  final Set<String> _attemptedAckChangeIds = <String>{};
 
   @override
   void initState() {
@@ -189,8 +189,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.assignmentId != widget.assignmentId ||
         oldWidget.store != widget.store) {
-      _presentedDeadlineAlert = null;
-      _attemptedAckChangeIds.clear();
+      _acknowledgingDeadlineAlert = false;
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -488,7 +487,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     final routeId = widget.assignmentId;
     setState(() {
       _savingManualDeadline = true;
-      if (_actionMessageTarget == _DetailNoticeTarget.records) {
+      if (_actionMessageTarget == _DetailNoticeTarget.tools ||
+          _actionMessageTarget == _DetailNoticeTarget.records) {
         _actionMessage = null;
         _actionMessageTarget = null;
       }
@@ -517,31 +517,105 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       _actionMessage = saved
           ? (completed ? '已标记为本机已完成，待办提醒已暂停并退顶。' : '已撤销本机完成标记。')
           : '本机完成状态更新失败，请稍后重试。';
-      _actionMessageTarget = _DetailNoticeTarget.records;
+      _actionMessageTarget = _DetailNoticeTarget.tools;
+    });
+  }
+
+  Future<void> _acknowledgeDeadlineAlert(AssignmentChange alert) async {
+    if (_acknowledgingDeadlineAlert) return;
+    final store = widget.store;
+    final epoch = store.accountEpoch;
+    final routeId = widget.assignmentId;
+    setState(() => _acknowledgingDeadlineAlert = true);
+    var saved = false;
+    try {
+      saved = await store.acknowledgeDeadlineAlert(alert.effectiveChangeId);
+    } catch (_) {
+      saved = false;
+    }
+    if (!mounted) return;
+    final current = widget.store == store &&
+        store.accountEpoch == epoch &&
+        widget.assignmentId == routeId;
+    if (saved && current) {
+      InteractionFeedback.trigger(store.display);
+    }
+    setState(() {
+      _acknowledgingDeadlineAlert = false;
+      if (!current || saved) return;
+      _actionMessage = '警示确认状态未能保存，请稍后重试。';
+      _actionMessageTarget = _DetailNoticeTarget.manual;
     });
   }
 
   Future<void> _hide() async {
     if (_hiding) return;
-    setState(() {
-      _hiding = true;
-      _actionMessage = null;
-      _actionMessageTarget = null;
-    });
+    final journal = Journal.of(context);
     final original = widget.store.findAnyAssignment(widget.assignmentId);
     final group =
         original == null ? null : widget.store.courseworkGroupFor(original.id);
     final sources =
         group?.sources.map((assignment) => assignment.id).toList() ??
             (original == null ? const <String>[] : [original.id]);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('在本机隐藏此$_itemLabel？'),
+        content: Text(
+          sources.length > 1
+              ? '隐藏后将从首页、日历、统计、小组件和提醒中移出（共 ${sources.length} 条合并来源），随时可在「我的 → 学习记录 → 已隐藏作业」恢复。'
+              : '隐藏后将从首页、日历、统计、小组件和提醒中移出，随时可在「我的 → 学习记录 → 已隐藏作业」恢复。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: journal.berry,
+              foregroundColor: journal.onPrimaryFill,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('确认隐藏'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final store = widget.store;
+    final epoch = store.accountEpoch;
+    final labelName = (original?.title.trim().isNotEmpty ?? false)
+        ? original!.title.trim()
+        : _itemLabel;
+    setState(() {
+      _hiding = true;
+      _actionMessage = null;
+      _actionMessageTarget = null;
+    });
     var hidden = false;
     try {
-      hidden = await widget.store.setAssignmentsHidden(sources, true);
+      hidden = await store.setAssignmentsHidden(sources, true);
     } catch (_) {
       hidden = false;
     }
     if (!mounted) return;
     if (hidden) {
+      showJournalMessage(
+        context,
+        '已在本机隐藏「$labelName」',
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () {
+            if (store.accountEpoch != epoch) return;
+            unawaited(
+              group != null
+                  ? store.setCourseworkGroupHidden(group, false)
+                  : store.setAssignmentsHidden(sources, false),
+            );
+          },
+        ),
+      );
       GoRouter.maybeOf(context)?.go('/assignments');
       return;
     }
@@ -664,24 +738,60 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                   child: Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Text('此作业尚未在当前账号的本机记录中找到，请刷新后重试。'),
-                        if (_actionMessage != null)
-                          Semantics(
-                              liveRegion: true, child: Text(_actionMessage!)),
-                        TextButton.icon(
-                          onPressed: _refreshing || widget.store.isLoading
-                              ? null
-                              : _refresh,
-                          icon: const Icon(Icons.refresh),
-                          label: Text(_refreshing ? '正在刷新…' : '刷新作业信息'),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: JournalGroupedCard(
+                          padding: const EdgeInsets.all(20),
+                          children: [
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  '未找到这条$_itemLabel记录',
+                                  style: journal.section,
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '此作业尚未在当前账号的本机记录中找到，请刷新后重试。',
+                                  style: journal.metadata,
+                                  textAlign: TextAlign.center,
+                                ),
+                                if (_actionMessage != null) ...[
+                                  const SizedBox(height: 10),
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      _actionMessage!,
+                                      style: journal.metadata
+                                          .copyWith(color: journal.ink),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                                JournalPrimaryButton(
+                                  loading: _refreshing,
+                                  icon: Icons.refresh_rounded,
+                                  label: _refreshing ? '正在刷新…' : '刷新作业信息',
+                                  onPressed:
+                                      _refreshing || widget.store.isLoading
+                                          ? null
+                                          : _refresh,
+                                ),
+                                const SizedBox(height: 10),
+                                JournalSecondaryButton(
+                                  icon: Icons.home_rounded,
+                                  label: '返回主页',
+                                  outlined: true,
+                                  onPressed: () => context.go('/assignments'),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        FilledButton.icon(
-                          onPressed: () => context.go('/assignments'),
-                          icon: const Icon(Icons.home_outlined),
-                          label: const Text('返回主页'),
-                        ),
-                      ]),
+                      ),
                     ),
                   ),
                 ),
@@ -750,30 +860,15 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
         final effectivelyCompleted = assignment.isCompleted || localDoneOnly;
         final latestDeadlineChange =
             widget.store.latestDeadlineChangeFor(assignment);
-        final liveDeadlineAlert = effectivelyCompleted
+        final displayDeadlineAlert = effectivelyCompleted
             ? null
             : widget.store.activeDeadlineAlertFor(assignment);
-        final displayDeadlineAlert = effectivelyCompleted ||
-                (_presentedDeadlineAlert != null &&
-                    latestDeadlineChange != null &&
-                    latestDeadlineChange.effectiveChangeId !=
-                        _presentedDeadlineAlert!.effectiveChangeId &&
-                    liveDeadlineAlert == null)
-            ? null
-            : (liveDeadlineAlert ?? _presentedDeadlineAlert);
-        if (liveDeadlineAlert != null) {
-          final changeId = liveDeadlineAlert.effectiveChangeId;
-          if (_presentedDeadlineAlert?.effectiveChangeId != changeId ||
-              !_attemptedAckChangeIds.contains(changeId)) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              _presentedDeadlineAlert = liveDeadlineAlert;
-              if (_attemptedAckChangeIds.add(changeId)) {
-                unawaited(widget.store.acknowledgeDeadlineAlert(changeId));
-              }
-            });
-          }
-        }
+        final acknowledgedAdvanceChange = !effectivelyCompleted &&
+                displayDeadlineAlert == null &&
+                latestDeadlineChange != null &&
+                latestDeadlineChange.isAdvanceDeadlineAlert
+            ? latestDeadlineChange
+            : null;
         final directPersonal = widget.store.personal.work[widget.assignmentId];
         final fallbackPersonal =
             directPersonal == null && assignment.id != widget.assignmentId
@@ -870,7 +965,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
             ),
           if (localDoneOnly)
             const CourseworkStatusPill(
-              label: '本机标记',
+              label: '本机已完成',
               tone: CourseworkPillTone.completed,
               icon: Icons.check_circle_outline_rounded,
             ),
@@ -878,7 +973,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
             const CourseworkStatusPill(
               label: '手动截止',
               tone: CourseworkPillTone.neutral,
-              icon: Icons.edit_calendar_outlined,
+              icon: Icons.edit_calendar_rounded,
             ),
           if (urgentLabel != null)
             CourseworkStatusPill(
@@ -966,7 +1061,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                   ),
                 if (manualAt != null)
                   (
-                    icon: Icons.edit_calendar_outlined,
+                    icon: Icons.edit_calendar_rounded,
                     iconColor: hasActiveManual && overdue
                         ? journal.overdueSky
                         : journal.ink,
@@ -986,6 +1081,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
         final pinned = pinTarget != null && widget.store.isPinned(pinTarget);
         final showOpeningNotice = _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.opening;
+        final showToolsNotice = _actionMessage != null &&
+            _actionMessageTarget == _DetailNoticeTarget.tools;
         final showRecordsNotice = _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.records;
         final showRestoreNotice = _actionMessage != null &&
@@ -1002,9 +1099,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                     controller: _scrollController,
                     padding: EdgeInsets.fromLTRB(
                       18,
-                      MediaQuery.paddingOf(context).top + 64,
+                      JournalFloatingDetailHeader.contentTopPadding(context),
                       18,
-                      28,
+                      JournalLayout.subpageBottomPadding(context),
                     ),
                     children: [
                       if (_actionMessageTarget == _DetailNoticeTarget.pin &&
@@ -1015,18 +1112,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                         ),
                         const SizedBox(height: 8),
                       ],
-                      Material(
+                      JournalGroupedCard(
                         key: const ValueKey('assignment-detail-sheet'),
-                        color: journal.sheet,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side:
-                              BorderSide(color: journal.cardBorder, width: 0.8),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               if (showCourseLabel) ...[
@@ -1088,8 +1178,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   displayTitle,
                                   key:
                                       const ValueKey('assignment-detail-title'),
-                                  style: journal.section.copyWith(
-                                    fontSize: 20.5,
+                                  style: journal.detailTitle.copyWith(
                                     height: 1.34,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -1125,8 +1214,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           Expanded(
                                             child: Text(
                                               '考试安排',
-                                              style: journal.metadata.copyWith(
-                                                fontSize: 12.5,
+                                              style:
+                                                  journal.metaCompact.copyWith(
                                                 fontWeight: FontWeight.w500,
                                               ),
                                             ),
@@ -1134,9 +1223,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           if (hasExamTime)
                                             Text(
                                               '北京时间',
-                                              style: journal.metadata.copyWith(
-                                                fontSize: 12,
-                                              ),
+                                              style: journal.caption,
                                             ),
                                         ],
                                       ),
@@ -1161,8 +1248,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           Expanded(
                                             child: Text(
                                               '时间安排',
-                                              style: journal.metadata.copyWith(
-                                                fontSize: 12.5,
+                                              style:
+                                                  journal.metaCompact.copyWith(
                                                 fontWeight: FontWeight.w500,
                                               ),
                                             ),
@@ -1170,9 +1257,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           if (hasWorkBeijingTime)
                                             Text(
                                               '北京时间',
-                                              style: journal.metadata.copyWith(
-                                                fontSize: 12,
-                                              ),
+                                              style: journal.caption,
                                             ),
                                         ],
                                       ),
@@ -1203,10 +1288,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                 children: [
                                                   Text(
                                                     workTimeRows[i].label,
-                                                    style: journal.metadata
-                                                        .copyWith(
-                                                      fontSize: 12.5,
-                                                    ),
+                                                    style: journal.metaCompact,
                                                   ),
                                                   const SizedBox(height: 1),
                                                   Text(
@@ -1264,7 +1346,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                                   manualAt,
                                                             ),
                                                 icon: const Icon(
-                                                  Icons.edit_calendar_outlined,
+                                                  Icons.edit_calendar_rounded,
                                                   size: 17,
                                                 ),
                                                 label: Text(hasActiveManual
@@ -1317,6 +1399,16 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 const SizedBox(height: 12),
                                 _DetailDeadlineAlertBanner(
                                   alert: displayDeadlineAlert,
+                                  acknowledging: _acknowledgingDeadlineAlert,
+                                  onAcknowledge: () =>
+                                      _acknowledgeDeadlineAlert(
+                                    displayDeadlineAlert,
+                                  ),
+                                ),
+                              ] else if (acknowledgedAdvanceChange != null) ...[
+                                const SizedBox(height: 10),
+                                _DetailAcknowledgedChangeSummary(
+                                  alert: acknowledgedAdvanceChange,
                                 ),
                               ],
                               if (verificationNotes.isNotEmpty) ...[
@@ -1364,10 +1456,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                 const SizedBox(height: 4),
                                               Text(
                                                 verificationNotes[i],
-                                                style:
-                                                    journal.metadata.copyWith(
+                                                style: journal.metaCompact
+                                                    .copyWith(
                                                   color: journal.ochre,
-                                                  fontSize: 12.5,
                                                   height: 1.4,
                                                 ),
                                               ),
@@ -1411,9 +1502,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                       alignment: Alignment.centerLeft,
                                       child: Text(
                                         '时间记录尚未核实，仅供参考，不作为当前考试安排。以上时间均为北京时间。',
-                                        style: journal.metadata.copyWith(
-                                          fontSize: 12.5,
-                                        ),
+                                        style: journal.metaCompact,
                                       ),
                                     ),
                                   ],
@@ -1421,7 +1510,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                               ],
                             ],
                           ),
-                        ),
+                        ],
                       ),
                       if (showPersonalPreview) ...[
                         const SizedBox(height: 12),
@@ -1446,7 +1535,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Icon(
-                                    Icons.visibility_off_outlined,
+                                    Icons.visibility_off_rounded,
                                     color: journal.muted,
                                     size: 20,
                                   ),
@@ -1467,7 +1556,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 onPressed: _hiding || _opening || _refreshing
                                     ? null
                                     : () => _restore(sourceGroup, original!),
-                                icon: const Icon(Icons.visibility_outlined,
+                                icon: const Icon(Icons.visibility_rounded,
                                     size: 18),
                                 label: const Text('恢复到课业清单'),
                               ),
@@ -1497,9 +1586,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   reqDisplay.body,
                                   key: const ValueKey(
                                       'assignment-detail-requirements'),
-                                  style: journal.metadata.copyWith(
+                                  style: journal.body.copyWith(
                                     color: journal.ink,
-                                    fontSize: 14.5,
                                     height: 1.55,
                                   ),
                                 ),
@@ -1557,9 +1645,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                       const SizedBox(height: 16),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          final stackButtons = constraints.maxWidth < 320 ||
+                          final stackButtons = constraints.maxWidth < 380 ||
                               MediaQuery.textScalerOf(context).scale(14) >=
-                                  18.0;
+                                  16.5;
                           final primaryBtn = JournalPrimaryButton(
                             buttonKey: const ValueKey('assignment-detail-open'),
                             height: 48,
@@ -1577,7 +1665,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 ? '正在打开…'
                                 : assignment.isExam
                                     ? '在学习通内查看$_itemLabel'
-                                    : '在学习通内打开作业',
+                                    : '在学习通内打开$_itemLabel',
                           );
                           final secondaryBtn = JournalSecondaryButton(
                             buttonKey:
@@ -1619,26 +1707,35 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                         },
                       ),
                       const SizedBox(height: 8),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          '将在学习通内打开$_itemLabel网页；浏览器打开可能需要另行登录，返回可刷新核对状态。',
-                          style: journal.metadata.copyWith(
-                            fontSize: 12.5,
-                            height: 1.45,
+                      if (_currentUrl != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            '将在学习通内打开$_itemLabel网页；浏览器打开可能需要另行登录，返回可刷新核对状态。',
+                            style: journal.metaCompact.copyWith(
+                              height: 1.45,
+                            ),
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            switch (AssignmentWebLink.unavailableReason(
+                                assignment)) {
+                              AssignmentWebLinkUnavailableReason.notOpenYet =>
+                                '$_itemLabel尚未开放，暂无法在学习通内打开；开放后刷新即可查看。',
+                              AssignmentWebLinkUnavailableReason
+                                    .unsupportedType =>
+                                '当前$_itemLabel类型暂不支持直接外跳学习通，请在学习通内查看。',
+                              _ => '$_itemLabel链接暂不可用，请刷新信息后再试。',
+                            },
+                            style: journal.metaCompact.copyWith(
+                              color: journal.ochre,
+                              height: 1.45,
+                            ),
                           ),
                         ),
-                      ),
-                      if (_currentUrl == null) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          '$_itemLabel链接暂不可用，请刷新信息；尚未开放时请稍后重试。',
-                          style: journal.metadata.copyWith(
-                            color: journal.ochre,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ],
                       if (showOpeningNotice) ...[
                         const SizedBox(height: 10),
                         _DetailActionNotice(
@@ -1649,96 +1746,119 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                       const SizedBox(height: 16),
                       JournalGroupedCard(
                         title: '手记工具',
-                        dividerIndent: 16,
+                        dividerIndent: 52,
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            child: _DetailToolButton(
-                              onPressed: () => context.push(
-                                '/personal/${Uri.encodeComponent(widget.assignmentId)}',
-                              ),
-                              icon: Icons.edit_note_rounded,
-                              label: '个人清单与备注',
-                              iconSize: 20,
+                          JournalGroupTile(
+                            onTap: () => context.push(
+                              '/personal/${Uri.encodeComponent(widget.assignmentId)}',
                             ),
+                            icon: Icons.edit_note_rounded,
+                            title: '个人清单与备注',
+                            showChevron: true,
                           ),
                           if (!isHidden &&
                               !assignment.isExam &&
                               !assignment.isCompleted)
+                            JournalGroupTile(
+                              key: const ValueKey(
+                                  'assignment-detail-local-complete'),
+                              onTap: _savingManualDeadline ||
+                                      _hiding ||
+                                      _refreshing
+                                  ? null
+                                  : () => _toggleLocallyCompleted(
+                                        courseworkTarget,
+                                        !localDoneOnly,
+                                      ),
+                              icon: localDoneOnly
+                                  ? Icons.undo_rounded
+                                  : Icons.check_circle_outline_rounded,
+                              iconColor: _savingManualDeadline ||
+                                      _hiding ||
+                                      _refreshing
+                                  ? journal.muted
+                                  : journal.ink,
+                              titleColor: _savingManualDeadline ||
+                                      _hiding ||
+                                      _refreshing
+                                  ? journal.muted
+                                  : journal.ink,
+                              title: localDoneOnly ? '撤销本机完成标记' : '标记为本机已完成',
+                              showChevron: false,
+                            ),
+                          if (showToolsNotice)
                             Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              child: _DetailToolButton(
-                                key: const ValueKey(
-                                    'assignment-detail-local-complete'),
-                                onPressed: _savingManualDeadline ||
-                                        _hiding ||
-                                        _refreshing
-                                    ? null
-                                    : () => _toggleLocallyCompleted(
-                                          courseworkTarget,
-                                          !localDoneOnly,
-                                        ),
-                                icon: localDoneOnly
-                                    ? Icons.undo_rounded
-                                    : Icons.check_circle_outline_rounded,
-                                label: localDoneOnly ? '撤销本机完成标记' : '标记为本机已完成',
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                              child: _DetailActionNotice(
+                                key: const ValueKey('assignment-tools-result'),
+                                message: _actionMessage!,
                               ),
                             ),
                           if (!isHidden)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              child: _DetailToolButton(
-                                onPressed: () => context.push('/plan'),
-                                icon: Icons.checklist_rounded,
-                                label: '安排每日计划',
+                            JournalGroupTile(
+                              onTap: () => context.push(
+                                '/plan?focus=${Uri.encodeComponent(assignment.id)}',
                               ),
+                              icon: Icons.checklist_rounded,
+                              title: '安排每日计划',
+                              showChevron: true,
                             ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            child: _DetailToolButton(
-                              onPressed: () => context.push(
-                                '/reminder-status/assignment/'
-                                '${Uri.encodeComponent(assignment.id)}',
-                              ),
-                              icon: Icons.notifications_active_outlined,
-                              label: '提醒状态',
+                          JournalGroupTile(
+                            onTap: () => context.push(
+                              '/reminder-status/assignment/'
+                              '${Uri.encodeComponent(assignment.id)}',
                             ),
+                            icon: Icons.notifications_active_rounded,
+                            title: '提醒状态',
+                            showChevron: true,
                           ),
                         ],
                       ),
                       const SizedBox(height: 14),
                       JournalGroupedCard(
                         title: '记录管理',
-                        dividerIndent: 16,
+                        dividerIndent: 52,
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            child: _DetailToolButton(
-                              onPressed: _refreshing ||
-                                      widget.store.isLoading ||
-                                      _hiding
-                                  ? null
-                                  : _refresh,
-                              icon: Icons.refresh_rounded,
-                              label: _refreshing ? '正在刷新…' : '刷新$_itemLabel信息',
-                            ),
+                          JournalGroupTile(
+                            onTap:
+                                _refreshing || widget.store.isLoading || _hiding
+                                    ? null
+                                    : _refresh,
+                            icon: Icons.refresh_rounded,
+                            iconColor:
+                                _refreshing || widget.store.isLoading || _hiding
+                                    ? journal.muted
+                                    : journal.ink,
+                            titleColor:
+                                _refreshing || widget.store.isLoading || _hiding
+                                    ? journal.muted
+                                    : journal.ink,
+                            title: _refreshing ? '正在刷新…' : '刷新$_itemLabel信息',
+                            showChevron: false,
+                            trailing: _refreshing
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: journal.accent,
+                                    ),
+                                  )
+                                : null,
                           ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            child: _DetailToolButton(
-                              onPressed: _currentUrl == null || _hiding
-                                  ? null
-                                  : _copyLink,
-                              icon: Icons.copy_outlined,
-                              label: '复制$_itemLabel链接',
-                              iconSize: 17,
-                            ),
+                          JournalGroupTile(
+                            onTap: _currentUrl == null || _hiding
+                                ? null
+                                : _copyLink,
+                            icon: Icons.copy_rounded,
+                            iconColor: _currentUrl == null || _hiding
+                                ? journal.muted
+                                : journal.ink,
+                            titleColor: _currentUrl == null || _hiding
+                                ? journal.muted
+                                : journal.ink,
+                            title: '复制$_itemLabel链接',
+                            showChevron: false,
                           ),
                           if (showRecordsNotice)
                             Padding(
@@ -1750,19 +1870,22 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                               ),
                             ),
                           if (!isHidden && !assignment.isCompleted)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              child: _DetailToolButton(
-                                key: const ValueKey('assignment-detail-hide'),
-                                onPressed: _hiding || _opening || _refreshing
-                                    ? null
-                                    : _hide,
-                                icon: Icons.visibility_off_outlined,
-                                label: sources.length > 1
-                                    ? '在本机隐藏此$_itemLabel（${sources.length} 条来源）'
-                                    : '在本机隐藏此$_itemLabel',
-                              ),
+                            JournalGroupTile(
+                              key: const ValueKey('assignment-detail-hide'),
+                              onTap: _hiding || _opening || _refreshing
+                                  ? null
+                                  : _hide,
+                              icon: Icons.visibility_off_rounded,
+                              iconColor: _hiding || _opening || _refreshing
+                                  ? journal.muted
+                                  : journal.berry,
+                              titleColor: _hiding || _opening || _refreshing
+                                  ? journal.muted
+                                  : journal.berry,
+                              showChevron: false,
+                              title: sources.length > 1
+                                  ? '在本机隐藏此$_itemLabel（${sources.length} 条来源）'
+                                  : '在本机隐藏此$_itemLabel',
                             ),
                         ],
                       ),
@@ -1790,7 +1913,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                             buttonKey: const ValueKey('assignment-detail-pin'),
                             label: pinned ? '已置顶' : '置顶',
                             icon: pinned
-                                ? Icons.push_pin
+                                ? Icons.push_pin_rounded
                                 : Icons.push_pin_outlined,
                             active: pinned,
                             enabled: !_togglingPin && !_hiding,
@@ -1808,7 +1931,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   }
 }
 
-enum _DetailNoticeTarget { opening, records, restore, pin, manual }
+enum _DetailNoticeTarget { opening, tools, records, restore, pin, manual }
 
 class _DetailActionNotice extends StatelessWidget {
   const _DetailActionNotice({super.key, required this.message});
@@ -1835,69 +1958,6 @@ class _DetailActionNotice extends StatelessWidget {
       );
 }
 
-class _DetailToolButton extends StatelessWidget {
-  const _DetailToolButton({
-    super.key,
-    required this.onPressed,
-    required this.icon,
-    required this.label,
-    this.iconSize = 18,
-  });
-
-  final VoidCallback? onPressed;
-  final IconData icon;
-  final String label;
-  final double iconSize;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: double.infinity,
-        child: TextButton(
-          style: TextButton.styleFrom(
-            alignment: Alignment.centerLeft,
-            minimumSize: const Size(0, 48),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            foregroundColor: Journal.of(context).ink,
-            tapTargetSize: MaterialTapTargetSize.padded,
-          ),
-          onPressed: onPressed,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(icon, size: iconSize),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  style: Journal.of(context).metadata.copyWith(
-                        color: onPressed == null
-                            ? Journal.of(context).muted
-                            : Journal.of(context).ink,
-                        fontWeight: FontWeight.w500,
-                        height: 1.35,
-                      ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: onPressed == null
-                      ? Journal.of(context).ruleStrong
-                      : Journal.of(context).muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-}
-
 class _ExamDetailRow extends StatelessWidget {
   const _ExamDetailRow({required this.line});
 
@@ -1905,9 +1965,9 @@ class _ExamDetailRow extends StatelessWidget {
 
   IconData _iconFor(String text) {
     if (text.startsWith('开考')) return Icons.play_circle_outline_rounded;
-    if (text.startsWith('结束')) return Icons.stop_circle_outlined;
-    if (text.startsWith('时长')) return Icons.timer_outlined;
-    if (text.startsWith('地点')) return Icons.place_outlined;
+    if (text.startsWith('结束')) return Icons.stop_circle_rounded;
+    if (text.startsWith('时长')) return Icons.timer_rounded;
+    if (text.startsWith('地点')) return Icons.place_rounded;
     return Icons.schedule_rounded;
   }
 
@@ -1949,7 +2009,6 @@ class _RawNoticeTile extends StatelessWidget {
       title: Text(
         '查看通知原文',
         style: journal.metadata.copyWith(
-          fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -1958,8 +2017,7 @@ class _RawNoticeTile extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: SelectableText(
             rawText,
-            style: journal.metadata.copyWith(
-              fontSize: 12.5,
+            style: journal.metaCompact.copyWith(
               height: 1.5,
             ),
           ),
@@ -1970,9 +2028,15 @@ class _RawNoticeTile extends StatelessWidget {
 }
 
 class _DetailDeadlineAlertBanner extends StatelessWidget {
-  const _DetailDeadlineAlertBanner({required this.alert});
+  const _DetailDeadlineAlertBanner({
+    required this.alert,
+    required this.onAcknowledge,
+    this.acknowledging = false,
+  });
 
   final AssignmentChange alert;
+  final VoidCallback? onAcknowledge;
+  final bool acknowledging;
 
   static String _formatBeijing(DateTime utcTime) =>
       DateFormat('yyyy年M月d日 HH:mm').format(AssignmentQuery.beijing(utcTime));
@@ -1988,7 +2052,7 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
     return Container(
       key: const ValueKey('assignment-detail-deadline-alert'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      padding: const EdgeInsets.fromLTRB(11, 9, 8, 6),
       decoration: BoxDecoration(
         color: journal.ochreBg,
         borderRadius: BorderRadius.circular(10),
@@ -1997,44 +2061,88 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
           width: 0.8,
         ),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(
-              Icons.update_rounded,
-              size: 16,
-              color: journal.ochre,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.update_rounded,
+                  size: 16,
+                  color: journal.ochre,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      headline,
+                      style: journal.metaCompact.copyWith(
+                        color: journal.ochre,
+                        fontWeight: FontWeight.w700,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '原截止：$oldLabel → 新截止：$newLabel（北京时间）',
+                      style: journal.metaCompact.copyWith(
+                        color: journal.ink,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  headline,
-                  style: journal.metadata.copyWith(
-                    color: journal.ochre,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    height: 1.35,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '原截止：$oldLabel → 新截止：$newLabel（北京时间）',
-                  style: journal.metadata.copyWith(
-                    color: journal.ink,
-                    fontSize: 12.5,
-                    height: 1.4,
-                  ),
-                ),
-              ],
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: const ValueKey('assignment-detail-deadline-alert-ack'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 40),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                foregroundColor: journal.ochre,
+              ),
+              onPressed: acknowledging ? null : onAcknowledge,
+              child: Text(acknowledging ? '确认中…' : '知道了'),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DetailAcknowledgedChangeSummary extends StatelessWidget {
+  const _DetailAcknowledgedChangeSummary({required this.alert});
+
+  final AssignmentChange alert;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final beforeUtc = alert.effectiveBeforeUtc;
+    final afterUtc = alert.effectiveAfterUtc;
+    final oldLabel = beforeUtc == null
+        ? '待确认'
+        : _DetailDeadlineAlertBanner._formatBeijing(beforeUtc);
+    final newLabel = afterUtc == null
+        ? '待确认'
+        : _DetailDeadlineAlertBanner._formatBeijing(afterUtc);
+    return Text(
+      '已确认时间变更：原截止 $oldLabel → 新截止 $newLabel（北京时间）',
+      key: const ValueKey('assignment-detail-deadline-history-summary'),
+      style: journal.caption.copyWith(
+        color: journal.subtle,
+        height: 1.4,
       ),
     );
   }
@@ -2096,7 +2204,6 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                             '个人便签',
                             style: journal.metadata.copyWith(
                               color: journal.ink,
-                              fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -2112,8 +2219,7 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                               ),
                               child: Text(
                                 '清单 $doneSteps/${steps.length}',
-                                style: journal.metadata.copyWith(
-                                  fontSize: 11.5,
+                                style: journal.microBadge.copyWith(
                                   color: journal.muted,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -2127,11 +2233,10 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                           note,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: journal.metadata.copyWith(
-                            color: journal.ink,
-                            fontSize: 13.5,
-                            height: 1.45,
-                          ),
+                          style: journal.dayHeading.copyWith(
+                              color: journal.ink,
+                              height: 1.45,
+                              fontWeight: FontWeight.w400),
                         ),
                       ] else if (steps.isNotEmpty) ...[
                         const SizedBox(height: 4),
@@ -2146,7 +2251,6 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: journal.metadata.copyWith(
                             color: journal.muted,
-                            fontSize: 13,
                           ),
                         ),
                       ],

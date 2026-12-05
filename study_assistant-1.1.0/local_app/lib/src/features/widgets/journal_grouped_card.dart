@@ -7,23 +7,94 @@ import 'journal_info_popover.dart';
 // Pair that inset with 12dp padding to meet the card's 16dp visual edge.
 const journalSwitchTilePadding = EdgeInsetsDirectional.fromSTEB(16, 2, 12, 2);
 
+/// Shared card elevation shadows and top highlight arc (`UI-119`, `UI-131`).
+abstract final class JournalCardChrome {
+  static List<BoxShadow> shadows(JournalPalette journal) => [
+        BoxShadow(
+          color: journal.cardShadowContact,
+          blurRadius: 0,
+          offset: const Offset(0, 2),
+        ),
+        BoxShadow(
+          color: journal.cardShadowAmbient,
+          blurRadius: 16,
+          spreadRadius: -4,
+          offset: const Offset(0, 6),
+        ),
+      ];
+}
+
+class JournalTopHighlightPainter extends CustomPainter {
+  const JournalTopHighlightPainter({
+    required this.highlightColor,
+    required this.radius,
+  });
+
+  static const double _highlightWidth = 0.8;
+  // Sits just inside the 0.8dp border, which Material paints on top.
+  static const double _highlightInset = 1.2;
+
+  final Color highlightColor;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final cornerRadius = radius.clamp(0.0, size.shortestSide / 2).toDouble();
+    const inset = _highlightInset;
+    final arcRadius = cornerRadius > inset ? cornerRadius - inset : 0.0;
+    final path = Path()..moveTo(inset, inset + arcRadius);
+    if (arcRadius > 0) {
+      path.arcToPoint(
+        Offset(inset + arcRadius, inset),
+        radius: Radius.circular(arcRadius),
+        clockwise: true,
+      );
+    }
+    path.lineTo(size.width - inset - arcRadius, inset);
+    if (arcRadius > 0) {
+      path.arcToPoint(
+        Offset(size.width - inset, inset + arcRadius),
+        radius: Radius.circular(arcRadius),
+        clockwise: true,
+      );
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _highlightWidth
+        ..strokeCap = StrokeCap.round
+        ..color = highlightColor,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant JournalTopHighlightPainter oldDelegate) =>
+      oldDelegate.highlightColor != highlightColor ||
+      oldDelegate.radius != radius;
+}
+
 class JournalGroupedCard extends StatelessWidget {
   const JournalGroupedCard({
     super.key,
     required this.children,
     this.title,
+    this.headerKey,
     this.trailing,
     this.infoTitle,
     this.infoItems,
     this.dividerIndent = 16.0,
-    this.borderRadius = 16.0,
+    this.borderRadius = JournalRadius.lg,
     this.backgroundColor,
     this.padding = EdgeInsets.zero,
     this.emphasized = false,
+    this.elevated = true,
   });
 
   final List<Widget> children;
   final String? title;
+  final Key? headerKey;
   final Widget? trailing;
   final String? infoTitle;
   final List<String>? infoItems;
@@ -32,6 +103,7 @@ class JournalGroupedCard extends StatelessWidget {
   final Color? backgroundColor;
   final EdgeInsetsGeometry padding;
   final bool emphasized;
+  final bool elevated;
 
   @override
   Widget build(BuildContext context) {
@@ -43,102 +115,94 @@ class JournalGroupedCard extends StatelessWidget {
     final compactTrailingHeader = trailing != null && !hasInfo;
     final headerFill = journal.sectionHeaderFill;
 
+    final cardSurface = Material(
+      color: backgroundColor ?? journal.sheet,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(borderRadius),
+        side: BorderSide(
+          color: emphasized ? journal.sageBorder : journal.cardBorder,
+          width: 0.9,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: CustomPaint(
+        painter: emphasized
+            ? _JournalCardEmphasisTintPainter(
+                startColor: journal.cardEmphasisTintStart,
+                endColor: journal.cardEmphasisTintEnd,
+              )
+            : null,
+        foregroundPainter: JournalTopHighlightPainter(
+          highlightColor: journal.cardTopHighlight,
+          radius: borderRadius,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasHeader)
+              Container(
+                key: headerKey,
+                constraints: compactTrailingHeader
+                    ? const BoxConstraints(minHeight: 43)
+                    : null,
+                decoration: BoxDecoration(
+                  color: headerFill,
+                  border: Border(
+                    bottom: BorderSide(color: journal.divider, width: 0.6),
+                  ),
+                ),
+                padding: compactTrailingHeader
+                    ? const EdgeInsets.fromLTRB(16, 0, 8, 0)
+                    : hasInfo
+                        ? const EdgeInsetsDirectional.fromSTEB(16, 6, 14, 4)
+                        : const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                child: Row(
+                  children: [
+                    if (title != null)
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            title!,
+                            style: journal.section,
+                          ),
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    if (trailing != null) trailing!,
+                    if (hasInfo)
+                      JournalInfoButton(
+                        alignTrailing: true,
+                        title: infoTitle ?? title ?? '说明',
+                        items: infoItems!,
+                      ),
+                  ],
+                ),
+              ),
+            if (padding == EdgeInsets.zero)
+              ..._withDividers(journal)
+            else
+              Padding(
+                padding: padding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: _withDividers(journal),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!elevated) return cardSurface;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
-        boxShadow: [
-          BoxShadow(
-            color: journal.cardShadowContact,
-            blurRadius: 3,
-            offset: const Offset(0, 1),
-          ),
-          BoxShadow(
-            color: journal.cardShadowAmbient,
-            blurRadius: 14,
-            spreadRadius: -2,
-            offset: const Offset(0, 5),
-          ),
-        ],
+        boxShadow: JournalCardChrome.shadows(journal),
       ),
-      child: Material(
-        color: backgroundColor ?? journal.sheet,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(borderRadius),
-          side: BorderSide(
-            color: emphasized ? journal.sageBorder : journal.cardBorder,
-            width: 0.8,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: CustomPaint(
-          painter: emphasized
-              ? _JournalCardEmphasisTintPainter(
-                  startColor: journal.cardEmphasisTintStart,
-                  endColor: journal.cardEmphasisTintEnd,
-                )
-              : null,
-          foregroundPainter: _JournalCardEdgePainter(
-            highlightColor: journal.cardTopHighlight,
-            radius: borderRadius,
-            barColor: emphasized ? journal.cardEmphasisBar : null,
-            barGlowColor: emphasized ? journal.cardEmphasisBarGlow : null,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (hasHeader)
-                Container(
-                  constraints: compactTrailingHeader
-                      ? const BoxConstraints(minHeight: 43)
-                      : null,
-                  decoration: BoxDecoration(
-                    color: headerFill,
-                    border: Border(
-                      bottom: BorderSide(color: journal.divider, width: 0.6),
-                    ),
-                  ),
-                  padding: compactTrailingHeader
-                      ? const EdgeInsets.fromLTRB(16, 0, 8, 0)
-                      : hasInfo
-                          ? const EdgeInsetsDirectional.fromSTEB(16, 6, 14, 4)
-                          : const EdgeInsets.fromLTRB(16, 12, 12, 10),
-                  child: Row(
-                    children: [
-                      if (title != null)
-                        Expanded(
-                          child: Text(
-                            title!,
-                            style: journal.section.copyWith(fontSize: 15.5),
-                          ),
-                        )
-                      else
-                        const Spacer(),
-                      if (trailing != null) trailing!,
-                      if (hasInfo)
-                        JournalInfoButton(
-                          alignTrailing: true,
-                          title: infoTitle ?? title ?? '说明',
-                          items: infoItems!,
-                        ),
-                    ],
-                  ),
-                ),
-              if (padding == EdgeInsets.zero)
-                ..._withDividers(journal)
-              else
-                Padding(
-                  padding: padding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: _withDividers(journal),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+      child: cardSurface,
     );
   }
 
@@ -161,8 +225,8 @@ class JournalGroupedCard extends StatelessWidget {
   }
 }
 
-/// Very light cobalt wash from the top-left to the bottom-right of a card that
-/// carries the "today" / pinned emphasis.
+/// Warm light tint wash when [emphasized] is set; outer left stripe &
+/// blue glow removed (`S1-09` / Override 2) in favor of [JournalBookmarkRibbon].
 class _JournalCardEmphasisTintPainter extends CustomPainter {
   const _JournalCardEmphasisTintPainter({
     required this.startColor,
@@ -192,100 +256,11 @@ class _JournalCardEmphasisTintPainter extends CustomPainter {
       oldDelegate.startColor != startColor || oldDelegate.endColor != endColor;
 }
 
-/// Paints the inset top hairline highlight and, for emphasized cards, the 3dp
-/// soft cobalt bar along the left edge. Both are clipped by the hosting
-/// [Material] rounded rectangle, so the painter never needs to round corners.
-class _JournalCardEdgePainter extends CustomPainter {
-  const _JournalCardEdgePainter({
-    required this.highlightColor,
-    required this.radius,
-    this.barColor,
-    this.barGlowColor,
-  });
-
-  static const double _highlightWidth = 0.8;
-  // Sits just inside the 0.8dp border, which Material paints on top.
-  static const double _highlightInset = 1.2;
-  static const double _barInset = 0.8;
-  static const double _barWidth = 3.0;
-  static const double _barGlowWidth = 5.0;
-
-  final Color highlightColor;
-  final double radius;
-  final Color? barColor;
-  final Color? barGlowColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final cornerRadius = radius.clamp(0.0, size.shortestSide / 2).toDouble();
-    _paintTopHighlight(canvas, size, cornerRadius);
-    _paintEmphasisBar(canvas, size);
-  }
-
-  void _paintTopHighlight(Canvas canvas, Size size, double cornerRadius) {
-    const inset = _highlightInset;
-    final arcRadius = cornerRadius > inset ? cornerRadius - inset : 0.0;
-    final path = Path()..moveTo(inset, inset + arcRadius);
-    if (arcRadius > 0) {
-      path.arcToPoint(
-        Offset(inset + arcRadius, inset),
-        radius: Radius.circular(arcRadius),
-        clockwise: true,
-      );
-    }
-    path.lineTo(size.width - inset - arcRadius, inset);
-    if (arcRadius > 0) {
-      path.arcToPoint(
-        Offset(size.width - inset, inset + arcRadius),
-        radius: Radius.circular(arcRadius),
-        clockwise: true,
-      );
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = _highlightWidth
-        ..strokeCap = StrokeCap.round
-        ..color = highlightColor,
-    );
-  }
-
-  void _paintEmphasisBar(Canvas canvas, Size size) {
-    final glow = barGlowColor;
-    if (glow != null) {
-      final glowRect = Rect.fromLTWH(_barInset, 0, _barGlowWidth, size.height);
-      canvas.drawRect(
-        glowRect,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [glow, glow.withValues(alpha: 0)],
-          ).createShader(glowRect),
-      );
-    }
-    final bar = barColor;
-    if (bar == null) return;
-    canvas.drawRect(
-      Rect.fromLTWH(_barInset, 0, _barWidth, size.height),
-      Paint()..color = bar,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _JournalCardEdgePainter oldDelegate) =>
-      oldDelegate.highlightColor != highlightColor ||
-      oldDelegate.barColor != barColor ||
-      oldDelegate.barGlowColor != barGlowColor ||
-      oldDelegate.radius != radius;
-}
-
 class JournalGroupTile extends StatelessWidget {
   const JournalGroupTile({
     super.key,
     required this.title,
+    this.titleColor,
     this.icon,
     this.iconColor,
     this.subtitle,
@@ -297,6 +272,7 @@ class JournalGroupTile extends StatelessWidget {
   });
 
   final String title;
+  final Color? titleColor;
   final IconData? icon;
   final Color? iconColor;
   final String? subtitle;
@@ -311,7 +287,7 @@ class JournalGroupTile extends StatelessWidget {
     final journal = Journal.of(context);
     final hasChevron = trailing == null && onTap != null && showChevron;
     final hasTrailingText = trailingText != null && trailingText!.isNotEmpty;
-    final trailingStyle = journal.metadata.copyWith(fontSize: 13);
+    final trailingStyle = journal.metadata;
     final row = hasTrailingText
         ? LayoutBuilder(
             builder: (context, constraints) {
@@ -369,7 +345,12 @@ class JournalGroupTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(title, style: journal.entryTitle),
+                  Text(
+                    title,
+                    style: titleColor == null
+                        ? journal.entryTitle
+                        : journal.entryTitle.copyWith(color: titleColor),
+                  ),
                   if (hasTrailingText && stackedTrailing) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -382,7 +363,7 @@ class JournalGroupTile extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle!,
-                      style: journal.metadata.copyWith(fontSize: 12.5),
+                      style: journal.metadata,
                     ),
                   ],
                 ],

@@ -214,69 +214,142 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
           )
         : (isExpanded ? childrenContent : const SizedBox.shrink());
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final resolvedPadding = (widget.tilePadding ??
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 10))
+        .resolve(Directionality.of(context));
+    final titleColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Semantics(
-          button: true,
-          expanded: isExpanded,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              key: widget.toggleKey,
-              onTap: _toggle,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Padding(
-                  padding: widget.tilePadding ??
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  child: Row(
-                    children: [
-                      if (widget.leading != null) ...[
-                        widget.leading!,
-                        const SizedBox(width: 12),
+        DefaultTextStyle.merge(
+          style: journal.entryTitle,
+          child: widget.title,
+        ),
+        if (widget.subtitle != null) ...[
+          const SizedBox(height: 2),
+          DefaultTextStyle.merge(
+            style: journal.metadata,
+            child: widget.subtitle!,
+          ),
+        ],
+      ],
+    );
+
+    final Widget headerRow = widget.trailing == null
+        ? Semantics(
+            button: true,
+            expanded: isExpanded,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: widget.toggleKey,
+                onTap: _toggle,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: resolvedPadding,
+                    child: Row(
+                      children: [
+                        if (widget.leading != null) ...[
+                          widget.leading!,
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(child: titleColumn),
+                        if (widget.showChevron) ...[
+                          const SizedBox(width: 8),
+                          chevron,
+                        ],
                       ],
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            DefaultTextStyle.merge(
-                              style: journal.entryTitle,
-                              child: widget.title,
-                            ),
-                            if (widget.subtitle != null) ...[
-                              const SizedBox(height: 2),
-                              DefaultTextStyle.merge(
-                                style: journal.metadata,
-                                child: widget.subtitle!,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      if (widget.trailing != null) ...[
-                        const SizedBox(width: 8),
-                        widget.trailing!,
-                      ],
-                      if (widget.showChevron) ...[
-                        SizedBox(width: widget.trailing != null ? 2 : 8),
-                        chevron,
-                      ],
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  expanded: isExpanded,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      key: widget.toggleKey,
+                      onTap: _toggle,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            resolvedPadding.left,
+                            resolvedPadding.top,
+                            8,
+                            resolvedPadding.bottom,
+                          ),
+                          child: Row(
+                            children: [
+                              if (widget.leading != null) ...[
+                                widget.leading!,
+                                const SizedBox(width: 12),
+                              ],
+                              Expanded(child: titleColumn),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              widget.trailing!,
+              if (widget.showChevron) ...[
+                const SizedBox(width: 8),
+                Semantics(
+                  button: true,
+                  expanded: isExpanded,
+                  label: isExpanded ? '收起' : '展开',
+                  excludeSemantics: true,
+                  onTap: _toggle,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: _toggle,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 48,
+                        ),
+                        child: Padding(
+                          padding:
+                              EdgeInsets.only(right: resolvedPadding.right),
+                          child: Center(child: chevron),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ] else
+                SizedBox(width: resolvedPadding.right),
+            ],
+          );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        headerRow,
         if (reduced)
           body
         else
           AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: JournalMotion.easeDrawer,
+            duration: JournalMotion.duration(
+              context,
+              const Duration(milliseconds: 200),
+            ),
+            curve: JournalMotion.easeOut,
             alignment: Alignment.topCenter,
             child: body,
           ),

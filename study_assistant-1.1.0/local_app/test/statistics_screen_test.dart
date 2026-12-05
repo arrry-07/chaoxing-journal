@@ -55,15 +55,19 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    expect(find.text('73%'), findsOneWidget);
     expect(find.textContaining('8'), findsWidgets);
     expect(find.textContaining('/ 11'), findsOneWidget);
     expect(find.text('8 份'), findsOneWidget);
     expect(find.text('2 份'), findsOneWidget);
     expect(find.text('1 份'), findsOneWidget);
-    expect(find.text(' · 73%'), findsOneWidget);
-    expect(find.text(' · 18%'), findsOneWidget);
-    expect(find.text(' · 9%'), findsOneWidget);
+    expect(find.text('73%'), findsNWidgets(2));
+    expect(find.text('18%'), findsOneWidget);
+    expect(find.text('9%'), findsOneWidget);
+    // UI-094: fixed-width percentage column aligns counts vertically.
+    expect(
+      t.getTopRight(find.text('8 份')).dx,
+      closeTo(t.getTopRight(find.text('1 份')).dx, 0.5),
+    );
 
     final courseMark = t.widget<CourseMark>(find.byType(CourseMark));
     expect(courseMark.size, 28);
@@ -120,15 +124,15 @@ void main() {
     expect(find.text('已完成'), findsOneWidget);
     expect(find.text('待完成'), findsOneWidget);
     expect(find.text('已逾期'), findsOneWidget);
-    expect(find.text('提交未知'), findsOneWidget);
-    expect(find.text('25%'), findsOneWidget);
+    expect(find.text('状态待确认'), findsOneWidget);
+    expect(find.text('25%'), findsNWidgets(5));
     expect(find.text('待提交'), findsNothing);
 
     // Course breakdown rows sit inside one grouped white card, not per-row Card boxes.
     expect(find.byKey(const ValueKey('stats-course-1:2')), findsOneWidget);
     expect(find.text('待完成 1'), findsOneWidget);
     expect(find.text('已逾期 1'), findsOneWidget);
-    expect(find.text('待核对 1'), findsOneWidget);
+    expect(find.text('状态待确认 1'), findsOneWidget);
   });
 
   for (final scale in [1.0, 2.0]) {
@@ -178,8 +182,8 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    expect(find.text('0%'), findsNothing);
-    expect(find.text('待确认'), findsOneWidget);
+    expect(find.text('0%'), findsNWidgets(3));
+    expect(find.text('状态待确认'), findsNWidgets(2));
 
     store.replaceAssignmentsForTest([
       work(0, 'pending', due: DateTime(2026, 12, 1)),
@@ -191,8 +195,8 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    expect(find.text('0%'), findsOneWidget);
-    expect(find.text('待确认'), findsNothing);
+    expect(find.text('0%'), findsNWidgets(3));
+    expect(find.text('状态待确认'), findsNothing);
     expect(find.textContaining('/ 2'), findsOneWidget);
   });
 
@@ -275,8 +279,8 @@ void main() {
     expect(find.text('已完成'), findsOneWidget);
     expect(find.text('待完成'), findsOneWidget);
     expect(find.text('已逾期'), findsOneWidget);
-    expect(find.text('提交未知'), findsNothing);
-    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('状态待确认'), findsNothing);
+    expect(find.text('100%'), findsNWidgets(2));
     expect(find.text('当前没有待处理的课程'), findsOneWidget);
   });
 
@@ -311,7 +315,7 @@ void main() {
     expect(find.textContaining('/ 2'), findsOneWidget);
     expect(find.text('高等数学与统计课程'), findsOneWidget);
     expect(find.text('账号考试'), findsOneWidget);
-    expect(find.byIcon(Icons.description_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.description_rounded), findsOneWidget);
   });
 
   testWidgets(
@@ -390,6 +394,10 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
+
+    t.view.physicalSize = const Size(412, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
 
     await t.pumpWidget(
       MaterialApp.router(
@@ -557,14 +565,14 @@ void main() {
 
     // Default 本学期: currentWork (pending) + recalled extension (pending) = 2 total, 0% done.
     expect(find.textContaining('/ 2'), findsOneWidget);
-    expect(find.text('0%'), findsOneWidget);
+    expect(find.text('0%'), findsNWidgets(3));
 
     // Switch to 往期: historical submitted record stays in past terms (1 total, 100%).
     await t.tap(find
         .byKey(ValueKey('stats-term-scope-${CourseTermScope.pastTerms.name}')));
     await t.pumpAndSettle();
     expect(find.textContaining('/ 1'), findsOneWidget);
-    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('100%'), findsNWidgets(2));
 
     // Past-term drill-down keeps the term scope and the archived record.
     await t.scrollUntilVisible(
@@ -592,7 +600,7 @@ void main() {
         .byKey(ValueKey('stats-term-scope-${CourseTermScope.allTerms.name}')));
     await t.pumpAndSettle();
     expect(find.textContaining('/ 3'), findsOneWidget);
-    expect(find.text('33%'), findsOneWidget);
+    expect(find.text('33%'), findsNWidgets(2));
   });
 
   testWidgets(
@@ -800,7 +808,7 @@ void main() {
     expect(find.textContaining('已完成 1'), findsOneWidget);
     expect(find.textContaining('/ 2'), findsOneWidget);
     expect(find.text('50%'), findsOneWidget);
-    expect(find.text('提交未知'), findsNothing);
+    expect(find.text('状态待确认'), findsNothing);
     expect(find.byKey(const ValueKey('stats-bar-overdue-stripes')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('stats-course-header')), findsOneWidget);
@@ -909,7 +917,7 @@ void main() {
   });
 
   testWidgets(
-      'pending uses soft cobalt tint, unknown uses hollow ring dot, and dark segmented range uses elevated thumb border',
+      'pending uses warm terracotta, completed uses pine green, unknown uses ochre hollow ring, and dark segmented range uses elevated thumb border',
       (tester) async {
     final now = DateTime.utc(2026, 11, 10, 2);
     final store = AssignmentStore(
@@ -931,19 +939,13 @@ void main() {
     ]) {
       final palette = theme.extension<JournalPalette>()!;
       final colors = CompletionPieChart.colorsFor(palette);
-      // Pending bucket is soft cobalt blue (blue channel strictly exceeds red) and distinct from unknown.
-      expect(colors[1].b, greaterThan(colors[1].r), reason: label);
-      expect(colors[1], isNot(colors[3]), reason: label);
-      expect(
-        colors[1],
-        palette.isDark ? const Color(0xFF4B67A8) : const Color(0xFF8FA9EE),
-        reason: label,
-      );
-      expect(
-        colors[3],
-        palette.isDark ? const Color(0xFF5A5852) : const Color(0xFFD2D3D6),
-        reason: label,
-      );
+      // Four semantically distinct hues (`UI-016`): completed pine green, pending terracotta accent,
+      // overdue stone, unknown warm ochre (no blue monochromatic ambiguity).
+      expect(colors.toSet(), hasLength(4), reason: label);
+      expect(colors[0], palette.todoGreen, reason: label);
+      expect(colors[1], palette.accent, reason: label);
+      expect(colors[2], palette.overdueSky, reason: label);
+      expect(colors[3], palette.ochre, reason: label);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -956,7 +958,7 @@ void main() {
 
       // U5: unknown legend row renders a hollow ring dot with 1.5dp border.
       final unknownRow = find
-          .ancestor(of: find.text('提交未知'), matching: find.byType(Row))
+          .ancestor(of: find.text('状态待确认'), matching: find.byType(Row))
           .first;
       final dotFinder = find.descendant(
         of: unknownRow,
@@ -974,9 +976,7 @@ void main() {
       expect(
         dotDecoration.border,
         Border.all(
-          color: palette.isDark
-              ? const Color(0xFF8E8A82)
-              : const Color(0xFF9A9C9F),
+          color: palette.ochre,
           width: 1.5,
         ),
         reason: label,
@@ -999,5 +999,52 @@ void main() {
       final inactiveText = tester.widget<Text>(find.text('未来 30 天'));
       expect(inactiveText.style?.color, palette.subtle, reason: label);
     }
+  });
+
+  testWidgets(
+      'switching filter from larger to smaller total never flashes done > total and exposes bar semantics (UI-018)',
+      (t) async {
+    final semantics = t.ensureSemantics();
+    final now = DateTime.utc(2026, 11, 10, 2);
+    final store = AssignmentStore(
+      sessionStore: SecureSessionStore(),
+      notificationService: LocalNotificationService(),
+      widgetSnapshotService: WidgetSnapshotService(),
+    );
+    addTearDown(store.dispose);
+    store.replaceAssignmentsForTest([
+      for (var i = 0; i < 40; i++)
+        work(i * 2, i < 30 ? 'submitted' : 'pending',
+            due: now.add(Duration(days: i < 4 ? 2 : 12))),
+    ]);
+
+    await t.pumpWidget(MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: Scaffold(body: StatsScreen(store: store, clock: () => now)),
+    ));
+    await t.pumpAndSettle();
+
+    // Switch to 未来 7 天 (4 total items) and pump intermediate animation frames.
+    await t.tap(find.text('未来 7 天'));
+    for (var frame = 0; frame < 6; frame++) {
+      await t.pump(const Duration(milliseconds: 40));
+      final heroText = t
+          .widgetList<RichText>(find.descendant(
+            of: find.byKey(const ValueKey('stats-overview-card')),
+            matching: find.byType(RichText),
+          ))
+          .map((r) => r.text.toPlainText())
+          .firstWhere((s) => s.startsWith('已完成 '), orElse: () => '');
+      final m = RegExp(r'已完成 (\d+) / (\d+)').firstMatch(heroText);
+      if (m != null) {
+        final done = int.parse(m.group(1)!);
+        final tot = int.parse(m.group(2)!);
+        expect(done, lessThanOrEqualTo(tot),
+            reason: 'Ratio flashed invalid $done / $tot');
+      }
+    }
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp(r'^完成进度：已完成 \d+ 份')), findsOneWidget);
+    semantics.dispose();
   });
 }

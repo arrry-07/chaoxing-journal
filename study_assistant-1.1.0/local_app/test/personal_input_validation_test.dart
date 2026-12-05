@@ -32,6 +32,10 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: PersonalWorkScreen(
             store: store, assignmentId: 'cx:work:1:2:shared')));
+    final firstTile = tester.widget<CheckboxListTile>(
+      find.byType(CheckboxListTile).first,
+    );
+    expect(firstTile.controlAffinity, ListTileControlAffinity.leading);
     final remove = find.byTooltip('移除清单项：QA step');
     expect(find.byTooltip('移除清单项：Keep this step'), findsOneWidget);
     final removeId = tester.getSemantics(remove).id;
@@ -45,10 +49,20 @@ void main() {
     await tester.tap(remove);
     await tester.pumpAndSettle();
     expect(find.text('QA step'), findsNothing);
+    expect(find.text('撤销'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(find.text('QA step'), findsOneWidget);
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.text('QA step'), findsNothing);
+    ScaffoldMessenger.of(tester.element(find.byType(PersonalWorkScreen)))
+        .clearSnackBars();
+    await tester.pumpAndSettle();
     final save = find.text('保存个人记录');
     await tester.scrollUntilVisible(save, 300,
         scrollable: find.byType(Scrollable).first);
-    await tester.ensureVisible(save);
+    await Scrollable.ensureVisible(tester.element(save), alignment: 0.3);
     await tester.pumpAndSettle();
     await tester.tap(save);
     await tester.pumpAndSettle();

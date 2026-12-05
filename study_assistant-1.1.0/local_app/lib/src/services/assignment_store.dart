@@ -5,7 +5,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart'
+    show MissingPluginException, PlatformException;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -656,8 +657,8 @@ class AssignmentStore extends ChangeNotifier {
   Future<bool> reorderPinned(List<String> visibleOrderedKeys) =>
       _reorderPinned(visibleOrderedKeys);
 
-  List<CourseRef> _courses = [];
-  List<CourseRef> get courses => List.unmodifiable(_courses);
+  List<CourseRef> _courses = const [];
+  List<CourseRef> get courses => _courses;
   bool follows(String key) => !_unfollowed.contains(key);
   CourseTermPreferences get courseTermPreferences => _courseTermPreferences;
 
@@ -743,6 +744,7 @@ class AssignmentStore extends ChangeNotifier {
 
   DisplayPreferences display = const DisplayPreferences();
   Future<void>? _displayWrites;
+  bool _widgetThemeSyncPending = false;
 
   Future<String?> saveDisplay(DisplayPreferences next) => _saveDisplay(next);
 

@@ -83,6 +83,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Listenable? _routerListenable;
   late AppBackNavigationPolicy _backPolicy;
   final _exitFeedback = TransientFeedbackController();
+  Timer? _exitArmTimer;
+  bool _exitArmed = false;
   bool _handlingRootBack = false;
   String? _lastKnownUri;
   late int _lastAccountEpoch;
@@ -167,7 +169,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.didChangeDependencies();
     _leaveGuard = widget.leaveGuard ?? UnsavedEditGuardScope.maybeOf(context);
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
-    _reducedMotion = MediaQuery.disableAnimationsOf(context);
+    _reducedMotion = JournalMotion.isReducedMotion(context);
     _syncClawdEnvironment(notify: false);
     final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
     if (_lastRouteIsCurrent != null && _lastRouteIsCurrent != isCurrent) {
@@ -179,6 +181,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _returnTimer?.cancel();
+    _exitArmTimer?.cancel();
     widget.assignmentStore.removeListener(_handleStoreIdentityChange);
     widget.overlayResetListenable?.removeListener(_handleOverlayReset);
     _routerListenable?.removeListener(_handleRouteChange);
@@ -189,13 +192,47 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   void _resetExitWindow() {
+    _exitArmTimer?.cancel();
+    _exitArmTimer = null;
     _backPolicy.resetExitWindow();
     _exitFeedback.dismiss();
+    if (_exitArmed && mounted) {
+      setState(() => _exitArmed = false);
+    } else {
+      _exitArmed = false;
+    }
   }
 
   void _handleOverlayReset() {
+    _exitArmTimer?.cancel();
+    _exitArmTimer = null;
     _backPolicy.resetExitWindow();
-    if (mounted) _exitFeedback.dismiss();
+    if (mounted) {
+      _exitFeedback.dismiss();
+      if (_exitArmed) {
+        setState(() => _exitArmed = false);
+      }
+    } else {
+      _exitArmed = false;
+    }
+  }
+
+  void _armExitWindow() {
+    _exitArmTimer?.cancel();
+    if (!_exitArmed && mounted) {
+      setState(() => _exitArmed = true);
+    } else {
+      _exitArmed = true;
+    }
+    _exitArmTimer = Timer(_backPolicy.exitWindow, () {
+      _exitArmTimer = null;
+      _backPolicy.resetExitWindow();
+      if (_exitArmed && mounted) {
+        setState(() => _exitArmed = false);
+      } else {
+        _exitArmed = false;
+      }
+    });
   }
 
   void _handleClawdAction(ClawdBubbleAction action) {
@@ -346,21 +383,95 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         final location = resolved.isNotEmpty
             ? resolved
             : GoRouterState.of(context).matchedLocation;
+        final currentUri = AppShell.currentUriOf(router);
         final showTabBar = AppShell.primaryTabPaths.contains(location);
+        final useRail = showTabBar && JournalLayout.useNavigationRail(context);
+        final showBottomNav = showTabBar && !useRail;
         final canPopRoute = router.canPop();
+        final exitArmedOnCleanHome = _exitArmed &&
+            !canPopRoute &&
+            AppBackNavigationPolicy.isCleanHome(currentUri) &&
+            _backPolicy.isExitArmed();
+        // Hand predictive-back desktop preview back to Android 14+ when clean
+        // home is already armed within the 2s exit window (UI-039). Keep
+        // custom onExitApp test overrides routed through onPopInvokedWithResult.
+        final allowPredictiveExit =
+            exitArmedOnCleanHome && widget.onExitApp == null;
         final updates = AppUpdateScope.maybeOf(context);
+        final journal = Journal.of(context);
+        final selectedIndex = _indexFor(location);
+        final activeRailFg = journal.isDark ? journal.accent : journal.ink;
+        final railIndicatorColor = journal.isDark
+            ? journal.accent.withValues(alpha: 0.20)
+            : journal.sage;
+
+        final Widget bodyContent = useRail
+            ? SafeArea(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    NavigationRail(
+                      key: const ValueKey('journal-nav-rail'),
+                      backgroundColor: journal.sheetElevated,
+                      indicatorColor: railIndicatorColor,
+                      indicatorShape: const StadiumBorder(),
+                      minWidth: 76,
+                      scrollable: true,
+                      labelType: NavigationRailLabelType.all,
+                      selectedIndex: selectedIndex,
+                      onDestinationSelected: (index) =>
+                          unawaited(_selectDestination(index)),
+                      selectedLabelTextStyle: journal.micro.copyWith(
+                        color: activeRailFg,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      unselectedLabelTextStyle: journal.micro.copyWith(
+                        color: journal.muted,
+                      ),
+                      destinations: [
+                        for (final tab in JournalNavTab.values)
+                          NavigationRailDestination(
+                            icon: JournalNavIcon(
+                              tab: tab,
+                              selected: false,
+                              color: journal.muted,
+                              accentColor: journal.accent,
+                            ),
+                            selectedIcon: JournalNavIcon(
+                              tab: tab,
+                              selected: true,
+                              color: activeRailFg,
+                              accentColor: journal.accent,
+                            ),
+                            label: Text(tab.label),
+                          ),
+                      ],
+                    ),
+                    VerticalDivider(
+                      width: 0.8,
+                      thickness: 0.8,
+                      color: journal.divider,
+                    ),
+                    Expanded(child: widget.child),
+                  ],
+                ),
+              )
+            : SafeArea(bottom: !showBottomNav, child: widget.child);
 
         return ClawdCompanionScope(
           controller: _clawdController,
           child: PopScope(
-            canPop: canPopRoute,
+            canPop: canPopRoute || allowPredictiveExit,
             onPopInvokedWithResult: (didPop, _) {
-              if (didPop) return;
+              if (didPop) {
+                if (allowPredictiveExit) _resetExitWindow();
+                return;
+              }
               unawaited(_handleRootBack(router));
             },
             child: Scaffold(
-              extendBody: showTabBar,
-              body: SafeArea(bottom: !showTabBar, child: widget.child),
+              extendBody: showBottomNav,
+              body: bodyContent,
               bottomNavigationBar: SafeArea(
                 top: false,
                 child: Column(
@@ -406,10 +517,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         ).animate(animation),
                         child: FadeTransition(opacity: animation, child: child),
                       ),
-                      child: showTabBar
+                      child: showBottomNav
                           ? JournalFloatingNavBar(
                               key: const ValueKey('journal-floating-nav'),
-                              selectedIndex: _indexFor(location),
+                              selectedIndex: selectedIndex,
                               onSelected: (index) =>
                                   unawaited(_selectDestination(index)),
                             )
@@ -446,10 +557,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           await _navigateHomeOnBack(router, epoch);
           return;
         case AppBackAction.armHomeExit:
+          _armExitWindow();
           _showExitArmFeedback();
           return;
         case AppBackAction.exitApp:
-          _exitFeedback.dismiss();
+          _resetExitWindow();
           final exit = widget.onExitApp ?? SystemNavigator.pop;
           await exit();
           return;

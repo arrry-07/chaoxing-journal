@@ -21,6 +21,7 @@ class WidgetSnapshotService {
   static const _authenticatedKey = 'assignment_authenticated';
   static const _totalCountKey = 'assignment_total_count';
   static const _rangeLabelKey = 'assignment_range_label';
+  static const _themeModeKey = 'assignment_theme_mode';
 
   DateTime Function() clock;
   Future<void>? _snapshotWrites;
@@ -30,6 +31,9 @@ class WidgetSnapshotService {
   LocalCourseworkState? _pendingCoursework;
   CourseTermCatalog? _pendingTermCatalog;
   DateTime? _pendingNow;
+
+  /// Foreground-selected theme mode mirrored to the desktop widget via [syncThemeMode].
+  JournalThemeMode themeMode = JournalThemeMode.system;
 
   /// Account-scoped local coursework overrides applied during widget sync.
   LocalCourseworkState courseworkState = const LocalCourseworkState.empty();
@@ -45,6 +49,9 @@ class WidgetSnapshotService {
 
   @visibleForTesting
   String lastSavedRangeLabel = '待完成';
+
+  @visibleForTesting
+  JournalThemeMode lastSavedThemeMode = JournalThemeMode.system;
 
   static String rangeLabel(WidgetRange range) => switch (range) {
         WidgetRange.all => '待完成',
@@ -75,6 +82,35 @@ class WidgetSnapshotService {
       qualifiedAndroidName:
           'com.example.studyassistant.AssignmentWidgetProvider',
     );
+  }
+
+  /// Syncs the app's locked or system-following theme mode to the desktop
+  /// widget without rewriting account coursework items.
+  Future<void> syncThemeMode(JournalThemeMode mode) {
+    themeMode = mode;
+    if (runtimeType != WidgetSnapshotService) {
+      lastSavedThemeMode = mode;
+      return Future<void>.value();
+    }
+    final write = (_snapshotWrites ?? Future<void>.value()).then((_) async {
+      await HomeWidget.setAppGroupId(_groupId);
+      final saved =
+          await HomeWidget.saveWidgetData<String>(_themeModeKey, mode.name);
+      if (saved == false) {
+        throw StateError('小组件主题写入失败');
+      }
+      final updated = await HomeWidget.updateWidget(
+        iOSName: 'AssignmentWidget',
+        qualifiedAndroidName:
+            'com.example.studyassistant.AssignmentWidgetProvider',
+      );
+      if (updated == false) {
+        throw StateError('小组件主题刷新失败');
+      }
+      lastSavedThemeMode = mode;
+    });
+    _snapshotWrites = write.then<void>((_) {}, onError: (Object _) {});
+    return write;
   }
 
   /// Writes desktop widget snapshot with explicit authentication state and range

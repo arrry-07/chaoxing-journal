@@ -86,27 +86,76 @@ class AssignmentWidgetProviderTest {
         val portraitCtx = context.createConfigurationContext(
             Configuration(context.resources.configuration).apply {
                 orientation = Configuration.ORIENTATION_PORTRAIT
+                fontScale = 1.0f
             },
         )
-        val options = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 120)
+        val density = portraitCtx.resources.displayMetrics.density
+        fun measureAtDp(view: View, widthDp: Int, heightDp: Int) {
+            val w = (widthDp * density).roundToInt()
+            val h = (heightDp * density).roundToInt()
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+            )
+            view.layout(0, 0, w, h)
         }
-        val views = AssignmentWidgetProvider().buildViews(portraitCtx, options)
-        val parent = FrameLayout(portraitCtx)
-        val inflated = views.apply(portraitCtx, parent)
 
-        val header = inflated.findViewById<TextView>(R.id.widget_header)
-        val footer = inflated.findViewById<TextView>(R.id.widget_footer)
-        val row1 = inflated.findViewById<View>(R.id.assignment_row_1)
-        val row2 = inflated.findViewById<View>(R.id.assignment_row_2)
-        assertNull(inflated.findViewById<View>(R.id.assignment_row_3))
+        // At 110dp, hide footer so the 48dp header + 48dp first row never clip.
+        val compact110Options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110)
+        }
+        val inflated110 = AssignmentWidgetProvider().buildViews(portraitCtx, compact110Options)
+            .apply(portraitCtx, FrameLayout(portraitCtx))
+        measureAtDp(inflated110, 220, 110)
 
-        assertEquals("待完成 3 项", header.text.toString())
-        assertEquals(View.VISIBLE, row1.visibility)
-        assertEquals(View.VISIBLE, row2.visibility)
-        assertEquals(View.VISIBLE, footer.visibility)
-        assertEquals("还有 1 项未展示 · 点击查看全部", footer.text.toString())
+        val header110 = inflated110.findViewById<TextView>(R.id.widget_header)
+        val footer110 = inflated110.findViewById<TextView>(R.id.widget_footer)
+        val row1At110 = inflated110.findViewById<View>(R.id.assignment_row_1)
+        val row2At110 = inflated110.findViewById<View>(R.id.assignment_row_2)
+        assertNull(inflated110.findViewById<View>(R.id.assignment_row_3))
+        assertEquals("待完成 3 项", header110.text.toString())
+        assertEquals(View.VISIBLE, row1At110.visibility)
+        assertEquals(View.GONE, row2At110.visibility)
+        assertEquals(View.GONE, footer110.visibility)
+        assertTrue(
+            "row 1 clipped at 110dp (${row1At110.bottom} > ${inflated110.height - inflated110.paddingBottom})",
+            row1At110.bottom <= inflated110.height - inflated110.paddingBottom,
+        )
+
+        // At 145dp, 1 row + overflow footer fit completely without clipping.
+        val compact145Options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 145)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 145)
+        }
+        val inflated145 = AssignmentWidgetProvider().buildViews(portraitCtx, compact145Options)
+            .apply(portraitCtx, FrameLayout(portraitCtx))
+        measureAtDp(inflated145, 220, 145)
+        val footer145 = inflated145.findViewById<TextView>(R.id.widget_footer)
+        assertEquals(View.VISIBLE, inflated145.findViewById<View>(R.id.assignment_row_1).visibility)
+        assertEquals(View.GONE, inflated145.findViewById<View>(R.id.assignment_row_2).visibility)
+        assertEquals(View.VISIBLE, footer145.visibility)
+        assertEquals("还有 2 项未展示 · 点击查看全部", footer145.text.toString())
+        assertTrue(
+            "footer clipped at 145dp (${footer145.bottom} > ${inflated145.height - inflated145.paddingBottom})",
+            footer145.height > 0 && footer145.bottom <= inflated145.height - inflated145.paddingBottom,
+        )
+
+        val twoRowOptions = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 183)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 190)
+        }
+        val twoRowInflated = AssignmentWidgetProvider().buildViews(portraitCtx, twoRowOptions)
+            .apply(portraitCtx, FrameLayout(portraitCtx))
+        measureAtDp(twoRowInflated, 220, 190)
+        val twoRowFooter = twoRowInflated.findViewById<TextView>(R.id.widget_footer)
+        assertEquals(View.VISIBLE, twoRowInflated.findViewById<View>(R.id.assignment_row_1).visibility)
+        assertEquals(View.VISIBLE, twoRowInflated.findViewById<View>(R.id.assignment_row_2).visibility)
+        assertEquals("还有 1 项未展示 · 点击查看全部", twoRowFooter.text.toString())
+        assertTrue(
+            "footer clipped at 190dp",
+            twoRowFooter.height > 0 && twoRowFooter.bottom <= twoRowInflated.height - twoRowInflated.paddingBottom,
+        )
     }
 
     @Test
@@ -134,8 +183,8 @@ class AssignmentWidgetProviderTest {
             },
         )
         val mediumOptions = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 240)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 290)
         }
         val mediumViews = AssignmentWidgetProvider().buildViews(portraitCtx, mediumOptions)
         val mediumInflated = mediumViews.apply(portraitCtx, FrameLayout(portraitCtx))
@@ -149,8 +198,8 @@ class AssignmentWidgetProviderTest {
         )
 
         val largeOptions = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 260)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 340)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 390)
         }
         val views = AssignmentWidgetProvider().buildViews(portraitCtx, largeOptions)
         val inflated = views.apply(portraitCtx, FrameLayout(portraitCtx))
@@ -168,9 +217,9 @@ class AssignmentWidgetProviderTest {
         assertEquals(View.VISIBLE, row3.visibility)
         assertEquals(View.GONE, row4.visibility)
         assertEquals(View.GONE, row6.visibility)
-        assertEquals(android.graphics.Color.parseColor("#B5493A"), meta1.currentTextColor)
-        assertEquals(android.graphics.Color.parseColor("#4E545C"), meta2.currentTextColor)
-        assertEquals(android.graphics.Color.parseColor("#1F2328"), header.currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#B83227"), meta1.currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#45403B"), meta2.currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#221F1C"), header.currentTextColor)
         assertEquals(View.VISIBLE, footer.visibility)
         assertEquals("还有 4 项未展示 · 点击查看全部", footer.text.toString())
     }
@@ -192,7 +241,7 @@ class AssignmentWidgetProviderTest {
             },
         )
         val options = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 150)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 165)
         }
         val inflated = AssignmentWidgetProvider().buildViews(largeTextContext, options)
             .apply(largeTextContext, FrameLayout(largeTextContext))
@@ -288,12 +337,63 @@ class AssignmentWidgetProviderTest {
         val view = AssignmentWidgetProvider().buildViews(night, Bundle())
             .apply(night, FrameLayout(night))
 
-        assertEquals(android.graphics.Color.parseColor("#EAE6DF"),
+        assertEquals(android.graphics.Color.parseColor("#F2EEE7"),
             view.findViewById<TextView>(R.id.widget_header).currentTextColor)
-        assertEquals(android.graphics.Color.parseColor("#E27D70"),
+        assertEquals(android.graphics.Color.parseColor("#EC776A"),
             view.findViewById<TextView>(R.id.assignment_meta_1).currentTextColor)
-        assertEquals(android.graphics.Color.parseColor("#BAB5AC"),
+        assertEquals(android.graphics.Color.parseColor("#C7C1B8"),
             view.findViewById<TextView>(R.id.assignment_meta_2).currentTextColor)
+    }
+
+    @Test
+    fun lockedThemeModeOverridesLauncherNightConfiguration() {
+        val items = JSONArray().apply {
+            put(sampleItem("w1", "紧急作业", urgency = "critical"))
+            put(sampleItem("w2", "普通作业"))
+        }
+        val prefs = context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("assignment_snapshot", items.toString())
+            .putString("assignment_theme_mode", "light")
+            .commit()
+
+        val night = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    Configuration.UI_MODE_NIGHT_YES
+                fontScale = 1.0f
+            },
+        )
+        val forcedLight = AssignmentWidgetProvider().buildViews(night, Bundle())
+            .apply(night, FrameLayout(night))
+        assertEquals(
+            android.graphics.Color.parseColor("#221F1C"),
+            forcedLight.findViewById<TextView>(R.id.widget_header).currentTextColor,
+        )
+        assertEquals(
+            android.graphics.Color.parseColor("#B83227"),
+            forcedLight.findViewById<TextView>(R.id.assignment_meta_1).currentTextColor,
+        )
+        assertNotNull(forcedLight.findViewById<View>(R.id.widget_refresh_button))
+
+        prefs.edit().putString("assignment_theme_mode", "dark").commit()
+        val day = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    Configuration.UI_MODE_NIGHT_NO
+                fontScale = 1.0f
+            },
+        )
+        val forcedDark = AssignmentWidgetProvider().buildViews(day, Bundle())
+            .apply(day, FrameLayout(day))
+        assertEquals(
+            android.graphics.Color.parseColor("#F2EEE7"),
+            forcedDark.findViewById<TextView>(R.id.widget_header).currentTextColor,
+        )
+        assertEquals(
+            android.graphics.Color.parseColor("#EC776A"),
+            forcedDark.findViewById<TextView>(R.id.assignment_meta_1).currentTextColor,
+        )
     }
 
     @Test
@@ -323,8 +423,8 @@ class AssignmentWidgetProviderTest {
             },
         )
         val options = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 240)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 290)
         }
         val view = AssignmentWidgetProvider().buildViews(portrait, options)
             .apply(portrait, FrameLayout(portrait))
@@ -339,7 +439,7 @@ class AssignmentWidgetProviderTest {
         )
         val examMeta = view.findViewById<TextView>(R.id.assignment_meta_3)
         assertEquals("11月20日 23:59 · 已开考 · 高等数学", examMeta.text.toString())
-        assertEquals(android.graphics.Color.parseColor("#4E545C"), examMeta.currentTextColor)
+        assertEquals(android.graphics.Color.parseColor("#45403B"), examMeta.currentTextColor)
     }
 
     @Test

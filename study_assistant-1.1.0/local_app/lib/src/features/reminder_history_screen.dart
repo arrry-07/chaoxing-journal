@@ -7,6 +7,7 @@ import '../app/journal_motion.dart';
 import '../models/reminder_history.dart';
 import '../services/assignment_store.dart';
 import 'widgets/journal_grouped_card.dart';
+import 'widgets/journal_sliver_grouped_card.dart';
 
 const reminderCategoryLabels = <String, String>{
   'newAssignment': '新增课业',
@@ -327,7 +328,7 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   '查询时间 ${DateFormat('yyyy-MM-dd HH:mm:ss').format(_checkedAt!.toLocal())}',
-                  style: journal.metadata.copyWith(fontSize: 12),
+                  style: journal.caption,
                 ),
               ),
             ),
@@ -407,30 +408,55 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
                           )
                         : RefreshIndicator(
                             onRefresh: () => _load(reset: true),
-                            child: ListView(
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                8,
-                                16,
-                                28,
-                              ),
-                              children: [
-                                JournalGroupedCard(
-                                  children: [
-                                    for (final item in _items)
-                                      _buildHistoryTile(context, journal, item),
+                            child: Builder(
+                              builder: (context) {
+                                final pad = JournalLayout.subpagePadding(
+                                  context,
+                                  top: 8,
+                                );
+                                return CustomScrollView(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  slivers: [
+                                    SliverPadding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        pad.left,
+                                        pad.top,
+                                        pad.right,
+                                        _nextBeforeId != null ? 0 : pad.bottom,
+                                      ),
+                                      sliver: JournalSliverGroupedCard(
+                                        itemCount: _items.length,
+                                        itemBuilder: (context, index) =>
+                                            _buildHistoryTile(
+                                          context,
+                                          journal,
+                                          _items[index],
+                                        ),
+                                      ),
+                                    ),
+                                    if (_nextBeforeId != null)
+                                      SliverPadding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          pad.left,
+                                          12,
+                                          pad.right,
+                                          pad.bottom,
+                                        ),
+                                        sliver: SliverToBoxAdapter(
+                                          child: OutlinedButton(
+                                            onPressed: _loading
+                                                ? null
+                                                : () => _load(reset: false),
+                                            child: Text(
+                                              _loading ? '正在加载…' : '加载更多',
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                   ],
-                                ),
-                                if (_nextBeforeId != null) ...[
-                                  const SizedBox(height: 12),
-                                  OutlinedButton(
-                                    onPressed: _loading
-                                        ? null
-                                        : () => _load(reset: false),
-                                    child: Text(_loading ? '正在加载…' : '加载更多'),
-                                  ),
-                                ],
-                              ],
+                                );
+                              },
                             ),
                           ),
           ),

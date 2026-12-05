@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
+import '../../app/journal_motion.dart';
 import '../../app/transient_feedback.dart';
 import '../../models/display_preferences.dart';
 import '../../services/assignment_store.dart';
@@ -26,168 +27,138 @@ class AppearanceControls extends StatelessWidget {
     final journal = Journal.of(context);
     final display = store.display;
     final largeText = JournalLayout.isLargeText(context);
-    final subtitleStyle = journal.metadata.copyWith(
-      fontSize: 12,
-      height: 1.4,
-      color: journal.muted,
-    );
+    final systemDark =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final subtitleStyle = journal.metadata;
 
-    return Card(
+    return JournalGroupedCard(
       key: const ValueKey('appearance-and-interaction'),
-      clipBehavior: Clip.antiAlias,
-      child: IconTheme.merge(
-        data: IconThemeData(color: journal.ink),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: journal.sectionHeaderFill,
-                border: Border(
-                  bottom: BorderSide(color: journal.divider, width: 0.6),
-                ),
-              ),
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-              child: Text(
-                '外观与交互',
-                style: journal.section.copyWith(
-                  color: journal.ink,
-                  fontSize: 17,
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('主题', style: journal.metadata),
-                  const SizedBox(height: 10),
-                  KeyedSubtree(
-                    key: const ValueKey('display-theme-mode-selector'),
-                    child: largeText
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var i = 0;
-                                  i < JournalThemeMode.values.length;
-                                  i++) ...[
-                                if (i > 0) const SizedBox(height: 8),
-                                _ThemeSwatch(
-                                  mode: JournalThemeMode.values[i],
-                                  selected: display.themeMode ==
-                                      JournalThemeMode.values[i],
-                                  largeText: true,
-                                  journal: journal,
-                                  onTap: () => saveDisplaySetting(
+      title: '外观与交互',
+      dividerIndent: 52,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('主题', style: journal.metadata),
+              const SizedBox(height: 10),
+              KeyedSubtree(
+                key: const ValueKey('display-theme-mode-selector'),
+                child: largeText
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0;
+                              i < JournalThemeMode.values.length;
+                              i++) ...[
+                            if (i > 0) const SizedBox(height: 8),
+                            _ThemeSwatch(
+                              mode: JournalThemeMode.values[i],
+                              systemDark: systemDark,
+                              selected: display.themeMode ==
+                                  JournalThemeMode.values[i],
+                              largeText: true,
+                              journal: journal,
+                              onTap: () {
+                                JournalMotion.selectionTick(store.display);
+                                saveDisplaySetting(
+                                  context,
+                                  store,
+                                  store.display.copyWith(
+                                    themeMode: JournalThemeMode.values[i],
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          for (var i = 0;
+                              i < JournalThemeMode.values.length;
+                              i++) ...[
+                            if (i > 0) const SizedBox(width: 10),
+                            Expanded(
+                              child: _ThemeSwatch(
+                                mode: JournalThemeMode.values[i],
+                                systemDark: systemDark,
+                                selected: display.themeMode ==
+                                    JournalThemeMode.values[i],
+                                largeText: false,
+                                journal: journal,
+                                onTap: () {
+                                  JournalMotion.selectionTick(store.display);
+                                  saveDisplaySetting(
                                     context,
                                     store,
                                     store.display.copyWith(
                                       themeMode: JournalThemeMode.values[i],
                                     ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          )
-                        : Row(
-                            children: [
-                              for (var i = 0;
-                                  i < JournalThemeMode.values.length;
-                                  i++) ...[
-                                if (i > 0) const SizedBox(width: 10),
-                                Expanded(
-                                  child: _ThemeSwatch(
-                                    mode: JournalThemeMode.values[i],
-                                    selected: display.themeMode ==
-                                        JournalThemeMode.values[i],
-                                    largeText: false,
-                                    journal: journal,
-                                    onTap: () => saveDisplaySetting(
-                                      context,
-                                      store,
-                                      store.display.copyWith(
-                                        themeMode: JournalThemeMode.values[i],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, indent: 16, endIndent: 16, color: journal.rule),
-            SwitchListTile(
-              contentPadding:
-                  journalSwitchTilePadding.copyWith(top: 0, bottom: 0),
-              secondary: Icon(
-                Icons.volume_up_outlined,
-                color: journal.ink,
-                size: 22,
-              ),
-              title: Text('交互音效', style: journal.entryTitle),
-              subtitle: Text('跟随媒体音量', style: subtitleStyle),
-              value: display.soundEnabled,
-              enableFeedback: false,
-              onChanged: (value) {
-                final next = store.display.copyWith(soundEnabled: value);
-                if (value) {
-                  InteractionFeedback.trigger(
-                    next.copyWith(hapticsEnabled: false),
-                    preview: true,
-                  );
-                }
-                saveDisplaySetting(context, store, next);
-              },
-            ),
-            Divider(height: 1, indent: 56, endIndent: 16, color: journal.rule),
-            SwitchListTile(
-              contentPadding:
-                  journalSwitchTilePadding.copyWith(top: 0, bottom: 0),
-              secondary: Icon(
-                Icons.vibration_rounded,
-                color: journal.ink,
-                size: 22,
-              ),
-              title: Text('触感反馈', style: journal.entryTitle),
-              subtitle: Text('轻触按钮时短振一下', style: subtitleStyle),
-              value: display.hapticsEnabled,
-              enableFeedback: false,
-              onChanged: (value) {
-                final next = store.display.copyWith(hapticsEnabled: value);
-                if (value) {
-                  InteractionFeedback.trigger(
-                    next.copyWith(soundEnabled: false),
-                    preview: true,
-                  );
-                }
-                saveDisplaySetting(context, store, next);
-              },
-            ),
-            if (onMore != null) ...[
-              Divider(
-                  height: 1, indent: 56, endIndent: 16, color: journal.rule),
-              ListTile(
-                contentPadding:
-                    const EdgeInsetsDirectional.only(start: 16, end: 8),
-                leading: Icon(
-                  Icons.widgets_outlined,
-                  color: journal.ink,
-                  size: 22,
-                ),
-                title: Text('显示与小组件', style: journal.entryTitle),
-                subtitle: Text('时间轴密度、倒计时、桌面小组件', style: subtitleStyle),
-                trailing: Icon(Icons.chevron_right, color: journal.muted),
-                onTap: onMore,
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
               ),
             ],
-          ],
+          ),
         ),
-      ),
+        SwitchListTile(
+          contentPadding: journalSwitchTilePadding,
+          secondary: Icon(
+            Icons.volume_up_rounded,
+            color: journal.ink,
+            size: 21,
+          ),
+          title: Text('交互音效', style: journal.entryTitle),
+          subtitle: Text('跟随媒体音量', style: subtitleStyle),
+          value: display.soundEnabled,
+          enableFeedback: false,
+          onChanged: (value) {
+            final next = store.display.copyWith(soundEnabled: value);
+            if (value) {
+              InteractionFeedback.trigger(
+                next.copyWith(hapticsEnabled: false),
+                preview: true,
+              );
+            }
+            saveDisplaySetting(context, store, next);
+          },
+        ),
+        SwitchListTile(
+          contentPadding: journalSwitchTilePadding,
+          secondary: Icon(
+            Icons.vibration_rounded,
+            color: journal.ink,
+            size: 21,
+          ),
+          title: Text('触感反馈', style: journal.entryTitle),
+          subtitle: Text('轻触按钮时短振一下', style: subtitleStyle),
+          value: display.hapticsEnabled,
+          enableFeedback: false,
+          onChanged: (value) {
+            final next = store.display.copyWith(hapticsEnabled: value);
+            if (value) {
+              InteractionFeedback.trigger(
+                next.copyWith(soundEnabled: false),
+                preview: true,
+              );
+            }
+            saveDisplaySetting(context, store, next);
+          },
+        ),
+        if (onMore != null)
+          JournalGroupTile(
+            icon: Icons.widgets_rounded,
+            title: '显示与小组件',
+            subtitle: '时间轴密度、倒计时、桌面小组件',
+            onTap: onMore,
+          ),
+      ],
     );
   }
 }
@@ -195,6 +166,7 @@ class AppearanceControls extends StatelessWidget {
 class _ThemeSwatch extends StatelessWidget {
   const _ThemeSwatch({
     required this.mode,
+    required this.systemDark,
     required this.selected,
     required this.largeText,
     required this.journal,
@@ -202,6 +174,7 @@ class _ThemeSwatch extends StatelessWidget {
   });
 
   final JournalThemeMode mode;
+  final bool systemDark;
   final bool selected;
   final bool largeText;
   final JournalPalette journal;
@@ -209,9 +182,18 @@ class _ThemeSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final labelStyle =
-        (selected ? journal.entryTitle : journal.metadata).copyWith(
-      fontSize: largeText ? null : 13.5,
+    final label = mode == JournalThemeMode.system
+        ? (largeText
+            ? '跟随系统 · 当前${systemDark ? '深色' : '浅色'}'
+            : '跟随系统·${systemDark ? '深' : '浅'}')
+        : mode.label;
+    final semanticLabel = mode == JournalThemeMode.system
+        ? '跟随系统，当前${systemDark ? '深色' : '浅色'}'
+        : mode.label;
+    final labelStyle = (largeText
+            ? (selected ? journal.entryTitle : journal.metadata)
+            : journal.dayHeading)
+        .copyWith(
       fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
       color: selected ? journal.ink : journal.muted,
     );
@@ -228,8 +210,9 @@ class _ThemeSwatch extends StatelessWidget {
       key: ValueKey('theme-swatch-${mode.name}'),
       button: true,
       selected: selected,
-      label: mode.label,
+      label: semanticLabel,
       excludeSemantics: true,
+      onTap: onTap,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -245,7 +228,7 @@ class _ThemeSwatch extends StatelessWidget {
                       children: [
                         SizedBox(width: 56, height: 40, child: preview),
                         const SizedBox(width: 12),
-                        Expanded(child: Text(mode.label, style: labelStyle)),
+                        Expanded(child: Text(label, style: labelStyle)),
                         if (selected) ...[
                           const SizedBox(width: 8),
                           _SelectedBadge(journal: journal),
@@ -266,7 +249,7 @@ class _ThemeSwatch extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        mode.label,
+                        label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
@@ -395,9 +378,7 @@ class _SelectedBadge extends StatelessWidget {
       child: Icon(
         Icons.check_rounded,
         size: 12,
-        color: journal == JournalPalette.dark
-            ? JournalPalette.dark.paper
-            : journal.sheet,
+        color: journal.isDark ? journal.paper : journal.sheet,
       ),
     );
   }

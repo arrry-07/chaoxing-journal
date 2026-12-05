@@ -179,7 +179,11 @@ void main() {
         isTrue);
     await tester.tap(find.byKey(const ValueKey('attachment-remove-cam_1')));
     await tester.pumpAndSettle();
-    expect(service.deletedPaths, ['manual_attachments/cam_1.jpg']);
+    // UI-030: Removing a draft attachment marks it logically and offers undo
+    // instead of deleting from disk immediately; cleanup runs on save/cancel.
+    expect(service.deletedPaths, isEmpty);
+    expect(find.textContaining('已移除附件「cam_1.jpg」'), findsOneWidget);
+    expect(find.text('撤销'), findsOneWidget);
     expect(find.textContaining('图片 1/9 · 总计 1/20'), findsOneWidget);
 
     // Gallery adds 8 more images to reach the 9-image cap.
@@ -230,7 +234,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         service.deletedPaths, isNot(contains('manual_attachments/saved.jpg')));
-    expect(service.deletedPaths, hasLength(19));
+    expect(service.deletedPaths, contains('manual_attachments/cam_1.jpg'));
+    expect(service.deletedPaths, hasLength(20));
     expect(store.notebook.entries.single.attachments, [existingSaved]);
   });
 
@@ -450,5 +455,156 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('不包含本地图片与文件附件'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ManualEntryEditor undo attachment removal enforces image and total capacity limits',
+      (tester) async {
+    await initializeDateFormatting('zh_CN');
+    final service = _FakeAttachmentService();
+    final store = await _makeStore(service);
+    addTearDown(store.dispose);
+
+    // 1. Image capacity limit (9 images).
+    final nineImages = [
+      for (var i = 1; i <= ManualAttachment.maxImagesPerEntry; i++)
+        _att('img_$i'),
+    ];
+    final imageEntry = ManualEntry(
+      id: 'm-undo-img-cap',
+      title: '九图待办',
+      kind: ManualEntry.kindTodo,
+      attachments: nineImages,
+    );
+    await store.saveNotebook(
+      (_) => StudyNotebook(entries: [imageEntry]),
+      store.accountEpoch,
+    );
+    service.nextCamera = AttachmentSingleResult(attachment: _att('img_new'));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: ManualEntryEditor(store: store, entry: imageEntry),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final dropImg = find.byKey(const ValueKey('attachment-remove-img_9'));
+    await tester.scrollUntilVisible(
+      dropImg,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(dropImg);
+    await tester.pumpAndSettle();
+    expect(find.text('撤销'), findsOneWidget);
+
+    final camBtn = find.byKey(const ValueKey('attachment-add-camera'));
+    await tester.scrollUntilVisible(
+      camBtn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(camBtn);
+    await tester.pumpAndSettle();
+
+    // Tapping the still-visible undo snackbar must not exceed 9 images.
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('图片已达 9 张上限'), findsWidgets);
+
+    final saveBtn = find.text('保存个人安排');
+    await tester.scrollUntilVisible(
+      saveBtn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    final savedImages = store.notebook.entries
+        .firstWhere((e) => e.id == 'm-undo-img-cap')
+        .attachments;
+    expect(savedImages, hasLength(ManualAttachment.maxImagesPerEntry));
+    expect(
+      savedImages.map((e) => e.id),
+      contains('img_new'),
+    );
+    expect(
+      savedImages.map((e) => e.id),
+      isNot(contains('img_9')),
+    );
+
+    // 2. Total capacity limit (20 attachments).
+    final twentyFiles = [
+      for (var i = 1; i <= ManualAttachment.maxAttachmentsPerEntry; i++)
+        _att('doc_$i', kind: ManualAttachment.kindFile),
+    ];
+    final fileEntry = ManualEntry(
+      id: 'm-undo-total-cap',
+      title: '二十附件待办',
+      kind: ManualEntry.kindTodo,
+      attachments: twentyFiles,
+    );
+    await store.saveNotebook(
+      (_) => StudyNotebook(entries: [fileEntry]),
+      store.accountEpoch,
+    );
+    service.nextFile = AttachmentSingleResult(
+      attachment: _att('doc_new', kind: ManualAttachment.kindFile),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('app-undo-total-cap'),
+        theme: StudyAssistantTheme.light,
+        home: ManualEntryEditor(
+          key: const ValueKey('editor-undo-total-cap'),
+          store: store,
+          entry: fileEntry,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final dropDoc = find.byKey(const ValueKey('attachment-remove-doc_20'));
+    await tester.scrollUntilVisible(
+      dropDoc,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(dropDoc);
+    await tester.pumpAndSettle();
+    expect(find.text('撤销'), findsOneWidget);
+
+    final fileBtn = find.byKey(const ValueKey('attachment-add-file'));
+    await tester.scrollUntilVisible(
+      fileBtn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(fileBtn);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已达单条 20 个附件上限'), findsWidgets);
+
+    final saveBtn2 = find.text('保存个人安排');
+    await tester.scrollUntilVisible(
+      saveBtn2,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(saveBtn2);
+    await tester.pumpAndSettle();
+
+    final savedFiles = store.notebook.entries
+        .firstWhere((e) => e.id == 'm-undo-total-cap')
+        .attachments;
+    expect(savedFiles, hasLength(ManualAttachment.maxAttachmentsPerEntry));
+    expect(savedFiles.map((e) => e.id), contains('doc_new'));
+    expect(savedFiles.map((e) => e.id), isNot(contains('doc_20')));
   });
 }

@@ -272,7 +272,7 @@ void main() {
     expect(
       find.descendant(of: row, matching: find.byType(Icon)).evaluate().where(
           (element) =>
-              (element.widget as Icon).icon == Icons.menu_book_outlined),
+              (element.widget as Icon).icon == Icons.menu_book_rounded),
       isEmpty,
     );
     final clear = find.byKey(const ValueKey('home-course-filter-clear'));

@@ -36,25 +36,35 @@ class DisplaySettingsScreen extends StatelessWidget {
               title: const Text('显示与小组件'),
             ),
             body: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              padding: JournalLayout.subpagePadding(context, top: 12),
               children: [
                 JournalGroupedCard(
                   title: '首页显示',
                   dividerIndent: 16,
                   children: [
-                    SwitchListTile(
-                      contentPadding: journalSwitchTilePadding,
-                      title: Text('紧凑密度', style: journal.entryTitle),
-                      subtitle: Text(
-                        '单行标题并收紧卡片与分组间距，一屏展示更多课业',
-                        style: journal.metadata,
-                      ),
-                      value: d.compact,
-                      onChanged: (v) => saveDisplaySetting(
-                        context,
-                        store,
-                        store.display.copyWith(compact: v),
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SwitchListTile(
+                          contentPadding: journalSwitchTilePadding,
+                          title: Text('紧凑密度', style: journal.entryTitle),
+                          subtitle: Text(
+                            '单行标题并收紧间距，一屏展示更多',
+                            style: journal.metadata,
+                          ),
+                          value: d.compact,
+                          onChanged: (v) => saveDisplaySetting(
+                            context,
+                            store,
+                            store.display.copyWith(compact: v),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+                          child: _DensityPreview(compact: d.compact),
+                        ),
+                      ],
                     ),
                     SwitchListTile(
                       contentPadding: journalSwitchTilePadding,
@@ -112,8 +122,6 @@ class DisplaySettingsScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                _DensityPreview(compact: d.compact),
                 const SizedBox(height: 14),
                 JournalGroupedCard(
                   title: '桌面小组件',
@@ -126,7 +134,7 @@ class DisplaySettingsScreen extends StatelessWidget {
                   children: [
                     JournalGroupTile(
                       key: ValueKey('widget-range-${d.widgetRange.name}'),
-                      icon: Icons.widgets_outlined,
+                      icon: Icons.widgets_rounded,
                       title: '桌面小组件范围',
                       trailingText: _rangeLabel(d.widgetRange),
                       onTap: () async {
@@ -219,6 +227,7 @@ class _FontChoiceTile extends StatelessWidget {
       selected: selected,
       label: choice.label,
       excludeSemantics: true,
+      onTap: onTap,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -252,7 +261,7 @@ class _FontChoiceTile extends StatelessWidget {
                     height: 24,
                     child: selected
                         ? Icon(
-                            Icons.check,
+                            Icons.check_rounded,
                             key: ValueKey('font-selected-${choice.name}'),
                             size: 22,
                             color: journal.accent,
@@ -277,12 +286,11 @@ class _DensityPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final titleStyle = journal.entryTitle.copyWith(
-      fontSize: compact ? 14.5 : 15.5,
+    final titleStyle = (compact ? journal.body : journal.entryTitle).copyWith(
+      fontWeight: journal.entryTitle.fontWeight,
       height: compact ? 1.25 : 1.38,
     );
-    final metaStyle = journal.metadata.copyWith(
-      fontSize: compact ? 11 : 12,
+    final metaStyle = (compact ? journal.micro : journal.caption).copyWith(
       height: compact ? 1.3 : 1.4,
     );
 
@@ -327,14 +335,14 @@ class _DensityPreview extends StatelessWidget {
     return Semantics(
       container: true,
       liveRegion: true,
+      excludeSemantics: true,
       label: compact ? '紧凑密度示意：单行标题，间距更紧' : '标准密度示意：标题最多两行',
       child: Container(
         key: const ValueKey('compact-density-preview'),
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         decoration: BoxDecoration(
-          color: Color.lerp(journal.sheet, journal.parchment, 0.28),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: journal.cardBorder, width: 0.8),
+          color: journal.parchment,
+          borderRadius: JournalRadius.smBorder,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -345,16 +353,14 @@ class _DensityPreview extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '密度示意',
-                    style: journal.metadata.copyWith(
-                      fontSize: 11.5,
+                    style: journal.microBadge.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
                 Text(
                   compact ? '紧凑' : '标准',
-                  style: journal.metadata.copyWith(
-                    fontSize: 11.5,
+                  style: journal.microBadge.copyWith(
                     fontWeight: FontWeight.w600,
                     color: compact ? journal.accent : journal.muted,
                   ),

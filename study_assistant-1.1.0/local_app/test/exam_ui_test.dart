@@ -561,7 +561,7 @@ void main() {
 
     final stripFinder = find.byKey(const ValueKey('home-upcoming-exam-strip'));
     expect(stripFinder, findsOneWidget);
-    expect(find.text('近期考试 · 《第十四天边界期末综合测评考试》14 天后'), findsOneWidget);
+    expect(find.text('14 天后考试 · 《第十四天边界期末综合测评考试》'), findsOneWidget);
     expect(tester.getTopLeft(find.text('搜索与筛选')).dy,
         greaterThan(baselineActionsTop));
     expect(tester.takeException(), isNull);
@@ -574,7 +574,7 @@ void main() {
     store.replaceAssignmentsForTest([_task('work-1'), exactDay14, day3Exam]);
     store.notify();
     await tester.pumpAndSettle();
-    expect(find.text('近期考试 · 《离散数学期中测试》3 天后'), findsOneWidget);
+    expect(find.text('3 天后考试 · 《离散数学期中测试》'), findsOneWidget);
 
     final sameDayExam = _exam('today',
         start: now.add(const Duration(hours: 1)),
@@ -583,7 +583,7 @@ void main() {
     store.replaceAssignmentsForTest([_task('work-1'), day3Exam, sameDayExam]);
     store.notify();
     await tester.pumpAndSettle();
-    expect(find.text('近期考试 · 《数据结构上机考试》今天'), findsOneWidget);
+    expect(find.text('今天考试 · 《数据结构上机考试》'), findsOneWidget);
 
     // Tap enters exam filter view; tap again returns to previous filters.
     await tester.tap(stripFinder);

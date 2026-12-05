@@ -79,10 +79,9 @@ class JournalPrimaryButton extends StatelessWidget {
       label,
       maxLines: singleLineLabel ? 1 : null,
       softWrap: !singleLineLabel,
-      style: journal.entryTitle.copyWith(
+      style: journal.compactSection.copyWith(
         color: enabled ? fg : disabledFg,
         fontWeight: FontWeight.w600,
-        fontSize: 15,
       ),
     );
     final child = loading
@@ -106,7 +105,7 @@ class JournalPrimaryButton extends StatelessWidget {
       disabledBackgroundColor: disabledBg,
       disabledForegroundColor: disabledFg,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
     ).copyWith(
       side: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.disabled)
@@ -130,8 +129,16 @@ class JournalPrimaryButton extends StatelessWidget {
             child: child,
           );
 
-    return JournalPressableScale(
+    final Widget result = JournalPressableScale(
         enabled: enabled, pressScale: 0.98, child: button);
+    if (!loading) return result;
+    return Semantics(
+      button: true,
+      enabled: false,
+      label: '$label，处理中',
+      excludeSemantics: true,
+      child: result,
+    );
   }
 }
 
@@ -142,26 +149,33 @@ class JournalSecondaryButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.icon,
+    this.loading = false,
     this.expanded = true,
-    this.height = 46.0,
+    this.height = 48.0,
     this.outlined = false,
     this.padding,
     this.singleLineLabel = false,
+    this.foregroundColor,
+    this.borderColor,
   });
 
   final Key? buttonKey;
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
+  final bool loading;
   final bool expanded;
   final double height;
   final bool outlined;
   final EdgeInsetsGeometry? padding;
   final bool singleLineLabel;
+  final Color? foregroundColor;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final enabled = onPressed != null && !loading;
     final disabledBg = outlined
         ? Colors.transparent
         : journal.parchment.withValues(alpha: journal.isDark ? 0.45 : 0.55);
@@ -171,12 +185,11 @@ class JournalSecondaryButton extends StatelessWidget {
       padding:
           padding ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       backgroundColor: outlined ? Colors.transparent : journal.parchment,
-      foregroundColor: journal.ink,
+      foregroundColor: foregroundColor ?? journal.ink,
       disabledBackgroundColor: disabledBg,
       disabledForegroundColor: disabledFg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      textStyle: journal.entryTitle.copyWith(
-        fontSize: 14.5,
+      shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
+      textStyle: journal.body.copyWith(
         fontWeight: FontWeight.w500,
       ),
     ).copyWith(
@@ -185,7 +198,8 @@ class JournalSecondaryButton extends StatelessWidget {
           return BorderSide(color: journal.rule, width: 0.8);
         }
         return outlined
-            ? BorderSide(color: journal.ruleStrong, width: 1.0)
+            ? BorderSide(
+                color: borderColor ?? journal.controlBorder, width: 1.0)
             : BorderSide.none;
       }),
     );
@@ -195,29 +209,45 @@ class JournalSecondaryButton extends StatelessWidget {
       maxLines: singleLineLabel ? 1 : null,
       softWrap: !singleLineLabel,
     );
-    final labelWidget = singleLineLabel
-        ? FittedBox(fit: BoxFit.scaleDown, child: rawText)
-        : rawText;
+    final labelWidget = loading
+        ? SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: foregroundColor ?? journal.muted,
+            ),
+          )
+        : (singleLineLabel
+            ? FittedBox(fit: BoxFit.scaleDown, child: rawText)
+            : rawText);
 
-    final Widget button = icon != null
+    final Widget button = icon != null && !loading
         ? OutlinedButton.icon(
             key: buttonKey,
-            onPressed: onPressed,
+            onPressed: enabled ? onPressed : null,
             style: style,
             icon: Icon(icon, size: 17),
             label: labelWidget,
           )
         : OutlinedButton(
             key: buttonKey,
-            onPressed: onPressed,
+            onPressed: enabled ? onPressed : null,
             style: style,
             child: labelWidget,
           );
 
-    return JournalPressableScale(
-      enabled: onPressed != null,
+    final Widget result = JournalPressableScale(
+      enabled: enabled,
       pressScale: 0.97,
       child: button,
+    );
+    if (!loading) return result;
+    return Semantics(
+      button: true,
+      enabled: false,
+      label: '$label，处理中',
+      excludeSemantics: true,
+      child: result,
     );
   }
 }
@@ -253,53 +283,65 @@ class JournalPillButton extends StatelessWidget {
         ? Border.all(color: journal.sageBorder, width: 0.9)
         : Border.all(color: Colors.transparent, width: 0.9);
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: Center(
-        widthFactor: 1.0,
-        child: JournalPressableScale(
-          enabled: onPressed != null,
-          pressScale: 0.97,
-          child: Material(
-            color: bg,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(
-                color: active ? border.top.color : Colors.transparent,
-                width: 0.9,
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onPressed,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (icon != null) ...[
-                      Icon(
-                        icon,
-                        size: 16,
-                        color: active ? journal.accent : journal.muted,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: Text(
-                        label,
-                        key: textKey,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: journal.pillLabel.copyWith(color: fg),
-                      ),
+    return Semantics(
+      button: true,
+      selected: active,
+      container: true,
+      child: JournalPressableScale(
+        enabled: onPressed != null,
+        pressScale: 0.97,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: JournalRadius.fullBorder,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(
+                widthFactor: 1.0,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: JournalRadius.fullBorder,
+                    border: Border.all(
+                      color: active
+                          ? border.top.color
+                          : journal.controlBorderOnWell,
+                      width: 0.9,
                     ),
-                    if (trailingIcon != null) ...[
-                      const SizedBox(width: 4),
-                      Icon(trailingIcon, size: 16, color: journal.muted),
-                    ],
-                  ],
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (icon != null) ...[
+                          Icon(
+                            icon,
+                            size: 16,
+                            color: active ? journal.accent : journal.muted,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: Text(
+                            label,
+                            key: textKey,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: journal.pillLabel.copyWith(color: fg),
+                          ),
+                        ),
+                        if (trailingIcon != null) ...[
+                          const SizedBox(width: 4),
+                          Icon(trailingIcon, size: 16, color: journal.muted),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -341,7 +383,6 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (JournalMotion.isReducedMotion(context)) {
-      _pressed = false;
       if (_controller.isAnimating || _controller.value != 1.0) {
         _controller.stop();
         _controller.value = 1.0;
@@ -353,7 +394,9 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
   void didUpdateWidget(covariant JournalPressableScale oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled && !widget.enabled) {
-      _pressed = false;
+      if (_pressed) {
+        setState(() => _pressed = false);
+      }
       _controller.stop();
       _controller.value = 1.0;
     }
@@ -367,15 +410,22 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
 
   void _handlePointerDown(PointerDownEvent _) {
     if (!widget.enabled) return;
-    _pressed = true;
-    if (JournalMotion.isReducedMotion(context)) {
+    final reduced = JournalMotion.isReducedMotion(context);
+    if (!_pressed) {
+      if (reduced) {
+        setState(() => _pressed = true);
+      } else {
+        _pressed = true;
+      }
+    }
+    if (reduced) {
       _controller.stop();
       _controller.value = 1.0;
       return;
     }
     _controller.animateWith(
       JournalMotion.springFor(
-        JournalMotion.criticalSpring,
+        JournalMotion.effectsDefault,
         start: _controller.value,
         end: widget.pressScale,
         velocity: _controller.velocity,
@@ -387,8 +437,15 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
     if (!_pressed && !_controller.isAnimating && _controller.value == 1.0) {
       return;
     }
-    _pressed = false;
-    if (JournalMotion.isReducedMotion(context)) {
+    final reduced = JournalMotion.isReducedMotion(context);
+    if (_pressed) {
+      if (reduced) {
+        setState(() => _pressed = false);
+      } else {
+        _pressed = false;
+      }
+    }
+    if (reduced) {
       _controller.stop();
       _controller.value = 1.0;
       return;
@@ -406,16 +463,41 @@ class _JournalPressableScaleState extends State<JournalPressableScale>
   @override
   Widget build(BuildContext context) {
     final reduced = JournalMotion.isReducedMotion(context);
+    final journal = Journal.of(context);
+    final scaleSpan = (1.0 - widget.pressScale).abs();
     return Listener(
       onPointerDown: widget.enabled ? _handlePointerDown : null,
       onPointerUp: (_) => _release(),
       onPointerCancel: (_) => _release(),
       child: AnimatedBuilder(
         animation: _controller,
-        builder: (context, child) => Transform.scale(
-          scale: reduced ? 1.0 : _controller.value,
-          child: child,
-        ),
+        builder: (context, child) {
+          final currentScale = reduced ? 1.0 : _controller.value;
+          final pressProgress = (!reduced && scaleSpan > 1e-4)
+              ? ((1.0 - currentScale) / scaleSpan).clamp(0.0, 1.25)
+              : 0.0;
+          return Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..translateByDouble(
+                0.0,
+                reduced ? 0.0 : 1.8 * pressProgress,
+                0.0,
+                1.0,
+              )
+              ..scaleByDouble(currentScale, currentScale, 1.0, 1.0),
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: reduced && _pressed && widget.enabled
+                  ? BoxDecoration(
+                      color: journal.stateLayerPressed,
+                      borderRadius: JournalRadius.mdBorder,
+                    )
+                  : const BoxDecoration(),
+              child: child,
+            ),
+          );
+        },
         child: widget.child,
       ),
     );

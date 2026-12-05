@@ -139,7 +139,7 @@ void main() {
 
       expect(find.text('待办'), findsOneWidget);
       expect(find.text('考试'), findsOneWidget);
-      expect(find.text('自己添加'), findsNWidgets(2));
+      expect(find.text('自己添加'), findsNothing);
       expect(find.text('手动待办'), findsNothing);
       expect(find.text('手动考试'), findsNothing);
       expect(find.text('提前30分提醒'), findsNothing);
@@ -229,7 +229,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'dark=$dark');
       expect(find.byKey(const ValueKey('manual-detail-title')), findsOneWidget);
-      expect(find.text('自己添加'), findsOneWidget);
+      expect(find.text('自己添加'), findsNothing);
       expect(
         find.byKey(const ValueKey('manual-detail-quiet-hours-notice')),
         findsOneWidget,

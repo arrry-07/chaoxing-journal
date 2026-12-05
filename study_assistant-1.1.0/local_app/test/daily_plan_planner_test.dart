@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
+import 'package:study_assistant_mobile/src/services/assignment_query.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 
 import 'support/core_test_fakes.dart' as f;
@@ -443,7 +444,8 @@ void main() {
       await tester.tap(find.text('添加作业到计划'));
       await tester.pumpAndSettle();
 
-      final opening = DateFormat('MM-dd HH:mm').format(start.toLocal());
+      final opening =
+          DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(start));
       expect(find.text('模拟考试'), findsOneWidget);
       expect(find.textContaining(startTrusted ? '开考 $opening' : '开考时间待确认'),
           findsOneWidget);
@@ -845,5 +847,104 @@ void main() {
 
     expect(store.personal.plans, isEmpty);
     expect(find.textContaining('保存失败'), findsOneWidget);
+  });
+
+  testWidgets(
+      'planner sheet lifts above soft keyboard via viewInsets.bottom (UI-022)',
+      (tester) async {
+    final store = await _setup(f.Session());
+    addTearDown(store.dispose);
+    tester.view.physicalSize = const Size(412, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            viewInsets: const EdgeInsets.only(bottom: 280),
+          ),
+          child: child!,
+        ),
+        home: DailyPlanScreen(store: store),
+      ),
+    );
+    final openPlannerTile = find.text('安排学习时间');
+    await tester.scrollUntilVisible(
+      openPlannerTile,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(openPlannerTile);
+    await tester.pumpAndSettle();
+
+    final saveBtn = find.byKey(const ValueKey('planning-save'));
+    await tester.scrollUntilVisible(
+      saveBtn,
+      200,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .last,
+    );
+    await tester.pumpAndSettle();
+    expect(saveBtn, findsOneWidget);
+    final saveRect = tester.getRect(saveBtn);
+    // Above the 280dp keyboard inset on an 800dp viewport -> bottom <= 520dp
+    expect(saveRect.bottom, lessThanOrEqualTo(520.0));
+  });
+
+  testWidgets(
+      'undoing plan removal preserves a newly re-added plan for the same day and assignment',
+      (tester) async {
+    final store = await _setup(f.Session());
+    addTearDown(store.dispose);
+    final day = PersonalWorkspace.dayKey(DateTime.now());
+    await store.savePersonal(
+      (workspace) => workspace.withPlans([
+        DailyPlanItem('cx:work:1:2:shared', day, 30),
+      ]),
+      store.accountEpoch,
+    );
+
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DailyPlanScreen(
+          store: store,
+          focusAssignmentId: 'cx:work:1:2:shared',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('移出计划'));
+    await tester.pumpAndSettle();
+    expect(store.personal.plans, isEmpty);
+    expect(find.text('撤销'), findsOneWidget);
+
+    // Re-add the same assignment on the same day with updated duration and done state.
+    await store.savePersonal(
+      (workspace) => workspace.withPlans([
+        DailyPlanItem('cx:work:1:2:shared', day, 60, done: true),
+      ]),
+      store.accountEpoch,
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+
+    expect(store.personal.plans, hasLength(1));
+    expect(store.personal.plans.single.minutes, 60);
+    expect(store.personal.plans.single.done, isTrue);
+    expect(find.text('该课业已在计划中，保留当前设置'), findsOneWidget);
   });
 }
