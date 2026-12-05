@@ -256,10 +256,7 @@ class _JournalContextMenuOverlayState
           final scaleCard = reduced ? 1.0 : 1.0 + 0.02 * t;
           final menuScale = reduced ? 1.0 : 0.94 + 0.06 * t;
           final backdrop = ColoredBox(
-            color: (journal.isDark
-                    ? const Color(0xFF0B0A09)
-                    : const Color(0xFF1F2328))
-                .withValues(alpha: (journal.isDark ? 0.48 : 0.22) * t),
+            color: journal.scrim.withValues(alpha: journal.scrim.a * t),
           );
 
           return Stack(

@@ -202,14 +202,15 @@ class ManualAttachmentPickerSection extends StatelessWidget {
                                       child: Container(
                                         width: 28,
                                         height: 28,
-                                        decoration: const BoxDecoration(
-                                          color: Color(0xB3191816),
+                                        decoration: BoxDecoration(
+                                          color: journal.mediaViewerBg
+                                              .withValues(alpha: 0.72),
                                           shape: BoxShape.circle,
                                         ),
-                                        child: const Icon(
+                                        child: Icon(
                                           Icons.close_rounded,
                                           size: 16,
-                                          color: Color(0xFFFFFFFF),
+                                          color: journal.mediaViewerInk,
                                         ),
                                       ),
                                     ),

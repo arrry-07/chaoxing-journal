@@ -237,8 +237,8 @@ void main() {
 
   group('M1 · 逾期字色清晰化、muted 加深与非危险红清扫', () {
     test('light & dark WCAG AA >= 4.5:1 contrast invariants hold', () {
-      expect(Journal.muted, const Color(0xFF363C44));
-      expect(JournalPalette.light.muted, const Color(0xFF363C44));
+      expect(Journal.muted, const Color(0xFF45403B));
+      expect(JournalPalette.light.muted, const Color(0xFF45403B));
       for (final p in [JournalPalette.light, JournalPalette.dark]) {
         expect(_contrastRatio(p.ink, p.sheet), greaterThanOrEqualTo(4.5));
         expect(_contrastRatio(p.muted, p.sheet), greaterThanOrEqualTo(4.5));

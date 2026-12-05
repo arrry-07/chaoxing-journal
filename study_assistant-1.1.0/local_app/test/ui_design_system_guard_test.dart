@@ -15,8 +15,17 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
+import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_buttons.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_context_menu.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_empty_state.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_feature_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_modal_sheet.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_segmented_control.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_subpage_scaffold.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_tab_header.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_tactile_surface.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
@@ -638,8 +647,8 @@ JournalGroupedCard(
       expect(light!.paper, isNot(equals(dark!.paper)));
       expect(light.sheet, isNot(equals(dark.sheet)));
       expect(light.ink, isNot(equals(dark.ink)));
-      expect(light.berryBorder, const Color(0xFFECD0C8));
-      expect(dark.berryBorder, const Color(0xFF61403C));
+      expect(light.berryBorder, const Color(0xFFEFC8BE));
+      expect(dark.berryBorder, const Color(0xFF6B3D32));
       expect(StudyAssistantTheme.light.colorScheme.error, light.berry);
       expect(StudyAssistantTheme.dark.colorScheme.error, dark.berry);
       expect(Journal.titleFamily, 'LXGW WenKai Screen');
@@ -754,22 +763,44 @@ JournalGroupedCard(
 
     test('JournalPalette.subtle meets WCAG AA across paper/sheet/parchment',
         () {
-      expect(Journal.muted, const Color(0xFF363C44));
+      expect(Journal.muted, const Color(0xFF45403B));
       expect(Journal.entryTitle.fontSize, 15.5);
-      expect(Journal.entryTitle.height, 1.38);
-      expect(Journal.entryTitle.fontWeight, FontWeight.w400);
+      expect(Journal.entryTitle.height, 1.36);
+      expect(Journal.entryTitle.fontWeight, FontWeight.w500);
       expect(Journal.display.fontSize, 30);
-      expect(Journal.display.fontWeight, FontWeight.w400);
+      expect(Journal.display.fontWeight, FontWeight.w600);
+      expect(Journal.tabTitleMaxScale, 1.40);
 
       final light = StudyAssistantTheme.light.extension<JournalPalette>()!;
       final dark = StudyAssistantTheme.dark.extension<JournalPalette>()!;
-      expect(light.subtle, const Color(0xFF565E69));
-      expect(dark.subtle, const Color(0xFFA5A096));
+      expect(light.subtle, const Color(0xFF6E685F));
+      expect(dark.subtle, const Color(0xFF9E988E));
 
       for (final p in [light, dark]) {
         expect(contrastRatio(p.subtle, p.paper), greaterThanOrEqualTo(4.5));
         expect(contrastRatio(p.subtle, p.sheet), greaterThanOrEqualTo(4.5));
         expect(contrastRatio(p.subtle, p.parchment), greaterThanOrEqualTo(4.5));
+        expect(contrastRatio(p.controlBorder, p.sheet), greaterThanOrEqualTo(3.0));
+        expect(contrastRatio(p.controlBorderOnWell, p.parchment),
+            greaterThanOrEqualTo(3.0));
+      }
+
+      // M3E 5-tier Surface Container hierarchy & unified TextTheme (`UI-132`, `UI-135`)
+      for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+        final cs = theme.colorScheme;
+        expect(cs.surfaceTint, Colors.transparent);
+        expect(
+          {
+            cs.surfaceContainerLowest,
+            cs.surfaceContainerLow,
+            cs.surfaceContainer,
+            cs.surfaceContainerHigh,
+            cs.surfaceContainerHighest,
+          },
+          hasLength(5),
+        );
+        expect(theme.textTheme.displayLarge?.fontSize, Journal.heroNumber.fontSize);
+        expect(theme.textTheme.headlineLarge?.fontSize, Journal.tabTitle.fontSize);
       }
 
       final copied = light.copyWith(subtle: const Color(0xFF445566));
@@ -859,7 +890,7 @@ JournalGroupedCard(
       final bottomSheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
       expect(
         bottomSheet.backgroundColor,
-        StudyAssistantTheme.light.extension<JournalPalette>()!.sheet,
+        StudyAssistantTheme.light.extension<JournalPalette>()!.sheetElevated,
       );
       expect(bottomSheet.backgroundColor, isNot(Colors.transparent));
     });
@@ -925,6 +956,91 @@ JournalGroupedCard(
           destructiveSemantics.flagsCollection.isSelected,
           isNot(Tristate.isTrue),
         );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets(
+        'UI-006/UI-048/UI-131/UI-137 foundation widgets and large-text thresholds hold',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        expect(JournalRadius.xs, 6.0);
+        expect(JournalRadius.sm, 10.0);
+        expect(JournalRadius.md, 14.0);
+        expect(JournalRadius.lg, 18.0);
+        expect(JournalRadius.xl, 24.0);
+        expect(JournalRadius.full, 999.0);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+              child: Builder(
+                builder: (context) {
+                  expect(JournalLayout.isLargeText(context), isTrue);
+                  return JournalSubpageScaffold(
+                    title: '基础组件检查',
+                    body: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          const JournalTabHeader(title: '标题区'),
+                          const JournalHeading('分组标题', trailing: Icon(Icons.tune)),
+                          const JournalPrimaryButton(
+                            label: '提交中按钮',
+                            loading: true,
+                            onPressed: null,
+                          ),
+                          JournalPillButton(
+                            label: '筛选胶囊',
+                            active: true,
+                            onPressed: () {},
+                          ),
+                          JournalTactileSurface(
+                            onTap: () {},
+                            child: const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Text('触感表面'),
+                            ),
+                          ),
+                          JournalSegmentedControl<int>(
+                            options: const [
+                              JournalSegmentOption(value: 0, label: '全部'),
+                              JournalSegmentOption(value: 1, label: '近期'),
+                            ],
+                            selected: 0,
+                            onChanged: (_) {},
+                          ),
+                          const JournalFeatureCard(
+                            icon: Icons.school_rounded,
+                            title: '校园服务预留卡',
+                            subtitle: 'CSUST 模块扩展位',
+                            badge: '预留',
+                          ),
+                          const JournalEmptyState(
+                            icon: Icons.inbox_outlined,
+                            title: '暂无记录',
+                          ),
+                          const CourseworkStatusPill(label: '进行中'),
+                        ],
+                      ),
+                    ),
+                    bottomNavigationBar: JournalFloatingNavBar(
+                      selectedIndex: 0,
+                      onSelected: (_) {},
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+        expect(find.bySemanticsLabel('提交中按钮，处理中'), findsOneWidget);
+        expect(find.bySemanticsLabel('首页，第 1 项，共 4 项'), findsOneWidget);
       } finally {
         semantics.dispose();
       }

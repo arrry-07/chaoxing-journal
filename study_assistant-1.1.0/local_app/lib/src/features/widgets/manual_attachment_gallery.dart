@@ -148,12 +148,13 @@ class _AttachmentFullscreenViewerState
 
   @override
   Widget build(BuildContext context) {
+    final journal = Journal.of(context);
     final current = widget.images[_index];
     return Scaffold(
-      backgroundColor: const Color(0xFF121110),
+      backgroundColor: journal.mediaViewerBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF121110),
-        foregroundColor: const Color(0xFFEAE6DF),
+        backgroundColor: journal.mediaViewerBg,
+        foregroundColor: journal.mediaViewerInk,
         leading: IconButton(
           key: const ValueKey('attachment-viewer-close'),
           tooltip: '关闭预览',
@@ -163,7 +164,7 @@ class _AttachmentFullscreenViewerState
         title: Text(
           '${_index + 1} / ${widget.images.length}',
           key: const ValueKey('attachment-viewer-counter'),
-          style: const TextStyle(color: Color(0xFFEAE6DF)),
+          style: journal.pageTitle.copyWith(color: journal.mediaViewerInk),
         ),
       ),
       body: Column(
@@ -207,9 +208,8 @@ class _AttachmentFullscreenViewerState
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFFC4BFB6),
-                  fontSize: 13.5,
+                style: journal.metadata.copyWith(
+                  color: journal.mediaViewerMuted,
                 ),
               ),
             ),
@@ -227,21 +227,24 @@ class _MissingFullImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final journal = Journal.of(context);
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.broken_image_outlined,
             size: 44,
-            color: Color(0xFFC4BFB6),
+            color: journal.mediaViewerMuted,
           ),
           const SizedBox(height: 10),
           Text(
             '$name\n图片文件已不存在于本机私有目录',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFFC4BFB6), fontSize: 14),
+            style: journal.metadata.copyWith(
+              color: journal.mediaViewerMuted,
+            ),
           ),
         ],
       ),

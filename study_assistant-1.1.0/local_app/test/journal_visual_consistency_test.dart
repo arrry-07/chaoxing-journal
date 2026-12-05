@@ -193,9 +193,9 @@ void main() {
     test('course color slots are stable and independently tuned by theme', () {
       const light = JournalPalette.light;
       const dark = JournalPalette.dark;
-      expect(light.courseDotColor('1:2'), const Color(0xFF667C9C));
+      expect(light.courseDotColor('1:2'), const Color(0xFF5E7496));
       expect(dark.courseDotColor('1:2'), const Color(0xFF93A8CA));
-      expect(light.courseDotColor('2:3'), const Color(0xFFA07161));
+      expect(light.courseDotColor('2:3'), const Color(0xFFA86653));
       for (final p in [light, dark]) {
         final colors = {for (var i = 0; i < 8; i++) p.courseDotColor('$i')};
         expect(colors, hasLength(8));
@@ -234,12 +234,12 @@ void main() {
       const light = JournalPalette.light;
       const dark = JournalPalette.dark;
 
-      expect(Journal.berry, const Color(0xFFB5493A));
-      expect(Journal.berryBg, const Color(0xFFFBF2EF));
-      expect(Journal.berryBorder, const Color(0xFFECD0C8));
-      expect(Journal.muted, const Color(0xFF363C44));
-      expect(Journal.examOrange, const Color(0xFFAD4E0E));
-      expect(Journal.todoGreen, const Color(0xFF2A7A4B));
+      expect(Journal.berry, const Color(0xFFB83227));
+      expect(Journal.berryBg, const Color(0xFFFDF0EC));
+      expect(Journal.berryBorder, const Color(0xFFEFC8BE));
+      expect(Journal.muted, const Color(0xFF45403B));
+      expect(Journal.examOrange, const Color(0xFFB45309));
+      expect(Journal.todoGreen, const Color(0xFF2B7A4B));
 
       expect(light.berry, Journal.berry);
       expect(light.berryBg, Journal.berryBg);
@@ -248,12 +248,12 @@ void main() {
       expect(light.examOrange, Journal.examOrange);
       expect(light.todoGreen, Journal.todoGreen);
 
-      expect(dark.berry, const Color(0xFFE27D70));
-      expect(dark.berryBg, const Color(0xFF342222));
-      expect(dark.berryBorder, const Color(0xFF61403C));
-      expect(dark.muted, const Color(0xFFC4BFB6));
-      expect(dark.examOrange, const Color(0xFFF0A05A));
-      expect(dark.todoGreen, const Color(0xFF63C58A));
+      expect(dark.berry, const Color(0xFFEC776A));
+      expect(dark.berryBg, const Color(0xFF33221E));
+      expect(dark.berryBorder, const Color(0xFF6B3D32));
+      expect(dark.muted, const Color(0xFFC7C1B8));
+      expect(dark.examOrange, const Color(0xFFF0AA64));
+      expect(dark.todoGreen, const Color(0xFF66C78C));
 
       expect(
           contrastRatio(light.berry, light.berryBg), greaterThanOrEqualTo(4.5));
@@ -361,7 +361,7 @@ void main() {
       expect(dark.segmentThumb, isNot(dark.sheetElevated));
       expect(
         dark.segmentThumbBorder,
-        Border.all(color: const Color(0xFF4A4740), width: 0.8),
+        Border.all(color: const Color(0xFF4E4A42), width: 0.8),
       );
       expect(
         contrastRatio(dark.segmentThumb, dark.segmentTrack),

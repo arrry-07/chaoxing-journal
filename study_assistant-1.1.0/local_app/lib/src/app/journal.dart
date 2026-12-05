@@ -5,6 +5,23 @@ import 'package:flutter/material.dart';
 
 import '../models/display_preferences.dart';
 
+/// Unified 6-tier M3 Expressive corner radius scale (`UI-131`).
+abstract final class JournalRadius {
+  static const double xs = 6.0;
+  static const double sm = 10.0;
+  static const double md = 14.0;
+  static const double lg = 18.0;
+  static const double xl = 24.0;
+  static const double full = 999.0;
+
+  static const BorderRadius xsBorder = BorderRadius.all(Radius.circular(xs));
+  static const BorderRadius smBorder = BorderRadius.all(Radius.circular(sm));
+  static const BorderRadius mdBorder = BorderRadius.all(Radius.circular(md));
+  static const BorderRadius lgBorder = BorderRadius.all(Radius.circular(lg));
+  static const BorderRadius xlBorder = BorderRadius.all(Radius.circular(xl));
+  static const BorderRadius fullBorder = BorderRadius.all(Radius.circular(full));
+}
+
 class Journal {
   static JournalPalette of(BuildContext context) =>
       Theme.of(context).extension<JournalPalette>() ??
@@ -12,32 +29,32 @@ class Journal {
           ? JournalPalette.dark
           : JournalPalette.light);
 
-  static const paper = Color(0xFFF5F5F2);
+  static const paper = Color(0xFFFAF7F2);
   static const sheet = Color(0xFFFFFFFF);
-  static const parchment = Color(0xFFEFEFEA);
-  static const ink = Color(0xFF1F2328);
-  static const muted = Color(0xFF363C44);
-  static const sage = Color(0xFFEAF0FD);
-  static const sageBorder = Color(0xFFC9D6F7);
-  static const rule = Color(0xFFE6E5E0);
-  static const ruleStrong = Color(0xFFD6D5CE);
-  static const divider = Color(0xFFECEBE6);
-  static const berry = Color(0xFFB5493A);
-  static const berryBg = Color(0xFFFBF2EF);
-  static const berryBorder = Color(0xFFECD0C8);
-  static const overdueSky = Color(0xFF6B6760);
-  static const overdueSkyBg = Color(0xFFEEECE7);
-  static const examOrange = Color(0xFFAD4E0E);
-  static const examOrangeBg = Color(0xFFFDF2E6);
-  static const examOrangeBorder = Color(0xFFEED3B6);
-  static const todoGreen = Color(0xFF2A7A4B);
-  static const todoGreenBg = Color(0xFFEAF6EE);
-  static const todoGreenBorder = Color(0xFFC1E0CC);
-  static const ochre = Color(0xFF4F5D73);
-  static const ochreBg = Color(0xFFEFF2F6);
-  static const ochreBorder = Color(0xFFD8DEE8);
-  static const slate = Color(0xFF3D63DD);
-  static const slateBg = Color(0xFFEAF0FD);
+  static const parchment = Color(0xFFF2ECE3);
+  static const ink = Color(0xFF221F1C);
+  static const muted = Color(0xFF45403B);
+  static const sage = Color(0xFFFDF0EC);
+  static const sageBorder = Color(0xFFEFC8BE);
+  static const rule = Color(0xFFE4DDD2);
+  static const ruleStrong = Color(0xFF8A8276);
+  static const divider = Color(0xFFE4DDD2);
+  static const berry = Color(0xFFB83227);
+  static const berryBg = Color(0xFFFDF0EC);
+  static const berryBorder = Color(0xFFEFC8BE);
+  static const overdueSky = Color(0xFF6B655D);
+  static const overdueSkyBg = Color(0xFFEEEAE3);
+  static const examOrange = Color(0xFFB45309);
+  static const examOrangeBg = Color(0xFFFEF3E4);
+  static const examOrangeBorder = Color(0xFFF0D1A8);
+  static const todoGreen = Color(0xFF2B7A4B);
+  static const todoGreenBg = Color(0xFFEBF6EE);
+  static const todoGreenBorder = Color(0xFFBEE0C9);
+  static const ochre = Color(0xFF7A5E2D);
+  static const ochreBg = Color(0xFFF6EFE0);
+  static const ochreBorder = Color(0xFFE3D3B1);
+  static const slate = Color(0xFFC53F2B);
+  static const slateBg = Color(0xFFFDF0EC);
 
   static const displayFamily = 'LXGW WenKai Screen';
   static const titleFamily = displayFamily;
@@ -99,27 +116,26 @@ class Journal {
     fontFamily: titleFamily,
     fontFamilyFallback: bodyFallback,
     fontSize: 30,
-    fontWeight: FontWeight.w400,
-    height: 1.25,
+    fontWeight: FontWeight.w600,
+    height: 1.24,
     color: ink,
   );
 
-  /// Shared title for the four primary tabs. Paired with
-  /// [JournalTabTitleScale] so 1.0x and large system text share one size.
+  /// Shared title for the primary tabs (`UI-006`: ceiling raised to 1.40x).
   static const tabTitle = TextStyle(
     fontFamily: titleFamily,
     fontFamilyFallback: bodyFallback,
     fontSize: 26,
-    fontWeight: FontWeight.w400,
-    height: 1.25,
+    fontWeight: FontWeight.w600,
+    height: 1.24,
     color: ink,
   );
-  static const tabTitleMaxScale = 1.15;
+  static const tabTitleMaxScale = 1.40;
   static const pageTitle = TextStyle(
     fontFamily: titleFamily,
     fontFamilyFallback: bodyFallback,
-    fontSize: 21,
-    fontWeight: FontWeight.w400,
+    fontSize: 20,
+    fontWeight: FontWeight.w600,
     height: 1.28,
     color: ink,
   );
@@ -127,7 +143,7 @@ class Journal {
     fontFamily: bodyFamily,
     fontFamilyFallback: bodyFallback,
     fontSize: 13.5,
-    fontWeight: FontWeight.w400,
+    fontWeight: FontWeight.w500,
     height: 1.35,
     fontFeatures: [FontFeature.tabularFigures()],
     color: muted,
@@ -135,24 +151,25 @@ class Journal {
   static const section = TextStyle(
     fontFamily: bodyFamily,
     fontFamilyFallback: bodyFallback,
-    fontSize: 17,
+    fontSize: 16.5,
     color: ink,
     fontWeight: FontWeight.w600,
-    height: 1.38,
+    height: 1.36,
   );
   static const entryTitle = TextStyle(
     fontFamily: bodyFamily,
     fontFamilyFallback: bodyFallback,
     fontSize: 15.5,
-    fontWeight: FontWeight.w400,
-    height: 1.38,
+    fontWeight: FontWeight.w500,
+    height: 1.36,
     color: ink,
   );
+  static const cardTitle = entryTitle;
   static const metadata = TextStyle(
     fontFamily: bodyFamily,
     fontFamilyFallback: bodyFallback,
-    fontSize: 13.5,
-    height: 1.45,
+    fontSize: 13,
+    height: 1.42,
     fontFeatures: [FontFeature.tabularFigures()],
     color: muted,
   );
@@ -160,13 +177,22 @@ class Journal {
     fontFamily: bodyFamily,
     fontFamilyFallback: bodyFallback,
     fontSize: 14.5,
-    fontWeight: FontWeight.w400,
+    fontWeight: FontWeight.w500,
     height: 1.3,
     fontFeatures: [FontFeature.tabularFigures()],
     color: ink,
   );
+  static const timeRail = TextStyle(
+    fontFamily: null,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 12.5,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+    fontFeatures: [FontFeature.tabularFigures()],
+    color: ink,
+  );
   static const statHero = TextStyle(
-    fontFamily: bodyFamily,
+    fontFamily: null,
     fontFamilyFallback: bodyFallback,
     fontSize: 30,
     fontWeight: FontWeight.w700,
@@ -174,14 +200,33 @@ class Journal {
     fontFeatures: [FontFeature.tabularFigures()],
     color: ink,
   );
+  static const heroNumber = statHero;
   static const pillLabel = TextStyle(
     fontFamily: bodyFamily,
     fontFamilyFallback: bodyFallback,
     fontSize: 13,
-    fontWeight: FontWeight.w400,
+    fontWeight: FontWeight.w500,
     height: 1.2,
     fontFeatures: [FontFeature.tabularFigures()],
     color: ink,
+  );
+  static const badge = TextStyle(
+    fontFamily: null,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 11.5,
+    fontWeight: FontWeight.w600,
+    height: 1.15,
+    fontFeatures: [FontFeature.tabularFigures()],
+    color: ink,
+  );
+  static const navLabel = TextStyle(
+    fontFamily: null,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 11,
+    fontWeight: FontWeight.w500,
+    height: 1.1,
+    fontFeatures: [FontFeature.tabularFigures()],
+    color: muted,
   );
 }
 
@@ -196,6 +241,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     required this.parchment,
     required this.ink,
     required this.primaryFill,
+    required this.accentPressed,
     required this.onPrimaryFill,
     required this.muted,
     required this.subtle,
@@ -203,6 +249,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     required this.sageBorder,
     required this.rule,
     required this.ruleStrong,
+    required this.controlBorder,
+    required this.controlBorderOnWell,
     required this.cardBorder,
     required this.divider,
     required this.berry,
@@ -235,6 +283,20 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     required this.cardEmphasisBarGlow,
     required this.urgencySoonBar,
     required this.urgencyUpcomingBar,
+    required this.overdueBar,
+    required this.stateLayerPressed,
+    required this.focusRing,
+    required this.scrim,
+    required this.mediaViewerBg,
+    required this.mediaViewerInk,
+    required this.mediaViewerMuted,
+    required this.onInvertedSurface,
+    required this.snackActionColor,
+    required this.segmentTrack,
+    required this.segmentThumb,
+    required this.segmentBorderColor,
+    required this.segmentThumbBorderColor,
+    required this.sectionHeaderFill,
   });
 
   /// Drives every [TextStyle] this palette hands out. Defaults to WenKai so
@@ -243,101 +305,135 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
 
   static const light = JournalPalette(
     isDark: false,
-    paper: Journal.paper,
-    sheet: Journal.sheet,
-    sheetElevated: Color(0xFFFFFFFF),
-    parchment: Journal.parchment,
-    ink: Journal.ink,
-    primaryFill: Journal.slate,
+    paper: Color(0xFFFAF7F2),
+    sheet: Color(0xFFFFFFFF),
+    sheetElevated: Color(0xFFFFFEFB),
+    parchment: Color(0xFFF2ECE3),
+    ink: Color(0xFF221F1C),
+    primaryFill: Color(0xFFC53F2B),
+    accentPressed: Color(0xFFA33221),
     onPrimaryFill: Color(0xFFFFFFFF),
-    muted: Journal.muted,
-    subtle: Color(0xFF565E69),
-    sage: Journal.sage,
-    sageBorder: Journal.sageBorder,
-    rule: Journal.rule,
-    ruleStrong: Journal.ruleStrong,
-    cardBorder: Journal.rule,
-    divider: Journal.divider,
-    berry: Journal.berry,
-    berryBg: Journal.berryBg,
-    berryBorder: Journal.berryBorder,
-    overdueSky: Journal.overdueSky,
-    overdueSkyBg: Journal.overdueSkyBg,
-    examOrange: Journal.examOrange,
-    examOrangeBg: Journal.examOrangeBg,
-    examOrangeBorder: Journal.examOrangeBorder,
-    todoGreen: Journal.todoGreen,
-    todoGreenBg: Journal.todoGreenBg,
-    todoGreenBorder: Journal.todoGreenBorder,
-    ochre: Journal.ochre,
-    ochreBg: Journal.ochreBg,
-    ochreBorder: Journal.ochreBorder,
-    slate: Journal.slate,
-    slateBg: Journal.slateBg,
-    navGlassFill: Color(0xD9FFFFFF),
-    navGlassBorder: Color(0xB3E5E5E0),
+    muted: Color(0xFF45403B),
+    subtle: Color(0xFF6E685F),
+    sage: Color(0xFFFDF0EC),
+    sageBorder: Color(0xFFEFC8BE),
+    rule: Color(0xFFE4DDD2),
+    ruleStrong: Color(0xFF8A8276),
+    controlBorder: Color(0xFF8A8276),
+    controlBorderOnWell: Color(0xFF8A8276),
+    cardBorder: Color(0xFFD4CABD),
+    divider: Color(0xFFE4DDD2),
+    berry: Color(0xFFB83227),
+    berryBg: Color(0xFFFDF0EC),
+    berryBorder: Color(0xFFEFC8BE),
+    overdueSky: Color(0xFF6B655D),
+    overdueSkyBg: Color(0xFFEEEAE3),
+    examOrange: Color(0xFFB45309),
+    examOrangeBg: Color(0xFFFEF3E4),
+    examOrangeBorder: Color(0xFFF0D1A8),
+    todoGreen: Color(0xFF2B7A4B),
+    todoGreenBg: Color(0xFFEBF6EE),
+    todoGreenBorder: Color(0xFFBEE0C9),
+    ochre: Color(0xFF7A5E2D),
+    ochreBg: Color(0xFFF6EFE0),
+    ochreBorder: Color(0xFFE3D3B1),
+    slate: Color(0xFFC53F2B),
+    slateBg: Color(0xFFFDF0EC),
+    navGlassFill: Color(0xF7FFFDF9),
+    navGlassBorder: Color(0xFFDDD5C9),
     navGlassHighlight: Color(0x80FFFFFF),
-    ambientPrimaryGlow: Color(0x1C3D63DD),
-    ambientWarmGlow: Color(0x10E09A6B),
-    cardShadowContact: Color(0x071F2328),
-    cardShadowAmbient: Color(0x0A1F2328),
+    ambientPrimaryGlow: Color(0x00C53F2B),
+    ambientWarmGlow: Color(0x0AE09A6B),
+    cardShadowContact: Color(0x1C544331),
+    cardShadowAmbient: Color(0x0F2C2218),
     cardTopHighlight: Color(0xB8FFFFFF),
-    cardEmphasisTintStart: Color(0x163D63DD),
-    cardEmphasisTintEnd: Color(0x003D63DD),
-    cardEmphasisBar: Color(0xCC3D63DD),
-    cardEmphasisBarGlow: Color(0x2E3D63DD),
-    urgencySoonBar: Color(0xC23D63DD),
-    urgencyUpcomingBar: Color(0xD85B76A5),
+    cardEmphasisTintStart: Color(0x12C53F2B),
+    cardEmphasisTintEnd: Color(0x00C53F2B),
+    cardEmphasisBar: Color(0xFFB86F24),
+    cardEmphasisBarGlow: Color(0x00B86F24),
+    urgencySoonBar: Color(0xFFC53F2B),
+    urgencyUpcomingBar: Color(0xFF8C7A65),
+    overdueBar: Color(0xFF8A8276),
+    stateLayerPressed: Color(0x1AC53F2B),
+    focusRing: Color(0x3DC53F2B),
+    scrim: Color(0x52221F1C),
+    mediaViewerBg: Color(0xFF121110),
+    mediaViewerInk: Color(0xFFF2EEE7),
+    mediaViewerMuted: Color(0xFFC7C1B8),
+    onInvertedSurface: Color(0xFFFFFFFF),
+    snackActionColor: Color(0xFFFDF0EC),
+    segmentTrack: Color(0xFFF2ECE3),
+    segmentThumb: Color(0xFFFFFFFF),
+    segmentBorderColor: Color(0xFFD4CABD),
+    segmentThumbBorderColor: Color(0x00FFFFFF),
+    sectionHeaderFill: Color(0xFFF6F2EA),
   );
 
-  // "深夜台灯纸感" warm charcoal paper palette: avoids pure #000/#FFF glare.
+  // "Paper & Ink Terracotta" warm charcoal dark palette: avoids pure #000/#FFF glare.
   static const dark = JournalPalette(
     isDark: true,
-    paper: Color(0xFF191816),
-    sheet: Color(0xFF23221F),
-    sheetElevated: Color(0xFF2B2A26),
-    parchment: Color(0xFF2E2D29),
-    ink: Color(0xFFEAE6DF),
-    primaryFill: Color(0xFF88A8F8),
-    onPrimaryFill: Color(0xFF1A1917),
-    muted: Color(0xFFC4BFB6),
-    subtle: Color(0xFFA5A096),
-    sage: Color(0xFF252B3B),
-    sageBorder: Color(0xFF3D4C6E),
-    rule: Color(0xFF32302B),
-    ruleStrong: Color(0xFF403E38),
-    cardBorder: Color(0x14FFF8EB),
-    divider: Color(0x10FFF8EB),
-    berry: Color(0xFFE27D70),
-    berryBg: Color(0xFF342222),
-    berryBorder: Color(0xFF61403C),
-    overdueSky: Color(0xFFA29D94),
+    paper: Color(0xFF181715),
+    sheet: Color(0xFF1F1E1B),
+    sheetElevated: Color(0xFF262420),
+    parchment: Color(0xFF2B2925),
+    ink: Color(0xFFF2EEE7),
+    primaryFill: Color(0xFFE56B55),
+    accentPressed: Color(0xFFD35A45),
+    onPrimaryFill: Color(0xFF1A1513),
+    muted: Color(0xFFC7C1B8),
+    subtle: Color(0xFF9E988E),
+    sage: Color(0xFF33221E),
+    sageBorder: Color(0xFF6B3D32),
+    rule: Color(0xFF2F2D28),
+    ruleStrong: Color(0xFF7E786D),
+    controlBorder: Color(0xFF7E786D),
+    controlBorderOnWell: Color(0xFF8A8377),
+    cardBorder: Color(0xFF3A3731),
+    divider: Color(0x14FFF6E8),
+    berry: Color(0xFFEC776A),
+    berryBg: Color(0xFF33221E),
+    berryBorder: Color(0xFF6B3D32),
+    overdueSky: Color(0xFFA59F95),
     overdueSkyBg: Color(0xFF2A2825),
-    examOrange: Color(0xFFF0A05A),
+    examOrange: Color(0xFFF0AA64),
     examOrangeBg: Color(0xFF33271D),
-    examOrangeBorder: Color(0xFF5D432E),
-    todoGreen: Color(0xFF63C58A),
+    examOrangeBorder: Color(0xFF61462E),
+    todoGreen: Color(0xFF66C78C),
     todoGreenBg: Color(0xFF1F3026),
     todoGreenBorder: Color(0xFF345742),
-    ochre: Color(0xFFAEBACB),
-    ochreBg: Color(0xFF272B32),
-    ochreBorder: Color(0xFF3D434F),
-    slate: Color(0xFF88A8F8),
-    slateBg: Color(0xFF252B3B),
-    navGlassFill: Color(0xCC242320),
-    navGlassBorder: Color(0x16FFF8EB),
-    navGlassHighlight: Color(0x26FFF8EB),
-    ambientPrimaryGlow: Color(0x1888A8F8),
-    ambientWarmGlow: Color(0x0EE09A6B),
-    cardShadowContact: Color(0x24000000),
-    cardShadowAmbient: Color(0x38000000),
-    cardTopHighlight: Color(0x18FFF8EB),
-    cardEmphasisTintStart: Color(0x2288A8F8),
-    cardEmphasisTintEnd: Color(0x0488A8F8),
-    cardEmphasisBar: Color(0xCC88A8F8),
-    cardEmphasisBarGlow: Color(0x3688A8F8),
-    urgencySoonBar: Color(0xB888A8F8),
-    urgencyUpcomingBar: Color(0xC07690BA),
+    ochre: Color(0xFFD9B878),
+    ochreBg: Color(0xFF2E291F),
+    ochreBorder: Color(0xFF594D36),
+    slate: Color(0xFFE56B55),
+    slateBg: Color(0xFF33221E),
+    navGlassFill: Color(0xF7262420),
+    navGlassBorder: Color(0xFF3A3731),
+    navGlassHighlight: Color(0x1EFFF6E8),
+    ambientPrimaryGlow: Color(0x00E56B55),
+    ambientWarmGlow: Color(0x0AE09A6B),
+    cardShadowContact: Color(0x5C000000),
+    cardShadowAmbient: Color(0x6B000000),
+    cardTopHighlight: Color(0x14FFF6E8),
+    cardEmphasisTintStart: Color(0x1CE56B55),
+    cardEmphasisTintEnd: Color(0x00E56B55),
+    cardEmphasisBar: Color(0xFFE6AC62),
+    cardEmphasisBarGlow: Color(0x00E6AC62),
+    urgencySoonBar: Color(0xFFE56B55),
+    urgencyUpcomingBar: Color(0xFFA69783),
+    overdueBar: Color(0xFF8A8377),
+    stateLayerPressed: Color(0x24E56B55),
+    focusRing: Color(0x4DE56B55),
+    scrim: Color(0x800B0A09),
+    mediaViewerBg: Color(0xFF121110),
+    mediaViewerInk: Color(0xFFF2EEE7),
+    mediaViewerMuted: Color(0xFFC7C1B8),
+    onInvertedSurface: Color(0xFF1A1513),
+    snackActionColor: Color(0xFFA33221),
+    segmentTrack: Color(0xFF1D1C19),
+    segmentThumb: Color(0xFF35342F),
+    segmentBorderColor: Color(0xFF3A3731),
+    segmentThumbBorderColor: Color(0xFF4E4A42),
+    sectionHeaderFill: Color(0xFF24221E),
   );
 
   final bool isDark;
@@ -347,6 +443,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   final Color parchment;
   final Color ink;
   final Color primaryFill;
+  final Color accentPressed;
   final Color onPrimaryFill;
   final Color muted;
   final Color subtle;
@@ -354,6 +451,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   final Color sageBorder;
   final Color rule;
   final Color ruleStrong;
+  final Color controlBorder;
+  final Color controlBorderOnWell;
   final Color cardBorder;
   final Color divider;
   final Color berry;
@@ -386,22 +485,36 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   final Color cardEmphasisBarGlow;
   final Color urgencySoonBar;
   final Color urgencyUpcomingBar;
+  final Color overdueBar;
+  final Color stateLayerPressed;
+  final Color focusRing;
+  final Color scrim;
+  final Color mediaViewerBg;
+  final Color mediaViewerInk;
+  final Color mediaViewerMuted;
+  final Color onInvertedSurface;
+  final Color snackActionColor;
+  final Color segmentTrack;
+  final Color segmentThumb;
+  final Color segmentBorderColor;
+  final Color segmentThumbBorderColor;
+  final Color sectionHeaderFill;
 
   static const _lightCourseDots = [
-    Color(0xFF667C9C), // Indigo
-    Color(0xFF687E6E), // Sage
-    Color(0xFFA07161), // Terracotta
-    Color(0xFF80728F), // Mauve
-    Color(0xFF557D81), // Mist teal
-    Color(0xFF927950), // Ochre
-    Color(0xFF607A75), // Pine
-    Color(0xFF9B6F80), // Dusty rose
+    Color(0xFF5E7496), // Indigo
+    Color(0xFF5D7A66), // Sage
+    Color(0xFFA86653), // Terracotta
+    Color(0xFF7D6A8F), // Mauve
+    Color(0xFF4B787D), // Mist teal
+    Color(0xFF967643), // Ochre
+    Color(0xFF52756E), // Pine
+    Color(0xFF9E6479), // Dusty rose
   ];
 
   static const _darkCourseDots = [
     Color(0xFF93A8CA),
     Color(0xFF96B49E),
-    Color(0xFFCE9B89),
+    Color(0xFFD49B88),
     Color(0xFFB3A0C6),
     Color(0xFF86B9BE),
     Color(0xFFC8AF82),
@@ -421,28 +534,21 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
 
   Color get accent => slate;
 
-  Color get onInvertedSurface =>
-      isDark ? const Color(0xFF1A1917) : const Color(0xFFFFFFFF);
-
-  /// Action text on the inverted (ink-filled) snackbar. Dark mode inverts the
-  /// fill to warm ivory, so the action needs a deep blue to stay >= 4.5:1.
-  Color get snackActionColor => isDark ? const Color(0xFF2B4EB8) : slateBg;
-
-  /// Segmented control track/thumb: the thumb must read as raised above the
-  /// track in both themes (dark: lighter elevated thumb on a deeper track).
-  Color get segmentTrack => isDark ? const Color(0xFF1D1C19) : parchment;
-  Color get segmentThumb => isDark ? const Color(0xFF35342F) : sheet;
-  Border? get segmentBorder =>
-      isDark ? Border.all(color: cardBorder, width: 0.7) : null;
-  Border? get segmentThumbBorder =>
-      isDark ? Border.all(color: const Color(0xFF4A4740), width: 0.8) : null;
-
-  Color get sectionHeaderFill => Color.lerp(sheet, parchment, 0.34)!;
+  /// Segmented control borders derived from stored interpolated colors (`UI-116`).
+  Border? get segmentBorder => segmentBorderColor.a <= 0.004
+      ? null
+      : Border.all(color: segmentBorderColor, width: 0.7);
+  Border? get segmentThumbBorder => segmentThumbBorderColor.a <= 0.004
+      ? null
+      : Border.all(color: segmentThumbBorderColor, width: 0.8);
 
   String? get fontFamily => Journal.familyFor(fontChoice);
 
   TextStyle _role(TextStyle style, Color color) =>
       Journal.withFamily(style, fontChoice).copyWith(color: color);
+
+  TextStyle _tabularSystemRole(TextStyle style, Color color) =>
+      style.copyWith(color: color);
 
   TextStyle get display => _role(Journal.display, ink);
   TextStyle get tabTitle => _role(Journal.tabTitle, ink);
@@ -450,10 +556,15 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   TextStyle get dayHeading => _role(Journal.dayHeading, muted);
   TextStyle get section => _role(Journal.section, ink);
   TextStyle get entryTitle => _role(Journal.entryTitle, ink);
+  TextStyle get cardTitle => entryTitle;
   TextStyle get metadata => _role(Journal.metadata, muted);
   TextStyle get time => _role(Journal.time, ink);
-  TextStyle get statHero => _role(Journal.statHero, ink);
+  TextStyle get timeRail => _tabularSystemRole(Journal.timeRail, ink);
+  TextStyle get statHero => _tabularSystemRole(Journal.statHero, ink);
+  TextStyle get heroNumber => statHero;
   TextStyle get pillLabel => _role(Journal.pillLabel, ink);
+  TextStyle get badge => _tabularSystemRole(Journal.badge, ink);
+  TextStyle get navLabel => _tabularSystemRole(Journal.navLabel, muted);
 
   @override
   JournalPalette copyWith({
@@ -465,6 +576,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     Color? parchment,
     Color? ink,
     Color? primaryFill,
+    Color? accentPressed,
     Color? onPrimaryFill,
     Color? muted,
     Color? subtle,
@@ -472,6 +584,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     Color? sageBorder,
     Color? rule,
     Color? ruleStrong,
+    Color? controlBorder,
+    Color? controlBorderOnWell,
     Color? cardBorder,
     Color? divider,
     Color? berry,
@@ -504,6 +618,20 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     Color? cardEmphasisBarGlow,
     Color? urgencySoonBar,
     Color? urgencyUpcomingBar,
+    Color? overdueBar,
+    Color? stateLayerPressed,
+    Color? focusRing,
+    Color? scrim,
+    Color? mediaViewerBg,
+    Color? mediaViewerInk,
+    Color? mediaViewerMuted,
+    Color? onInvertedSurface,
+    Color? snackActionColor,
+    Color? segmentTrack,
+    Color? segmentThumb,
+    Color? segmentBorderColor,
+    Color? segmentThumbBorderColor,
+    Color? sectionHeaderFill,
   }) =>
       JournalPalette(
         isDark: isDark ?? this.isDark,
@@ -514,6 +642,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         parchment: parchment ?? this.parchment,
         ink: ink ?? this.ink,
         primaryFill: primaryFill ?? this.primaryFill,
+        accentPressed: accentPressed ?? this.accentPressed,
         onPrimaryFill: onPrimaryFill ?? this.onPrimaryFill,
         muted: muted ?? this.muted,
         subtle: subtle ?? this.subtle,
@@ -521,6 +650,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         sageBorder: sageBorder ?? this.sageBorder,
         rule: rule ?? this.rule,
         ruleStrong: ruleStrong ?? this.ruleStrong,
+        controlBorder: controlBorder ?? this.controlBorder,
+        controlBorderOnWell: controlBorderOnWell ?? this.controlBorderOnWell,
         cardBorder: cardBorder ?? this.cardBorder,
         divider: divider ?? this.divider,
         berry: berry ?? this.berry,
@@ -554,6 +685,21 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         cardEmphasisBarGlow: cardEmphasisBarGlow ?? this.cardEmphasisBarGlow,
         urgencySoonBar: urgencySoonBar ?? this.urgencySoonBar,
         urgencyUpcomingBar: urgencyUpcomingBar ?? this.urgencyUpcomingBar,
+        overdueBar: overdueBar ?? this.overdueBar,
+        stateLayerPressed: stateLayerPressed ?? this.stateLayerPressed,
+        focusRing: focusRing ?? this.focusRing,
+        scrim: scrim ?? this.scrim,
+        mediaViewerBg: mediaViewerBg ?? this.mediaViewerBg,
+        mediaViewerInk: mediaViewerInk ?? this.mediaViewerInk,
+        mediaViewerMuted: mediaViewerMuted ?? this.mediaViewerMuted,
+        onInvertedSurface: onInvertedSurface ?? this.onInvertedSurface,
+        snackActionColor: snackActionColor ?? this.snackActionColor,
+        segmentTrack: segmentTrack ?? this.segmentTrack,
+        segmentThumb: segmentThumb ?? this.segmentThumb,
+        segmentBorderColor: segmentBorderColor ?? this.segmentBorderColor,
+        segmentThumbBorderColor:
+            segmentThumbBorderColor ?? this.segmentThumbBorderColor,
+        sectionHeaderFill: sectionHeaderFill ?? this.sectionHeaderFill,
       );
 
   @override
@@ -571,6 +717,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       parchment: Color.lerp(parchment, other.parchment, t)!,
       ink: Color.lerp(ink, other.ink, t)!,
       primaryFill: Color.lerp(primaryFill, other.primaryFill, t)!,
+      accentPressed: Color.lerp(accentPressed, other.accentPressed, t)!,
       onPrimaryFill: Color.lerp(onPrimaryFill, other.onPrimaryFill, t)!,
       muted: Color.lerp(muted, other.muted, t)!,
       subtle: Color.lerp(subtle, other.subtle, t)!,
@@ -578,6 +725,9 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       sageBorder: Color.lerp(sageBorder, other.sageBorder, t)!,
       rule: Color.lerp(rule, other.rule, t)!,
       ruleStrong: Color.lerp(ruleStrong, other.ruleStrong, t)!,
+      controlBorder: Color.lerp(controlBorder, other.controlBorder, t)!,
+      controlBorderOnWell:
+          Color.lerp(controlBorderOnWell, other.controlBorderOnWell, t)!,
       cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
       divider: Color.lerp(divider, other.divider, t)!,
       berry: Color.lerp(berry, other.berry, t)!,
@@ -620,6 +770,30 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       urgencySoonBar: Color.lerp(urgencySoonBar, other.urgencySoonBar, t)!,
       urgencyUpcomingBar:
           Color.lerp(urgencyUpcomingBar, other.urgencyUpcomingBar, t)!,
+      overdueBar: Color.lerp(overdueBar, other.overdueBar, t)!,
+      stateLayerPressed:
+          Color.lerp(stateLayerPressed, other.stateLayerPressed, t)!,
+      focusRing: Color.lerp(focusRing, other.focusRing, t)!,
+      scrim: Color.lerp(scrim, other.scrim, t)!,
+      mediaViewerBg: Color.lerp(mediaViewerBg, other.mediaViewerBg, t)!,
+      mediaViewerInk: Color.lerp(mediaViewerInk, other.mediaViewerInk, t)!,
+      mediaViewerMuted:
+          Color.lerp(mediaViewerMuted, other.mediaViewerMuted, t)!,
+      onInvertedSurface:
+          Color.lerp(onInvertedSurface, other.onInvertedSurface, t)!,
+      snackActionColor:
+          Color.lerp(snackActionColor, other.snackActionColor, t)!,
+      segmentTrack: Color.lerp(segmentTrack, other.segmentTrack, t)!,
+      segmentThumb: Color.lerp(segmentThumb, other.segmentThumb, t)!,
+      segmentBorderColor:
+          Color.lerp(segmentBorderColor, other.segmentBorderColor, t)!,
+      segmentThumbBorderColor: Color.lerp(
+        segmentThumbBorderColor,
+        other.segmentThumbBorderColor,
+        t,
+      )!,
+      sectionHeaderFill:
+          Color.lerp(sectionHeaderFill, other.sectionHeaderFill, t)!,
     );
   }
 
@@ -635,6 +809,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
           parchment == other.parchment &&
           ink == other.ink &&
           primaryFill == other.primaryFill &&
+          accentPressed == other.accentPressed &&
           onPrimaryFill == other.onPrimaryFill &&
           muted == other.muted &&
           subtle == other.subtle &&
@@ -642,6 +817,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
           sageBorder == other.sageBorder &&
           rule == other.rule &&
           ruleStrong == other.ruleStrong &&
+          controlBorder == other.controlBorder &&
+          controlBorderOnWell == other.controlBorderOnWell &&
           cardBorder == other.cardBorder &&
           divider == other.divider &&
           berry == other.berry &&
@@ -673,7 +850,21 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
           cardEmphasisBar == other.cardEmphasisBar &&
           cardEmphasisBarGlow == other.cardEmphasisBarGlow &&
           urgencySoonBar == other.urgencySoonBar &&
-          urgencyUpcomingBar == other.urgencyUpcomingBar;
+          urgencyUpcomingBar == other.urgencyUpcomingBar &&
+          overdueBar == other.overdueBar &&
+          stateLayerPressed == other.stateLayerPressed &&
+          focusRing == other.focusRing &&
+          scrim == other.scrim &&
+          mediaViewerBg == other.mediaViewerBg &&
+          mediaViewerInk == other.mediaViewerInk &&
+          mediaViewerMuted == other.mediaViewerMuted &&
+          onInvertedSurface == other.onInvertedSurface &&
+          snackActionColor == other.snackActionColor &&
+          segmentTrack == other.segmentTrack &&
+          segmentThumb == other.segmentThumb &&
+          segmentBorderColor == other.segmentBorderColor &&
+          segmentThumbBorderColor == other.segmentThumbBorderColor &&
+          sectionHeaderFill == other.sectionHeaderFill;
 
   @override
   int get hashCode => Object.hashAll([
@@ -685,6 +876,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         parchment,
         ink,
         primaryFill,
+        accentPressed,
         onPrimaryFill,
         muted,
         subtle,
@@ -692,6 +884,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         sageBorder,
         rule,
         ruleStrong,
+        controlBorder,
+        controlBorderOnWell,
         cardBorder,
         divider,
         berry,
@@ -724,6 +918,20 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         cardEmphasisBarGlow,
         urgencySoonBar,
         urgencyUpcomingBar,
+        overdueBar,
+        stateLayerPressed,
+        focusRing,
+        scrim,
+        mediaViewerBg,
+        mediaViewerInk,
+        mediaViewerMuted,
+        onInvertedSurface,
+        snackActionColor,
+        segmentTrack,
+        segmentThumb,
+        segmentBorderColor,
+        segmentThumbBorderColor,
+        sectionHeaderFill,
       ]);
 }
 
@@ -764,7 +972,7 @@ class JournalLayout {
       );
 
   static bool isLargeText(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(14) >= 19.5;
+      MediaQuery.textScalerOf(context).scale(14) >= 18.0;
 
   static Duration motionDuration(
     BuildContext context, [
@@ -800,19 +1008,28 @@ class JournalHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final rightPad = trailing == null ? 0.0 : trailingWidth;
-    return Stack(children: [
-      Padding(
-        padding: EdgeInsets.only(right: rightPad),
-        child: bookTitle
-            ? JournalTabTitleScale(child: Text(title, style: journal.tabTitle))
-            : Text(
-                title,
-                style: journal.pageTitle.copyWith(fontSize: 28, height: 1.28),
-              ),
+    return Semantics(
+      header: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: bookTitle
+                ? JournalTabTitleScale(
+                    child: Text(title, style: journal.tabTitle),
+                  )
+                : Text(
+                    title,
+                    style: journal.pageTitle.copyWith(fontSize: 28, height: 1.28),
+                  ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            trailing!,
+          ],
+        ],
       ),
-      if (trailing != null) Positioned(top: 0, right: 0, child: trailing!),
-    ]);
+    );
   }
 }
 

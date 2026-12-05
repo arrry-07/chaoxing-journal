@@ -29,41 +29,69 @@ class StudyAssistantTheme {
   static ThemeData _build(JournalPalette journal, Brightness brightness) {
     final family = journal.fontFamily;
     final fallback = Journal.bodyFallback;
-    final baseScheme = ColorScheme.fromSeed(
-      seedColor: journal.accent,
+    final baseScheme = ColorScheme(
       brightness: brightness,
-      surface: journal.paper,
       primary: journal.accent,
-      secondary: journal.accent,
-    ).copyWith(
       onPrimary: journal.onPrimaryFill,
-      secondaryContainer: journal.sage,
+      primaryContainer: journal.sage,
+      onPrimaryContainer: journal.ink,
+      secondary: journal.muted,
+      onSecondary: journal.onPrimaryFill,
+      secondaryContainer: journal.parchment,
       onSecondaryContainer: journal.ink,
+      tertiary: journal.examOrange,
+      onTertiary: journal.onPrimaryFill,
+      tertiaryContainer: journal.examOrangeBg,
+      onTertiaryContainer: journal.examOrange,
       error: journal.berry,
       onError: journal.onPrimaryFill,
       errorContainer: journal.berryBg,
       onErrorContainer: journal.berry,
-      outline: journal.ruleStrong,
-      outlineVariant: journal.rule,
-      surfaceContainerHighest: journal.parchment,
-      // Seeded tonal surfaces drift toward cold blue-grey; pin every container
-      // tier to the paper palette so Material 3 pickers/menus stay warm.
+      surface: journal.paper,
       onSurface: journal.ink,
       onSurfaceVariant: journal.muted,
+      outline: journal.controlBorder,
+      outlineVariant: journal.cardBorder,
+      shadow: journal.scrim,
+      scrim: journal.scrim,
+      inverseSurface: journal.ink,
+      onInverseSurface: journal.onInvertedSurface,
+      inversePrimary: journal.snackActionColor,
+      surfaceTint: Colors.transparent,
       surfaceDim: journal.paper,
       surfaceBright: journal.sheetElevated,
       surfaceContainerLowest: journal.paper,
       surfaceContainerLow: journal.sheet,
-      surfaceContainer: journal.sheet,
+      surfaceContainer: journal.sectionHeaderFill,
       surfaceContainerHigh: journal.sheetElevated,
+      surfaceContainerHighest: journal.parchment,
     );
 
-    final baseText = Typography.material2021().black.apply(
-          fontFamily: family,
-          fontFamilyFallback: fallback,
-          bodyColor: journal.ink,
-          displayColor: journal.ink,
-        );
+    final rawBaseText = (brightness == Brightness.dark
+            ? Typography.material2021().white
+            : Typography.material2021().black)
+        .apply(
+      fontFamily: family,
+      fontFamilyFallback: fallback,
+      bodyColor: journal.ink,
+      displayColor: journal.ink,
+    );
+    final baseText = rawBaseText.copyWith(
+      displayLarge: journal.heroNumber,
+      displayMedium: journal.display,
+      headlineLarge: journal.tabTitle,
+      headlineMedium: journal.pageTitle,
+      headlineSmall: journal.section,
+      titleLarge: journal.section,
+      titleMedium: journal.entryTitle,
+      titleSmall: journal.dayHeading,
+      bodyLarge: journal.entryTitle,
+      bodyMedium: journal.metadata.copyWith(color: journal.ink),
+      bodySmall: journal.metadata,
+      labelLarge: journal.pillLabel,
+      labelMedium: journal.badge,
+      labelSmall: journal.navLabel,
+    );
 
     final disabledBtnBg =
         journal.parchment.withValues(alpha: journal.isDark ? 0.45 : 0.55);
@@ -82,13 +110,13 @@ class StudyAssistantTheme {
       fontFamily: family,
       fontFamilyFallback: fallback,
       dividerColor: journal.divider,
-      splashFactory: NoSplash.splashFactory,
-      splashColor: Colors.transparent,
-      highlightColor:
-          journal.ink.withValues(alpha: journal.isDark ? 0.08 : 0.055),
+      splashFactory: InkSparkle.splashFactory,
+      splashColor: journal.stateLayerPressed,
+      highlightColor: journal.stateLayerPressed.withValues(
+        alpha: journal.isDark ? 0.10 : 0.07,
+      ),
       hoverColor: journal.ink.withValues(alpha: journal.isDark ? 0.05 : 0.035),
-      focusColor:
-          journal.accent.withValues(alpha: journal.isDark ? 0.14 : 0.10),
+      focusColor: journal.focusRing,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: JournalPageTransitionsBuilder(),
@@ -115,16 +143,18 @@ class StudyAssistantTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: journal.cardBorder, width: 0.8),
+          borderRadius: JournalRadius.lgBorder,
+          side: BorderSide(color: journal.cardBorder, width: 0.9),
         ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: journal.parchment,
         selectedColor: journal.sage,
-        checkmarkColor: journal.ink,
-        side: BorderSide.none,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        checkmarkColor: journal.accent,
+        side: BorderSide(color: journal.controlBorderOnWell, width: 0.9),
+        shape: const RoundedRectangleBorder(
+          borderRadius: JournalRadius.fullBorder,
+        ),
         labelStyle: journal.metadata.copyWith(
           color: journal.ink,
           fontWeight: FontWeight.w500,
@@ -136,10 +166,17 @@ class StudyAssistantTheme {
           backgroundColor: journal.parchment,
           disabledBackgroundColor: disabledBtnBg,
           disabledForegroundColor: disabledBtnFg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+          shape: const RoundedRectangleBorder(
+            borderRadius: JournalRadius.mdBorder,
           ),
-        ).copyWith(side: disabledBtnSide),
+        ).copyWith(
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return BorderSide(color: journal.rule, width: 0.8);
+            }
+            return BorderSide(color: journal.controlBorder, width: 1.0);
+          }),
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -148,8 +185,8 @@ class StudyAssistantTheme {
           disabledBackgroundColor: disabledBtnBg,
           disabledForegroundColor: disabledBtnFg,
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+          shape: const RoundedRectangleBorder(
+            borderRadius: JournalRadius.mdBorder,
           ),
         ).copyWith(side: disabledBtnSide),
       ),
@@ -170,7 +207,7 @@ class StudyAssistantTheme {
         trackOutlineColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected)
                 ? Colors.transparent
-                : journal.ruleStrong),
+                : journal.controlBorder),
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) =>
@@ -178,30 +215,32 @@ class StudyAssistantTheme {
                 ? journal.accent
                 : Colors.transparent),
         checkColor: WidgetStateProperty.all(journal.onPrimaryFill),
-        side: BorderSide(color: journal.ruleStrong, width: 1.4),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+        side: BorderSide(color: journal.controlBorder, width: 1.5),
+        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.xsBorder),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: journal.sheet,
+        fillColor: journal.parchment,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: journal.cardBorder, width: 0.8),
+          borderRadius: JournalRadius.mdBorder,
+          borderSide: BorderSide(color: journal.controlBorder, width: 1.0),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: journal.cardBorder, width: 0.8),
+          borderRadius: JournalRadius.mdBorder,
+          borderSide: BorderSide(color: journal.controlBorder, width: 1.0),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: journal.accent, width: 1.2),
+          borderRadius: JournalRadius.mdBorder,
+          borderSide: BorderSide(color: journal.accent, width: 1.5),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: journal.sheetElevated,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(JournalRadius.xl),
+          ),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -211,14 +250,14 @@ class StudyAssistantTheme {
           color: journal.onInvertedSurface,
         ),
         actionTextColor: journal.snackActionColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: journal.sheetElevated,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: journal.section,
         contentTextStyle: journal.metadata.copyWith(color: journal.ink),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.xlBorder),
       ),
       datePickerTheme: DatePickerThemeData(
         backgroundColor: journal.sheetElevated,
@@ -242,7 +281,7 @@ class StudyAssistantTheme {
         }),
         dayBackgroundColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected) ? journal.accent : null),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.xlBorder),
       ),
       timePickerTheme: TimePickerThemeData(
         backgroundColor: journal.sheetElevated,
@@ -255,8 +294,8 @@ class StudyAssistantTheme {
             states.contains(WidgetState.selected)
                 ? journal.accent
                 : journal.ink),
-        dayPeriodBorderSide: BorderSide(color: journal.ruleStrong),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        dayPeriodBorderSide: BorderSide(color: journal.controlBorder),
+        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.xlBorder),
       ),
     );
   }

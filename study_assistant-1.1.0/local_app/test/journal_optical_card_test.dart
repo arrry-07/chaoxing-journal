@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_bookmark_ribbon.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 
 const _inkKey = ValueKey('optical-card-ink');
@@ -74,18 +75,17 @@ void main() {
   group('JournalPalette optical tokens', () {
     test('light palette exposes the documented values', () {
       const palette = JournalPalette.light;
-      expect(palette.ambientPrimaryGlow, const Color(0x1C3D63DD));
-      expect(palette.ambientWarmGlow, const Color(0x10E09A6B));
-      expect(palette.cardShadowContact, const Color(0x071F2328));
-      expect(palette.cardShadowAmbient, const Color(0x0A1F2328));
+      expect(palette.ambientPrimaryGlow, const Color(0x00C53F2B));
+      expect(palette.ambientWarmGlow, const Color(0x0AE09A6B));
+      expect(palette.cardShadowContact, const Color(0x1C544331));
+      expect(palette.cardShadowAmbient, const Color(0x0F2C2218));
       expect(palette.cardTopHighlight, const Color(0xB8FFFFFF));
-      expect(palette.cardEmphasisTintStart, const Color(0x163D63DD));
-      expect(palette.cardEmphasisTintEnd, const Color(0x003D63DD));
-      expect(palette.cardEmphasisBar, const Color(0xCC3D63DD));
-      expect(palette.cardEmphasisBarGlow, const Color(0x2E3D63DD));
-      expect(palette.urgencySoonBar, const Color(0xC23D63DD));
-      expect(palette.urgencyUpcomingBar, const Color(0xD85B76A5));
-      // Existing tokens must not drift while the optical layer is added.
+      expect(palette.cardEmphasisTintStart, const Color(0x12C53F2B));
+      expect(palette.cardEmphasisTintEnd, const Color(0x00C53F2B));
+      expect(palette.cardEmphasisBar, const Color(0xFFB86F24));
+      expect(palette.cardEmphasisBarGlow, const Color(0x00B86F24));
+      expect(palette.urgencySoonBar, const Color(0xFFC53F2B));
+      expect(palette.urgencyUpcomingBar, const Color(0xFF8C7A65));
       expect(palette.paper, Journal.paper);
       expect(palette.sheet, Journal.sheet);
       expect(palette.sageBorder, Journal.sageBorder);
@@ -93,19 +93,19 @@ void main() {
 
     test('dark palette exposes the documented values', () {
       const palette = JournalPalette.dark;
-      expect(palette.ambientPrimaryGlow, const Color(0x1888A8F8));
-      expect(palette.ambientWarmGlow, const Color(0x0EE09A6B));
-      expect(palette.cardShadowContact, const Color(0x24000000));
-      expect(palette.cardShadowAmbient, const Color(0x38000000));
-      expect(palette.cardTopHighlight, const Color(0x18FFF8EB));
-      expect(palette.cardEmphasisTintStart, const Color(0x2288A8F8));
-      expect(palette.cardEmphasisTintEnd, const Color(0x0488A8F8));
-      expect(palette.cardEmphasisBar, const Color(0xCC88A8F8));
-      expect(palette.cardEmphasisBarGlow, const Color(0x3688A8F8));
-      expect(palette.urgencySoonBar, const Color(0xB888A8F8));
-      expect(palette.urgencyUpcomingBar, const Color(0xC07690BA));
-      expect(palette.cardBorder, const Color(0x14FFF8EB));
-      expect(palette.sageBorder, const Color(0xFF3D4C6E));
+      expect(palette.ambientPrimaryGlow, const Color(0x00E56B55));
+      expect(palette.ambientWarmGlow, const Color(0x0AE09A6B));
+      expect(palette.cardShadowContact, const Color(0x5C000000));
+      expect(palette.cardShadowAmbient, const Color(0x6B000000));
+      expect(palette.cardTopHighlight, const Color(0x14FFF6E8));
+      expect(palette.cardEmphasisTintStart, const Color(0x1CE56B55));
+      expect(palette.cardEmphasisTintEnd, const Color(0x00E56B55));
+      expect(palette.cardEmphasisBar, const Color(0xFFE6AC62));
+      expect(palette.cardEmphasisBarGlow, const Color(0x00E6AC62));
+      expect(palette.urgencySoonBar, const Color(0xFFE56B55));
+      expect(palette.urgencyUpcomingBar, const Color(0xFFA69783));
+      expect(palette.cardBorder, const Color(0xFF3A3731));
+      expect(palette.sageBorder, const Color(0xFF6B3D32));
     });
 
     test('copyWith carries every optical token', () {
@@ -171,6 +171,22 @@ void main() {
             .copyWith(urgencySoonBar: const Color(0xFF00000A)),
         'urgencyUpcomingBar': () => JournalPalette.light
             .copyWith(urgencyUpcomingBar: const Color(0xFF00000B)),
+        'controlBorder': () => JournalPalette.light
+            .copyWith(controlBorder: const Color(0xFF00000C)),
+        'onInvertedSurface': () => JournalPalette.light
+            .copyWith(onInvertedSurface: const Color(0xFF00000D)),
+        'snackActionColor': () => JournalPalette.light
+            .copyWith(snackActionColor: const Color(0xFF00000E)),
+        'segmentTrack': () => JournalPalette.light
+            .copyWith(segmentTrack: const Color(0xFF00000F)),
+        'segmentThumb': () => JournalPalette.light
+            .copyWith(segmentThumb: const Color(0xFF000010)),
+        'segmentBorderColor': () => JournalPalette.light
+            .copyWith(segmentBorderColor: const Color(0xFF000011)),
+        'segmentThumbBorderColor': () => JournalPalette.light
+            .copyWith(segmentThumbBorderColor: const Color(0xFF000012)),
+        'sectionHeaderFill': () => JournalPalette.light
+            .copyWith(sectionHeaderFill: const Color(0xFF000013)),
       };
       for (final entry in mutations.entries) {
         final mutated = entry.value();
@@ -210,9 +226,68 @@ void main() {
           Color.lerp(light.urgencySoonBar, dark.urgencySoonBar, 0.5));
       expect(mid.urgencyUpcomingBar,
           Color.lerp(light.urgencyUpcomingBar, dark.urgencyUpcomingBar, 0.5));
+      // UI-116: derived segment/snackbar/border tokens interpolate smoothly at t=0.5.
+      expect(mid.onInvertedSurface,
+          Color.lerp(light.onInvertedSurface, dark.onInvertedSurface, 0.5));
+      expect(mid.snackActionColor,
+          Color.lerp(light.snackActionColor, dark.snackActionColor, 0.5));
+      expect(mid.segmentTrack,
+          Color.lerp(light.segmentTrack, dark.segmentTrack, 0.5));
+      expect(mid.segmentThumb,
+          Color.lerp(light.segmentThumb, dark.segmentThumb, 0.5));
+      expect(mid.segmentBorderColor,
+          Color.lerp(light.segmentBorderColor, dark.segmentBorderColor, 0.5));
+      expect(
+        mid.segmentThumbBorderColor,
+        Color.lerp(
+          light.segmentThumbBorderColor,
+          dark.segmentThumbBorderColor,
+          0.5,
+        ),
+      );
+      expect(mid.controlBorder,
+          Color.lerp(light.controlBorder, dark.controlBorder, 0.5));
       expect(light.lerp(dark, 0), equals(light));
       expect(light.lerp(dark, 1), equals(dark));
     });
+  });
+
+  testWidgets('JournalBookmarkRibbon follows Override 2 slim geometry and hides on null',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: const Scaffold(
+          body: Stack(
+            children: [
+              SizedBox(width: 200, height: 80),
+              JournalBookmarkRibbon(
+                ribbonKey: ValueKey('ribbon-normal'),
+                color: Color(0xFFC53F2B),
+              ),
+              JournalBookmarkRibbon(
+                ribbonKey: ValueKey('ribbon-null'),
+                color: null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final ribbonFinder = find.byKey(const ValueKey('ribbon-normal'));
+    expect(ribbonFinder, findsOneWidget);
+    expect(find.byKey(const ValueKey('ribbon-null')), findsNothing);
+    final pos = tester.widget<Positioned>(
+      find.ancestor(of: ribbonFinder, matching: find.byType(Positioned)).first,
+    );
+    expect(pos.left, 2.0);
+    expect(pos.width, 3.0);
+    expect(pos.top, 14.0);
+    expect(pos.bottom, 14.0);
+    final deco = tester.widget<DecoratedBox>(ribbonFinder).decoration
+        as BoxDecoration;
+    expect(deco.borderRadius, BorderRadius.circular(1.5));
+    expect(deco.color, const Color(0xFFC53F2B));
   });
 
   for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
@@ -247,18 +322,18 @@ void main() {
         expect(shadows, hasLength(2), reason: '$key needs contact + ambient');
         final contact = shadows![0];
         expect(contact.color, palette.cardShadowContact);
-        expect(contact.blurRadius, 3);
+        expect(contact.blurRadius, 0);
         expect(contact.spreadRadius, 0);
-        expect(contact.offset, const Offset(0, 1));
+        expect(contact.offset, const Offset(0, 2));
         final ambient = shadows[1];
         expect(ambient.color, palette.cardShadowAmbient);
-        expect(ambient.blurRadius, 14);
-        expect(ambient.spreadRadius, -2);
-        expect(ambient.offset, const Offset(0, 5));
+        expect(ambient.blurRadius, 16);
+        expect(ambient.spreadRadius, -4);
+        expect(ambient.offset, const Offset(0, 6));
 
         final paint = _cardPaint(tester, key);
-        expect(paint.foregroundPainter, isNotNull,
-            reason: '$key needs the top highlight / edge painter');
+        expect(paint.foregroundPainter, isA<JournalTopHighlightPainter>(),
+            reason: '$key needs shared JournalTopHighlightPainter (UI-119)');
       }
 
       expect(_cardPaint(tester, _inkKey).painter, isNull);
@@ -272,8 +347,8 @@ void main() {
           .side;
       expect(inkSide.color, palette.cardBorder);
       expect(emphasizedSide.color, palette.sageBorder);
-      expect(inkSide.width, 0.8);
-      expect(emphasizedSide.width, 0.8);
+      expect(inkSide.width, 0.9);
+      expect(emphasizedSide.width, 0.9);
       expect(_cardMaterial(tester, _inkKey).color, palette.sheet);
       expect(_cardMaterial(tester, _emphasizedKey).color, palette.sheet);
     });

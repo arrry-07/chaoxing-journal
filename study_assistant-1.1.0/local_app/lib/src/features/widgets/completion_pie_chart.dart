@@ -3,23 +3,18 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 
 /// Shared palette and labels for the four statistics status buckets
-/// (completed, pending, overdue, unknown).
+/// (completed, pending, overdue, unknown) (`UI-016`, `UI-101`).
 class CompletionPieChart {
   const CompletionPieChart._();
 
-  static List<Color> colorsFor(JournalPalette journal) => journal.isDark
-      ? [
-          const Color(0xFF7B9DF6),
-          const Color(0xFF4B67A8),
-          journal.overdueSky,
-          const Color(0xFF5A5852),
-        ]
-      : [
-          const Color(0xFF3D63DD),
-          const Color(0xFF8FA9EE),
-          journal.overdueSky,
-          const Color(0xFFD2D3D6),
-        ];
+  static List<Color> colorsFor(JournalPalette journal) => [
+        journal.todoGreen,
+        journal.accent,
+        journal.overdueSky,
+        journal.ochre,
+      ];
 
   static const labels = ['已完成', '待完成', '已逾期', '提交未知'];
 }
+
+typedef CourseworkStatsPalette = CompletionPieChart;

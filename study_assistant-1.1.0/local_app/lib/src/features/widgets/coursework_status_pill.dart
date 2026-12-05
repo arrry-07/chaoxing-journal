@@ -105,7 +105,7 @@ class CourseworkStatusPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
         color: palette.bg,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: JournalRadius.xsBorder,
         border: palette.border == null
             ? null
             : Border.all(color: palette.border!, width: 0.7),
@@ -120,7 +120,8 @@ class CourseworkStatusPill extends StatelessWidget {
           Flexible(
             child: Text(
               label,
-              style: journal.metadata.copyWith(
+              style: journal.badge.copyWith(
+                fontFamily: journal.fontFamily,
                 fontSize: 12,
                 height: 1.25,
                 fontWeight: FontWeight.w600,

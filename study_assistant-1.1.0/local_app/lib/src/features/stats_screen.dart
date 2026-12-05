@@ -218,7 +218,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     _feedbackAccount = widget.store.account;
     widget.store.addListener(_checkFeedbackAccount);
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) {
+      if (mounted && _appResumed && _isCurrentRoute) {
         setState(() => _now = widget.clock?.call() ?? DateTime.now());
         _syncClawdEnvironment(notify: false);
       }
@@ -429,14 +429,24 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
               ),
           ];
 
-          final pendingGroups = groups.where((g) {
-            final own = AssignmentStatistics(
-              _actionableRecords(g, now),
-              now: now,
-              coursework: coursework,
-            );
-            return own.pending + own.expired + own.unknown > 0;
-          }).toList(growable: false);
+          final pendingEntries = [
+            for (final g in groups)
+              () {
+                final actionable = _actionableRecords(g, now);
+                final own = AssignmentStatistics(
+                  actionable,
+                  now: now,
+                  coursework: coursework,
+                );
+                return (group: g, actionable: actionable, own: own);
+              }(),
+          ]
+              .where((entry) =>
+                  entry.own.pending + entry.own.expired + entry.own.unknown > 0)
+              .toList(growable: false);
+          final pendingGroups = [
+            for (final entry in pendingEntries) entry.group,
+          ];
 
           final allUnknown = stats.total > 0 && stats.unknown == stats.total;
           final barColors = CompletionPieChart.colorsFor(journal);
@@ -720,10 +730,12 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                               ),
                             )
                           else
-                            for (final group in pendingGroups)
+                            for (final entry in pendingEntries)
                               _buildCourseRow(
                                 context,
-                                group: group,
+                                group: entry.group,
+                                actionable: entry.actionable,
+                                own: entry.own,
                                 allGroups: groups,
                                 now: now,
                                 journal: journal,
@@ -802,9 +814,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
       borderColor: index == 2
           ? journal.ink.withValues(alpha: 0.35)
           : index == 3
-              ? (journal.isDark
-                  ? const Color(0xFF8E8A82)
-                  : const Color(0xFF9A9C9F))
+              ? journal.ochre
               : null,
       borderWidth: index == 3 ? 1.5 : 0.8,
     );
@@ -905,16 +915,12 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   Widget _buildCourseRow(
     BuildContext context, {
     required _StatsGroup group,
+    required List<Assignment> actionable,
+    required AssignmentStatistics own,
     required List<_StatsGroup> allGroups,
     required DateTime now,
     required JournalPalette journal,
   }) {
-    final actionable = _actionableRecords(group, now);
-    final own = AssignmentStatistics(
-      actionable,
-      now: now,
-      coursework: widget.store.courseworkState,
-    );
     final same = group.accountExam
         ? const <_StatsGroup>[]
         : allGroups

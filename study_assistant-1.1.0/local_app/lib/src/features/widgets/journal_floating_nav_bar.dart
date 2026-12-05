@@ -97,26 +97,26 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
               constraints: const BoxConstraints(maxWidth: 460),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(31),
+                  borderRadius: JournalRadius.fullBorder,
                   boxShadow: [
                     BoxShadow(
-                      color: journal.isDark
-                          ? const Color(0x4D000000)
-                          : const Color(0x161F2328),
+                      color: journal.cardShadowAmbient,
                       blurRadius: 24,
                       offset: const Offset(0, 8),
                     ),
                   ],
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(31),
+                  borderRadius: JournalRadius.fullBorder,
                   child: BackdropFilter(
                     filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
                     child: Container(
-                      height: JournalLayout.floatingNavHeight,
+                      constraints: const BoxConstraints(
+                        minHeight: JournalLayout.floatingNavHeight,
+                      ),
                       decoration: BoxDecoration(
                         color: journal.navGlassFill,
-                        borderRadius: BorderRadius.circular(31),
+                        borderRadius: JournalRadius.fullBorder,
                         border: Border.all(
                           color: journal.navGlassBorder,
                           width: 0.8,
@@ -124,7 +124,7 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                       ),
                       foregroundDecoration: journal.isDark
                           ? BoxDecoration(
-                              borderRadius: BorderRadius.circular(31),
+                              borderRadius: JournalRadius.fullBorder,
                               border: Border(
                                 top: BorderSide(
                                   color: journal.navGlassHighlight,
@@ -137,16 +137,19 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                       child: LayoutBuilder(
                         builder: (context, constraints) {
                           final slotWidth = constraints.maxWidth / tabs.length;
-                          final indicatorPill = SizedBox(
-                            width: slotWidth,
-                            height: 48,
+                          final indicatorPill = ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: slotWidth,
+                              maxWidth: slotWidth,
+                              minHeight: 48,
+                            ),
                             child: Padding(
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 3),
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
                                   color: indicatorColor,
-                                  borderRadius: BorderRadius.circular(24),
+                                  borderRadius: JournalRadius.xlBorder,
                                 ),
                               ),
                             ),
@@ -154,17 +157,26 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                           return Stack(
                             alignment: Alignment.centerLeft,
                             children: [
-                              AnimatedBuilder(
-                                animation: _slideController,
-                                child: indicatorPill,
-                                builder: (context, child) {
-                                  final clamped = _slideController.value
-                                      .clamp(0.0, (tabs.length - 1).toDouble());
-                                  return Transform.translate(
-                                    offset: Offset(clamped * slotWidth, 0),
-                                    child: child,
-                                  );
-                                },
+                              Positioned.fill(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: AnimatedBuilder(
+                                    animation: _slideController,
+                                    child: SizedBox(
+                                      height: 48,
+                                      width: slotWidth,
+                                      child: indicatorPill,
+                                    ),
+                                    builder: (context, child) {
+                                      final clamped = _slideController.value
+                                          .clamp(0.0, (tabs.length - 1).toDouble());
+                                      return Transform.translate(
+                                        offset: Offset(clamped * slotWidth, 0),
+                                        child: child,
+                                      );
+                                    },
+                                  ),
+                                ),
                               ),
                               Row(
                                 children: [
@@ -172,6 +184,8 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                                     Expanded(
                                       child: _NavDestinationItem(
                                         tab: tabs[i],
+                                        index: i,
+                                        totalCount: tabs.length,
                                         selected: i == widget.selectedIndex,
                                         activeColor: activeForeground,
                                         inactiveColor: journal.muted,
@@ -200,6 +214,8 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
 class _NavDestinationItem extends StatefulWidget {
   const _NavDestinationItem({
     required this.tab,
+    required this.index,
+    required this.totalCount,
     required this.selected,
     required this.activeColor,
     required this.inactiveColor,
@@ -208,6 +224,8 @@ class _NavDestinationItem extends StatefulWidget {
   });
 
   final JournalNavTab tab;
+  final int index;
+  final int totalCount;
   final bool selected;
   final Color activeColor;
   final Color inactiveColor;
@@ -220,6 +238,7 @@ class _NavDestinationItem extends StatefulWidget {
 
 class _NavDestinationItemState extends State<_NavDestinationItem> {
   bool _pressed = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -236,55 +255,85 @@ class _NavDestinationItemState extends State<_NavDestinationItem> {
       container: true,
       button: true,
       selected: widget.selected,
-      label: widget.tab.label,
-      child: Listener(
-        onPointerDown: (_) => setState(() => _pressed = true),
-        onPointerUp: (_) {
-          if (_pressed) setState(() => _pressed = false);
+      inMutuallyExclusiveGroup: true,
+      label:
+          '${widget.tab.label}，第 ${widget.index + 1} 项，共 ${widget.totalCount} 项',
+      onTap: widget.onTap,
+      excludeSemantics: true,
+      child: FocusableActionDetector(
+        onShowFocusHighlight: (focused) {
+          if (_focused != focused && mounted) {
+            setState(() => _focused = focused);
+          }
         },
-        onPointerCancel: (_) {
-          if (_pressed) setState(() => _pressed = false);
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
         },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: SizedBox(
-            height: JournalLayout.floatingNavHeight,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AnimatedScale(
-                  scale: iconScale,
-                  duration: JournalMotion.duration(
-                    context,
-                    Duration(milliseconds: _pressed ? 120 : 180),
-                  ),
-                  curve: JournalMotion.easeOut,
-                  child: JournalNavIcon(
-                    tab: widget.tab,
-                    selected: widget.selected,
-                    color: fg,
-                    accentColor: widget.accentColor,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                ExcludeSemantics(
-                  child: Text(
-                    widget.tab.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: journal.fontFamily,
-                      fontFamilyFallback: Journal.bodyFallback,
-                      fontSize: 11.5,
-                      height: 1.15,
-                      fontWeight:
-                          widget.selected ? FontWeight.w600 : FontWeight.w500,
-                      color: fg,
+        child: Listener(
+          onPointerDown: (_) => setState(() => _pressed = true),
+          onPointerUp: (_) {
+            if (_pressed) setState(() => _pressed = false);
+          },
+          onPointerCancel: (_) {
+            if (_pressed) setState(() => _pressed = false);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: JournalLayout.floatingNavHeight,
+              ),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                decoration: _focused
+                    ? BoxDecoration(
+                        borderRadius: JournalRadius.xlBorder,
+                        border: Border.all(
+                          color: journal.accent,
+                          width: 1.4,
+                        ),
+                      )
+                    : null,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AnimatedScale(
+                      scale: iconScale,
+                      duration: JournalMotion.duration(
+                        context,
+                        Duration(milliseconds: _pressed ? 120 : 180),
+                      ),
+                      curve: JournalMotion.easeOut,
+                      child: JournalNavIcon(
+                        tab: widget.tab,
+                        selected: widget.selected,
+                        color: fg,
+                        accentColor: widget.accentColor,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 3),
+                    Text(
+                      widget.tab.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: journal.navLabel.copyWith(
+                        fontFamily: journal.fontFamily,
+                        fontWeight:
+                            widget.selected ? FontWeight.w600 : FontWeight.w500,
+                        color: fg,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),

@@ -909,7 +909,7 @@ void main() {
   });
 
   testWidgets(
-      'pending uses soft cobalt tint, unknown uses hollow ring dot, and dark segmented range uses elevated thumb border',
+      'pending uses warm terracotta, completed uses pine green, unknown uses ochre hollow ring, and dark segmented range uses elevated thumb border',
       (tester) async {
     final now = DateTime.utc(2026, 11, 10, 2);
     final store = AssignmentStore(
@@ -931,19 +931,13 @@ void main() {
     ]) {
       final palette = theme.extension<JournalPalette>()!;
       final colors = CompletionPieChart.colorsFor(palette);
-      // Pending bucket is soft cobalt blue (blue channel strictly exceeds red) and distinct from unknown.
-      expect(colors[1].b, greaterThan(colors[1].r), reason: label);
-      expect(colors[1], isNot(colors[3]), reason: label);
-      expect(
-        colors[1],
-        palette.isDark ? const Color(0xFF4B67A8) : const Color(0xFF8FA9EE),
-        reason: label,
-      );
-      expect(
-        colors[3],
-        palette.isDark ? const Color(0xFF5A5852) : const Color(0xFFD2D3D6),
-        reason: label,
-      );
+      // Four semantically distinct hues (`UI-016`): completed pine green, pending terracotta accent,
+      // overdue stone, unknown warm ochre (no blue monochromatic ambiguity).
+      expect(colors.toSet(), hasLength(4), reason: label);
+      expect(colors[0], palette.todoGreen, reason: label);
+      expect(colors[1], palette.accent, reason: label);
+      expect(colors[2], palette.overdueSky, reason: label);
+      expect(colors[3], palette.ochre, reason: label);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -974,9 +968,7 @@ void main() {
       expect(
         dotDecoration.border,
         Border.all(
-          color: palette.isDark
-              ? const Color(0xFF8E8A82)
-              : const Color(0xFF9A9C9F),
+          color: palette.ochre,
           width: 1.5,
         ),
         reason: label,

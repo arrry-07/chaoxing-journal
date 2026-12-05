@@ -106,7 +106,7 @@ class JournalPrimaryButton extends StatelessWidget {
       disabledBackgroundColor: disabledBg,
       disabledForegroundColor: disabledFg,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
     ).copyWith(
       side: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.disabled)
@@ -130,8 +130,16 @@ class JournalPrimaryButton extends StatelessWidget {
             child: child,
           );
 
-    return JournalPressableScale(
+    final Widget result = JournalPressableScale(
         enabled: enabled, pressScale: 0.98, child: button);
+    if (!loading) return result;
+    return Semantics(
+      button: true,
+      enabled: false,
+      label: '$label，处理中',
+      excludeSemantics: true,
+      child: result,
+    );
   }
 }
 
@@ -143,7 +151,7 @@ class JournalSecondaryButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.expanded = true,
-    this.height = 46.0,
+    this.height = 48.0,
     this.outlined = false,
     this.padding,
     this.singleLineLabel = false,
@@ -174,7 +182,7 @@ class JournalSecondaryButton extends StatelessWidget {
       foregroundColor: journal.ink,
       disabledBackgroundColor: disabledBg,
       disabledForegroundColor: disabledFg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
       textStyle: journal.entryTitle.copyWith(
         fontSize: 14.5,
         fontWeight: FontWeight.w500,
@@ -185,7 +193,7 @@ class JournalSecondaryButton extends StatelessWidget {
           return BorderSide(color: journal.rule, width: 0.8);
         }
         return outlined
-            ? BorderSide(color: journal.ruleStrong, width: 1.0)
+            ? BorderSide(color: journal.controlBorder, width: 1.0)
             : BorderSide.none;
       }),
     );
@@ -253,22 +261,26 @@ class JournalPillButton extends StatelessWidget {
         ? Border.all(color: journal.sageBorder, width: 0.9)
         : Border.all(color: Colors.transparent, width: 0.9);
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: Center(
-        widthFactor: 1.0,
-        child: JournalPressableScale(
-          enabled: onPressed != null,
-          pressScale: 0.97,
-          child: Material(
-            color: bg,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(
-                color: active ? border.top.color : Colors.transparent,
-                width: 0.9,
+    return Semantics(
+      button: true,
+      selected: active,
+      container: true,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Center(
+          widthFactor: 1.0,
+          child: JournalPressableScale(
+            enabled: onPressed != null,
+            pressScale: 0.97,
+            child: Material(
+              color: bg,
+              shape: RoundedRectangleBorder(
+                borderRadius: JournalRadius.fullBorder,
+                side: BorderSide(
+                  color: active ? border.top.color : journal.controlBorderOnWell,
+                  width: 0.9,
+                ),
               ),
-            ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onPressed,
@@ -306,6 +318,7 @@ class JournalPillButton extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
