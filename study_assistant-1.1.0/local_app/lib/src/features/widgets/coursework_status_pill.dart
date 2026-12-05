@@ -79,7 +79,7 @@ class CourseworkStatusPill extends StatelessWidget {
           fg: journal.examOrange,
           bg: journal.examOrangeBg,
           border: journal.examOrangeBorder,
-          defaultIcon: Icons.school_outlined,
+          defaultIcon: Icons.school_rounded,
         ),
       CourseworkPillTone.todo => (
           fg: journal.todoGreen,
@@ -120,9 +120,7 @@ class CourseworkStatusPill extends StatelessWidget {
           Flexible(
             child: Text(
               label,
-              style: journal.badge.copyWith(
-                fontFamily: journal.fontFamily,
-                fontSize: 12,
+              style: journal.caption.copyWith(
                 height: 1.25,
                 fontWeight: FontWeight.w600,
                 color: palette.fg,

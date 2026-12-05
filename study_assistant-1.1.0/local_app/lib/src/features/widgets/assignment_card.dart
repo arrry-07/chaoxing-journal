@@ -102,12 +102,17 @@ class AssignmentCard extends StatelessWidget {
 
     var width = widthFor('00:00', style);
     if (inPinnedSection) {
-      final dateWidth = widthFor('12/31',
-          metaStyle.copyWith(fontSize: 11.5, fontWeight: FontWeight.w600));
+      final dateWidth = widthFor(
+        '12/31',
+        Journal.microBadge.copyWith(fontFamily: metaStyle.fontFamily),
+      );
       if (dateWidth > width) width = dateWidth;
     }
     if (inPinnedSection || showCountdown) {
-      final remWidth = widthFor('剩23小时', metaStyle.copyWith(fontSize: 11));
+      final remWidth = widthFor(
+        '剩23小时',
+        Journal.micro.copyWith(fontFamily: metaStyle.fontFamily),
+      );
       if (remWidth > width) width = remWidth;
     }
     if (_railWidthCache.length >= 8) {
@@ -368,14 +373,11 @@ class AssignmentCard extends StatelessWidget {
     final largeText = JournalLayout.isLargeText(context);
     final reduceMotion = JournalMotion.isReducedMotion(context);
     final compactLayout = compact && !largeText;
-    final titleStyle = journal.entryTitle.copyWith(
-      fontSize: compactLayout ? 14.8 : 16.0,
-      height: 1.34,
-    );
-    final metaStyle = journal.metadata.copyWith(
-      color: journal.subtle,
-      fontSize: compactLayout ? 12.5 : null,
-    );
+    final titleStyle =
+        (compactLayout ? journal.cardTitleCompact : journal.cardTitleStandard)
+            .copyWith(height: 1.34);
+    final metaStyle = (compactLayout ? journal.metaCompact : journal.metadata)
+        .copyWith(color: journal.subtle);
     final bodyGap = compactLayout ? 2.0 : 4.0;
     final pillRunGap = compactLayout ? 2.0 : 5.0;
 
@@ -427,7 +429,7 @@ class AssignmentCard extends StatelessWidget {
         const CourseworkStatusPill(
           label: '手动',
           tone: CourseworkPillTone.neutral,
-          icon: Icons.edit_calendar_outlined,
+          icon: Icons.edit_calendar_rounded,
         ),
       if (a.isSupportedClassroomTask && !hasSpecialStatePill)
         const CourseworkStatusPill(
@@ -683,10 +685,9 @@ class AssignmentCard extends StatelessWidget {
       if (d == null || !hasTime) {
         return Text(
           railLabel,
-          style: journal.time.copyWith(
+          style: (clock.isEmpty ? journal.label : journal.time).copyWith(
             color: railTextColor,
             fontWeight: clock.isEmpty ? FontWeight.w500 : FontWeight.w600,
-            fontSize: clock.isEmpty ? 14 : journal.time.fontSize,
           ),
         );
       }
@@ -712,9 +713,8 @@ class AssignmentCard extends StatelessWidget {
         children: [
           Text(
             dateLabel,
-            style: journal.metadata.copyWith(
+            style: journal.microBadge.copyWith(
               color: dateColor,
-              fontSize: 11.5,
               height: 1.22,
               fontWeight: pinUrgent ? FontWeight.w600 : FontWeight.w500,
             ),
@@ -730,9 +730,8 @@ class AssignmentCard extends StatelessWidget {
           if (remLabel != dateLabel)
             Text(
               remLabel,
-              style: journal.metadata.copyWith(
+              style: journal.micro.copyWith(
                 color: remColor,
-                fontSize: 11,
                 height: 1.22,
               ),
             ),
@@ -857,8 +856,7 @@ class AssignmentCard extends StatelessWidget {
             ),
             Text(
               _compactRemaining(d, now),
-              style: journal.metadata.copyWith(
-                fontSize: 11,
+              style: journal.micro.copyWith(
                 height: 1.22,
                 color: highlightToday ? journal.accent : journal.subtle,
               ),
@@ -868,10 +866,9 @@ class AssignmentCard extends StatelessWidget {
       }
       return Text(
         railLabel,
-        style: journal.time.copyWith(
+        style: (clock.isEmpty ? journal.label : journal.time).copyWith(
           color: railTextColor,
           fontWeight: clock.isEmpty ? FontWeight.w500 : FontWeight.w600,
-          fontSize: clock.isEmpty ? 14 : journal.time.fontSize,
         ),
       );
     }

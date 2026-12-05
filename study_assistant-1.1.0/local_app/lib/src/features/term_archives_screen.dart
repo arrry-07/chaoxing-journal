@@ -199,7 +199,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                           title: Text(term.label, style: journal.entryTitle),
                           subtitle: Text(
                             '${manualTime(term.createdAt)} · ${term.rows.length} 份作业 · ${term.entries.length} 项安排',
-                            style: journal.metadata.copyWith(fontSize: 12.5),
+                            style: journal.metaCompact,
                           ),
                           onTap: busy
                               ? null
@@ -244,7 +244,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                 ],
                 const SizedBox(height: 12),
                 JournalPrimaryButton(
-                  icon: Icons.inventory_2_outlined,
+                  icon: Icons.inventory_2_rounded,
                   label: '保存当前学期快照',
                   onPressed: busy || widget.store.notebook.terms.length >= 12
                       ? null
@@ -255,7 +255,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Text(
                     '只读快照不作提交证明，最多保留 12 份，且不含作业链接与本地文件关联。',
-                    style: journal.metadata.copyWith(fontSize: 12.5),
+                    style: journal.metaCompact,
                   ),
                 ),
               ],
@@ -323,8 +323,7 @@ class TermArchiveDetail extends StatelessWidget {
                               const SizedBox(height: 6),
                               Text(
                                 '预计耗时来自手动填写，平台状态为保存时的本机记录。',
-                                style:
-                                    journal.metadata.copyWith(fontSize: 12.5),
+                                style: journal.metaCompact,
                               ),
                             ],
                           ),

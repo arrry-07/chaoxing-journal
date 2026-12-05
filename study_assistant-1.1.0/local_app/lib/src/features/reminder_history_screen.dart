@@ -327,7 +327,7 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   '查询时间 ${DateFormat('yyyy-MM-dd HH:mm:ss').format(_checkedAt!.toLocal())}',
-                  style: journal.metadata.copyWith(fontSize: 12),
+                  style: journal.caption,
                 ),
               ),
             ),

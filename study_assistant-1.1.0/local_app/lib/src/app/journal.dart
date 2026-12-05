@@ -141,6 +141,14 @@ class Journal {
     height: 1.28,
     color: ink,
   );
+  static const detailTitle = TextStyle(
+    fontFamily: titleFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 20.5,
+    fontWeight: FontWeight.w600,
+    height: 1.32,
+    color: ink,
+  );
   static const dayHeading = TextStyle(
     fontFamily: bodyFamily,
     fontFamilyFallback: bodyFallback,
@@ -158,6 +166,22 @@ class Journal {
     fontWeight: FontWeight.w600,
     height: 1.36,
   );
+  static const compactSection = TextStyle(
+    fontFamily: bodyFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 15,
+    color: ink,
+    fontWeight: FontWeight.w600,
+    height: 1.35,
+  );
+  static const cardTitleStandard = TextStyle(
+    fontFamily: bodyFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 16,
+    fontWeight: FontWeight.w500,
+    height: 1.36,
+    color: ink,
+  );
   static const entryTitle = TextStyle(
     fontFamily: bodyFamily,
     fontFamilyFallback: bodyFallback,
@@ -166,12 +190,70 @@ class Journal {
     height: 1.36,
     color: ink,
   );
+  static const cardTitleCompact = TextStyle(
+    fontFamily: bodyFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 14.8,
+    fontWeight: FontWeight.w500,
+    height: 1.32,
+    color: ink,
+  );
   static const cardTitle = entryTitle;
+  static const body = TextStyle(
+    fontFamily: bodyFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 14.5,
+    fontWeight: FontWeight.w400,
+    height: 1.55,
+    color: ink,
+  );
+  static const label = TextStyle(
+    fontFamily: bodyFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    height: 1.35,
+    fontFeatures: [FontFeature.tabularFigures()],
+    color: ink,
+  );
   static const metadata = TextStyle(
     fontFamily: bodyFamily,
     fontFamilyFallback: bodyFallback,
     fontSize: 13,
     height: 1.42,
+    fontFeatures: [FontFeature.tabularFigures()],
+    color: muted,
+  );
+  static const metaCompact = TextStyle(
+    fontFamily: bodyFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 12.5,
+    height: 1.4,
+    fontFeatures: [FontFeature.tabularFigures()],
+    color: muted,
+  );
+  static const caption = TextStyle(
+    fontFamily: bodyFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 12,
+    height: 1.38,
+    fontFeatures: [FontFeature.tabularFigures()],
+    color: muted,
+  );
+  static const microBadge = TextStyle(
+    fontFamily: bodyFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 11.5,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+    fontFeatures: [FontFeature.tabularFigures()],
+    color: muted,
+  );
+  static const micro = TextStyle(
+    fontFamily: bodyFamily,
+    fontFamilyFallback: bodyFallback,
+    fontSize: 11,
+    height: 1.25,
     fontFeatures: [FontFeature.tabularFigures()],
     color: muted,
   );
@@ -299,6 +381,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     required this.segmentBorderColor,
     required this.segmentThumbBorderColor,
     required this.sectionHeaderFill,
+    required this.buddyBody,
+    required this.buddyShadow,
+    required this.buddyHighlight,
+    required this.buddyEye,
+    required this.buddyHeart,
   });
 
   /// Drives every [TextStyle] this palette hands out. Defaults to WenKai so
@@ -369,6 +456,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     segmentBorderColor: Color(0xFFD4CABD),
     segmentThumbBorderColor: Color(0x00FFFFFF),
     sectionHeaderFill: Color(0xFFF6F2EA),
+    buddyBody: Color(0xFFC96444),
+    buddyShadow: Color(0xFFA54C30),
+    buddyHighlight: Color(0xFFE38B6E),
+    buddyEye: Color(0xFF1F2328),
+    buddyHeart: Color(0xFFD64B3C),
   );
 
   // "Paper & Ink Terracotta" warm charcoal dark palette: avoids pure #000/#FFF glare.
@@ -436,6 +528,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     segmentBorderColor: Color(0xFF3A3731),
     segmentThumbBorderColor: Color(0xFF4E4A42),
     sectionHeaderFill: Color(0xFF24221E),
+    buddyBody: Color(0xFFE5896B),
+    buddyShadow: Color(0xFFC46B4E),
+    buddyHighlight: Color(0xFFF3AD94),
+    buddyEye: Color(0xFF191816),
+    buddyHeart: Color(0xFFF27B6D),
   );
 
   final bool isDark;
@@ -501,6 +598,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   final Color segmentBorderColor;
   final Color segmentThumbBorderColor;
   final Color sectionHeaderFill;
+  final Color buddyBody;
+  final Color buddyShadow;
+  final Color buddyHighlight;
+  final Color buddyEye;
+  final Color buddyHeart;
 
   static const _lightCourseDots = [
     Color(0xFF5E7496), // Indigo
@@ -555,11 +657,21 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   TextStyle get display => _role(Journal.display, ink);
   TextStyle get tabTitle => _role(Journal.tabTitle, ink);
   TextStyle get pageTitle => _role(Journal.pageTitle, ink);
+  TextStyle get detailTitle => _role(Journal.detailTitle, ink);
   TextStyle get dayHeading => _role(Journal.dayHeading, muted);
   TextStyle get section => _role(Journal.section, ink);
+  TextStyle get compactSection => _role(Journal.compactSection, ink);
+  TextStyle get cardTitleStandard => _role(Journal.cardTitleStandard, ink);
   TextStyle get entryTitle => _role(Journal.entryTitle, ink);
+  TextStyle get cardTitleCompact => _role(Journal.cardTitleCompact, ink);
   TextStyle get cardTitle => entryTitle;
+  TextStyle get body => _role(Journal.body, ink);
+  TextStyle get label => _role(Journal.label, ink);
   TextStyle get metadata => _role(Journal.metadata, muted);
+  TextStyle get metaCompact => _role(Journal.metaCompact, muted);
+  TextStyle get caption => _role(Journal.caption, muted);
+  TextStyle get microBadge => _role(Journal.microBadge, muted);
+  TextStyle get micro => _role(Journal.micro, muted);
   TextStyle get time => _role(Journal.time, ink);
   TextStyle get timeRail => _tabularSystemRole(Journal.timeRail, ink);
   TextStyle get statHero => _tabularSystemRole(Journal.statHero, ink);
@@ -634,6 +746,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     Color? segmentBorderColor,
     Color? segmentThumbBorderColor,
     Color? sectionHeaderFill,
+    Color? buddyBody,
+    Color? buddyShadow,
+    Color? buddyHighlight,
+    Color? buddyEye,
+    Color? buddyHeart,
   }) =>
       JournalPalette(
         isDark: isDark ?? this.isDark,
@@ -702,6 +819,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         segmentThumbBorderColor:
             segmentThumbBorderColor ?? this.segmentThumbBorderColor,
         sectionHeaderFill: sectionHeaderFill ?? this.sectionHeaderFill,
+        buddyBody: buddyBody ?? this.buddyBody,
+        buddyShadow: buddyShadow ?? this.buddyShadow,
+        buddyHighlight: buddyHighlight ?? this.buddyHighlight,
+        buddyEye: buddyEye ?? this.buddyEye,
+        buddyHeart: buddyHeart ?? this.buddyHeart,
       );
 
   @override
@@ -796,6 +918,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       )!,
       sectionHeaderFill:
           Color.lerp(sectionHeaderFill, other.sectionHeaderFill, t)!,
+      buddyBody: Color.lerp(buddyBody, other.buddyBody, t)!,
+      buddyShadow: Color.lerp(buddyShadow, other.buddyShadow, t)!,
+      buddyHighlight: Color.lerp(buddyHighlight, other.buddyHighlight, t)!,
+      buddyEye: Color.lerp(buddyEye, other.buddyEye, t)!,
+      buddyHeart: Color.lerp(buddyHeart, other.buddyHeart, t)!,
     );
   }
 
@@ -866,7 +993,12 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
           segmentThumb == other.segmentThumb &&
           segmentBorderColor == other.segmentBorderColor &&
           segmentThumbBorderColor == other.segmentThumbBorderColor &&
-          sectionHeaderFill == other.sectionHeaderFill;
+          sectionHeaderFill == other.sectionHeaderFill &&
+          buddyBody == other.buddyBody &&
+          buddyShadow == other.buddyShadow &&
+          buddyHighlight == other.buddyHighlight &&
+          buddyEye == other.buddyEye &&
+          buddyHeart == other.buddyHeart;
 
   @override
   int get hashCode => Object.hashAll([
@@ -934,6 +1066,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
         segmentBorderColor,
         segmentThumbBorderColor,
         sectionHeaderFill,
+        buddyBody,
+        buddyShadow,
+        buddyHighlight,
+        buddyEye,
+        buddyHeart,
       ]);
 }
 
@@ -1039,15 +1176,15 @@ class JournalHeading extends StatelessWidget {
 // Map subject keywords to quiet single-tone linear icons.
 final _courseIconRules = <(RegExp, IconData)>[
   (RegExp(r'数|微积分|代数|几何|概率|统计|离散'), Icons.functions_rounded),
-  (RegExp(r'物理|力学|电磁|光学|天文|电路|模电|数电'), Icons.bolt_outlined),
-  (RegExp(r'化学|生物|医学|实验|药'), Icons.science_outlined),
+  (RegExp(r'物理|力学|电磁|光学|天文|电路|模电|数电'), Icons.bolt_rounded),
+  (RegExp(r'化学|生物|医学|实验|药'), Icons.science_rounded),
   (
     RegExp(r'计算机|信息|安全|软件|数据|程序|编程|算法|网络|人工智能|AI|ai|Python|Java|C\+\+'),
     Icons.terminal_rounded
   ),
   (RegExp(r'英语|外语|口语|听力|语言|写作|语文|文学'), Icons.translate_rounded),
-  (RegExp(r'史|纲要|马原|毛概|习概|思政|政治|法|哲学|思想'), Icons.account_balance_outlined),
-  (RegExp(r'制图|机械|工程|建筑|设计|艺术|音乐|美术|影视'), Icons.architecture_outlined),
+  (RegExp(r'史|纲要|马原|毛概|习概|思政|政治|法|哲学|思想'), Icons.account_balance_rounded),
+  (RegExp(r'制图|机械|工程|建筑|设计|艺术|音乐|美术|影视'), Icons.architecture_rounded),
   (RegExp(r'经济|管理|金融|会计|市场|财务'), Icons.trending_up_rounded),
   (RegExp(r'体育|运动|健美|武术|篮球|足球|游泳'), Icons.directions_run_rounded),
 ];
@@ -1056,7 +1193,7 @@ IconData courseIconFor(String name) {
   for (final (pattern, icon) in _courseIconRules) {
     if (pattern.hasMatch(name)) return icon;
   }
-  return Icons.menu_book_outlined;
+  return Icons.menu_book_rounded;
 }
 
 class CourseMark extends StatelessWidget {

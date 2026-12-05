@@ -970,7 +970,7 @@ class HomeTimelineList extends StatelessWidget {
     Widget buildEmptyState() {
       if (isRecovery) {
         return const HomeEmptyStateCard(
-          icon: Icons.event_available_outlined,
+          icon: Icons.event_available_rounded,
           message: '当前范围没有课业',
         );
       }
@@ -984,7 +984,7 @@ class HomeTimelineList extends StatelessWidget {
                 .firstOrNull
                 ?.name;
         return HomeEmptyStateCard(
-          icon: Icons.event_note_outlined,
+          icon: Icons.event_note_rounded,
           message: '这门课暂无作业和考试',
           actions: [
             JournalPrimaryButton(
@@ -1010,7 +1010,7 @@ class HomeTimelineList extends StatelessWidget {
               (store.isAuthenticated &&
                   store.notebook.entries.any((entry) => !entry.done)))) {
         return HomeEmptyStateCard(
-          icon: Icons.filter_alt_off_outlined,
+          icon: Icons.filter_alt_off_rounded,
           message: '没有符合搜索、类型或期限条件的记录',
           actions: [
             JournalPrimaryButton(
@@ -1023,7 +1023,7 @@ class HomeTimelineList extends StatelessWidget {
       }
       if (store.assignments.isNotEmpty) {
         return HomeEmptyStateCard(
-          icon: Icons.inventory_2_outlined,
+          icon: Icons.inventory_2_rounded,
           message: '本机有已完成、已结束、已隐藏、未关注、历史课堂练习或非课业来源的记录，可在本地记录查看。',
           actions: [
             JournalPrimaryButton(

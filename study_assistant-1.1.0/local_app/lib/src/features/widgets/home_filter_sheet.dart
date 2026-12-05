@@ -559,8 +559,7 @@ class ActiveFilterSummaryBar extends StatelessWidget {
                               text,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: journal.metadata.copyWith(
-                                fontSize: 12,
+                              style: journal.caption.copyWith(
                                 color: journal.ink,
                                 fontWeight: FontWeight.w600,
                               ),

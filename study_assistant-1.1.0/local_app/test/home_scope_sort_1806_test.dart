@@ -1029,10 +1029,12 @@ void main() {
               w is Icon &&
               (w.icon == Icons.arrow_upward_rounded ||
                   w.icon == Icons.arrow_downward_rounded ||
-                  w.icon == Icons.menu_book_outlined)),
+                  w.icon == Icons.menu_book_rounded)),
           findsWidgets,
         );
-        expect((filterCenter.dy - tester.getCenter(find.byType(HomeActionBar)).dy).abs(),
+        expect(
+            (filterCenter.dy - tester.getCenter(find.byType(HomeActionBar)).dy)
+                .abs(),
             lessThan(1),
             reason: '${scenario.$1} @${scenario.$2}');
         expect(sortCenter.dy, greaterThan(filterCenter.dy));
@@ -1219,8 +1221,7 @@ void main() {
             reason: 'status and due summary must sit on the same row @$scale');
         expect(statusRect.right, lessThanOrEqualTo(summaryRect.left));
         if (scale == 1.0) {
-          final actionBarRect =
-              tester.getRect(find.byType(HomeActionBar));
+          final actionBarRect = tester.getRect(find.byType(HomeActionBar));
           expect((summaryRect.right - actionBarRect.right).abs(),
               lessThanOrEqualTo(4.0),
               reason: 'due summary aligns with the trailing action bar edge');

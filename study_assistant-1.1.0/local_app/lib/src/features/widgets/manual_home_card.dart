@@ -81,14 +81,11 @@ class ManualHomeCard extends StatelessWidget {
     );
     final largeText = JournalLayout.isLargeText(context);
     final compactLayout = compact && !largeText;
-    final titleStyle = journal.entryTitle.copyWith(
-      fontSize: compactLayout ? 14.8 : 16.0,
-      height: 1.34,
-    );
-    final metaStyle = journal.metadata.copyWith(
-      color: journal.subtle,
-      fontSize: compactLayout ? 12.5 : null,
-    );
+    final titleStyle =
+        (compactLayout ? journal.cardTitleCompact : journal.cardTitleStandard)
+            .copyWith(height: 1.34);
+    final metaStyle = (compactLayout ? journal.metaCompact : journal.metadata)
+        .copyWith(color: journal.subtle);
     final bodyGap = compactLayout ? 2.0 : 4.0;
     final railWidth = AssignmentCard.measureRailWidth(
       context,
@@ -119,10 +116,9 @@ class ManualHomeCard extends StatelessWidget {
       if (at == null) {
         return Text(
           '—',
-          style: journal.time.copyWith(
+          style: journal.label.copyWith(
             color: railTextColor,
             fontWeight: FontWeight.w500,
-            fontSize: 14,
           ),
         );
       }
@@ -145,8 +141,7 @@ class ManualHomeCard extends StatelessWidget {
               ),
               Text(
                 AssignmentCard.compactRemaining(at, now),
-                style: journal.metadata.copyWith(
-                  fontSize: 11,
+                style: journal.micro.copyWith(
                   height: 1.22,
                   color: today ? journal.accent : journal.subtle,
                 ),
@@ -180,9 +175,8 @@ class ManualHomeCard extends StatelessWidget {
         children: [
           Text(
             dateLabel,
-            style: journal.metadata.copyWith(
+            style: journal.microBadge.copyWith(
               color: pinUrgent ? journal.accent : journal.subtle,
-              fontSize: 11.5,
               height: 1.22,
               fontWeight: pinUrgent ? FontWeight.w600 : FontWeight.w500,
             ),
@@ -198,9 +192,8 @@ class ManualHomeCard extends StatelessWidget {
           if (remaining != dateLabel)
             Text(
               remaining,
-              style: journal.metadata.copyWith(
+              style: journal.micro.copyWith(
                 color: pinUrgent ? journal.accent : journal.subtle,
-                fontSize: 11,
                 height: 1.22,
               ),
             ),
@@ -339,9 +332,8 @@ class ManualHomeCard extends StatelessWidget {
               entry.note.trim(),
               maxLines: largeText ? null : 2,
               overflow: largeText ? null : TextOverflow.ellipsis,
-              style: journal.metadata.copyWith(
+              style: journal.metaCompact.copyWith(
                 color: journal.subtle,
-                fontSize: 12.5,
                 height: 1.4,
               ),
             ),

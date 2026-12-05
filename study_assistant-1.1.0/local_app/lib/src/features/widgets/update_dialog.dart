@@ -216,8 +216,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(title,
-                            style: journal.section.copyWith(fontSize: 23)),
+                        Text(title, style: journal.pageTitle),
                         const SizedBox(height: 16),
                         if (update != null) ...[
                           Text(

@@ -137,15 +137,14 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.copy_outlined,
+                      Icons.copy_rounded,
                       size: 14,
                       color: journal.ink,
                     ),
                     const SizedBox(width: 4),
                     Text(
                       '复制',
-                      style: journal.metadata.copyWith(
-                        fontSize: 12,
+                      style: journal.caption.copyWith(
                         fontWeight: FontWeight.w600,
                         color: journal.ink,
                       ),
@@ -479,8 +478,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                 Text(
                   entry.title.trim(),
                   key: const ValueKey('manual-detail-title'),
-                  style: journal.section.copyWith(
-                    fontSize: 20.5,
+                  style: journal.detailTitle.copyWith(
                     height: 1.34,
                     fontWeight: FontWeight.w700,
                   ),
@@ -535,7 +533,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                   if (entry.course.trim().isNotEmpty) ...[
                     const SizedBox(height: 10),
                     _DetailMetaRow(
-                      icon: Icons.menu_book_outlined,
+                      icon: Icons.menu_book_rounded,
                       label: '课程',
                       value: entry.course.trim(),
                     ),
@@ -543,7 +541,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                   if (entry.location.trim().isNotEmpty) ...[
                     const SizedBox(height: 10),
                     _DetailMetaRow(
-                      icon: Icons.location_on_outlined,
+                      icon: Icons.location_on_rounded,
                       label: '地点',
                       value: entry.location.trim(),
                     ),
@@ -551,14 +549,14 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                   if (entry.minutes > 0) ...[
                     const SizedBox(height: 10),
                     _DetailMetaRow(
-                      icon: Icons.timer_outlined,
+                      icon: Icons.timer_rounded,
                       label: '预计耗时',
                       value: '${entry.minutes} 分钟',
                     ),
                   ],
                   const SizedBox(height: 10),
                   _DetailMetaRow(
-                    icon: Icons.notifications_active_outlined,
+                    icon: Icons.notifications_active_rounded,
                     label: '提醒',
                     value: reminderSummary,
                   ),
@@ -586,7 +584,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: Icon(
-                              Icons.notifications_paused_outlined,
+                              Icons.notifications_paused_rounded,
                               size: 16,
                               color: journal.ochre,
                             ),

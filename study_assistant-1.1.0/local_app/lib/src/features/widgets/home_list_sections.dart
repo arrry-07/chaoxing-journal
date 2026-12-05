@@ -99,9 +99,8 @@ class HomeDayHeading extends StatelessWidget {
       HomeDayHeadingTone.undated => journal.ochre,
       HomeDayHeadingTone.overdue => journal.overdueSky,
     };
-    final baseStyle = journal.dayHeading.copyWith(
+    final baseStyle = journal.label.copyWith(
       color: textColor,
-      fontSize: 14,
       fontWeight: FontWeight.w400,
     );
     final date = RegExp(r'^(\d{4}年)?(\d{1,2}月\d{1,2}日)(.*)$').firstMatch(label);
@@ -155,8 +154,7 @@ class HomeDayHeading extends StatelessWidget {
                 ),
                 child: Text(
                   badge!,
-                  style: journal.metadata.copyWith(
-                    fontSize: 11,
+                  style: journal.micro.copyWith(
                     height: 1.2,
                     fontWeight: FontWeight.w600,
                     color: tone == HomeDayHeadingTone.overdue
@@ -190,9 +188,8 @@ class HomeOverdueGroupHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final baseStyle = journal.dayHeading.copyWith(
+    final baseStyle = journal.label.copyWith(
       color: journal.overdueSky,
-      fontSize: 14,
     );
     const radius = BorderRadius.all(Radius.circular(10));
     return Semantics(
@@ -296,7 +293,7 @@ class HomeUpcomingExamStrip extends StatelessWidget {
                 child: Row(
                   children: [
                     Icon(
-                      Icons.school_outlined,
+                      Icons.school_rounded,
                       size: 16,
                       color: inExamView ? journal.accent : journal.muted,
                     ),
@@ -363,7 +360,7 @@ class HomeRecoveryHeader extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(Icons.filter_alt_outlined, size: 17, color: journal.muted),
+              Icon(Icons.filter_alt_rounded, size: 17, color: journal.muted),
               const SizedBox(width: 8),
               Expanded(
                 child: Wrap(
@@ -373,8 +370,7 @@ class HomeRecoveryHeader extends StatelessWidget {
                   children: [
                     Text(
                       scopeLabel,
-                      style: journal.entryTitle.copyWith(
-                        fontSize: 15,
+                      style: journal.compactSection.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -447,9 +443,8 @@ class HomeEmptyStateCard extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: journal.metadata.copyWith(
+                style: journal.body.copyWith(
                   color: journal.ink,
-                  fontSize: 14.5,
                 ),
               ),
               if (actions.isNotEmpty) ...[

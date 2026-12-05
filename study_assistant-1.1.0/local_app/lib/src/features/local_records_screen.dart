@@ -242,8 +242,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
       ),
       child: Text(
         text,
-        style: journal.pillLabel.copyWith(
-          fontSize: 11.5,
+        style: journal.microBadge.copyWith(
           color: fg,
           fontWeight: FontWeight.w600,
         ),
@@ -796,10 +795,8 @@ class _LocalDoneActionButton extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         backgroundColor: localDone ? journal.parchment : journal.sheet,
         foregroundColor: localDone ? journal.muted : journal.primaryFill,
-        textStyle: journal.pillLabel.copyWith(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w600,
-        ),
+        textStyle: journal.metaCompact
+            .copyWith(fontWeight: FontWeight.w600, color: journal.ink),
         side: localDone
             ? BorderSide(color: journal.ruleStrong, width: 0.9)
             : BorderSide(

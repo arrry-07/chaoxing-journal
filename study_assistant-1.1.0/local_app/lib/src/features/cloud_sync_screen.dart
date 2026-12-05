@@ -614,8 +614,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                                     _isSuccess(result) ? '云同步已开启。' : null),
                       ),
                       const SizedBox(height: 18),
-                      Text('已有恢复码，立即恢复同步',
-                          style: journal.section.copyWith(fontSize: 15)),
+                      Text('已有恢复码，立即恢复同步', style: journal.compactSection),
                       const SizedBox(height: 6),
                       Text(
                         '在原设备成功同步待办、置顶或课程设置后，新设备输入同一恢复码即可合并。',

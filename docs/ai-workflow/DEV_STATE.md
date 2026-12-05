@@ -4,6 +4,12 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
+## 2026-12-05 · UI/UX 全面重构 Batch 4 全量完工（Wave 4E-1 + 4E-2 入仓 → Batch 4 复审、Batch 5 与正式发版接力）
+
+- 已完成改动。在 `dev` 接续完成 Batch 4 全部剩余波次：Wave 4E-1（`f331f1af`：`UI-033`/`UI-034`/`UI-102`–`UI-114`/`UI-137` 槽位 A，含我的页全面收敛 `JournalGroupedCard + JournalGroupTile`、标题统一「我的手记」、危险退出双段短句弹窗、手记风关于弹窗、GitHub 复制/外链分离、预留「长沙理工校园服务」`JournalFeatureCard` 槽位 A、`LoginScreen` 密码显隐/`AutofillGroup`/`labelText`/文字勾选热区、`BackupScreen` 仅成功才清口令与动作枚举隔离 loading、`DisplaySettingsScreen` 密度示意收入卡内且 `excludeSemantics`、`CloudSyncScreen` 等宽恢复码/多行输入/报错上移、`ReminderSettingsScreen`/`SyncStatusScreen`/`HelpFeedbackScreen` 决策降噪与「白天后台检查」单一真源收敛、「死线」改「紧急截止」与可读错误文案、`TermArchivesScreen` 空名内联必填提示、`LocalRecordsScreen` 窄屏筛选折行、`OpenSourceScreen` `hasError` 与 `routeContext`、`UpdateDialog` 共享 `ScrollController` 与统一开关/按钮）及 Wave 4E-2（本提交：`UI-038` `lib/src/features/` 裸 `fontSize:` 与裸 `Color(0x` 清零至 0、`UI-133` 全站非双态 `Icons.*_outlined` 与非 rounded 图标统一收敛至 Rounded 家族并保留置顶双态配对、提前落盘 `UI-128` 像素伙伴色板进 `JournalPalette` 达 ≥3.0:1 浅色对比度并外包 `RepaintBoundary`，补齐永久设计系统防反弹守卫测试）。
+- 当前提交与状态。Wave 4E-1（`f331f1af`）通过 `dart analyze --fatal-infos lib test` 0 问题与 23 套 UTC 测试全绿；Wave 4E-2 通过 `dart analyze --fatal-infos lib test` 0 问题与 16 套 UTC 回归测试（含 `ui_design_system_guard_test`、`journal_pixel_buddy_test`、`course_mark_test`、`home_redesign_test`、`architecture_guard_test`）全绿，设备锁为空（`open: []`），已推送 `origin/dev`。
+- 下一步。在全新 0k 接力线程依次推进：Codex `gpt-6.2-sol` (`high`) 只读复审 `a1028289..Batch4_HEAD` 并修清 P0/P1 → Batch 5 剩余 11 项（`UI-012`/`UI-032`/`UI-037`/`UI-039`/`UI-040`/`UI-049`/`UI-058`/`UI-066`/`UI-091`/`UI-117`/`UI-118`，`UI-128` 已在 4E-2 落盘）→ Stage 1 全量 UTC 门禁 + 终审 `PASS` → Stage 2 `v2.1.0+168` 正式发版、MuMu/华为双端保数据终验、GitHub/Gitee/官网核验与自动复盘归档。
+
 ## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 4 Wave 4D（Wave 4E–Batch 5 接力检查点）
 
 - 已完成改动。在 `dev` 接续完成 Batch 4 Wave 4C（`3718735c`：`UI-029`/`UI-079`–`UI-090`，含日历实心选中态+今天外环/底杠+圆菱方三形状编码+繁忙暖底≥4.5:1对比度+收拢单周±7天跨月滑动+同步异常跳 `/sync`+宽屏居中/≥840dp双栏+48dp高对比把手与语义、`ManualAgendaScreen` 空态降噪与 `?` 说明、`DailyPlanScreen` 北京时间开考+可读日期胶囊+缺失作业处理、`PersonalWorkScreen` 浮动反馈与本地文件去重）及 Wave 4D（本提交：`UI-092`–`UI-099`，含 `CourseStudyHubScreen` 章节「设待办」两选项弹层与取消日期选择器中止+AppBar收敛≤2动作+刷新本课入课程切片卡+窄屏/大字范围胶囊换行+章节语义、`StatsScreen` 原生 `JournalGroupedCard` 头部去双横线+百分比右对齐定宽列+统一「状态待确认」+99%/1%百分比夹紧+「含本机标记」副文本、`CourseListScreen` 学期管理整行勾选+单「更多」菜单与三页 680dp 宽屏居中、`JournalExpansionTile` `trailing` 移出折叠 `InkWell`/语义）。

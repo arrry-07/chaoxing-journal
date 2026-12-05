@@ -190,9 +190,10 @@ class _ThemeSwatch extends StatelessWidget {
     final semanticLabel = mode == JournalThemeMode.system
         ? '跟随系统，当前${systemDark ? '深色' : '浅色'}'
         : mode.label;
-    final labelStyle =
-        (selected ? journal.entryTitle : journal.metadata).copyWith(
-      fontSize: largeText ? null : 13.5,
+    final labelStyle = (largeText
+            ? (selected ? journal.entryTitle : journal.metadata)
+            : journal.dayHeading)
+        .copyWith(
       fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
       color: selected ? journal.ink : journal.muted,
     );

@@ -289,7 +289,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
                     child: Icon(
-                      Icons.notifications_off_outlined,
+                      Icons.notifications_off_rounded,
                       size: 16,
                       color: journal.ochre,
                     ),
@@ -345,7 +345,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 children: [
                   Text(
                     explanation.displayName,
-                    style: journal.section.copyWith(fontSize: 21),
+                    style: journal.detailTitle,
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -483,10 +483,8 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 ),
                 child: Text(
                   _statusLabel(category.status),
-                  style: journal.pillLabel.copyWith(
-                    fontSize: 12.5,
-                    color: statusColors.fg,
-                  ),
+                  style: journal.metaCompact.copyWith(
+                      color: statusColors.fg, fontWeight: FontWeight.w500),
                 ),
               ),
             ],

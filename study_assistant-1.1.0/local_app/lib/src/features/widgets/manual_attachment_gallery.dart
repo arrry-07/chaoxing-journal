@@ -91,7 +91,7 @@ class _PlaceholderImageTile extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.image_outlined, size: 22, color: journal.muted),
+            Icon(Icons.image_rounded, size: 22, color: journal.muted),
             const SizedBox(height: 4),
             Flexible(
               child: Text(
@@ -99,7 +99,7 @@ class _PlaceholderImageTile extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: journal.metadata.copyWith(fontSize: 11),
+                style: journal.micro,
               ),
             ),
           ],
@@ -237,7 +237,7 @@ class _MissingFullImage extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.broken_image_outlined,
+            Icons.broken_image_rounded,
             size: 44,
             color: journal.mediaViewerMuted,
           ),
@@ -460,7 +460,8 @@ class _DetailFileTile extends StatelessWidget {
                           attachment.name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: journal.entryTitle.copyWith(fontSize: 14.5),
+                          style: journal.body
+                              .copyWith(fontWeight: FontWeight.w500),
                         ),
                         const SizedBox(height: 2),
                         Text(

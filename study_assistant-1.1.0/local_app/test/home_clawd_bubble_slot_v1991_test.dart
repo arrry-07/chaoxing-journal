@@ -215,7 +215,7 @@ void _expectNoHeaderOverlap(
         w is Icon &&
         (w.icon == Icons.arrow_upward_rounded ||
             w.icon == Icons.arrow_downward_rounded ||
-            w.icon == Icons.menu_book_outlined)),
+            w.icon == Icons.menu_book_rounded)),
   );
   final addRect = tester.getRect(find.byKey(const ValueKey('home-add-fab')));
   expect(

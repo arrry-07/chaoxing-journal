@@ -38,9 +38,8 @@ class AgreementScreen extends StatelessWidget {
               children: [
                 SelectableText(
                   sections[i].$2,
-                  style: journal.metadata.copyWith(
+                  style: journal.body.copyWith(
                     color: journal.ink,
-                    fontSize: 14.5,
                     height: 1.7,
                   ),
                 ),

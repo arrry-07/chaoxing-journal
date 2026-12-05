@@ -39,7 +39,7 @@ class JournalSearchField extends StatelessWidget {
       onChanged: onChanged,
       onSubmitted: onSubmitted,
       textInputAction: textInputAction,
-      style: journal.entryTitle.copyWith(fontSize: 14.5),
+      style: journal.body.copyWith(fontWeight: FontWeight.w500),
       decoration: InputDecoration(
         labelText: labelText,
         hintText: hintText,

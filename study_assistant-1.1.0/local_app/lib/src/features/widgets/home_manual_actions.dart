@@ -249,7 +249,7 @@ class HomeManualActions {
     final actions = <JournalContextMenuAction>[
       JournalContextMenuAction(
         label: '编辑',
-        icon: Icons.edit_outlined,
+        icon: Icons.edit_rounded,
         onSelected: () => openEditor(context, entry: entry),
       ),
       if (pinned && pinnedVisibleKeys.length >= 2 && pinIndex > 0)

@@ -117,7 +117,7 @@ class _ManualAttachmentPickerSectionState
                     ),
                   ),
                   onPressed: canAddImage ? onCapturePhoto : null,
-                  icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                  icon: const Icon(Icons.photo_camera_rounded, size: 18),
                   label: const Text('拍照'),
                 ),
                 OutlinedButton.icon(
@@ -130,7 +130,7 @@ class _ManualAttachmentPickerSectionState
                     ),
                   ),
                   onPressed: canAddImage ? onPickImages : null,
-                  icon: const Icon(Icons.photo_library_outlined, size: 18),
+                  icon: const Icon(Icons.photo_library_rounded, size: 18),
                   label: const Text('相册'),
                 ),
                 OutlinedButton.icon(
@@ -334,8 +334,7 @@ class _ManualAttachmentPickerSectionState
                                               files[i].name,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: journal.entryTitle
-                                                  .copyWith(fontSize: 14),
+                                              style: journal.label,
                                             ),
                                             Text(
                                               _openingFileId == files[i].id

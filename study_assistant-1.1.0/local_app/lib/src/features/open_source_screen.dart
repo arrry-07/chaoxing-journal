@@ -80,7 +80,7 @@ class OpenSourceScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
               '保留各开源项目的版权与许可声明。',
-              style: journal.metadata.copyWith(fontSize: 12.5),
+              style: journal.metaCompact,
             ),
           ),
         ],

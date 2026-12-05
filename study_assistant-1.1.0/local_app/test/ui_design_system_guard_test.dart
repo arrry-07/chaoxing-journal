@@ -1170,5 +1170,68 @@ JournalGroupedCard(
       );
       expect(overdueSection.badge, '已逾期');
     });
+
+    test(
+        'UI-038/UI-133/UI-128 guard: zero hardcoded features colors/fontSizes, unified rounded icons, and >=3:1 buddy contrast',
+        () {
+      final featuresDir = Directory('lib/src/features');
+      final srcDir = Directory('lib/src');
+      expect(featuresDir.existsSync(), isTrue);
+
+      final colorHits = <String>[];
+      final fontSizeHits = <String>[];
+      final outlinedHits = <String>[];
+      final chevronHits = <String>[];
+
+      final colorRe = RegExp(r'\bColor\(0x');
+      final fontSizeRe = RegExp(r'\bfontSize\s*:');
+      final outlinedRe =
+          RegExp(r'\bIcons\.(?!push_pin_outlined\b)[a-z0-9_]+_outlined\b');
+      final chevronRe = RegExp(r'\bIcons\.chevron_right\b(?!_rounded)');
+
+      for (final entity in srcDir.listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final rel = entity.path.replaceAll('\\', '/');
+        final inFeatures = rel.contains('lib/src/features/');
+        final lines = entity.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          final line = lines[i];
+          if (inFeatures) {
+            if (colorRe.hasMatch(line)) colorHits.add('$rel:${i + 1}');
+            if (fontSizeRe.hasMatch(line)) fontSizeHits.add('$rel:${i + 1}');
+          }
+          if (outlinedRe.hasMatch(line)) outlinedHits.add('$rel:${i + 1}');
+          if (chevronRe.hasMatch(line)) chevronHits.add('$rel:${i + 1}');
+        }
+      }
+
+      expect(colorHits, isEmpty, reason: 'Hardcoded Color(0x in features/');
+      expect(fontSizeHits, isEmpty, reason: 'Hardcoded fontSize: in features/');
+      expect(outlinedHits, isEmpty,
+          reason: 'Non-pin *_outlined icons in lib/src/');
+      expect(chevronHits, isEmpty,
+          reason: 'Non-rounded chevron_right in lib/src/');
+
+      // UI-128: Light-mode pixel buddy body contrast against paper >= 3.0:1.
+      double contrast(Color a, Color b) {
+        final la = a.computeLuminance();
+        final lb = b.computeLuminance();
+        final hi = math.max(la, lb);
+        final lo = math.min(la, lb);
+        return (hi + 0.05) / (lo + 0.05);
+      }
+
+      expect(
+        contrast(JournalPalette.light.buddyBody, JournalPalette.light.paper),
+        greaterThanOrEqualTo(3.0),
+      );
+      expect(
+        contrast(JournalPalette.dark.buddyBody, JournalPalette.dark.paper),
+        greaterThanOrEqualTo(3.0),
+      );
+      final mid = JournalPalette.light.lerp(JournalPalette.dark, 0.5);
+      expect(mid.buddyBody, isNot(JournalPalette.light.buddyBody));
+      expect(mid.buddyBody, isNot(JournalPalette.dark.buddyBody));
+    });
   });
 }

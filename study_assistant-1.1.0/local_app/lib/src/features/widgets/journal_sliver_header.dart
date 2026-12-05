@@ -51,7 +51,7 @@ class JournalSliverHeader extends StatelessWidget {
                       title,
                       maxLines: 1,
                       softWrap: false,
-                      style: journal.pageTitle.copyWith(fontSize: 19.5),
+                      style: journal.pageTitle,
                     ),
                   ),
                 ),

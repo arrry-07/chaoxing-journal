@@ -1175,13 +1175,15 @@ void main() {
     }) {
       // At 56x56 @ 1x, cell=4, originY=4; at t=0.25 hopPx=-7 -> effectiveOriginY=-3.
       // Clawd torso top edge (row 3) is at y=9: forehead cols 3..10 (x 12..44, y 9..13)
-      // must be pure highlight (#FFEDA083), and eyes (x 16..20 & 36..40, y 13..21)
-      // must be pure eye (#FF1F2328) with zero particle overlap.
+      // must be pure highlight (JournalPalette.light.buddyHighlight), and eyes
+      // (x 16..20 & 36..40, y 13..21) must be pure eye with zero particle overlap.
+      final expectedHighlight = JournalPalette.light.buddyHighlight.toARGB32();
+      final expectedEye = JournalPalette.light.buddyEye.toARGB32();
       for (var y = 9; y < 13; y++) {
         for (var x = 12; x < 44; x++) {
           expect(
             pixelArgb(img, x, y),
-            0xFFEDA083,
+            expectedHighlight,
             reason: '$phase forehead pixel at ($x,$y) overwritten by particle',
           );
         }
@@ -1191,7 +1193,7 @@ void main() {
           for (var x = eyeXStart; x < eyeXStart + 4; x++) {
             expect(
               pixelArgb(img, x, y),
-              0xFF1F2328,
+              expectedEye,
               reason: '$phase eye pixel at ($x,$y) overwritten by particle',
             );
           }

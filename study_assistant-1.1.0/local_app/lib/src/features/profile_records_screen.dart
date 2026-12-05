@@ -28,19 +28,19 @@ class ProfileRecordsScreen extends StatelessWidget {
               dividerIndent: 52,
               children: [
                 JournalGroupTile(
-                  icon: Icons.inventory_2_outlined,
+                  icon: Icons.inventory_2_rounded,
                   title: '学期归档',
                   subtitle: '保存与回看本机学期快照',
                   onTap: () => context.push('/terms'),
                 ),
                 JournalGroupTile(
-                  icon: Icons.storage_outlined,
+                  icon: Icons.storage_rounded,
                   title: '本地记录',
                   subtitle: '${store.localRecordGroups.length} 项课业记录保存在本机',
                   onTap: () => context.push('/records'),
                 ),
                 JournalGroupTile(
-                  icon: Icons.visibility_off_outlined,
+                  icon: Icons.visibility_off_rounded,
                   title: '已隐藏作业',
                   subtitle: '${store.hiddenCourseworkGroups.length} 项，可恢复到作业清单',
                   onTap: () => context.push('/records?status=hidden'),

@@ -191,10 +191,8 @@ class AssignmentChangesScreen extends StatelessWidget {
                           ),
                           child: Text(
                             meta.label,
-                            style: journal.pillLabel.copyWith(
-                              fontSize: 12,
-                              color: meta.color,
-                            ),
+                            style: journal.caption.copyWith(
+                                color: meta.color, fontWeight: FontWeight.w500),
                           ),
                         ),
                         Text(

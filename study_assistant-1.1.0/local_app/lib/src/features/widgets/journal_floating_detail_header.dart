@@ -305,8 +305,7 @@ class JournalFloatingDetailHeader extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.center,
-                                  style:
-                                      journal.section.copyWith(fontSize: 16.5),
+                                  style: journal.section,
                                 ),
                               ),
                       ),

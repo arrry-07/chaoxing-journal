@@ -508,7 +508,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
       title = _healthBusy ? '正在核对系统通知与渠道状态…' : '通知体检准备就绪';
       detail = '自动检查通知权限、通知渠道与精确闹钟状态。';
       accent = journal.muted;
-      icon = Icons.hourglass_top_outlined;
+      icon = Icons.hourglass_top_rounded;
     } else if (issues.isNotEmpty) {
       title = '有 ${issues.length} 项提醒状态需关注';
       detail = issues.join('、');
@@ -525,7 +525,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
           ? '精确闹钟未开启，提醒可能受系统省电策略顺延。'
           : '建议发一条测试通知，确认锁屏与横幅正常显示。';
       accent = journal.ink;
-      icon = Icons.verified_outlined;
+      icon = Icons.verified_rounded;
     } else {
       title = '基础通知状态暂待系统确认';
       detail = '当前环境未返回明确状态，可发送测试通知确认。';
@@ -881,7 +881,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.notifications_active_outlined),
+              leading: const Icon(Icons.notifications_active_rounded),
               title: const Text('通知权限'),
               subtitle: Text(_stateText(_health?.notifications)),
               contentPadding:
@@ -891,7 +891,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.lock_clock_outlined),
+              leading: const Icon(Icons.lock_clock_rounded),
               title: const Text('截止提醒通知渠道'),
               subtitle: Text(_channelStateText(_health?.assignmentChannel)),
               contentPadding:
@@ -904,7 +904,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.sync_outlined),
+              leading: const Icon(Icons.sync_rounded),
               title: const Text('新增作业通知渠道'),
               subtitle:
                   Text(_channelStateText(_health?.assignmentUpdatesChannel)),
@@ -918,7 +918,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.summarize_outlined),
+              leading: const Icon(Icons.summarize_rounded),
               title: const Text('每日摘要通知渠道'),
               subtitle: Text(_channelStateText(_health?.summaryChannel)),
               contentPadding:
@@ -931,7 +931,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.event_note_outlined),
+              leading: const Icon(Icons.event_note_rounded),
               title: const Text('个人日程通知渠道'),
               subtitle: Text(_channelStateText(_health?.manualChannel)),
               contentPadding:
@@ -944,7 +944,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.alarm_on_outlined),
+              leading: const Icon(Icons.alarm_on_rounded),
               title: const Text('精确闹钟'),
               subtitle: Text(_exactAlarmText),
               contentPadding:
@@ -957,7 +957,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.notifications_paused_outlined),
+              leading: const Icon(Icons.notifications_paused_rounded),
               title: const Text('学习通通知使用权'),
               subtitle: Text(_notificationListenerText),
               contentPadding:
@@ -974,7 +974,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.battery_saver_outlined),
+              leading: const Icon(Icons.battery_saver_rounded),
               title: const Text('本应用电池与后台设置'),
               subtitle: Text(_batterySettingsText),
               contentPadding:
@@ -996,7 +996,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     '下次后台检查：${_backgroundHealth?.nextCheckAt == null ? widget.assignmentStore.nextBackgroundCheckAt?.toLocal().toString().substring(0, 16) ?? '未安排' : _backgroundHealth!.nextCheckAt!.toLocal().toString().substring(0, 16)}'
                     '${_backgroundError != null && _backgroundHealth?.nextCheckAt != null ? '（上次结果）' : ''}\n'
                     '最近完整同步：${widget.assignmentStore.lastSyncAt?.toLocal().toString().substring(0, 16) ?? '尚无完整同步'}',
-                    style: journal.metadata.copyWith(fontSize: 12),
+                    style: journal.caption,
                   ),
                   if (_backgroundHealth?.migrationPending == true) ...[
                     const SizedBox(height: 6),
@@ -1426,7 +1426,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           },
                   ),
                   JournalGroupTile(
-                    icon: Icons.fact_check_outlined,
+                    icon: Icons.fact_check_rounded,
                     title: '每日摘要提醒状态',
                     subtitle: '查看摘要规则、系统渠道与最近排期证据',
                     onTap: () => context.push('/reminder-status/summary/0'),

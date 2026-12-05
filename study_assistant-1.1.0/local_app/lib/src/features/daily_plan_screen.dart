@@ -908,7 +908,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                 buttonKey: const ValueKey('planning-save'),
                 loading: saving,
                 icon: needsPreview
-                    ? Icons.auto_awesome_outlined
+                    ? Icons.auto_awesome_rounded
                     : Icons.playlist_add_check_rounded,
                 label: saving
                     ? '正在加入…'
@@ -958,7 +958,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                       if (compact) header(wrapGrabArea),
                       if (compact) Divider(height: 0.6, color: journal.divider),
                       const _PlannerSectionHeader(
-                        icon: Icons.checklist_rtl,
+                        icon: Icons.checklist_rtl_rounded,
                         title: '选择作业',
                       ),
                       Text('目标日期：${widget.day}', style: journal.metadata),
@@ -980,7 +980,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                         ),
                       const SizedBox(height: 18),
                       const _PlannerSectionHeader(
-                        icon: Icons.schedule_outlined,
+                        icon: Icons.schedule_rounded,
                         title: '填写可用时间与耗时',
                       ),
                       TextField(
@@ -1012,12 +1012,12 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                         ),
                       const SizedBox(height: 18),
                       const _PlannerSectionHeader(
-                        icon: Icons.event_note_outlined,
+                        icon: Icons.event_note_rounded,
                         title: '查看安排',
                       ),
                       JournalSecondaryButton(
                         key: const ValueKey('planning-generate'),
-                        icon: Icons.auto_awesome_outlined,
+                        icon: Icons.auto_awesome_rounded,
                         label: currentPreview == null ? '生成安排' : '重新生成安排',
                         onPressed: selected.isEmpty || saving ? null : generate,
                       ),

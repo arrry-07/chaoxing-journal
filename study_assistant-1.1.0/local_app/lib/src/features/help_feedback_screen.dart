@@ -135,11 +135,10 @@ class HelpFeedbackScreen extends StatelessWidget {
                     children: [
                       SelectableText(
                         body,
-                        style: journal.metadata.copyWith(
-                          color: journal.ink,
-                          fontSize: 15,
-                          height: 1.7,
-                        ),
+                        style: journal.compactSection.copyWith(
+                            color: journal.ink,
+                            height: 1.7,
+                            fontWeight: FontWeight.w400),
                       ),
                     ],
                   ),
@@ -1175,8 +1174,7 @@ class _CounterTag extends StatelessWidget {
     final over = count > limit;
     return Text(
       '$count/$limit',
-      style: journal.metadata.copyWith(
-        fontSize: 11.5,
+      style: journal.microBadge.copyWith(
         color: over ? journal.berry : journal.subtle,
         fontWeight: over ? FontWeight.w600 : FontWeight.w400,
       ),
@@ -1218,7 +1216,8 @@ class _ReceiptCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     status?.title ?? '已保存最近回执号',
-                    style: journal.section.copyWith(fontSize: 15.5),
+                    style: journal.entryTitle
+                        .copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -1298,8 +1297,7 @@ class _FeedbackNoticeCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       status.title,
-                      style: journal.section.copyWith(
-                        fontSize: 15,
+                      style: journal.compactSection.copyWith(
                         color: fg,
                       ),
                     ),
@@ -1311,7 +1309,6 @@ class _FeedbackNoticeCard extends StatelessWidget {
                 status.message,
                 style: journal.metadata.copyWith(
                   color: journal.ink,
-                  fontSize: 13,
                 ),
               ),
             ],

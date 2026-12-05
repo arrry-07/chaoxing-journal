@@ -60,7 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 Text(
                   '学习通登录',
-                  style: journal.section.copyWith(fontSize: 26),
+                  style: journal.tabTitle,
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -207,11 +207,10 @@ class _AgreementPanel extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(48, 12, 0, 0),
             child: Text(
               '课程与作业数据保存在本机。',
-              style: journal.metadata.copyWith(
-                fontSize: 13.5,
-                height: 1.58,
-                color: journal.muted,
-              ),
+              style: journal.dayHeading.copyWith(
+                  height: 1.58,
+                  color: journal.muted,
+                  fontWeight: FontWeight.w400),
             ),
           ),
         ],
@@ -233,10 +232,9 @@ class _AgreementPanel extends StatelessWidget {
               padding: EdgeInsets.zero,
               tapTargetSize: MaterialTapTargetSize.padded,
               visualDensity: VisualDensity.standard,
-              textStyle: Journal.of(context).metadata.copyWith(
+              textStyle: Journal.of(context).body.copyWith(
                     color: Journal.of(context).ink,
                     fontWeight: FontWeight.w600,
-                    fontSize: 14.5,
                     height: 1.45,
                     decoration: TextDecoration.underline,
                     decorationColor: Journal.of(context).muted,

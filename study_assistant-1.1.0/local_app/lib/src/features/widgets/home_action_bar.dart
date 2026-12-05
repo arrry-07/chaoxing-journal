@@ -44,7 +44,7 @@ String homeSortMenuLabel(HomeSortOrder order) =>
 IconData _sortMenuIcon(HomeSortOrder order) =>
     switch (normalizedHomeSort(order)) {
       HomeSortOrder.deadlineDesc => Icons.arrow_downward_rounded,
-      HomeSortOrder.courseName => Icons.menu_book_outlined,
+      HomeSortOrder.courseName => Icons.menu_book_rounded,
       _ => Icons.arrow_upward_rounded,
     };
 
@@ -158,9 +158,7 @@ class HomeActionBar extends StatelessWidget {
     final condition = filtersActive ? conditionLabel : null;
     final filterLabel = condition ??
         (filtersActive
-            ? (activeFilterCount > 1
-                ? '已筛选 ($activeFilterCount)'
-                : '已筛选')
+            ? (activeFilterCount > 1 ? '已筛选 ($activeFilterCount)' : '已筛选')
             : '搜索与筛选');
     final sortLabel = homeShortSortLabel(sortOrder);
 

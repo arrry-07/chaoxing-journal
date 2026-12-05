@@ -134,7 +134,7 @@ class DisplaySettingsScreen extends StatelessWidget {
                   children: [
                     JournalGroupTile(
                       key: ValueKey('widget-range-${d.widgetRange.name}'),
-                      icon: Icons.widgets_outlined,
+                      icon: Icons.widgets_rounded,
                       title: '桌面小组件范围',
                       trailingText: _rangeLabel(d.widgetRange),
                       onTap: () async {
@@ -260,7 +260,7 @@ class _FontChoiceTile extends StatelessWidget {
                     height: 24,
                     child: selected
                         ? Icon(
-                            Icons.check,
+                            Icons.check_rounded,
                             key: ValueKey('font-selected-${choice.name}'),
                             size: 22,
                             color: journal.accent,
@@ -285,12 +285,11 @@ class _DensityPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final titleStyle = journal.entryTitle.copyWith(
-      fontSize: compact ? 14.5 : 15.5,
+    final titleStyle = (compact ? journal.body : journal.entryTitle).copyWith(
+      fontWeight: journal.entryTitle.fontWeight,
       height: compact ? 1.25 : 1.38,
     );
-    final metaStyle = journal.metadata.copyWith(
-      fontSize: compact ? 11 : 12,
+    final metaStyle = (compact ? journal.micro : journal.caption).copyWith(
       height: compact ? 1.3 : 1.4,
     );
 
@@ -353,16 +352,14 @@ class _DensityPreview extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '密度示意',
-                    style: journal.metadata.copyWith(
-                      fontSize: 11.5,
+                    style: journal.microBadge.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
                 Text(
                   compact ? '紧凑' : '标准',
-                  style: journal.metadata.copyWith(
-                    fontSize: 11.5,
+                  style: journal.microBadge.copyWith(
                     fontWeight: FontWeight.w600,
                     color: compact ? journal.accent : journal.muted,
                   ),

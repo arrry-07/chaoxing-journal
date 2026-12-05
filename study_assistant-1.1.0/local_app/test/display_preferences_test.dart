@@ -119,7 +119,8 @@ void main() {
         expect(t.getSize(close), const Size(48, 48));
         expect(
           t.getRect(find.byIcon(Icons.close_rounded)).right - 4.5,
-          closeTo(t.getRect(find.byIcon(Icons.check_rounded)).right - 2.8, 2),
+          closeTo(
+              t.getRect(find.byIcon(Icons.check_rounded).last).right - 2.8, 2),
         );
         final rect = t.getRect(close);
         await t.tapAt(Offset(rect.left + 4, rect.center.dy));

@@ -1000,14 +1000,14 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       actions: [
         JournalContextMenuAction(
           label: '每日计划',
-          icon: Icons.today_outlined,
+          icon: Icons.today_rounded,
           onSelected: () {
             if (mounted) context.push('/plan');
           },
         ),
         JournalContextMenuAction(
           label: '复制近 7 天待办',
-          icon: Icons.copy_all_outlined,
+          icon: Icons.copy_all_rounded,
           onSelected: () => unawaited(
             _copyNext7DaysTodos(now: widget.clock?.call() ?? DateTime.now()),
           ),
@@ -1093,13 +1093,13 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       if (url != null)
         JournalContextMenuAction(
           label: '复制链接',
-          icon: Icons.copy_outlined,
+          icon: Icons.copy_rounded,
           onSelected: () => _copyLinkWithConfirm(assignment),
         ),
       if (!assignment.isCompleted)
         JournalContextMenuAction(
           label: '在本机隐藏',
-          icon: Icons.visibility_off_outlined,
+          icon: Icons.visibility_off_rounded,
           destructive: true,
           onSelected: () => _hideWithUndo(assignment),
         ),
@@ -1991,7 +1991,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                       );
                       final measuredTitleWidth = _measureSliverTitleWidth(
                         context,
-                        journal.pageTitle.copyWith(fontSize: 19.5),
+                        journal.pageTitle,
                       );
                       final titleW =
                           math.min(measuredTitleWidth, titleAvailable);
@@ -2109,9 +2109,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                                   const SizedBox(width: 6),
                                   Text(
                                     '记一条',
-                                    style: journal.metadata.copyWith(
+                                    style: journal.dayHeading.copyWith(
                                       color: journal.onPrimaryFill,
-                                      fontSize: 13.5,
                                       height: 1.0,
                                       fontWeight: FontWeight.w600,
                                     ),

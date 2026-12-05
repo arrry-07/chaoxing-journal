@@ -453,11 +453,17 @@ void main() {
     s.replaceAssignmentsForTest([work(0, status: 'unknown')]);
     s.changed();
     await t.pumpAndSettle();
-    expect(find.text('待确认'), findsOneWidget);
-    expect(find.text('0%'), findsNothing);
+    expect(find.text('状态待确认'), findsNWidgets(2));
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Text && w.data == '0%' && (w.style?.fontSize ?? 0) >= 24,
+      ),
+      findsNothing,
+    );
   });
 
-  testWidgets('Batch 2 regressions: Option X local complete + undo, empty refresh, UI-059/060/065',
+  testWidgets(
+      'Batch 2 regressions: Option X local complete + undo, empty refresh, UI-059/060/065',
       (t) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     FlutterSecureStorage.setMockInitialValues({});
@@ -469,7 +475,8 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    final item = work(1, title: '今天待办作业', due: now.add(const Duration(hours: 4)));
+    final item =
+        work(1, title: '今天待办作业', due: now.add(const Duration(hours: 4)));
     await store.repository.mergeAndSave([item]);
     await store.restoreSession();
     store
@@ -533,8 +540,8 @@ void main() {
         lifecycle: 'scheduled',
       ),
     );
-    expect(HomeUpcomingExam.select([exam], now: now)?.label,
-        '3 天后考试 · 《期末集中机试》');
+    expect(
+        HomeUpcomingExam.select([exam], now: now)?.label, '3 天后考试 · 《期末集中机试》');
 
     // UI-060: unsynced/empty home exposes immediate refresh CTA that triggers sync.
     store

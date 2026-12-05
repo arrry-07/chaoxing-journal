@@ -85,11 +85,10 @@ Future<void> showJournalInfoSheet(
                     Expanded(
                       child: Text(
                         items[i],
-                        style: journal.metadata.copyWith(
-                          color: journal.ink,
-                          fontSize: 13.5,
-                          height: 1.5,
-                        ),
+                        style: journal.dayHeading.copyWith(
+                            color: journal.ink,
+                            height: 1.5,
+                            fontWeight: FontWeight.w400),
                       ),
                     ),
                   ],

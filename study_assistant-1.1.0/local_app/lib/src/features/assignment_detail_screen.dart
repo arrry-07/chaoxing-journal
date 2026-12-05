@@ -973,7 +973,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
             const CourseworkStatusPill(
               label: '手动截止',
               tone: CourseworkPillTone.neutral,
-              icon: Icons.edit_calendar_outlined,
+              icon: Icons.edit_calendar_rounded,
             ),
           if (urgentLabel != null)
             CourseworkStatusPill(
@@ -1061,7 +1061,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                   ),
                 if (manualAt != null)
                   (
-                    icon: Icons.edit_calendar_outlined,
+                    icon: Icons.edit_calendar_rounded,
                     iconColor: hasActiveManual && overdue
                         ? journal.overdueSky
                         : journal.ink,
@@ -1178,8 +1178,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   displayTitle,
                                   key:
                                       const ValueKey('assignment-detail-title'),
-                                  style: journal.section.copyWith(
-                                    fontSize: 20.5,
+                                  style: journal.detailTitle.copyWith(
                                     height: 1.34,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -1215,8 +1214,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           Expanded(
                                             child: Text(
                                               '考试安排',
-                                              style: journal.metadata.copyWith(
-                                                fontSize: 12.5,
+                                              style:
+                                                  journal.metaCompact.copyWith(
                                                 fontWeight: FontWeight.w500,
                                               ),
                                             ),
@@ -1224,9 +1223,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           if (hasExamTime)
                                             Text(
                                               '北京时间',
-                                              style: journal.metadata.copyWith(
-                                                fontSize: 12,
-                                              ),
+                                              style: journal.caption,
                                             ),
                                         ],
                                       ),
@@ -1251,8 +1248,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           Expanded(
                                             child: Text(
                                               '时间安排',
-                                              style: journal.metadata.copyWith(
-                                                fontSize: 12.5,
+                                              style:
+                                                  journal.metaCompact.copyWith(
                                                 fontWeight: FontWeight.w500,
                                               ),
                                             ),
@@ -1260,9 +1257,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           if (hasWorkBeijingTime)
                                             Text(
                                               '北京时间',
-                                              style: journal.metadata.copyWith(
-                                                fontSize: 12,
-                                              ),
+                                              style: journal.caption,
                                             ),
                                         ],
                                       ),
@@ -1293,10 +1288,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                 children: [
                                                   Text(
                                                     workTimeRows[i].label,
-                                                    style: journal.metadata
-                                                        .copyWith(
-                                                      fontSize: 12.5,
-                                                    ),
+                                                    style: journal.metaCompact,
                                                   ),
                                                   const SizedBox(height: 1),
                                                   Text(
@@ -1354,7 +1346,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                                   manualAt,
                                                             ),
                                                 icon: const Icon(
-                                                  Icons.edit_calendar_outlined,
+                                                  Icons.edit_calendar_rounded,
                                                   size: 17,
                                                 ),
                                                 label: Text(hasActiveManual
@@ -1464,10 +1456,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                 const SizedBox(height: 4),
                                               Text(
                                                 verificationNotes[i],
-                                                style:
-                                                    journal.metadata.copyWith(
+                                                style: journal.metaCompact
+                                                    .copyWith(
                                                   color: journal.ochre,
-                                                  fontSize: 12.5,
                                                   height: 1.4,
                                                 ),
                                               ),
@@ -1511,9 +1502,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                       alignment: Alignment.centerLeft,
                                       child: Text(
                                         '时间记录尚未核实，仅供参考，不作为当前考试安排。以上时间均为北京时间。',
-                                        style: journal.metadata.copyWith(
-                                          fontSize: 12.5,
-                                        ),
+                                        style: journal.metaCompact,
                                       ),
                                     ),
                                   ],
@@ -1546,7 +1535,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Icon(
-                                    Icons.visibility_off_outlined,
+                                    Icons.visibility_off_rounded,
                                     color: journal.muted,
                                     size: 20,
                                   ),
@@ -1567,7 +1556,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 onPressed: _hiding || _opening || _refreshing
                                     ? null
                                     : () => _restore(sourceGroup, original!),
-                                icon: const Icon(Icons.visibility_outlined,
+                                icon: const Icon(Icons.visibility_rounded,
                                     size: 18),
                                 label: const Text('恢复到课业清单'),
                               ),
@@ -1597,9 +1586,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   reqDisplay.body,
                                   key: const ValueKey(
                                       'assignment-detail-requirements'),
-                                  style: journal.metadata.copyWith(
+                                  style: journal.body.copyWith(
                                     color: journal.ink,
-                                    fontSize: 14.5,
                                     height: 1.55,
                                   ),
                                 ),
@@ -1724,8 +1712,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: Text(
                             '将在学习通内打开$_itemLabel网页；浏览器打开可能需要另行登录，返回可刷新核对状态。',
-                            style: journal.metadata.copyWith(
-                              fontSize: 12.5,
+                            style: journal.metaCompact.copyWith(
                               height: 1.45,
                             ),
                           ),
@@ -1743,9 +1730,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 '当前$_itemLabel类型暂不支持直接外跳学习通，请在学习通内查看。',
                               _ => '$_itemLabel链接暂不可用，请刷新信息后再试。',
                             },
-                            style: journal.metadata.copyWith(
+                            style: journal.metaCompact.copyWith(
                               color: journal.ochre,
-                              fontSize: 12.5,
                               height: 1.45,
                             ),
                           ),
@@ -1927,7 +1913,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                             buttonKey: const ValueKey('assignment-detail-pin'),
                             label: pinned ? '已置顶' : '置顶',
                             icon: pinned
-                                ? Icons.push_pin
+                                ? Icons.push_pin_rounded
                                 : Icons.push_pin_outlined,
                             active: pinned,
                             enabled: !_togglingPin && !_hiding,
@@ -1979,9 +1965,9 @@ class _ExamDetailRow extends StatelessWidget {
 
   IconData _iconFor(String text) {
     if (text.startsWith('开考')) return Icons.play_circle_outline_rounded;
-    if (text.startsWith('结束')) return Icons.stop_circle_outlined;
-    if (text.startsWith('时长')) return Icons.timer_outlined;
-    if (text.startsWith('地点')) return Icons.place_outlined;
+    if (text.startsWith('结束')) return Icons.stop_circle_rounded;
+    if (text.startsWith('时长')) return Icons.timer_rounded;
+    if (text.startsWith('地点')) return Icons.place_rounded;
     return Icons.schedule_rounded;
   }
 
@@ -2023,7 +2009,6 @@ class _RawNoticeTile extends StatelessWidget {
       title: Text(
         '查看通知原文',
         style: journal.metadata.copyWith(
-          fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -2032,8 +2017,7 @@ class _RawNoticeTile extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: SelectableText(
             rawText,
-            style: journal.metadata.copyWith(
-              fontSize: 12.5,
+            style: journal.metaCompact.copyWith(
               height: 1.5,
             ),
           ),
@@ -2098,9 +2082,8 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
                   children: [
                     Text(
                       headline,
-                      style: journal.metadata.copyWith(
+                      style: journal.metaCompact.copyWith(
                         color: journal.ochre,
-                        fontSize: 12.5,
                         fontWeight: FontWeight.w700,
                         height: 1.35,
                       ),
@@ -2108,9 +2091,8 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       '原截止：$oldLabel → 新截止：$newLabel（北京时间）',
-                      style: journal.metadata.copyWith(
+                      style: journal.metaCompact.copyWith(
                         color: journal.ink,
-                        fontSize: 12.5,
                         height: 1.4,
                       ),
                     ),
@@ -2158,9 +2140,8 @@ class _DetailAcknowledgedChangeSummary extends StatelessWidget {
     return Text(
       '已确认时间变更：原截止 $oldLabel → 新截止 $newLabel（北京时间）',
       key: const ValueKey('assignment-detail-deadline-history-summary'),
-      style: journal.metadata.copyWith(
+      style: journal.caption.copyWith(
         color: journal.subtle,
-        fontSize: 12,
         height: 1.4,
       ),
     );
@@ -2223,7 +2204,6 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                             '个人便签',
                             style: journal.metadata.copyWith(
                               color: journal.ink,
-                              fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -2239,8 +2219,7 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                               ),
                               child: Text(
                                 '清单 $doneSteps/${steps.length}',
-                                style: journal.metadata.copyWith(
-                                  fontSize: 11.5,
+                                style: journal.microBadge.copyWith(
                                   color: journal.muted,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -2254,11 +2233,10 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                           note,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: journal.metadata.copyWith(
-                            color: journal.ink,
-                            fontSize: 13.5,
-                            height: 1.45,
-                          ),
+                          style: journal.dayHeading.copyWith(
+                              color: journal.ink,
+                              height: 1.45,
+                              fontWeight: FontWeight.w400),
                         ),
                       ] else if (steps.isNotEmpty) ...[
                         const SizedBox(height: 4),
@@ -2273,7 +2251,6 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: journal.metadata.copyWith(
                             color: journal.muted,
-                            fontSize: 13,
                           ),
                         ),
                       ],

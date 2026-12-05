@@ -393,8 +393,7 @@ class _JournalPickerSheetBodyState<T>
                                                 opt.subtitle!,
                                                 maxLines: 2,
                                                 overflow: TextOverflow.ellipsis,
-                                                style: journal.metadata
-                                                    .copyWith(fontSize: 12),
+                                                style: journal.caption,
                                               ),
                                             ],
                                           ],

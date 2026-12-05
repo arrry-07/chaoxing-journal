@@ -892,18 +892,18 @@ class _EditorState extends State<ManualEntryEditor> {
                                         textInputAction: TextInputAction.next,
                                         decoration: InputDecoration(
                                           labelText: '课程（可选）',
-                                          suffixIcon: widget
-                                                  .store.courses.isEmpty
-                                              ? null
-                                              : IconButton(
-                                                  tooltip: '从我的课程选择',
-                                                  onPressed: busy
-                                                      ? null
-                                                      : chooseCourse,
-                                                  icon: const Icon(
-                                                    Icons.menu_book_outlined,
-                                                  ),
-                                                ),
+                                          suffixIcon:
+                                              widget.store.courses.isEmpty
+                                                  ? null
+                                                  : IconButton(
+                                                      tooltip: '从我的课程选择',
+                                                      onPressed: busy
+                                                          ? null
+                                                          : chooseCourse,
+                                                      icon: const Icon(
+                                                        Icons.menu_book_rounded,
+                                                      ),
+                                                    ),
                                         )),
                                     TextFormField(
                                         controller: location,
@@ -976,7 +976,7 @@ class _EditorState extends State<ManualEntryEditor> {
                                             })),
                                 if (_entry != null)
                                   JournalGroupTile(
-                                    icon: Icons.notifications_active_outlined,
+                                    icon: Icons.notifications_active_rounded,
                                     title: '提醒状态',
                                     onTap: busy
                                         ? null

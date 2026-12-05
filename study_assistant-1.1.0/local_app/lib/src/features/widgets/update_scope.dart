@@ -65,7 +65,7 @@ class UpdateDownloadBanner extends StatelessWidget {
                 IconButton(
                     tooltip: '稍后再说',
                     onPressed: controller.hideBanner,
-                    icon: const Icon(Icons.close, size: 20)),
+                    icon: const Icon(Icons.close_rounded, size: 20)),
             ]);
             if (constraints.maxWidth < 400 ||
                 MediaQuery.textScalerOf(context).scale(14) > 21) {

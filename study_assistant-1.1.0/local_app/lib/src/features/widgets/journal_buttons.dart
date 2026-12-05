@@ -79,10 +79,9 @@ class JournalPrimaryButton extends StatelessWidget {
       label,
       maxLines: singleLineLabel ? 1 : null,
       softWrap: !singleLineLabel,
-      style: journal.entryTitle.copyWith(
+      style: journal.compactSection.copyWith(
         color: enabled ? fg : disabledFg,
         fontWeight: FontWeight.w600,
-        fontSize: 15,
       ),
     );
     final child = loading
@@ -190,8 +189,7 @@ class JournalSecondaryButton extends StatelessWidget {
       disabledBackgroundColor: disabledBg,
       disabledForegroundColor: disabledFg,
       shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
-      textStyle: journal.entryTitle.copyWith(
-        fontSize: 14.5,
+      textStyle: journal.body.copyWith(
         fontWeight: FontWeight.w500,
       ),
     ).copyWith(
