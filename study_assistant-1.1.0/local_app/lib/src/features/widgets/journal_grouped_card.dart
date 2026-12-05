@@ -80,6 +80,7 @@ class JournalGroupedCard extends StatelessWidget {
     super.key,
     required this.children,
     this.title,
+    this.headerKey,
     this.trailing,
     this.infoTitle,
     this.infoItems,
@@ -93,6 +94,7 @@ class JournalGroupedCard extends StatelessWidget {
 
   final List<Widget> children;
   final String? title;
+  final Key? headerKey;
   final Widget? trailing;
   final String? infoTitle;
   final List<String>? infoItems;
@@ -140,6 +142,7 @@ class JournalGroupedCard extends StatelessWidget {
           children: [
             if (hasHeader)
               Container(
+                key: headerKey,
                 constraints: compactTrailingHeader
                     ? const BoxConstraints(minHeight: 43)
                     : null,
@@ -162,7 +165,7 @@ class JournalGroupedCard extends StatelessWidget {
                           header: true,
                           child: Text(
                             title!,
-                            style: journal.section.copyWith(fontSize: 15.5),
+                            style: journal.section,
                           ),
                         ),
                       )
@@ -284,7 +287,7 @@ class JournalGroupTile extends StatelessWidget {
     final journal = Journal.of(context);
     final hasChevron = trailing == null && onTap != null && showChevron;
     final hasTrailingText = trailingText != null && trailingText!.isNotEmpty;
-    final trailingStyle = journal.metadata.copyWith(fontSize: 13);
+    final trailingStyle = journal.metadata;
     final row = hasTrailingText
         ? LayoutBuilder(
             builder: (context, constraints) {
@@ -360,7 +363,7 @@ class JournalGroupTile extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle!,
-                      style: journal.metadata.copyWith(fontSize: 12.5),
+                      style: journal.metadata,
                     ),
                   ],
                 ],

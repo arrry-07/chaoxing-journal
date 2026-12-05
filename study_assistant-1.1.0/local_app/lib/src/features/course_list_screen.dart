@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +12,7 @@ import '../models/course_term_preferences.dart';
 import '../services/assignment_query.dart';
 import '../services/assignment_store.dart';
 import '../services/course_term_catalog.dart';
+import 'widgets/journal_context_menu.dart';
 import 'widgets/journal_expansion_tile.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_picker_sheet.dart';
@@ -178,7 +180,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
           key: ValueKey('term-option-auto'),
           value: '__auto__',
           label: '自动推断（清除手动设置）',
-          icon: Icons.auto_awesome_outlined,
+          icon: Icons.auto_awesome_rounded,
         ),
         for (final term in selectableTerms)
           JournalPickerOption<String>(
@@ -186,7 +188,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
             value: term.key,
             label: term.label,
             subtitle: term == AcademicTerm.fromInstant(now) ? '当前学期' : null,
-            icon: Icons.calendar_today_outlined,
+            icon: Icons.calendar_today_rounded,
           ),
       ],
     );
@@ -223,7 +225,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
           key: ValueKey('term-option-auto'),
           value: '__auto__',
           label: '自动推断（清除手动设置）',
-          icon: Icons.auto_awesome_outlined,
+          icon: Icons.auto_awesome_rounded,
         ),
         for (final term in selectableTerms)
           JournalPickerOption<String>(
@@ -231,7 +233,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
             value: term.key,
             label: term.label,
             subtitle: term == AcademicTerm.fromInstant(now) ? '当前学期' : null,
-            icon: Icons.calendar_today_outlined,
+            icon: Icons.calendar_today_rounded,
           ),
       ],
     );
@@ -239,6 +241,74 @@ class _CourseListScreenState extends State<CourseListScreen> {
     await store.setCourseManualTerm(
       course.key,
       selected == '__auto__' ? null : AcademicTerm.tryParseKey(selected),
+    );
+  }
+
+  Future<void> _openCourseManageMenu(
+    BuildContext itemContext,
+    AssignmentStore store,
+    CourseRef course,
+    CourseTermEntry? termEntry,
+  ) async {
+    final box = itemContext.findRenderObject() as RenderBox?;
+    final anchorRect = box != null && box.hasSize
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+    final isArchived = termEntry?.state == CourseCatalogState.archived;
+    final isRecalled = termEntry?.state == CourseCatalogState.recalled;
+    final isUngrouped = termEntry?.isUngrouped ?? false;
+    await showJournalContextMenu(
+      context: context,
+      anchorRect: anchorRect,
+      displayPrefs: store.display,
+      actions: [
+        JournalContextMenuAction(
+          label: '调整学期（${termEntry?.term?.shortLabel ?? '未分组'}）',
+          icon: Icons.calendar_today_rounded,
+          onSelected: () =>
+              unawaited(_pickManualTerm(context, store, course, termEntry)),
+        ),
+        if (isUngrouped)
+          JournalContextMenuAction(
+            label: '标为本学期',
+            icon: Icons.check_circle_outline_rounded,
+            onSelected: () => unawaited(
+              store.setCourseManualTerm(
+                course.key,
+                store.termCatalog.currentTerm,
+              ),
+            ),
+          ),
+        JournalContextMenuAction(
+          label: isArchived ? '恢复在学' : '归档',
+          icon: isArchived ? Icons.unarchive_rounded : Icons.archive_rounded,
+          onSelected: () => unawaited(
+            store.setCourseArchiveMode(
+              course.key,
+              isArchived
+                  ? CourseArchiveMode.restored
+                  : CourseArchiveMode.archived,
+            ),
+          ),
+        ),
+        if (isRecalled)
+          JournalContextMenuAction(
+            label: '忽略召回',
+            icon: Icons.notifications_off_rounded,
+            onSelected: () => unawaited(store.dismissCourseRecall(course.key)),
+          ),
+        JournalContextMenuAction(
+          label: '屏蔽',
+          icon: Icons.block_rounded,
+          destructive: true,
+          onSelected: () => unawaited(
+            store.setCourseBlockMode(
+              course.key,
+              CourseBlockMode.blocked,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -322,433 +392,405 @@ class _CourseListScreenState extends State<CourseListScreen> {
                   ),
               ],
             ),
-            body: ListView(
-              padding: JournalLayout.subpagePadding(context),
-              children: [
-                Text(
-                  '关注课程影响首页、日历、提醒、小组件和统计；已归档或往期课程仍可在统计与本地记录查看。',
-                  style: journal.metadata,
-                ),
-                const SizedBox(height: 14),
-                if (store.isLoading) ...[
-                  JournalGroupedCard(
-                    padding: const EdgeInsets.all(14),
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+            body: LayoutBuilder(
+              builder: (context, constraints) {
+                final horizontal =
+                    math.max(16.0, (constraints.maxWidth - 680.0) / 2.0);
+                return ListView(
+                  padding: JournalLayout.subpagePadding(
+                    context,
+                    horizontal: horizontal,
+                  ),
+                  children: [
+                    Text(
+                      '关注课程影响首页、日历、提醒、小组件和统计；已归档或往期课程仍可在统计与本地记录查看。',
+                      style: journal.metadata,
+                    ),
+                    const SizedBox(height: 14),
+                    if (store.isLoading) ...[
+                      JournalGroupedCard(
+                        padding: const EdgeInsets.all(14),
                         children: [
-                          const LinearProgressIndicator(
-                            semanticsLabel: '正在处理学习数据',
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const LinearProgressIndicator(
+                                semanticsLabel: '正在处理学习数据',
+                              ),
+                              const SizedBox(height: 8),
+                              Text('正在处理学习数据，请稍候。', style: journal.metadata),
+                            ],
                           ),
-                          const SizedBox(height: 8),
-                          Text('正在处理学习数据，请稍候。', style: journal.metadata),
                         ],
                       ),
+                      const SizedBox(height: 12),
                     ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (store.error case final message?) ...[
-                  JournalGroupedCard(
-                    backgroundColor: journal.berryBg,
-                    padding: const EdgeInsets.all(14),
-                    children: [
-                      Text(
-                        '当前提示：$message',
-                        style: journal.metadata.copyWith(color: journal.berry),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (store.courses.isEmpty && !store.isLoading)
-                  JournalGroupedCard(
-                    padding: const EdgeInsets.all(18),
-                    children: [
-                      Text('尚未读取课程，请同步后重试。', style: journal.metadata),
-                    ],
-                  ),
-                if (!store.isLoading &&
-                    (store.courses.isEmpty || store.error != null))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6, bottom: 10),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () => context.push('/sync'),
-                        icon: const Icon(Icons.sync_rounded),
-                        label: const Text('查看同步状态'),
-                      ),
-                    ),
-                  ),
-                if (store.courses.isNotEmpty) ...[
-                  if (_searching) ...[
-                    TextField(
-                      key: const ValueKey('course-list-search'),
-                      controller: _searchController,
-                      autofocus: true,
-                      onChanged: (value) => setState(() => _query = value),
-                      style: journal.entryTitle.copyWith(fontSize: 14.5),
-                      decoration: InputDecoration(
-                        hintText: '搜索课程或教师...',
-                        hintStyle: journal.metadata,
-                        filled: true,
-                        fillColor: journal.parchment,
-                        isDense: true,
-                        prefixIcon: Icon(
-                          Icons.search_rounded,
-                          size: 19,
-                          color: journal.muted,
-                        ),
-                        suffixIcon: _query.isNotEmpty
-                            ? IconButton(
-                                tooltip: '清空',
-                                icon: Icon(Icons.close_rounded,
-                                    size: 17, color: journal.muted),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _query = '');
-                                },
-                              )
-                            : null,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 11,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              BorderSide(color: journal.accent, width: 1.1),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_managingTerms && visibleCourses.isNotEmpty) ...[
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: journal.parchment,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: journal.cardBorder,
-                          width: 0.7,
-                        ),
-                      ),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                    if (store.error case final message?) ...[
+                      JournalGroupedCard(
+                        backgroundColor: journal.berryBg,
+                        padding: const EdgeInsets.all(14),
                         children: [
                           Text(
-                            '已选 ${selectedKeys.length} 门',
-                            style: journal.metadata.copyWith(
-                              color: journal.ink,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            '当前提示：$message',
+                            style:
+                                journal.metadata.copyWith(color: journal.berry),
                           ),
-                          if (ungroupedKeys.isNotEmpty)
-                            OutlinedButton.icon(
-                              key:
-                                  const ValueKey('course-select-all-ungrouped'),
-                              onPressed: store.isLoading
-                                  ? null
-                                  : () => setState(() {
-                                        _selectedCourseKeys
-                                            .addAll(ungroupedKeys);
-                                      }),
-                              icon:
-                                  const Icon(Icons.checklist_rounded, size: 16),
-                              label: Text(
-                                '选中全部未分组（${ungroupedKeys.length}）',
-                              ),
-                            ),
-                          if (filtered.isNotEmpty &&
-                              !filtered
-                                  .every((c) => selectedKeys.contains(c.key)))
-                            TextButton(
-                              key: const ValueKey('course-select-all-visible'),
-                              onPressed: store.isLoading
-                                  ? null
-                                  : () => setState(() {
-                                        for (final c in filtered) {
-                                          _selectedCourseKeys.add(c.key);
-                                        }
-                                      }),
-                              child: const Text('全选'),
-                            ),
-                          if (selectedKeys.isNotEmpty)
-                            TextButton(
-                              key: const ValueKey('course-clear-selection'),
-                              onPressed: store.isLoading
-                                  ? null
-                                  : () => setState(_selectedCourseKeys.clear),
-                              child: const Text('清空选择'),
-                            ),
                         ],
                       ),
-                    ),
-                  ],
-                  if (_managingTerms && archivableKeys.isNotEmpty) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton.icon(
-                          key: const ValueKey('course-list-batch-archive'),
-                          onPressed:
-                              store.isLoading ? null : store.archivePastCourses,
-                          icon:
-                              const Icon(Icons.inventory_2_outlined, size: 18),
-                          label: Text('批量归档明确往期（${archivableKeys.length}）'),
+                      const SizedBox(height: 12),
+                    ],
+                    if (store.courses.isEmpty && !store.isLoading)
+                      JournalGroupedCard(
+                        padding: const EdgeInsets.all(18),
+                        children: [
+                          Text('尚未读取课程，请同步后重试。', style: journal.metadata),
+                        ],
+                      ),
+                    if (!store.isLoading &&
+                        (store.courses.isEmpty || store.error != null))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, bottom: 10),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => context.push('/sync'),
+                            icon: const Icon(Icons.sync_rounded),
+                            label: const Text('查看同步状态'),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                  if (filtered.isEmpty)
-                    JournalGroupedCard(
-                      padding: const EdgeInsets.all(18),
-                      children: [
-                        Text(
-                          _searching
-                              ? '没有匹配的课程或教师，请调整关键词后重试。'
-                              : '暂无展示中的课程，可在下方折叠区恢复已过滤或已屏蔽课程。',
-                          style: journal.metadata,
+                    if (store.courses.isNotEmpty) ...[
+                      if (_searching) ...[
+                        TextField(
+                          key: const ValueKey('course-list-search'),
+                          controller: _searchController,
+                          autofocus: true,
+                          onChanged: (value) => setState(() => _query = value),
+                          style: journal.time,
+                          decoration: InputDecoration(
+                            hintText: '搜索课程或教师...',
+                            hintStyle: journal.metadata,
+                            filled: true,
+                            fillColor: journal.parchment,
+                            isDense: true,
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              size: 19,
+                              color: journal.muted,
+                            ),
+                            suffixIcon: _query.isNotEmpty
+                                ? IconButton(
+                                    tooltip: '清空',
+                                    icon: Icon(Icons.close_rounded,
+                                        size: 17, color: journal.muted),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _query = '');
+                                    },
+                                  )
+                                : null,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 11,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide.none,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide.none,
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide:
+                                  BorderSide(color: journal.accent, width: 1.1),
+                            ),
+                          ),
                         ),
+                        const SizedBox(height: 12),
                       ],
-                    )
-                  else
-                    JournalGroupedCard(
-                      dividerIndent: 52,
-                      children: [
-                        for (final course in filtered)
-                          () {
-                            final termEntry = termCatalog.entryFor(course.key);
-                            final duplicateName =
-                                (nameCounts[course.name.trim()] ?? 0) > 1;
-                            final isArchived =
-                                termEntry?.state == CourseCatalogState.archived;
-                            final isRecalled =
-                                termEntry?.state == CourseCatalogState.recalled;
-                            final courseSelected =
-                                selectedKeys.contains(course.key);
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    if (_managingTerms)
-                                      Padding(
-                                        padding: const EdgeInsets.only(left: 4),
-                                        child: Checkbox(
-                                          key: ValueKey(
-                                            'course-select-${course.key}',
-                                          ),
-                                          value: courseSelected,
-                                          onChanged: store.isLoading
-                                              ? null
-                                              : (checked) => setState(() {
-                                                    if (checked == true) {
-                                                      _selectedCourseKeys
-                                                          .add(course.key);
-                                                    } else {
-                                                      _selectedCourseKeys
-                                                          .remove(course.key);
-                                                    }
-                                                  }),
-                                        ),
-                                      ),
-                                    Expanded(
-                                      child: SwitchListTile(
-                                        contentPadding: _managingTerms
-                                            ? const EdgeInsets.fromLTRB(
-                                                2, 2, 12, 2)
-                                            : const EdgeInsets.symmetric(
-                                                horizontal: 14,
-                                                vertical: 2,
-                                              ),
-                                        secondary:
-                                            CourseMark(course.name, size: 28),
-                                        title: Text(course.name,
-                                            style: journal.entryTitle),
-                                        subtitle: _buildCourseSubtitle(
-                                          course: course,
-                                          termEntry: termEntry,
-                                          duplicateName: duplicateName,
-                                          journal: journal,
-                                        ),
-                                        value: store.follows(course.key),
-                                        onChanged: store.isLoading
-                                            ? null
-                                            : (v) => _toggleCourseFollow(
-                                                context, store, course, v),
-                                      ),
-                                    ),
+                      if (_managingTerms && visibleCourses.isNotEmpty) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: journal.parchment,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: journal.cardBorder,
+                              width: 0.7,
+                            ),
+                          ),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                '已选 ${selectedKeys.length} 门',
+                                style: journal.metadata.copyWith(
+                                  color: journal.ink,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
                                   ],
                                 ),
-                                if (_managingTerms)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        56, 0, 14, 10),
-                                    child: Wrap(
-                                      spacing: 8,
-                                      runSpacing: 6,
-                                      children: [
-                                        ActionChip(
-                                          key: ValueKey(
-                                              'course-term-btn-${course.key}'),
-                                          onPressed: store.isLoading
-                                              ? null
-                                              : () => _pickManualTerm(
-                                                    context,
-                                                    store,
-                                                    course,
-                                                    termEntry,
-                                                  ),
-                                          avatar: const Icon(
-                                            Icons.calendar_today_outlined,
-                                            size: 15,
-                                          ),
-                                          label: Text(
-                                            '学期：${termEntry?.term?.shortLabel ?? '未分组'}',
-                                          ),
-                                        ),
-                                        if (termEntry?.isUngrouped ?? false)
-                                          ActionChip(
-                                            key: ValueKey(
-                                                'course-mark-current-${course.key}'),
-                                            onPressed: store.isLoading
-                                                ? null
-                                                : () =>
-                                                    store.setCourseManualTerm(
-                                                      course.key,
-                                                      termCatalog.currentTerm,
-                                                    ),
-                                            avatar: const Icon(
-                                              Icons
-                                                  .check_circle_outline_rounded,
-                                              size: 15,
-                                            ),
-                                            label: const Text('标为本学期'),
-                                          ),
-                                        ActionChip(
-                                          key: ValueKey(
-                                              'course-archive-btn-${course.key}'),
-                                          onPressed: store.isLoading
-                                              ? null
-                                              : () =>
-                                                  store.setCourseArchiveMode(
-                                                    course.key,
-                                                    isArchived
-                                                        ? CourseArchiveMode
-                                                            .restored
-                                                        : CourseArchiveMode
-                                                            .archived,
-                                                  ),
-                                          avatar: Icon(
-                                            isArchived
-                                                ? Icons.unarchive_outlined
-                                                : Icons.archive_outlined,
-                                            size: 15,
-                                          ),
-                                          label:
-                                              Text(isArchived ? '恢复在学' : '归档'),
-                                        ),
-                                        ActionChip(
-                                          key: ValueKey(
-                                              'course-block-btn-${course.key}'),
-                                          onPressed: store.isLoading
-                                              ? null
-                                              : () => store.setCourseBlockMode(
-                                                    course.key,
-                                                    CourseBlockMode.blocked,
-                                                  ),
-                                          avatar: const Icon(
-                                            Icons.block_outlined,
-                                            size: 15,
-                                          ),
-                                          label: const Text('屏蔽'),
-                                        ),
-                                        if (isRecalled)
-                                          ActionChip(
-                                            key: ValueKey(
-                                                'course-dismiss-recall-${course.key}'),
-                                            onPressed: store.isLoading
-                                                ? null
-                                                : () =>
-                                                    store.dismissCourseRecall(
-                                                        course.key),
-                                            avatar: const Icon(
-                                              Icons.notifications_off_outlined,
-                                              size: 15,
-                                            ),
-                                            label: const Text('忽略召回'),
-                                          ),
-                                      ],
-                                    ),
+                              ),
+                              if (ungroupedKeys.isNotEmpty)
+                                OutlinedButton.icon(
+                                  key: const ValueKey(
+                                      'course-select-all-ungrouped'),
+                                  onPressed: store.isLoading
+                                      ? null
+                                      : () => setState(() {
+                                            _selectedCourseKeys
+                                                .addAll(ungroupedKeys);
+                                          }),
+                                  icon: const Icon(Icons.checklist_rounded,
+                                      size: 16),
+                                  label: Text(
+                                    '选中全部未分组（${ungroupedKeys.length}）',
                                   ),
-                              ],
-                            );
-                          }(),
+                                ),
+                              if (filtered.isNotEmpty &&
+                                  !filtered.every(
+                                      (c) => selectedKeys.contains(c.key)))
+                                TextButton(
+                                  key: const ValueKey(
+                                      'course-select-all-visible'),
+                                  onPressed: store.isLoading
+                                      ? null
+                                      : () => setState(() {
+                                            for (final c in filtered) {
+                                              _selectedCourseKeys.add(c.key);
+                                            }
+                                          }),
+                                  child: const Text('全选'),
+                                ),
+                              if (selectedKeys.isNotEmpty)
+                                TextButton(
+                                  key: const ValueKey('course-clear-selection'),
+                                  onPressed: store.isLoading
+                                      ? null
+                                      : () =>
+                                          setState(_selectedCourseKeys.clear),
+                                  child: const Text('清空选择'),
+                                ),
+                            ],
+                          ),
+                        ),
                       ],
-                    ),
-                  if (autoPromoEntries.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _buildBlockedSectionCard(
-                      journal: journal,
-                      store: store,
-                      toggleKey: const ValueKey('course-auto-promo-toggle'),
-                      title: '已自动过滤的活动课（${autoPromoEntries.length}）',
-                      icon: Icons.campaign_outlined,
-                      expanded: _autoPromoExpanded,
-                      onToggle: () => setState(
-                          () => _autoPromoExpanded = !_autoPromoExpanded),
-                      entries: autoPromoEntries,
-                      restoreKeyBuilder: (key) =>
-                          ValueKey('course-restore-promo-$key'),
-                      onRestore: (entry) => store.setCourseBlockMode(
-                        entry.courseKey,
-                        CourseBlockMode.allowed,
-                      ),
-                    ),
+                      if (_managingTerms && archivableKeys.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('course-list-batch-archive'),
+                              onPressed: store.isLoading
+                                  ? null
+                                  : store.archivePastCourses,
+                              icon: const Icon(Icons.inventory_2_rounded,
+                                  size: 18),
+                              label: Text('批量归档明确往期（${archivableKeys.length}）'),
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (filtered.isEmpty)
+                        JournalGroupedCard(
+                          padding: const EdgeInsets.all(18),
+                          children: [
+                            Text(
+                              _searching
+                                  ? '没有匹配的课程或教师，请调整关键词后重试。'
+                                  : '暂无展示中的课程，可在下方折叠区恢复已过滤或已屏蔽课程。',
+                              style: journal.metadata,
+                            ),
+                          ],
+                        )
+                      else
+                        JournalGroupedCard(
+                          dividerIndent: 52,
+                          children: [
+                            for (final course in filtered)
+                              () {
+                                final termEntry =
+                                    termCatalog.entryFor(course.key);
+                                final duplicateName =
+                                    (nameCounts[course.name.trim()] ?? 0) > 1;
+                                final courseSelected =
+                                    selectedKeys.contains(course.key);
+                                void toggleSelected() {
+                                  if (store.isLoading) return;
+                                  JournalMotion.selectionTick(store.display);
+                                  setState(() {
+                                    if (courseSelected) {
+                                      _selectedCourseKeys.remove(course.key);
+                                    } else {
+                                      _selectedCourseKeys.add(course.key);
+                                    }
+                                  });
+                                }
+
+                                if (_managingTerms) {
+                                  return Builder(
+                                    builder: (rowContext) => Material(
+                                      type: MaterialType.transparency,
+                                      child: InkWell(
+                                        onTap: store.isLoading
+                                            ? null
+                                            : toggleSelected,
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                              minHeight: 56),
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                                4, 8, 4, 8),
+                                            child: Row(
+                                              children: [
+                                                Checkbox(
+                                                  key: ValueKey(
+                                                    'course-select-${course.key}',
+                                                  ),
+                                                  value: courseSelected,
+                                                  onChanged: store.isLoading
+                                                      ? null
+                                                      : (_) => toggleSelected(),
+                                                ),
+                                                CourseMark(course.name,
+                                                    size: 28),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Text(
+                                                        course.name,
+                                                        style:
+                                                            journal.entryTitle,
+                                                      ),
+                                                      if (_buildCourseSubtitle(
+                                                        context: context,
+                                                        course: course,
+                                                        termEntry: termEntry,
+                                                        duplicateName:
+                                                            duplicateName,
+                                                        journal: journal,
+                                                      )
+                                                          case final sub?) ...[
+                                                        const SizedBox(
+                                                            height: 2),
+                                                        sub,
+                                                      ],
+                                                    ],
+                                                  ),
+                                                ),
+                                                IconButton(
+                                                  key: ValueKey(
+                                                    'course-manage-more-${course.key}',
+                                                  ),
+                                                  tooltip:
+                                                      '更多操作：${course.name}',
+                                                  onPressed: store.isLoading
+                                                      ? null
+                                                      : () =>
+                                                          _openCourseManageMenu(
+                                                            rowContext,
+                                                            store,
+                                                            course,
+                                                            termEntry,
+                                                          ),
+                                                  icon: Icon(
+                                                    Icons.more_vert_rounded,
+                                                    size: 20,
+                                                    color: journal.muted,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+                                return SwitchListTile(
+                                  contentPadding: journalSwitchTilePadding,
+                                  secondary: CourseMark(course.name, size: 28),
+                                  title: Text(course.name,
+                                      style: journal.entryTitle),
+                                  subtitle: _buildCourseSubtitle(
+                                    context: context,
+                                    course: course,
+                                    termEntry: termEntry,
+                                    duplicateName: duplicateName,
+                                    journal: journal,
+                                  ),
+                                  value: store.follows(course.key),
+                                  onChanged: store.isLoading
+                                      ? null
+                                      : (v) => _toggleCourseFollow(
+                                          context, store, course, v),
+                                );
+                              }(),
+                          ],
+                        ),
+                      if (autoPromoEntries.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _buildBlockedSectionCard(
+                          journal: journal,
+                          store: store,
+                          toggleKey: const ValueKey('course-auto-promo-toggle'),
+                          title: '已自动过滤的活动课（${autoPromoEntries.length}）',
+                          icon: Icons.campaign_rounded,
+                          expanded: _autoPromoExpanded,
+                          onToggle: () => setState(
+                              () => _autoPromoExpanded = !_autoPromoExpanded),
+                          entries: autoPromoEntries,
+                          restoreKeyBuilder: (key) =>
+                              ValueKey('course-restore-promo-$key'),
+                          onRestore: (entry) => store.setCourseBlockMode(
+                            entry.courseKey,
+                            CourseBlockMode.allowed,
+                          ),
+                        ),
+                      ],
+                      if (manualBlockedEntries.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _buildBlockedSectionCard(
+                          journal: journal,
+                          store: store,
+                          toggleKey:
+                              const ValueKey('course-manual-blocked-toggle'),
+                          title: '已手动屏蔽的课程（${manualBlockedEntries.length}）',
+                          icon: Icons.visibility_off_rounded,
+                          expanded: _manualBlockedExpanded,
+                          onToggle: () => setState(() =>
+                              _manualBlockedExpanded = !_manualBlockedExpanded),
+                          entries: manualBlockedEntries,
+                          restoreKeyBuilder: (key) =>
+                              ValueKey('course-restore-blocked-$key'),
+                          onRestore: (entry) => store.setCourseBlockMode(
+                            entry.courseKey,
+                            entry.isAutoPromo
+                                ? CourseBlockMode.allowed
+                                : CourseBlockMode.auto,
+                          ),
+                        ),
+                      ],
+                    ],
                   ],
-                  if (manualBlockedEntries.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _buildBlockedSectionCard(
-                      journal: journal,
-                      store: store,
-                      toggleKey: const ValueKey('course-manual-blocked-toggle'),
-                      title: '已手动屏蔽的课程（${manualBlockedEntries.length}）',
-                      icon: Icons.visibility_off_outlined,
-                      expanded: _manualBlockedExpanded,
-                      onToggle: () => setState(() =>
-                          _manualBlockedExpanded = !_manualBlockedExpanded),
-                      entries: manualBlockedEntries,
-                      restoreKeyBuilder: (key) =>
-                          ValueKey('course-restore-blocked-$key'),
-                      onRestore: (entry) => store.setCourseBlockMode(
-                        entry.courseKey,
-                        entry.isAutoPromo
-                            ? CourseBlockMode.allowed
-                            : CourseBlockMode.auto,
-                      ),
-                    ),
-                  ],
-                ],
-              ],
+                );
+              },
             ),
             bottomNavigationBar: _managingTerms && selectedKeys.isNotEmpty
                 ? Material(
@@ -791,7 +833,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                                               selectedKeys,
                                             ),
                                     icon: const Icon(
-                                      Icons.calendar_today_outlined,
+                                      Icons.calendar_today_rounded,
                                       size: 16,
                                     ),
                                     label: const Text('设学期'),
@@ -814,7 +856,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                                             }
                                           },
                                     icon: const Icon(
-                                      Icons.archive_outlined,
+                                      Icons.archive_rounded,
                                       size: 16,
                                     ),
                                     label: const Text('归档'),
@@ -843,7 +885,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                                             }
                                           },
                                     icon: const Icon(
-                                      Icons.block_outlined,
+                                      Icons.block_rounded,
                                       size: 16,
                                     ),
                                     label: const Text('屏蔽'),
@@ -922,7 +964,10 @@ class _CourseListScreenState extends State<CourseListScreen> {
           expanded: expanded,
           title: Text(
             title,
-            style: journal.section.copyWith(fontSize: 15),
+            style: journal.entryTitle.copyWith(
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
           leading: Icon(icon, size: 18, color: journal.muted),
           tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -941,6 +986,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
   }
 
   Widget? _buildCourseSubtitle({
+    required BuildContext context,
     required CourseRef course,
     required CourseTermEntry? termEntry,
     required bool duplicateName,
@@ -961,7 +1007,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
     if (parts.isEmpty) return null;
     return Text(
       parts.join(' · '),
-      maxLines: 2,
+      maxLines: JournalLayout.isLargeText(context) ? 4 : 2,
       overflow: TextOverflow.ellipsis,
       style: journal.metadata,
     );

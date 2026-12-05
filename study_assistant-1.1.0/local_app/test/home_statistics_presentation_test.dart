@@ -22,6 +22,57 @@ void main() {
     expect(stats.percentages[0], 65);
     expect(stats.percentages.reduce((a, b) => a + b), 100);
   });
+  test(
+      'completion percentage clamps to 99% while incomplete and >= 1% when partially completed (UI-097)',
+      () {
+    final nearlyDone = AssignmentStatistics([
+      for (var i = 0; i < 199; i++)
+        Assignment(
+          id: 'cx:work:1:2:d$i',
+          courseName: '课',
+          title: '题',
+          deadlineAt: null,
+          requirementsText: '',
+          status: 'submitted',
+          lastSyncedAt: DateTime(2026),
+        ),
+      Assignment(
+        id: 'cx:work:1:2:p0',
+        courseName: '课',
+        title: '未完成',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime(2026),
+      ),
+    ], now: DateTime(2026));
+    expect(nearlyDone.percentages[0], 99);
+    expect(nearlyDone.percentages.reduce((a, b) => a + b), 100);
+
+    final barelyStarted = AssignmentStatistics([
+      Assignment(
+        id: 'cx:work:1:2:done0',
+        courseName: '课',
+        title: '已完成',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'submitted',
+        lastSyncedAt: DateTime(2026),
+      ),
+      for (var i = 0; i < 999; i++)
+        Assignment(
+          id: 'cx:work:1:2:todo$i',
+          courseName: '课',
+          title: '题',
+          deadlineAt: null,
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: DateTime(2026),
+        ),
+    ], now: DateTime(2026));
+    expect(barelyStarted.percentages[0], 1);
+    expect(barelyStarted.percentages.reduce((a, b) => a + b), 100);
+  });
   test('statistics partitions 31 records and percentages sum to 100', () {
     final stats = AssignmentStatistics([
       for (var i = 0; i < 31; i++)

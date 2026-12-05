@@ -14,7 +14,7 @@ class CompletionPieChart {
         journal.ochre,
       ];
 
-  static const labels = ['已完成', '待完成', '已逾期', '提交未知'];
+  static const labels = ['已完成', '待完成', '已逾期', '状态待确认'];
 }
 
 typedef CourseworkStatsPalette = CompletionPieChart;

@@ -758,15 +758,18 @@ void main() {
         CourseArchiveMode.archived,
       );
 
-      final termBtn = find.byKey(ValueKey('course-term-btn-${pastCourse.key}'));
+      final moreBtn =
+          find.byKey(ValueKey('course-manage-more-${pastCourse.key}'));
       await tester.scrollUntilVisible(
-        termBtn,
+        moreBtn,
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.ensureVisible(termBtn);
+      await tester.ensureVisible(moreBtn);
       await tester.pumpAndSettle();
-      await tester.tap(termBtn);
+      await tester.tap(moreBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('调整学期'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('term-option-2026-fall')));
       await tester.pumpAndSettle();

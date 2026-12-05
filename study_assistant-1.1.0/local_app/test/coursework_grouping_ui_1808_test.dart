@@ -105,7 +105,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('/ 2'), findsOneWidget);
-    expect(find.bySemanticsLabel('提交未知 1 份，50%'), findsOneWidget);
+    expect(find.bySemanticsLabel('状态待确认 1 份，50%'), findsOneWidget);
     expect(find.bySemanticsLabel('待完成 1 份，50%'), findsOneWidget);
     semantics.dispose();
   });

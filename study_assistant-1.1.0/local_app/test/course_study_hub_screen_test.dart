@@ -491,7 +491,9 @@ void main() {
     expect(find.text('已关联通知二'), findsOneWidget);
     expect(find.text('平台竞赛邀请'), findsNothing);
 
-    await tester.tap(find.byTooltip('全部标为已读'));
+    await tester.tap(find.byKey(const ValueKey('course-hub-more-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部标为已读'));
     await tester.pumpAndSettle();
     expect(
       store.courseNotices.items
@@ -519,7 +521,9 @@ void main() {
     );
     expect(find.text('平台竞赛邀请'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('全部标为已读'));
+    await tester.tap(find.byKey(const ValueKey('course-hub-more-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部标为已读'));
     await tester.pumpAndSettle();
     expect(store.courseNotices.items.every((n) => n.localRead), isTrue);
   }, timeout: const Timeout(Duration(seconds: 15)));
@@ -664,7 +668,10 @@ void main() {
     await tester.ensureVisible(addTodo);
     await tester.pumpAndSettle();
     expect(addTodo.hitTestable(), findsOneWidget);
+    // UI-092: Cancelling date picker must abort creation without silent write.
     await tester.tap(addTodo);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chapter-todo-with-reminder')));
     await tester.pumpAndSettle();
     final picker = find.byType(DatePickerDialog);
     expect(picker, findsOneWidget);
@@ -672,6 +679,13 @@ void main() {
       of: picker,
       matching: find.textContaining(RegExp(r'^cancel$', caseSensitive: false)),
     ));
+    await tester.pumpAndSettle();
+    expect(store.notebook.entries, isEmpty);
+
+    // Explicitly choosing '仅加入待办' creates todo without reminder.
+    await tester.tap(addTodo);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chapter-todo-only')));
     await tester.pumpAndSettle();
     expect(store.notebook.entries.single.title, '[章节任务点] 1.2 反向传播');
     expect(find.text('已加待办'), findsOneWidget);
@@ -1063,7 +1077,7 @@ void main() {
     expect(find.textContaining('班级 101 · Eve导师'), findsOneWidget);
     final listSub =
         tester.widget<Text>(find.textContaining('班级 100 · Alice教师'));
-    expect(listSub.maxLines, 2);
+    expect(listSub.maxLines, 4);
     expect(listSub.overflow, TextOverflow.ellipsis);
     expect(tester.takeException(), isNull);
 
@@ -1365,7 +1379,8 @@ void main() {
       status: 'submitted',
       lastSyncedAt: now,
     );
-    await store.repository.mergeAndSave([localDone, onlineDone], completeSync: true);
+    await store.repository
+        .mergeAndSave([localDone, onlineDone], completeSync: true);
     await store.restoreSession();
     await store.setLocallyCompleted(localDone, true);
 
@@ -1377,7 +1392,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('course-hub-course-slice')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('course-hub-course-slice')), findsOneWidget);
     expect(find.text('本机已完成（未同步线上）'), findsOneWidget);
     expect(find.text('已完成作业'), findsOneWidget);
   });

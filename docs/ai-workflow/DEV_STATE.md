@@ -4,11 +4,11 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
-## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 4 Wave 4B（Wave 4C–Batch 5 接力检查点）
+## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 4 Wave 4D（Wave 4E–Batch 5 接力检查点）
 
-- 已完成改动。在 `dev` 完成 Batch 0–3 及 Codex 复审闭环（`292c1faa`）、Batch 4 Wave 4A（`780c751c`：语义树与自定义语义动作、安全左滑置顶+撤销移除左滑删除、`JournalSegmentedControl` 与 48dp 热区、统一 `JournalModalSheetShell` 壳体与 Android 上下文菜单、`transient_feedback` 时效收紧与无障碍可控回收、共用 `ManualAgendaEntryRow`）及 Wave 4B（本提交：`UI-030`/`UI-031`/`UI-070`–`UI-078` 详情/编辑/变更/附件全量整改，含 `ManualEntryEditor` 快照脏态/内联滚动校验/留空分钟/延迟删草稿附件撤销、`JournalFloatingDetailHeader` 动态高度与大字图标降级、`AssignmentDetailScreen` 统一卡片与 `JournalGroupTile` + `AssignmentWebLinkUnavailableReason` + `/plan?focus=`、以及 `UnsavedEditGuard` 捕获 `InheritedTheme` 与 `owner: this`）。
-- 当前提交与状态。Wave 4A（`780c751c`）通过 `dart analyze --fatal-infos` 与 7 套 UTC 测试 `+64`；Wave 4B 通过 `dart analyze --fatal-infos` 0 问题与 10 套 UTC 测试全绿（含 `architecture_guard_test`、`transient_feedback_test`、`assignment_detail_refinement_test`、`assignment_detail_navigation_test`、`v1830_manual_detail_m6_test`、`manual_attachment_ui_test`、`unsaved_edit_guard_test`、`calendar_scope_test`、`daily_plan_planner_test`、`personal_save_feedback_test`），设备锁为空（`open: []`），已推送 `origin/dev`。
-- 下一步。在全新 0k 接力线程按分波继续：Wave 4C（日历/待办/计划/个人工作）→ Wave 4D（统计与课程）→ Wave 4E（我的/设置全页 + `UI-038` + `UI-133` + 槽位 A）→ Codex `gpt-6.2-sol` (`high`) 复审 `a1028289..Batch4_HEAD` → Batch 5（12 项零延期）→ Stage 1 UTC 全量门禁 + 终审 `PASS` → Stage 2 `v2.1.0+168` 正式发版、MuMu/华为双端保数据终验、GitHub/Gitee/官网核验与自动复盘归档。
+- 已完成改动。在 `dev` 接续完成 Batch 4 Wave 4C（`3718735c`：`UI-029`/`UI-079`–`UI-090`，含日历实心选中态+今天外环/底杠+圆菱方三形状编码+繁忙暖底≥4.5:1对比度+收拢单周±7天跨月滑动+同步异常跳 `/sync`+宽屏居中/≥840dp双栏+48dp高对比把手与语义、`ManualAgendaScreen` 空态降噪与 `?` 说明、`DailyPlanScreen` 北京时间开考+可读日期胶囊+缺失作业处理、`PersonalWorkScreen` 浮动反馈与本地文件去重）及 Wave 4D（本提交：`UI-092`–`UI-099`，含 `CourseStudyHubScreen` 章节「设待办」两选项弹层与取消日期选择器中止+AppBar收敛≤2动作+刷新本课入课程切片卡+窄屏/大字范围胶囊换行+章节语义、`StatsScreen` 原生 `JournalGroupedCard` 头部去双横线+百分比右对齐定宽列+统一「状态待确认」+99%/1%百分比夹紧+「含本机标记」副文本、`CourseListScreen` 学期管理整行勾选+单「更多」菜单与三页 680dp 宽屏居中、`JournalExpansionTile` `trailing` 移出折叠 `InkWell`/语义）。
+- 当前提交与状态。Wave 4C（`3718735c`）通过 `dart analyze --fatal-infos` 0 问题与 10 套 UTC 测试 `+92` 全绿；Wave 4D 通过 `dart analyze --fatal-infos` 0 问题与 9 套 UTC 测试 `+115` 全绿（含 `architecture_guard_test`、`statistics_screen_test`、`home_statistics_presentation_test`、`course_study_hub_screen_test`、`academic_term_scope_test`、`v1833_course_term_and_promo_test`、`batch1c_stats_and_parsers_test`、`coursework_grouping_ui_1808_test`、`ui_stabilization_1825_test`），设备锁为空（`open: []`），已推送 `origin/dev`。
+- 下一步。在全新 0k 接力线程按分波推进：Wave 4E（我的/登录/设置/云同步/备份/反馈/更新/本地记录/开源 + `UI-038` 硬编码清零 + `UI-133` Rounded 图标族全站收敛 + 槽位 A `UI-137`）→ Codex `gpt-6.2-sol` (`high`) 复审 `a1028289..Batch4_HEAD` 并修清 P0/P1 → Batch 5（12 项零延期）→ Stage 1 全量 UTC 门禁 + 终审 `PASS` → Stage 2 `v2.1.0+168` 正式发版、MuMu/华为双端保数据终验、GitHub/Gitee/官网核验与自动复盘归档。
 
 ## 2026-12-05 · PG16 证据复用与 L9 函数预检
 

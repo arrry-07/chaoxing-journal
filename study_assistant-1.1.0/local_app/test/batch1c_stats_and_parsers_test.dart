@@ -330,7 +330,7 @@ void main() {
       expect(find.text('2026全国大学生AI答题实践竞赛'), findsNothing);
       expect(find.text('账号考试'), findsNothing);
       expect(find.text('信息安全基础'), findsOneWidget);
-      expect(find.text('待核对 1'), findsOneWidget);
+      expect(find.text('状态待确认 1'), findsOneWidget);
       expect(find.text('未知 1'), findsNothing);
     });
 
