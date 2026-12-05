@@ -120,6 +120,10 @@ void main() {
     expect(find.text('作业变化'), findsOneWidget);
     expect(find.text('截止调整'), findsWidgets);
     expect(find.textContaining('截止：待确认 →'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('截止：未设置截止 →'),
+      150,
+    );
     expect(find.textContaining('截止：未设置截止 →'), findsOneWidget);
     expect(tester.takeException(), isNull);
 

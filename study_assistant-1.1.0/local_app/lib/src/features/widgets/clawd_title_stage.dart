@@ -409,15 +409,22 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
 
   void _reconcileStage({bool allowNotify = true}) {
     if (!mounted) return;
-    final motionBlocked = !widget.showBuddy ||
+    final clearAllBlocked = !widget.showBuddy ||
         !widget.allowStageMotion ||
         !_appResumed ||
-        !_tickerEnabled ||
         _reducedMotion;
+    final motionBlocked = clearAllBlocked || !_tickerEnabled;
     if (motionBlocked || !widget.interactive) {
+      final pose = widget.controller.transientPose;
+      final isStageOwnedPose = _isDragging ||
+          _isPetting ||
+          pose == ClawdTransientPose.grabbed ||
+          pose == ClawdTransientPose.petting ||
+          pose == ClawdTransientPose.landing;
       _stopAllMotion(
         resetToRest: true,
-        clearTransientPose: motionBlocked,
+        clearTransientPose:
+            clearAllBlocked || (motionBlocked && isStageOwnedPose),
         allowNotify: allowNotify,
       );
       return;

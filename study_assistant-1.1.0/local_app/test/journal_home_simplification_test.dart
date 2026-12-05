@@ -13,13 +13,16 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
 class _Store extends AssignmentStore {
-  _Store()
+  _Store({this.authenticated = false})
       : super(
             sessionStore: SecureSessionStore(),
             notificationService: LocalNotificationService(),
             widgetSnapshotService: WidgetSnapshotService());
+  final bool authenticated;
   int calls = 0;
   String? warning;
+  @override
+  bool get isAuthenticated => authenticated;
   @override
   String? get error => warning ?? super.error;
   @override
@@ -47,7 +50,7 @@ void main() {
       'home sorts chronologically while recommendation remains upcoming',
       (t) async {
     final now = DateTime.now();
-    final s = _Store()
+    final s = _Store(authenticated: true)
       ..replaceAssignmentsForTest([
         for (var i = 0; i < 5; i++)
           Assignment(
@@ -104,7 +107,7 @@ void main() {
     addTearDown(s.dispose);
     await t.pumpWidget(
         MaterialApp(home: Scaffold(body: AssignmentListScreen(store: s))));
-    await t.drag(find.byType(ListView), const Offset(0, 350));
+    await t.drag(find.byType(CustomScrollView), const Offset(0, 350));
     await t.pumpAndSettle();
     expect(s.calls, 0);
     await t.tap(find.byTooltip('刷新作业'));

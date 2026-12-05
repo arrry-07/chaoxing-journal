@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/services/assignment_grouping.dart';
@@ -199,7 +200,7 @@ void main() {
       addTearDown(router.dispose);
       await t.pumpWidget(MaterialApp.router(routerConfig: router));
       await t.pumpAndSettle();
-      final hide = find.widgetWithText(TextButton, '在本机隐藏此考试（3 条来源）');
+      final hide = find.byKey(const ValueKey('assignment-detail-hide'));
       // ListView builds offscreen children lazily. Build the action by scrolling
       // before ensureVisible, which requires an already mounted element.
       await t.scrollUntilVisible(hide, 250,
@@ -207,8 +208,8 @@ void main() {
       await t.pumpAndSettle();
       await Scrollable.ensureVisible(t.element(hide), alignment: 0.5);
       await t.pumpAndSettle();
+      expect(find.text('在本机隐藏此考试（3 条来源）'), findsOneWidget);
       expect(hide.hitTestable(), findsOneWidget);
-      expect(t.widget<TextButton>(hide).onPressed, isNotNull);
       await t.tap(hide);
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
@@ -235,7 +236,7 @@ void main() {
         await Scrollable.ensureVisible(t.element(hide), alignment: 0.5);
         await t.pumpAndSettle();
         expect(hide.hitTestable(), findsOneWidget);
-        expect(t.widget<TextButton>(hide).onPressed, isNotNull);
+        expect(t.widget<JournalGroupTile>(hide).onTap, isNotNull);
         if (mode != 'account') {
           // A failed batch commits no source; retry the whole group at once.
           store.failBatch = false;

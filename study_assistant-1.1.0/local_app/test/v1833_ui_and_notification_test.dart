@@ -1014,15 +1014,19 @@ void main() {
                   )
                   .first,
             );
+        final chevronRotation = tester.widget<AnimatedRotation>(
+          find.ancestor(
+            of: find.byIcon(Icons.expand_more_rounded),
+            matching: find.byType(AnimatedRotation),
+          ),
+        );
         expect(chevronTransform().transform.storage[0], closeTo(1.0, 1e-3));
-        if (reduced) {
-          expect(find.byType(AnimatedSize), findsNothing);
-        } else {
-          final sizeBefore =
-              tester.widget<AnimatedSize>(find.byType(AnimatedSize));
-          expect(sizeBefore.curve, JournalMotion.easeOut);
-          expect(sizeBefore.duration, const Duration(milliseconds: 200));
-        }
+        expect(
+          chevronRotation.duration,
+          reduced ? Duration.zero : const Duration(milliseconds: 200),
+        );
+        expect(chevronRotation.curve, JournalMotion.easeOut);
+        expect(find.byType(AnimatedSize), findsNothing);
 
         await tester.tap(find.byKey(const ValueKey('agenda-completed-toggle')));
         await tester.pump();

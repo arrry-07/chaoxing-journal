@@ -46,7 +46,8 @@ class JournalFeatureCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: journal.sage,
                         borderRadius: JournalRadius.smBorder,
-                        border: Border.all(color: journal.sageBorder, width: 0.7),
+                        border:
+                            Border.all(color: journal.sageBorder, width: 0.7),
                       ),
                       child: Icon(icon, size: 20, color: effectiveAccent),
                     ),

@@ -129,91 +129,91 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                         width: 0.8,
                       ),
                     ),
-                      foregroundDecoration: journal.isDark
-                          ? BoxDecoration(
-                              borderRadius: JournalRadius.fullBorder,
-                              border: Border(
-                                top: BorderSide(
-                                  color: journal.navGlassHighlight,
-                                  width: 0.8,
-                                ),
-                              ),
-                            )
-                          : null,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final slotWidth = constraints.maxWidth / tabs.length;
-                          final indicatorPill = ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minWidth: slotWidth,
-                              maxWidth: slotWidth,
-                              minHeight: 48,
-                            ),
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 3),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: indicatorColor,
-                                  borderRadius: JournalRadius.xlBorder,
-                                ),
+                    foregroundDecoration: journal.isDark
+                        ? BoxDecoration(
+                            borderRadius: JournalRadius.fullBorder,
+                            border: Border(
+                              top: BorderSide(
+                                color: journal.navGlassHighlight,
+                                width: 0.8,
                               ),
                             ),
-                          );
-                          return Stack(
-                            alignment: Alignment.centerLeft,
-                            children: [
-                              Positioned.fill(
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: AnimatedBuilder(
-                                    animation: _slideController,
-                                    child: SizedBox(
-                                      height: 48,
-                                      width: slotWidth,
-                                      child: indicatorPill,
-                                    ),
-                                    builder: (context, child) {
-                                      final clamped = _slideController.value
-                                          .clamp(0.0, (tabs.length - 1).toDouble());
-                                      return Transform.translate(
-                                        offset: Offset(clamped * slotWidth, 0),
-                                        child: child,
-                                      );
-                                    },
+                          )
+                        : null,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final slotWidth = constraints.maxWidth / tabs.length;
+                        final indicatorPill = ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: slotWidth,
+                            maxWidth: slotWidth,
+                            minHeight: 48,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: indicatorColor,
+                                borderRadius: JournalRadius.xlBorder,
+                              ),
+                            ),
+                          ),
+                        );
+                        return Stack(
+                          alignment: Alignment.centerLeft,
+                          children: [
+                            Positioned.fill(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: AnimatedBuilder(
+                                  animation: _slideController,
+                                  child: SizedBox(
+                                    height: 48,
+                                    width: slotWidth,
+                                    child: indicatorPill,
                                   ),
+                                  builder: (context, child) {
+                                    final clamped = _slideController.value
+                                        .clamp(
+                                            0.0, (tabs.length - 1).toDouble());
+                                    return Transform.translate(
+                                      offset: Offset(clamped * slotWidth, 0),
+                                      child: child,
+                                    );
+                                  },
                                 ),
                               ),
-                                Row(
-                                  children: [
-                                    for (var i = 0; i < tabs.length; i++)
-                                      Expanded(
-                                        child: _NavDestinationItem(
-                                          tab: tabs[i],
-                                          index: i,
-                                          totalCount: tabs.length,
-                                          selected: i == widget.selectedIndex,
-                                          activeColor: activeForeground,
-                                          inactiveColor: journal.muted,
-                                          accentColor: journal.accent,
-                                          onTap: () => widget.onSelected(i),
-                                        ),
-                                      ),
-                                  ],
-                                ),
+                            ),
+                            Row(
+                              children: [
+                                for (var i = 0; i < tabs.length; i++)
+                                  Expanded(
+                                    child: _NavDestinationItem(
+                                      tab: tabs[i],
+                                      index: i,
+                                      totalCount: tabs.length,
+                                      selected: i == widget.selectedIndex,
+                                      activeColor: activeForeground,
+                                      inactiveColor: journal.muted,
+                                      accentColor: journal.accent,
+                                      onTap: () => widget.onSelected(i),
+                                    ),
+                                  ),
                               ],
-                            );
-                          },
-                        ),
-                      ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        );
+        ),
+      ),
+    );
   }
 }
 

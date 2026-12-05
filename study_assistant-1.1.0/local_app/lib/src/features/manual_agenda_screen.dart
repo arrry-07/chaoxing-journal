@@ -540,12 +540,22 @@ class _AgendaState extends State<ManualAgendaScreen> {
                                               ),
                                             ),
                                             const SizedBox(width: 8),
-                                            Icon(
-                                              _completedExpanded
-                                                  ? Icons.expand_less_rounded
-                                                  : Icons.expand_more_rounded,
-                                              size: 20,
-                                              color: journal.muted,
+                                            AnimatedRotation(
+                                              turns: _completedExpanded
+                                                  ? 0.5
+                                                  : 0.0,
+                                              duration: JournalMotion.duration(
+                                                context,
+                                                const Duration(
+                                                  milliseconds: 200,
+                                                ),
+                                              ),
+                                              curve: JournalMotion.easeOut,
+                                              child: Icon(
+                                                Icons.expand_more_rounded,
+                                                size: 20,
+                                                color: journal.muted,
+                                              ),
                                             ),
                                           ],
                                         ),

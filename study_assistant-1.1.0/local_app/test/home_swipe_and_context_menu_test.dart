@@ -365,7 +365,7 @@ void main() {
       expect(handle2, findsOneWidget);
 
       final handleRect = tester.getRect(handle1);
-      expect(handleRect.size, const Size(44, 48));
+      expect(handleRect.size, const Size(48, 48));
       expect(412.0 - handleRect.right, greaterThanOrEqualTo(24.0));
 
       final card1 = find.byKey(ValueKey('assignment-${w1.id}'));
@@ -482,7 +482,7 @@ void main() {
 
       final mh1 = find.byKey(ValueKey('pinned-drag-handle-$mk1'));
       expect(mh1, findsOneWidget);
-      expect(tester.getSize(mh1), const Size(44, 48));
+      expect(tester.getSize(mh1), const Size(48, 48));
 
       final mc1 = find.byKey(ValueKey('manual-${m1.id}'));
       final mc2 = find.byKey(ValueKey('manual-${m2.id}'));
@@ -509,13 +509,22 @@ void main() {
 
       // FB-005 non-pinned invariant: normal future item stays above overdue item.
       // The overdue tier is collapsed by default; expand it to measure cards.
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('home-overdue-group-header')),
+      final overdueHeader =
+          find.byKey(const ValueKey('home-overdue-group-header'));
+      await tester.scrollUntilVisible(
+        overdueHeader,
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
+      await tester.tap(overdueHeader);
       await tester.pumpAndSettle();
       final normalFinder = find.byKey(ValueKey('assignment-${normalDue.id}'));
       final overdueFinder = find.byKey(ValueKey('assignment-${overdue.id}'));
+      await tester.scrollUntilVisible(
+        overdueFinder,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
         tester.getTopLeft(normalFinder).dy,
         lessThan(tester.getTopLeft(overdueFinder).dy),
@@ -730,9 +739,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '分组');
       await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('应用'));
-      await tester.tap(find.text('应用'));
       await tester.pumpAndSettle();
 
       final started = Completer<void>(), save = Completer<void>();

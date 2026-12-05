@@ -204,7 +204,7 @@ class _AgreementPanel extends StatelessWidget {
             ],
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(48, 12, 0, 0),
+            padding: const EdgeInsets.fromLTRB(52, 12, 0, 0),
             child: Text(
               '课程与作业数据保存在本机。',
               style: journal.dayHeading.copyWith(

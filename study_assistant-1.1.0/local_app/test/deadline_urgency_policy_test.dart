@@ -9,6 +9,7 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
@@ -1128,18 +1129,24 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      JournalGroupedCard sectionCardFor(String title) =>
-          tester.widget<JournalGroupedCard>(
-            find
-                .ancestor(
-                  of: find.text(title),
-                  matching: find.byType(JournalGroupedCard),
-                )
-                .first,
-          );
+      bool sectionEmphasizedFor(String title) {
+        final item = find.text(title);
+        final grouped = find.ancestor(
+          of: item,
+          matching: find.byType(JournalGroupedCard),
+        );
+        if (grouped.evaluate().isNotEmpty) {
+          return tester.widget<JournalGroupedCard>(grouped.first).emphasized;
+        }
+        final sliver = find.ancestor(
+          of: item,
+          matching: find.byType(JournalSliverGroupedCard),
+        );
+        return tester.widget<JournalSliverGroupedCard>(sliver.first).emphasized;
+      }
 
       // Pinned group keeps emphasized: true and uses cardEmphasisBar.
-      expect(sectionCardFor('置顶任务').emphasized, isTrue);
+      expect(sectionEmphasizedFor('置顶任务'), isTrue);
       expect(
         _barColor(tester,
             const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned')),
@@ -1147,7 +1154,7 @@ void main() {
       );
 
       // Today non-pinned card no longer carries section-level emphasized: true.
-      expect(sectionCardFor('今天任务').emphasized, isFalse);
+      expect(sectionEmphasizedFor('今天任务'), isFalse);
       expect(
         _barColor(
           tester,
@@ -1162,7 +1169,7 @@ void main() {
       store.notify();
       await tester.pumpAndSettle();
 
-      expect(sectionCardFor('今天任务').emphasized, isFalse);
+      expect(sectionEmphasizedFor('今天任务'), isFalse);
       expect(
         _barColor(
           tester,

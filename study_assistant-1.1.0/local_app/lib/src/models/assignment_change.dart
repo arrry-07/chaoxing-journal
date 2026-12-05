@@ -127,9 +127,8 @@ class AssignmentChange {
         beforeNoDeadline: j['beforeNoDeadline'] is bool
             ? j['beforeNoDeadline'] as bool
             : null,
-        afterNoDeadline: j['afterNoDeadline'] is bool
-            ? j['afterNoDeadline'] as bool
-            : null,
+        afterNoDeadline:
+            j['afterNoDeadline'] is bool ? j['afterNoDeadline'] as bool : null,
       );
 
   static List<AssignmentChange> compare(List<Assignment> previous,

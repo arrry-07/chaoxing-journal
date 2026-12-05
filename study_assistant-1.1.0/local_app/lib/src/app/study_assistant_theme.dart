@@ -216,7 +216,8 @@ class StudyAssistantTheme {
                 : Colors.transparent),
         checkColor: WidgetStateProperty.all(journal.onPrimaryFill),
         side: BorderSide(color: journal.controlBorder, width: 1.5),
-        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.xsBorder),
+        shape:
+            const RoundedRectangleBorder(borderRadius: JournalRadius.xsBorder),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -250,14 +251,16 @@ class StudyAssistantTheme {
           color: journal.onInvertedSurface,
         ),
         actionTextColor: journal.snackActionColor,
-        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
+        shape:
+            const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: journal.sheetElevated,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: journal.section,
         contentTextStyle: journal.metadata.copyWith(color: journal.ink),
-        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.xlBorder),
+        shape:
+            const RoundedRectangleBorder(borderRadius: JournalRadius.xlBorder),
       ),
       datePickerTheme: DatePickerThemeData(
         backgroundColor: journal.sheetElevated,
@@ -281,7 +284,8 @@ class StudyAssistantTheme {
         }),
         dayBackgroundColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected) ? journal.accent : null),
-        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.xlBorder),
+        shape:
+            const RoundedRectangleBorder(borderRadius: JournalRadius.xlBorder),
       ),
       timePickerTheme: TimePickerThemeData(
         backgroundColor: journal.sheetElevated,
@@ -295,7 +299,8 @@ class StudyAssistantTheme {
                 ? journal.accent
                 : journal.ink),
         dayPeriodBorderSide: BorderSide(color: journal.controlBorder),
-        shape: const RoundedRectangleBorder(borderRadius: JournalRadius.xlBorder),
+        shape:
+            const RoundedRectangleBorder(borderRadius: JournalRadius.xlBorder),
       ),
     );
   }

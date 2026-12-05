@@ -116,7 +116,7 @@ void main() {
       final firstCardElement = initialCardElements.first;
       final firstCardWidgetBefore = firstCardElement.widget;
 
-      await tester.drag(find.byType(ListView), const Offset(0, -50));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -50));
       await tester.pump();
 
       // Card widget instance must NOT have been rebuilt by a full-screen setState.
