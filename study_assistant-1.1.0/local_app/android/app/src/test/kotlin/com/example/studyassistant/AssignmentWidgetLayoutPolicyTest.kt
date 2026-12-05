@@ -45,20 +45,37 @@ class AssignmentWidgetLayoutPolicyTest {
     }
 
     @Test
-    fun tierForHeightDpSelectsCompactMediumAndLargeAtThresholds() {
+    fun tierForHeightDpSelectsCompactMediumAndLargeAtUnifiedMinimumHeightThresholds() {
         assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(0))
-        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(144))
-        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(145))
-        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(229))
-        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(230))
-        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(360))
+        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(110))
+        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(145))
+        assertEquals(2, AssignmentWidgetLayoutPolicy.tierForHeightDp(230))
+        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(236))
+        assertEquals(4, AssignmentWidgetLayoutPolicy.tierForHeightDp(333))
+        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(334))
+        assertEquals(6, AssignmentWidgetLayoutPolicy.tierForHeightDp(390))
     }
 
     @Test
-    fun normalAndInvalidFontScalesKeepTheOriginalHeightTiers() {
-        for ((height, expected) in listOf(0 to 2, 144 to 2, 145 to 4, 229 to 4, 230 to 6)) {
+    fun normalAndInvalidFontScalesShareUnifiedHeightBudgetWithoutClipping() {
+        for ((height, expected) in listOf(
+            0 to 2,
+            110 to 1,
+            145 to 1,
+            186 to 1,
+            187 to 2,
+            230 to 2,
+            236 to 3,
+            285 to 4,
+            334 to 5,
+            383 to 6,
+        )) {
             for (scale in listOf(1.0f, Float.NaN, 0f, Float.POSITIVE_INFINITY)) {
-                assertEquals(expected, AssignmentWidgetLayoutPolicy.visibleRowCount(height, scale))
+                assertEquals(
+                    "height=$height scale=$scale",
+                    expected,
+                    AssignmentWidgetLayoutPolicy.visibleRowCount(height, scale),
+                )
             }
         }
     }

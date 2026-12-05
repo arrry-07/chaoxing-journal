@@ -104,9 +104,22 @@ class AssignmentWidgetProviderTest {
 
         assertEquals("待完成 3 项", header.text.toString())
         assertEquals(View.VISIBLE, row1.visibility)
-        assertEquals(View.VISIBLE, row2.visibility)
+        assertEquals(View.GONE, row2.visibility)
         assertEquals(View.VISIBLE, footer.visibility)
-        assertEquals("还有 1 项未展示 · 点击查看全部", footer.text.toString())
+        assertEquals("还有 2 项未展示 · 点击查看全部", footer.text.toString())
+
+        val twoRowOptions = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 187)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 190)
+        }
+        val twoRowInflated = AssignmentWidgetProvider().buildViews(portraitCtx, twoRowOptions)
+            .apply(portraitCtx, FrameLayout(portraitCtx))
+        assertEquals(View.VISIBLE, twoRowInflated.findViewById<View>(R.id.assignment_row_1).visibility)
+        assertEquals(View.VISIBLE, twoRowInflated.findViewById<View>(R.id.assignment_row_2).visibility)
+        assertEquals(
+            "还有 1 项未展示 · 点击查看全部",
+            twoRowInflated.findViewById<TextView>(R.id.widget_footer).text.toString(),
+        )
     }
 
     @Test
@@ -134,8 +147,8 @@ class AssignmentWidgetProviderTest {
             },
         )
         val mediumOptions = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 240)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 290)
         }
         val mediumViews = AssignmentWidgetProvider().buildViews(portraitCtx, mediumOptions)
         val mediumInflated = mediumViews.apply(portraitCtx, FrameLayout(portraitCtx))
@@ -149,8 +162,8 @@ class AssignmentWidgetProviderTest {
         )
 
         val largeOptions = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 260)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 340)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 390)
         }
         val views = AssignmentWidgetProvider().buildViews(portraitCtx, largeOptions)
         val inflated = views.apply(portraitCtx, FrameLayout(portraitCtx))
@@ -374,8 +387,8 @@ class AssignmentWidgetProviderTest {
             },
         )
         val options = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 240)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 290)
         }
         val view = AssignmentWidgetProvider().buildViews(portrait, options)
             .apply(portrait, FrameLayout(portrait))

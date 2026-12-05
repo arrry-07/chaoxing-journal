@@ -1300,7 +1300,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
   Future<String?> _saveDisplay(DisplayPreferences next) {
     final snap = _captureSession();
     display = next;
-    widgetSnapshotService.themeMode = next.themeMode;
     // Serialize preference writes independently of coursework operations.
     final write = (_displayWrites ?? Future<void>.value()).then((_) async {
       final prefs = await SharedPreferences.getInstance();
@@ -1330,7 +1329,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
     } catch (_) {
       return '显示设置未能保存，当前调整仅在本次使用时生效';
     }
-    var syncedThemeViaSnapshot = false;
+    String? widgetError;
     if (changes.rangeChanged &&
         _isSessionCurrent(snap) &&
         display.widgetRange == next.widgetRange) {
@@ -1351,7 +1350,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
             widgetSnapshotService.clock = _clock;
             widgetSnapshotService.courseworkState = effectiveCoursework;
             widgetSnapshotService.termCatalog = activeCatalog;
-            widgetSnapshotService.themeMode = display.themeMode;
             return widgetSnapshotService.saveAssignmentsForContext(
               items,
               authenticated: snap.authenticated,
@@ -1359,15 +1357,14 @@ extension _AssignmentStorePersonal on AssignmentStore {
             );
           },
         );
-        syncedThemeViaSnapshot = true;
       } on StaleSessionWriteException {
-        return null;
+        // Session switched before coursework snapshot committed.
       } catch (_) {
-        return '显示设置已保存，小组件更新失败，请稍后刷新';
+        widgetError = '显示设置已保存，小组件更新失败，请稍后刷新';
       }
     }
     if (changes.themeChanged &&
-        !syncedThemeViaSnapshot &&
+        _manageBackgroundSchedule &&
         !_disposed &&
         display.themeMode == next.themeMode) {
       try {
@@ -1375,10 +1372,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
       } on MissingPluginException {
         // Unsupported host or test VM without the native home_widget plugin.
       } catch (_) {
-        return '显示设置已保存，小组件更新失败，请稍后刷新';
+        widgetError ??= '显示设置已保存，小组件更新失败，请稍后刷新';
       }
     }
-    return null;
+    return widgetError;
   }
 
   Future<void> _followCourse(String key, bool followed) {

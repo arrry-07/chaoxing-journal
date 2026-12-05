@@ -1509,7 +1509,7 @@ extension _AssignmentStoreSync on AssignmentStore {
             ),
           );
           if (_isSessionCurrent(syncSession)) {
-            _courses = nextCourses;
+            _courses = List.unmodifiable(nextCourses);
             _invalidateHomeDisplayIndex();
           }
         } on StaleSessionWriteException {

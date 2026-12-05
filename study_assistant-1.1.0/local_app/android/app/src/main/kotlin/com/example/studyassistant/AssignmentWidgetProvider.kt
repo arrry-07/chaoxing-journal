@@ -522,18 +522,19 @@ internal object AssignmentWidgetLayoutPolicy {
         }
     }
 
-    fun tierForHeightDp(heightDp: Int): Int = when {
-        heightDp <= 0 || heightDp < 145 -> 2
-        heightDp < 230 -> 4
-        else -> 6
+    fun tierForHeightDp(heightDp: Int): Int {
+        val rows = visibleRowCount(heightDp, 1.0f)
+        return when {
+            rows <= 2 -> 2
+            rows <= 4 -> 4
+            else -> 6
+        }
     }
 
     fun visibleRowCount(heightDp: Int, fontScale: Float): Int {
-        val baseTier = tierForHeightDp(heightDp)
+        if (heightDp <= 0) return 2
         val safeScale = safeFontScale(fontScale)
-        if (safeScale <= 1.05f || heightDp <= 0) return baseTier
-
-        return (baseTier downTo 2).firstOrNull {
+        return (6 downTo 2).firstOrNull {
             heightDp >= minimumHeightDp(it, safeScale)
         } ?: 1
     }

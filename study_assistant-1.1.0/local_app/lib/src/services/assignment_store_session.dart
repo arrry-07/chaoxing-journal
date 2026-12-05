@@ -934,7 +934,6 @@ extension _AssignmentStoreSession on AssignmentStore {
       widgetSnapshotService.courseworkState =
           const LocalCourseworkState.empty();
       widgetSnapshotService.termCatalog = null;
-      widgetSnapshotService.themeMode = display.themeMode;
       if (_manageBackgroundSchedule) {
         try {
           await widgetSnapshotService.saveAssignmentsForContext(
@@ -982,7 +981,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _acknowledgedDeadlineChangeIds = <String>{};
     _assignments.clear();
     _hiddenAssignments = [];
-    _courses = [];
+    _courses = const [];
     _unfollowed.clear();
     if (!preserveQueuedPins) _pendingPinChanges.clear();
     _pinned = const PinnedAssignments.empty();
@@ -1077,7 +1076,16 @@ extension _AssignmentStoreSession on AssignmentStore {
       final prefs = await SharedPreferences.getInstance();
       display =
           DisplayPreferences.decode(prefs.getString('display_preferences_v1'));
-      widgetSnapshotService.themeMode = display.themeMode;
+      if (_manageBackgroundSchedule) {
+        try {
+          await widgetSnapshotService.syncThemeMode(display.themeMode);
+        } on MissingPluginException {
+          // Host without native home_widget plugin.
+        } catch (widgetError) {
+          debugPrint(
+              '[WidgetSnapshot] restore_theme: ${widgetError.runtimeType}');
+        }
+      }
     });
     await stage('首页筛选', () async {
       if (_authenticated) homeFilters = await repository.loadHomeFilters();
@@ -1298,7 +1306,9 @@ extension _AssignmentStoreSession on AssignmentStore {
       _unfollowed.addAll(prefs.getStringList('unfollowed_courses') ?? []);
     });
     await requiredStage('课程资料', () async {
-      _courses = await repository.loadCourses(account: _account);
+      _courses = List.unmodifiable(
+        await repository.loadCourses(account: _account),
+      );
     });
     await requiredStage('个人计划与记录', () async {
       personal = await repository.loadPersonalWorkspace();
@@ -1526,7 +1536,6 @@ extension _AssignmentStoreSession on AssignmentStore {
             widgetSnapshotService.courseworkState =
                 const LocalCourseworkState.empty();
             widgetSnapshotService.termCatalog = null;
-            widgetSnapshotService.themeMode = display.themeMode;
             await widgetSnapshotService.saveAssignmentsForContext(
               const [],
               authenticated: false,
@@ -1886,7 +1895,6 @@ extension _AssignmentStoreSession on AssignmentStore {
       widgetSnapshotService.courseworkState =
           const LocalCourseworkState.empty();
       widgetSnapshotService.termCatalog = null;
-      widgetSnapshotService.themeMode = display.themeMode;
       try {
         await repository.runScopedWrite(
           (_) => widgetSnapshotService.saveAssignmentsForContext(

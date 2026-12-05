@@ -681,6 +681,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('journal-nav-rail')), findsOneWidget);
   });
+
+  testWidgets(
+      'NavigationRail enables scrolling on wide short viewports so the last tab stays reachable',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    tester.view.physicalSize = const Size(720, 220);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final store = _ShellTestStore(sessionStore: _MemorySessionStore());
+    addTearDown(store.dispose);
+    final router = GoRouter(
+      initialLocation: '/assignments',
+      routes: [
+        ShellRoute(
+          builder: (_, __, child) =>
+              AppShell(assignmentStore: store, child: child),
+          routes: [
+            GoRoute(
+              path: '/assignments',
+              builder: (_, __) => const Text('矮屏首页'),
+            ),
+            GoRoute(
+              path: '/calendar',
+              builder: (_, __) => const Text('矮屏日历'),
+            ),
+            GoRoute(
+              path: '/stats',
+              builder: (_, __) => const Text('矮屏统计'),
+            ),
+            GoRoute(
+              path: '/profile',
+              builder: (_, __) => const Text('矮屏我的'),
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(
+      theme: StudyAssistantTheme.light,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: const TextScaler.linear(1.3)),
+        child: child!,
+      ),
+      routerConfig: router,
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final railFinder = find.byKey(const ValueKey('journal-nav-rail'));
+    expect(tester.widget<NavigationRail>(railFinder).scrollable, isTrue);
+
+    final profileTab = find.text('我的');
+    await tester.scrollUntilVisible(
+      profileTab,
+      80,
+      scrollable: find.descendant(
+        of: railFinder,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(profileTab);
+    await tester.pumpAndSettle();
+    expect(find.text('矮屏我的'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _ShellTestStore extends AssignmentStore {

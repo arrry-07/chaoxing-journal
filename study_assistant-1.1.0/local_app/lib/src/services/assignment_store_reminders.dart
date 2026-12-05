@@ -715,7 +715,6 @@ extension _AssignmentStoreReminders on AssignmentStore {
               widgetSnapshotService.clock = _clock;
               widgetSnapshotService.courseworkState = effectiveCoursework;
               widgetSnapshotService.termCatalog = activeCatalog;
-              widgetSnapshotService.themeMode = display.themeMode;
               return widgetSnapshotService.saveAssignmentsForContext(
                 widgetItems,
                 authenticated: snap.authenticated,
@@ -744,7 +743,6 @@ extension _AssignmentStoreReminders on AssignmentStore {
               widgetSnapshotService.clock = _clock;
               widgetSnapshotService.courseworkState = effectiveCoursework;
               widgetSnapshotService.termCatalog = activeCatalog;
-              widgetSnapshotService.themeMode = display.themeMode;
               return widgetSnapshotService.saveAssignmentsForContext(
                 widgetItems,
                 authenticated: true,

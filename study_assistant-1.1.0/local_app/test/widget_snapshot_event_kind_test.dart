@@ -638,5 +638,29 @@ void main() {
     );
     expect(data['assignment_theme_mode'], 'light');
     expect(updateCount, updatesBefore + 2);
+
+    // Background headless sync must never overwrite foreground locked themeMode.
+    final bgStore = AssignmentStore(
+      sessionStore: f.Session(),
+      notificationService: f.Notifications(),
+      widgetSnapshotService: WidgetSnapshotService(clock: () => now),
+      chaoxingClient: f.Client(),
+      clock: () => now,
+      manageBackgroundSchedule: false,
+    );
+    addTearDown(bgStore.dispose);
+    // Simulate bg isolate restoring stale themeMode before foreground switches to dark.
+    await bgStore.restoreSession();
+    expect(
+      await store.saveDisplay(
+        store.display.copyWith(themeMode: JournalThemeMode.dark),
+      ),
+      isNull,
+    );
+    expect(data['assignment_theme_mode'], 'dark');
+    // Stale background isolate completes sync afterwards -> themeMode stays 'dark'.
+    await bgStore.syncAssignments();
+    expect(data['assignment_theme_mode'], 'dark');
+    expect(identical(store.courses, store.courses), isTrue);
   });
 }

@@ -657,8 +657,8 @@ class AssignmentStore extends ChangeNotifier {
   Future<bool> reorderPinned(List<String> visibleOrderedKeys) =>
       _reorderPinned(visibleOrderedKeys);
 
-  List<CourseRef> _courses = [];
-  List<CourseRef> get courses => List.unmodifiable(_courses);
+  List<CourseRef> _courses = const [];
+  List<CourseRef> get courses => _courses;
   bool follows(String key) => !_unfollowed.contains(key);
   CourseTermPreferences get courseTermPreferences => _courseTermPreferences;
 

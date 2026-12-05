@@ -416,6 +416,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                       indicatorColor: railIndicatorColor,
                       indicatorShape: const StadiumBorder(),
                       minWidth: 76,
+                      scrollable: true,
                       labelType: NavigationRailLabelType.all,
                       selectedIndex: selectedIndex,
                       onDestinationSelected: (index) =>

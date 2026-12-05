@@ -1023,118 +1023,122 @@ class _CalendarScreenState extends State<CalendarScreen>
                   ? journal.ochre
                   : journal.muted;
 
-          final headerBlock = Builder(builder: (context) {
-            final titleWidget = JournalTabTitleScale(
-              child: Text('课业日历', style: journal.tabTitle),
-            );
-            final cameo = showCameo
-                ? Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: ValueListenableBuilder<double>(
-                      valueListenable: _scrollOffset,
-                      builder: (context, offset, child) => TickerMode(
-                        enabled: offset < 96.0,
-                        child: child!,
-                      ),
-                      child: KeyedSubtree(
-                        key: _cameoKey,
-                        child: ClawdTabCameo(
-                          key: const ValueKey('calendar-pixel-buddy'),
-                          controller: controller,
-                          snapshotBuilder: () {
-                            _measureCameoAnchorNow();
-                            return calendarSnapshot;
-                          },
-                        ),
-                      ),
-                    ),
-                  )
-                : null;
-            final refreshBtn = IconButton(
-              tooltip: '刷新',
-              visualDensity: VisualDensity.compact,
-              onPressed: busy ? null : _refresh,
-              icon: busy
-                  ? JournalMotion.isReducedMotion(context)
-                      ? const Icon(Icons.hourglass_top_rounded, size: 20)
-                      : SizedBox.square(
-                          dimension: 19,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: journal.ink,
-                          ),
-                        )
-                  : const Icon(Icons.sync_rounded, size: 21),
-            );
-            final agendaBtn = Semantics(
-              hint: '打开个人待办与考试',
-              child: JournalPillButton(
-                key: const ValueKey('calendar-agenda-entry'),
-                label: '待办',
-                icon: Icons.checklist_rounded,
-                onPressed: () => context.push('/agenda'),
-              ),
-            );
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                if (!JournalLayout.isLargeText(context) &&
-                    constraints.maxWidth >= 300) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Row(
-                            key: _titleRowKey,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: titleWidget,
-                                ),
-                              ),
-                              if (cameo != null) cameo,
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      refreshBtn,
-                      agendaBtn,
-                    ],
-                  );
-                }
-                return Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    Row(
-                      key: _titleRowKey,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        titleWidget,
-                        if (cameo != null) cameo,
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        refreshBtn,
-                        agendaBtn,
-                      ],
-                    ),
-                  ],
+          Widget buildHeaderBlock({required bool sleepOnScroll}) =>
+              Builder(builder: (context) {
+                final titleWidget = JournalTabTitleScale(
+                  child: Text('课业日历', style: journal.tabTitle),
                 );
-              },
-            );
-          });
+                final cameoInner = KeyedSubtree(
+                  key: _cameoKey,
+                  child: ClawdTabCameo(
+                    key: const ValueKey('calendar-pixel-buddy'),
+                    controller: controller,
+                    snapshotBuilder: () {
+                      _measureCameoAnchorNow();
+                      return calendarSnapshot;
+                    },
+                  ),
+                );
+                final cameo = showCameo
+                    ? Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: sleepOnScroll
+                            ? ValueListenableBuilder<double>(
+                                valueListenable: _scrollOffset,
+                                builder: (context, offset, child) => TickerMode(
+                                  enabled: offset < 96.0,
+                                  child: child!,
+                                ),
+                                child: cameoInner,
+                              )
+                            : cameoInner,
+                      )
+                    : null;
+                final refreshBtn = IconButton(
+                  tooltip: '刷新',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: busy ? null : _refresh,
+                  icon: busy
+                      ? JournalMotion.isReducedMotion(context)
+                          ? const Icon(Icons.hourglass_top_rounded, size: 20)
+                          : SizedBox.square(
+                              dimension: 19,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: journal.ink,
+                              ),
+                            )
+                      : const Icon(Icons.sync_rounded, size: 21),
+                );
+                final agendaBtn = Semantics(
+                  hint: '打开个人待办与考试',
+                  child: JournalPillButton(
+                    key: const ValueKey('calendar-agenda-entry'),
+                    label: '待办',
+                    icon: Icons.checklist_rounded,
+                    onPressed: () => context.push('/agenda'),
+                  ),
+                );
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (!JournalLayout.isLargeText(context) &&
+                        constraints.maxWidth >= 300) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Row(
+                                key: _titleRowKey,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: titleWidget,
+                                    ),
+                                  ),
+                                  if (cameo != null) cameo,
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          refreshBtn,
+                          agendaBtn,
+                        ],
+                      );
+                    }
+                    return Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        Row(
+                          key: _titleRowKey,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            titleWidget,
+                            if (cameo != null) cameo,
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            refreshBtn,
+                            agendaBtn,
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                );
+              });
 
           final syncStatusRow = syncNeedsAttention
               ? Semantics(
@@ -1909,7 +1913,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      headerBlock,
+                      buildHeaderBlock(sleepOnScroll: false),
                       const SizedBox(height: 2),
                       syncStatusRow,
                       const SizedBox(height: 12),
@@ -1977,7 +1981,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          headerBlock,
+                          buildHeaderBlock(sleepOnScroll: true),
                           const SizedBox(height: 2),
                           syncStatusRow,
                           const SizedBox(height: 12),
