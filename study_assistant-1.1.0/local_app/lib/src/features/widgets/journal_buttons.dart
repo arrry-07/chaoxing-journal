@@ -150,6 +150,7 @@ class JournalSecondaryButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.icon,
+    this.loading = false,
     this.expanded = true,
     this.height = 48.0,
     this.outlined = false,
@@ -163,6 +164,7 @@ class JournalSecondaryButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
+  final bool loading;
   final bool expanded;
   final double height;
   final bool outlined;
@@ -174,6 +176,7 @@ class JournalSecondaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
+    final enabled = onPressed != null && !loading;
     final disabledBg = outlined
         ? Colors.transparent
         : journal.parchment.withValues(alpha: journal.isDark ? 0.45 : 0.55);
@@ -208,29 +211,45 @@ class JournalSecondaryButton extends StatelessWidget {
       maxLines: singleLineLabel ? 1 : null,
       softWrap: !singleLineLabel,
     );
-    final labelWidget = singleLineLabel
-        ? FittedBox(fit: BoxFit.scaleDown, child: rawText)
-        : rawText;
+    final labelWidget = loading
+        ? SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: foregroundColor ?? journal.muted,
+            ),
+          )
+        : (singleLineLabel
+            ? FittedBox(fit: BoxFit.scaleDown, child: rawText)
+            : rawText);
 
-    final Widget button = icon != null
+    final Widget button = icon != null && !loading
         ? OutlinedButton.icon(
             key: buttonKey,
-            onPressed: onPressed,
+            onPressed: enabled ? onPressed : null,
             style: style,
             icon: Icon(icon, size: 17),
             label: labelWidget,
           )
         : OutlinedButton(
             key: buttonKey,
-            onPressed: onPressed,
+            onPressed: enabled ? onPressed : null,
             style: style,
             child: labelWidget,
           );
 
-    return JournalPressableScale(
-      enabled: onPressed != null,
+    final Widget result = JournalPressableScale(
+      enabled: enabled,
       pressScale: 0.97,
       child: button,
+    );
+    if (!loading) return result;
+    return Semantics(
+      button: true,
+      enabled: false,
+      label: '$label，处理中',
+      excludeSemantics: true,
+      child: result,
     );
   }
 }

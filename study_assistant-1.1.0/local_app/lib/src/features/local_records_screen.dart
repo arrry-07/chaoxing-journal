@@ -354,77 +354,97 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                 ),
                 const SizedBox(height: 10),
               ],
-              Row(
-                children: [
-                  Expanded(
-                    child: ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: _searchController,
-                      builder: (context, value, _) => TextField(
-                        controller: _searchController,
-                        onChanged: _onSearchChanged,
-                        decoration: InputDecoration(
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 11,
-                          ),
-                          hintText: '搜索标题或课程',
-                          prefixIcon:
-                              const Icon(Icons.search_rounded, size: 19),
-                          suffixIcon: value.text.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: '清除搜索',
-                                  icon:
-                                      const Icon(Icons.close_rounded, size: 18),
-                                  onPressed: _clearSearch,
-                                ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final stackCourseFilter =
+                      MediaQuery.sizeOf(context).width < 360 ||
+                          constraints.maxWidth < 332 ||
+                          JournalLayout.isLargeText(context);
+                  final searchField = ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _searchController,
+                    builder: (context, value, _) => TextField(
+                      controller: _searchController,
+                      onChanged: _onSearchChanged,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
                         ),
-                      ),
-                    ),
-                  ),
-                  if (_spec.category == LocalRecordCategory.coursework) ...[
-                    const SizedBox(width: 8),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 146),
-                      child: JournalFilterPill(
-                        key: ValueKey(
-                          'records-course-${selectedCourseKey ?? 'all'}-${_spec.scope.name}-${result.courseOptions.length}',
-                        ),
-                        label: selectedCourseLabel,
-                        active: selectedCourseKey != null,
-                        onTap: () async {
-                          final picked = await showJournalPickerSheet<String>(
-                            context,
-                            title: '按课程筛选',
-                            selectedValue: selectedCourseKey ?? '',
-                            searchable: result.courseOptions.length > 5,
-                            searchHint: '搜索课程名称...',
-                            displayPrefs: widget.store.display,
-                            options: [
-                              const JournalPickerOption(
-                                value: '',
-                                label: '全部课程',
+                        hintText: '搜索标题或课程',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                        suffixIcon: value.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: '清除搜索',
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                onPressed: _clearSearch,
                               ),
-                              for (final option in result.courseOptions)
-                                JournalPickerOption(
-                                  value: option.courseKey,
-                                  label: option.label,
-                                  icon: courseIconFor(option.label),
-                                ),
-                            ],
-                          );
-                          if (picked == null || !mounted) return;
-                          setState(
-                            () => picked.isEmpty
-                                ? _spec = _spec.copyWith(clearCourseKey: true)
-                                : _spec = _spec.copyWith(courseKey: picked),
-                          );
-                        },
                       ),
                     ),
-                  ],
-                ],
+                  );
+                  if (_spec.category != LocalRecordCategory.coursework) {
+                    return searchField;
+                  }
+                  final coursePill = JournalFilterPill(
+                    key: ValueKey(
+                      'records-course-${selectedCourseKey ?? 'all'}-${_spec.scope.name}-${result.courseOptions.length}',
+                    ),
+                    label: selectedCourseLabel,
+                    active: selectedCourseKey != null,
+                    onTap: () async {
+                      final picked = await showJournalPickerSheet<String>(
+                        context,
+                        title: '按课程筛选',
+                        selectedValue: selectedCourseKey ?? '',
+                        searchable: result.courseOptions.length > 5,
+                        searchHint: '搜索课程名称...',
+                        displayPrefs: widget.store.display,
+                        options: [
+                          const JournalPickerOption(
+                            value: '',
+                            label: '全部课程',
+                          ),
+                          for (final option in result.courseOptions)
+                            JournalPickerOption(
+                              value: option.courseKey,
+                              label: option.label,
+                              icon: courseIconFor(option.label),
+                            ),
+                        ],
+                      );
+                      if (picked == null || !mounted) return;
+                      setState(
+                        () => picked.isEmpty
+                            ? _spec = _spec.copyWith(clearCourseKey: true)
+                            : _spec = _spec.copyWith(courseKey: picked),
+                      );
+                    },
+                  );
+                  if (stackCourseFilter) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        searchField,
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: coursePill,
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: searchField),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 168),
+                        child: coursePill,
+                      ),
+                    ],
+                  );
+                },
               ),
               if (_spec.category == LocalRecordCategory.coursework) ...[
                 const SizedBox(height: 8),

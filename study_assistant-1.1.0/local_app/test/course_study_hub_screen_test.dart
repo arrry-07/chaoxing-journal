@@ -973,8 +973,18 @@ void main() {
         .widget<JournalFloatingNavBar>(find.byType(JournalFloatingNavBar));
     expect(nav.selectedIndex, 3);
 
-    // Verify SyncStatusScreen diagnostic copy button.
+    // Verify SyncStatusScreen diagnostic copy button inside collapsed tools.
     router.go('/sync');
+    await tester.pumpAndSettle();
+    final moreTools = find.byKey(const ValueKey('sync-more-tools'));
+    await tester.scrollUntilVisible(
+      moreTools,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(moreTools);
+    await tester.pumpAndSettle();
+    await tester.tap(moreTools);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('复制脱敏同步诊断摘要'),

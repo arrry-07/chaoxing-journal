@@ -236,7 +236,7 @@ void main() {
     expect(
         find.byKey(const ValueKey('course-hub-course-slice')), findsOneWidget);
 
-    await tester.tap(find.byTooltip('返回我的'));
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     expect(find.byType(AssignmentDetailScreen), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

@@ -13,7 +13,7 @@ enum ReminderFrequencyPreset {
     offsetsMinutes: [1440, 720, 360, 180, 60, 30],
   ),
   intensive(
-    label: '极致死线',
+    label: '紧急截止',
     description: '提前 2 天、1 天、12 / 6 / 2 / 1 小时与 30 分钟',
     offsetsMinutes: [2880, 1440, 720, 360, 120, 60, 30],
   );

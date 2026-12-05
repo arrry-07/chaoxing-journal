@@ -140,7 +140,7 @@ void main() {
     await t.tap(find.text('退出登录并清理本机记录'));
     await t.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
-    await t.tap(find.text('退出并清理本机记录'));
+    await t.tap(find.text('确认退出并清理'));
     await t.pumpAndSettle();
     expect(s.isAuthenticated, isTrue);
     expect(find.textContaining('退出未完成'), findsOneWidget);

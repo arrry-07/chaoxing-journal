@@ -25,6 +25,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _chaoxingAccount = TextEditingController();
   final _chaoxingPassword = TextEditingController();
   bool _accepted = false;
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -72,6 +73,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 _ChaoxingForm(
                   account: _chaoxingAccount,
                   password: _chaoxingPassword,
+                  obscurePassword: _obscurePassword,
+                  onTogglePassword: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
                   onChanged: () => setState(() {}),
                 ),
                 if (widget.store.error != null) ...[
@@ -173,15 +177,21 @@ class _AgreementPanel extends StatelessWidget {
                     runSpacing: 0,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 13.5),
-                        child: Text(
-                          '我已阅读并同意',
-                          style: journal.metadata.copyWith(
-                            color: journal.ink,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14.5,
-                            height: 1.45,
+                      InkWell(
+                        borderRadius: JournalRadius.xsBorder,
+                        onTap: enabled ? () => onChanged(!accepted) : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 13.5,
+                          ),
+                          child: Text(
+                            '我已阅读并同意',
+                            style: journal.entryTitle.copyWith(
+                              color: journal.ink,
+                              fontWeight: FontWeight.w600,
+                              height: 1.45,
+                            ),
                           ),
                         ),
                       ),
@@ -287,50 +297,81 @@ class _ChaoxingForm extends StatelessWidget {
   const _ChaoxingForm({
     required this.account,
     required this.password,
+    required this.obscurePassword,
+    required this.onTogglePassword,
     required this.onChanged,
   });
 
   final TextEditingController account;
   final TextEditingController password;
+  final bool obscurePassword;
+  final VoidCallback onTogglePassword;
   final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        TextField(
-          controller: account,
-          onChanged: (_) => onChanged(),
-          textInputAction: TextInputAction.next,
-          decoration: _fieldDecoration(context, '账号'),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: password,
-          onChanged: (_) => onChanged(),
-          obscureText: true,
-          decoration: _fieldDecoration(context, '密码'),
-        ),
-      ],
+    final journal = Journal.of(context);
+    return AutofillGroup(
+      child: Column(
+        children: [
+          TextField(
+            controller: account,
+            onChanged: (_) => onChanged(),
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.username],
+            decoration: _fieldDecoration(context, label: '账号'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: password,
+            onChanged: (_) => onChanged(),
+            obscureText: obscurePassword,
+            textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.password],
+            decoration: _fieldDecoration(
+              context,
+              label: '密码',
+              suffixIcon: IconButton(
+                key: const ValueKey('login-password-visibility-toggle'),
+                tooltip: obscurePassword ? '显示密码' : '隐藏密码',
+                icon: Icon(
+                  obscurePassword
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_off_rounded,
+                  size: 20,
+                  color: journal.muted,
+                ),
+                onPressed: onTogglePassword,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
-InputDecoration _fieldDecoration(BuildContext context, String hint) {
+InputDecoration _fieldDecoration(
+  BuildContext context, {
+  required String label,
+  Widget? suffixIcon,
+}) {
   final journal = Journal.of(context);
   return InputDecoration(
-    hintText: hint,
+    labelText: label,
+    hintText: label,
     hintStyle: journal.metadata,
+    suffixIcon: suffixIcon,
     filled: true,
     fillColor: journal.sheet,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
     border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: journal.cardBorder, width: 0.8),
+      borderRadius: JournalRadius.mdBorder,
+      borderSide: BorderSide(color: journal.controlBorder, width: 0.9),
     ),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: journal.cardBorder, width: 0.8),
+      borderRadius: JournalRadius.mdBorder,
+      borderSide: BorderSide(color: journal.controlBorder, width: 0.9),
     ),
   );
 }

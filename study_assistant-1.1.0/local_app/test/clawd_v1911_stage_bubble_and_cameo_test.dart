@@ -670,7 +670,7 @@ void main() {
       await tester.pump();
       expect(find.byKey(bubbleFinder), findsOneWidget);
       expect(profileController.activeBubble?.tab, ClawdPrimaryTab.profile);
-      final profileTitleBottom = tester.getRect(find.text('我的手帐')).bottom;
+      final profileTitleBottom = tester.getRect(find.text('我的手记')).bottom;
       final profileBuddyBottom = tester.getRect(profileBuddy).bottom;
       final profileBubbleRect = tester.getRect(find.byKey(bubbleFinder));
       expect(
@@ -1163,7 +1163,7 @@ void main() {
 
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      final profileTitleRect = tester.getRect(find.text('我的手帐'));
+      final profileTitleRect = tester.getRect(find.text('我的手记'));
       final profileBuddyFinder =
           find.byKey(const ValueKey('profile-pixel-buddy'));
       final profileBuddyRect = tester.getRect(profileBuddyFinder);
@@ -2180,7 +2180,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(profileScroll.pixels, 0.0);
 
-      final profileTitleFinder = find.text('我的手帐');
+      final profileTitleFinder = find.text('我的手记');
       final profileCameoFinder =
           find.byKey(const ValueKey('profile-pixel-buddy'));
       await tester.tap(profileCameoFinder);

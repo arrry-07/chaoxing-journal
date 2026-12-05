@@ -153,9 +153,9 @@ void main() {
           ),
         ),
       ));
-      // The 24dp material chevron has about 8.6dp of blank space on its right.
+      // The 20dp rounded chevron glyph leaves 7dp of blank space on its end.
       final chevronRight =
-          t.getRect(find.byIcon(Icons.chevron_right)).right - 8.6;
+          t.getRect(find.byIcon(Icons.chevron_right_rounded)).right - 7;
       final toggles = find.byType(Switch);
       expect(toggles, findsNWidgets(2));
       for (var i = 0; i < 2; i++) {

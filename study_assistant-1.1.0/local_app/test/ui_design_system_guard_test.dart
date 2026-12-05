@@ -698,7 +698,7 @@ JournalGroupedCard(
               child: StatsScreen(store: store, clock: () => fixedNow),
             ),
             (
-              title: '我的手帐',
+              title: '我的手记',
               child: ProfileScreen(store: store),
             ),
           ];
@@ -784,13 +784,17 @@ JournalGroupedCard(
         expect(contrastRatio(p.subtle, p.paper), greaterThanOrEqualTo(4.5));
         expect(contrastRatio(p.subtle, p.sheet), greaterThanOrEqualTo(4.5));
         expect(contrastRatio(p.subtle, p.parchment), greaterThanOrEqualTo(4.5));
-        expect(contrastRatio(p.controlBorder, p.sheet), greaterThanOrEqualTo(3.0));
+        expect(
+            contrastRatio(p.controlBorder, p.sheet), greaterThanOrEqualTo(3.0));
         expect(contrastRatio(p.controlBorderOnWell, p.parchment),
             greaterThanOrEqualTo(3.0));
       }
 
       // M3E 5-tier Surface Container hierarchy & unified TextTheme (`UI-132`, `UI-135`)
-      for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      for (final theme in [
+        StudyAssistantTheme.light,
+        StudyAssistantTheme.dark
+      ]) {
         final cs = theme.colorScheme;
         expect(cs.surfaceTint, Colors.transparent);
         expect(
@@ -803,8 +807,10 @@ JournalGroupedCard(
           },
           hasLength(5),
         );
-        expect(theme.textTheme.displayLarge?.fontSize, Journal.heroNumber.fontSize);
-        expect(theme.textTheme.headlineLarge?.fontSize, Journal.tabTitle.fontSize);
+        expect(theme.textTheme.displayLarge?.fontSize,
+            Journal.heroNumber.fontSize);
+        expect(
+            theme.textTheme.headlineLarge?.fontSize, Journal.tabTitle.fontSize);
       }
 
       final copied = light.copyWith(subtle: const Color(0xFF445566));
@@ -991,7 +997,8 @@ JournalGroupedCard(
                       child: Column(
                         children: [
                           const JournalTabHeader(title: '标题区'),
-                          const JournalHeading('分组标题', trailing: Icon(Icons.tune)),
+                          const JournalHeading('分组标题',
+                              trailing: Icon(Icons.tune)),
                           const JournalPrimaryButton(
                             label: '提交中按钮',
                             loading: true,

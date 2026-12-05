@@ -62,6 +62,14 @@ class _Links extends ExternalLinkService {
   }
 }
 
+final _fallbackChannels = find.text('备用反馈渠道（系统邮件 / GitHub）');
+
+Future<void> _expandFallbackChannels(WidgetTester tester) async {
+  if (find.text('尝试用系统邮件发送').evaluate().isEmpty) {
+    await _tap(tester, _fallbackChannels);
+  }
+}
+
 Future<void> _tap(WidgetTester tester, Finder target,
     {bool settle = true}) async {
   await tester.ensureVisible(target);
@@ -211,6 +219,7 @@ void main() {
     expect(find.widgetWithText(SelectableText, diagnostic), findsOneWidget);
     await _tap(tester, _copyContent);
     expect(clipboard.last, contains(diagnostic));
+    await _expandFallbackChannels(tester);
     await _tap(tester, email);
     expect(links.mailBodies.last, contains(diagnostic));
 
@@ -247,6 +256,7 @@ void main() {
 
     await _tap(tester, _copyContent);
     expect(clipboard.single, preview);
+    await _expandFallbackChannels(tester);
     await _tap(tester, find.text('尝试用系统邮件发送'));
     expect(links.mailBodies.single, preview);
     expect(submission.calls, isEmpty);
@@ -328,6 +338,7 @@ void main() {
     await _enter(tester, 0, 'JSESSIONID=synthetic');
     await _tap(tester, _submit);
     await _tap(tester, _copyContent);
+    await _expandFallbackChannels(tester);
     await _tap(tester, find.text('尝试用系统邮件发送'));
     expect(clipboard, isEmpty);
     expect(links.mailBodies, isEmpty);

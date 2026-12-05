@@ -13,7 +13,7 @@ import 'widgets/journal_grouped_card.dart';
 String cloudSyncEntrySummary(ManualCloudSyncState state) {
   if (!state.isConfigured) return '服务暂未配置';
   if (!state.enabled) {
-    return state.hasRecoveryCode ? '已暂停，恢复码保留在本机' : '未开启 · 仅同步自建待办';
+    return state.hasRecoveryCode ? '已暂停，恢复码保留在本机' : '未开启 · 同步待办、置顶与本机状态';
   }
   if (state.pendingCount > 0) return '待同步 ${state.pendingCount} 条';
   return state.lastSyncedAt == null ? '已开启，尚未同步' : '已同步';
@@ -253,7 +253,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 style: destructive
                     ? FilledButton.styleFrom(
                         backgroundColor: journal.berry,
-                        foregroundColor: journal.sheet,
+                        foregroundColor: journal.onPrimaryFill,
                       )
                     : null,
                 child: Text(confirmLabel),
@@ -363,6 +363,37 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     final pauseLocked = _pausing;
     final inkMetadata = journal.metadata.copyWith(color: journal.ink);
 
+    final showFailureNearCode = failure != null &&
+        state.isConfigured &&
+        state.hasRecoveryCode &&
+        state.enabled &&
+        _revealedCode != null;
+    Widget buildFailureCard(String message) => Semantics(
+          liveRegion: true,
+          child: JournalGroupedCard(
+            backgroundColor: journal.berryBg,
+            padding: const EdgeInsets.all(14),
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.error_outline_rounded,
+                      size: 20, color: journal.berry),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      message,
+                      style: journal.metadata.copyWith(
+                        color: journal.berry,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+
     return Scaffold(
       backgroundColor: journal.paper,
       appBar: AppBar(
@@ -373,6 +404,25 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
         child: ListView(
           padding: JournalLayout.subpagePadding(context, top: 12),
           children: [
+            if (failure != null && !showFailureNearCode) ...[
+              buildFailureCard(failure),
+              const SizedBox(height: 12),
+            ],
+            if (_notice != null) ...[
+              Semantics(
+                liveRegion: true,
+                child: JournalGroupedCard(
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    Text(
+                      _notice!,
+                      style: journal.entryTitle,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (!state.isConfigured)
               JournalGroupedCard(
                 title: '云同步服务暂未启用',
@@ -472,6 +522,10 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 ],
               ),
               if (state.enabled) ...[
+                if (showFailureNearCode) ...[
+                  const SizedBox(height: 14),
+                  buildFailureCard(failure),
+                ],
                 const SizedBox(height: 14),
                 JournalGroupedCard(
                   key: _codeCardKey,
@@ -494,12 +548,25 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                             ),
                           ],
                           const SizedBox(height: 12),
-                          SelectableText(
-                            code,
-                            key: const ValueKey('cloud-sync-revealed-code'),
-                            textAlign: TextAlign.center,
-                            style: journal.entryTitle
-                                .copyWith(fontWeight: FontWeight.w600),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: journal.parchment,
+                              borderRadius: JournalRadius.smBorder,
+                            ),
+                            child: SelectableText(
+                              code,
+                              key: const ValueKey('cloud-sync-revealed-code'),
+                              textAlign: TextAlign.center,
+                              style: journal.entryTitle.copyWith(
+                                fontFamily: 'monospace',
+                                letterSpacing: 0.8,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 12),
                           JournalPrimaryButton(
@@ -558,11 +625,16 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                       TextField(
                         controller: _code,
                         enabled: !locked,
-                        maxLines: 1,
+                        minLines: 2,
+                        maxLines: 3,
                         autocorrect: false,
                         enableSuggestions: false,
                         keyboardType: TextInputType.visiblePassword,
                         textInputAction: TextInputAction.done,
+                        style: journal.entryTitle.copyWith(
+                          fontFamily: 'monospace',
+                          letterSpacing: 0.6,
+                        ),
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           labelText: '恢复码',
@@ -622,51 +694,6 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                       ),
                     ),
                   ],
-                ),
-              ),
-            if (failure != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Semantics(
-                  liveRegion: true,
-                  child: JournalGroupedCard(
-                    backgroundColor: journal.berryBg,
-                    padding: const EdgeInsets.all(14),
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.error_outline_rounded,
-                              size: 20, color: journal.berry),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              failure,
-                              style: journal.metadata.copyWith(
-                                color: journal.berry,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            if (_notice != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Semantics(
-                  liveRegion: true,
-                  child: JournalGroupedCard(
-                    padding: const EdgeInsets.all(14),
-                    children: [
-                      Text(
-                        _notice!,
-                        style: journal.entryTitle.copyWith(fontSize: 14.5),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             const SizedBox(height: 14),

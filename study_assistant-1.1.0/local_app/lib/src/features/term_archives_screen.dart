@@ -25,41 +25,62 @@ class _ArchivesState extends State<TermArchivesScreen> {
     final name = TextEditingController();
     final label = await showDialog<String>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('保存学期快照'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '将当前账号本机作业、个人笔记、计划与手动安排存为只读快照，原记录保持不变。',
-                style: Journal.of(c).metadata,
+      builder: (c) {
+        var attemptedEmpty = false;
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final trimmed = name.text.trim();
+            final canSave = trimmed.isNotEmpty;
+            return AlertDialog(
+              title: const Text('保存学期快照'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '将当前账号本机作业、个人笔记、计划与手动安排存为只读快照，原记录保持不变。',
+                      style: Journal.of(dialogContext).metadata,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: name,
+                      maxLength: 80,
+                      onChanged: (_) => setDialogState(() {
+                        if (name.text.trim().isNotEmpty) {
+                          attemptedEmpty = false;
+                        }
+                      }),
+                      decoration: InputDecoration(
+                        labelText: '名称，例如 2026秋季学期',
+                        errorText:
+                            attemptedEmpty && !canSave ? '请先输入快照名称' : null,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: name,
-                maxLength: 80,
-                decoration: const InputDecoration(labelText: '名称，例如 2026秋季学期'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (name.text.trim().isNotEmpty) {
-                Navigator.pop(c, name.text.trim());
-              }
-            },
-            child: const Text('保存快照'),
-          ),
-        ],
-      ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final current = name.text.trim();
+                    if (current.isNotEmpty) {
+                      Navigator.pop(dialogContext, current);
+                    } else {
+                      setDialogState(() => attemptedEmpty = true);
+                    }
+                  },
+                  child: const Text('保存快照'),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
     Future<void>.delayed(const Duration(milliseconds: 350), name.dispose);
     if (!mounted || label == null) return;

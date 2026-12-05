@@ -99,8 +99,8 @@ class OpenSourceScreen extends StatelessWidget {
         subtitle: purpose,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) {
-              final journal = Journal.of(context);
+            builder: (routeContext) {
+              final journal = Journal.of(routeContext);
               return Scaffold(
                 backgroundColor: journal.paper,
                 appBar: AppBar(
@@ -108,29 +108,53 @@ class OpenSourceScreen extends StatelessWidget {
                   leading: IconButton(
                     tooltip: '返回',
                     icon: const Icon(Icons.arrow_back_rounded),
-                    onPressed: () => Navigator.of(context).maybePop(),
+                    onPressed: () => Navigator.of(routeContext).maybePop(),
                   ),
                   title: Text(name),
                 ),
                 body: FutureBuilder<String>(
                   future: rootBundle.loadString(asset),
-                  builder: (context, s) => s.hasData
-                      ? ListView(
-                          padding: JournalLayout.subpagePadding(context),
-                          children: [
-                            JournalGroupedCard(
+                  builder: (builderContext, s) {
+                    if (s.hasError) {
+                      return ListView(
+                        padding: JournalLayout.subpagePadding(builderContext),
+                        children: [
+                          Semantics(
+                            liveRegion: true,
+                            child: JournalGroupedCard(
+                              backgroundColor: journal.berryBg,
                               padding: const EdgeInsets.all(16),
                               children: [
-                                SelectableText(
-                                  s.data!,
+                                Text(
+                                  '未能读取许可证全文，请稍后重试或前往「完整依赖与原始许可」查看。',
                                   style: journal.metadata
-                                      .copyWith(color: journal.ink),
+                                      .copyWith(color: journal.berry),
                                 ),
                               ],
                             ),
+                          ),
+                        ],
+                      );
+                    }
+                    if (!s.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    return ListView(
+                      padding: JournalLayout.subpagePadding(builderContext),
+                      children: [
+                        JournalGroupedCard(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            SelectableText(
+                              s.data!,
+                              style:
+                                  journal.metadata.copyWith(color: journal.ink),
+                            ),
                           ],
-                        )
-                      : const Center(child: CircularProgressIndicator()),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               );
             },

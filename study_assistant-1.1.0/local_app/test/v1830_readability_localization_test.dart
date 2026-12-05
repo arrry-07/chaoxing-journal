@@ -223,7 +223,7 @@ void main() {
       expect(tester.takeException(), isNull);
     }
 
-    await pumpDetail(const Size(360, 800), 1.0);
+    await pumpDetail(const Size(420, 800), 1.0);
     final openFinder = find.byKey(const ValueKey('assignment-detail-open'));
     final webFinder = find.byKey(const ValueKey('assignment-detail-open-web'));
     await tester.ensureVisible(webFinder);
@@ -233,6 +233,14 @@ void main() {
     expect(webRect.height, closeTo(48.0, 0.5));
     expect(webRect.width, closeTo(openRect.width, 1.0));
     expect(webRect.top, closeTo(openRect.top, 0.5));
+
+    await pumpDetail(const Size(360, 800), 1.0);
+    await tester.ensureVisible(webFinder);
+    final narrowOpen = tester.getRect(openFinder);
+    final narrowWeb = tester.getRect(webFinder);
+    expect(narrowOpen.height, greaterThanOrEqualTo(48.0));
+    expect(narrowWeb.height, greaterThanOrEqualTo(48.0));
+    expect(narrowWeb.top, greaterThan(narrowOpen.bottom));
 
     await pumpDetail(const Size(393, 852), 1.3);
     await tester.ensureVisible(webFinder);
@@ -304,12 +312,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('关于我们'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('profile-about-dialog')), findsOneWidget);
     expect(find.text('View licenses'), findsNothing);
     expect(find.text('Close'), findsNothing);
-    expect(find.text('查看许可'), findsOneWidget);
-    expect(find.text('关闭'), findsOneWidget);
+    expect(find.text('查看许可'), findsNothing);
+    expect(find.text('知道了'), findsOneWidget);
     _assertAllRenderedTextUsesWenKai(tester, 'AboutDialog');
-    await tester.tap(find.text('关闭'));
+    await tester.tap(find.text('知道了'));
     await tester.pumpAndSettle();
 
     // Open UpdateDialog and verify WenKai font

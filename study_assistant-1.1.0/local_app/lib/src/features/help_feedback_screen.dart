@@ -195,7 +195,6 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   final problem = TextEditingController();
   final steps = TextEditingController();
   final contact = TextEditingController();
-  final ScrollController _previewScroll = ScrollController();
 
   FeedbackSubmissionService? _ownedService;
   FeedbackCategory _category = FeedbackCategory.bug;
@@ -289,7 +288,6 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       pending.cancel('feedback screen disposed');
     }
     _ownedService?.dispose();
-    _previewScroll.dispose();
     problem.dispose();
     steps.dispose();
     contact.dispose();
@@ -524,6 +522,75 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   ),
                 ],
               ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showFullPreviewSheet(FeedbackDraft draft) async {
+    final fullText = FeedbackReportFormatter.plainText(draft);
+    await showJournalModalSheet<void>(
+      context: context,
+      backgroundColor: Journal.of(context).sheetElevated,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        final journal = Journal.of(sheetContext);
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: journal.divider,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text('待发送完整预览', style: journal.section),
+                const SizedBox(height: 4),
+                Text('直发、复制与系统邮件共用此正文', style: journal.metadata),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: journal.parchment,
+                        borderRadius: JournalRadius.smBorder,
+                      ),
+                      child: SelectableText(
+                        fullText,
+                        style: journal.metadata.copyWith(
+                          color: journal.ink,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                JournalPrimaryButton(
+                  icon: Icons.copy_rounded,
+                  label: '复制完整内容',
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    unawaited(copy());
+                  },
+                ),
+              ],
             ),
           ),
         );
@@ -857,36 +924,37 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       ),
                     ),
                     if (_validationMessage != null) ...[
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: journal.berryBg,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: journal.berryBorder,
-                            width: 0.8,
+                      const SizedBox(height: 10),
+                      Divider(
+                          height: 0.6, thickness: 0.6, color: journal.divider),
+                      const SizedBox(height: 10),
+                      Semantics(
+                        liveRegion: true,
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: journal.berryBg,
+                            borderRadius: JournalRadius.smBorder,
                           ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.error_outline_rounded,
-                              size: 18,
-                              color: journal.berry,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _validationMessage!,
-                                style: journal.metadata.copyWith(
-                                  color: journal.berry,
-                                  fontSize: 13,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 18,
+                                color: journal.berry,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _validationMessage!,
+                                  style: journal.metadata.copyWith(
+                                    color: journal.berry,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -899,9 +967,11 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               children: [
                 SwitchListTile(
                   key: const ValueKey('feedback-include-diagnostics'),
-                  title: const Text('附带本机脱敏运行日志与同步诊断'),
-                  subtitle: const Text(
+                  contentPadding: journalSwitchTilePadding,
+                  title: Text('附带本机脱敏运行日志与同步诊断', style: journal.entryTitle),
+                  subtitle: Text(
                     '包含近 24 小时的脱敏告警、报错和同步摘要。直发后维护者可在飞书群查看。提交前可预览，关闭后不附带。',
+                    style: journal.metadata,
                   ),
                   value: _includeDiagnostics,
                   onChanged: _isSubmitting
@@ -934,40 +1004,46 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             ),
             const SizedBox(height: 8),
             JournalGroupedCard(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(14),
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 2,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    Row(
                       children: [
-                        Text(
-                          '待发送完整预览',
-                          style: journal.section.copyWith(fontSize: 14.5),
-                        ),
-                        Text(
-                          '直发·复制·邮件共用',
-                          style: journal.metadata.copyWith(
-                            fontSize: 11.5,
-                            color: journal.subtle,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('待发送完整预览', style: journal.entryTitle),
+                              Text(
+                                '直发·复制·邮件共用',
+                                style: journal.metadata
+                                    .copyWith(color: journal.subtle),
+                              ),
+                            ],
                           ),
                         ),
+                        if (_activeDraft case final draft?)
+                          TextButton(
+                            key: const ValueKey('feedback-open-full-preview'),
+                            onPressed: () => _showFullPreviewSheet(draft),
+                            child: const Text('展开全文'),
+                          ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
+                    Divider(
+                        height: 0.6, thickness: 0.6, color: journal.divider),
+                    const SizedBox(height: 8),
                     Container(
                       key: const ValueKey('feedback-preview'),
                       width: double.infinity,
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: journal.parchment,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: journal.rule, width: 0.8),
+                        borderRadius: JournalRadius.smBorder,
                       ),
                       child: _activeDraft == null
                           ? Text(
@@ -975,32 +1051,17 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                                   ? '未通过校验：$_validationMessage'
                                   : '填写问题后生成含回执与系统信息的预览；请勿含姓名、学号、密码、课程/作业名或个人链接。',
                               style: journal.metadata.copyWith(
-                                fontSize: 12.5,
                                 color: _validationMessage != null
                                     ? journal.berry
                                     : journal.muted,
                               ),
                             )
-                          : ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxHeight: compactViewport ? 72 : 200,
-                              ),
-                              child: Scrollbar(
-                                controller: _previewScroll,
-                                thumbVisibility: true,
-                                child: SingleChildScrollView(
-                                  controller: _previewScroll,
-                                  child: SelectableText(
-                                    FeedbackReportFormatter.plainText(
-                                      _activeDraft!,
-                                    ),
-                                    style: journal.metadata.copyWith(
-                                      color: journal.ink,
-                                      fontSize: 13,
-                                      height: 1.45,
-                                    ),
-                                  ),
-                                ),
+                          : SelectableText(
+                              FeedbackReportFormatter.plainText(_activeDraft!),
+                              maxLines: compactViewport ? 4 : 8,
+                              style: journal.metadata.copyWith(
+                                color: journal.ink,
+                                height: 1.45,
                               ),
                             ),
                     ),
@@ -1008,10 +1069,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       const SizedBox(height: 6),
                       Text(
                         '直发附带随机防重复提交键。联系方式用于回访，会随反馈进入维护者飞书群。',
-                        style: journal.metadata.copyWith(
-                          fontSize: 11.5,
-                          color: journal.subtle,
-                        ),
+                        style: journal.metadata.copyWith(color: journal.subtle),
                       ),
                     ],
                   ],
@@ -1021,7 +1079,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             const SizedBox(height: 8),
             JournalPrimaryButton(
               buttonKey: const ValueKey('feedback-submit'),
-              height: compactViewport ? 40 : 48,
+              height: compactViewport ? 44 : 48,
               icon: Icons.send_rounded,
               label: submitLabel,
               loading: _isSubmitting,
@@ -1029,14 +1087,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               foregroundColor: configured ? null : journal.ink,
               onPressed: _isSubmitting ? null : _submit,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             if (wideLayout)
               Row(
                 children: [
                   Expanded(
                     child: JournalSecondaryButton(
                       buttonKey: const ValueKey('feedback-copy-content'),
-                      height: compactViewport ? 40 : 46,
+                      height: compactViewport ? 44 : 46,
                       icon: Icons.copy_rounded,
                       label: '一键复制反馈内容',
                       onPressed: _isSubmitting ? null : copy,
@@ -1046,7 +1104,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   Expanded(
                     child: JournalSecondaryButton(
                       buttonKey: const ValueKey('feedback-copy-email'),
-                      height: compactViewport ? 40 : 46,
+                      height: compactViewport ? 44 : 46,
                       icon: Icons.alternate_email_rounded,
                       label: '一键复制收件邮箱（$_feedbackEmail）',
                       onPressed: copyEmail,
@@ -1073,17 +1131,28 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             JournalGroupedCard(
               dividerIndent: 16,
               children: [
-                JournalGroupTile(
-                  icon: Icons.mail_outline_rounded,
-                  title: '尝试用系统邮件发送',
-                  subtitle:
-                      _isSubmitting ? '正在提交直发请求，请稍候' : '打开本机邮件客户端草稿，不会自动发送',
-                  onTap: _isSubmitting ? null : composeEmail,
-                ),
-                JournalGroupTile(
-                  icon: Icons.open_in_new_rounded,
-                  title: '打开 GitHub 反馈页面',
-                  onTap: _openGitHubIssues,
+                JournalExpansionTile(
+                  key: const ValueKey('feedback-fallback-channels'),
+                  initiallyExpanded: !configured,
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title:
+                      Text('备用反馈渠道（系统邮件 / GitHub）', style: journal.entryTitle),
+                  subtitle: Text('无法直发时可改用系统邮件或 GitHub Issues',
+                      style: journal.metadata),
+                  children: [
+                    JournalGroupTile(
+                      icon: Icons.mail_outline_rounded,
+                      title: '尝试用系统邮件发送',
+                      subtitle:
+                          _isSubmitting ? '正在提交直发请求，请稍候' : '打开本机邮件客户端草稿，不会自动发送',
+                      onTap: _isSubmitting ? null : composeEmail,
+                    ),
+                    JournalGroupTile(
+                      icon: Icons.open_in_new_rounded,
+                      title: '打开 GitHub 反馈页面',
+                      onTap: _openGitHubIssues,
+                    ),
+                  ],
                 ),
               ],
             ),
