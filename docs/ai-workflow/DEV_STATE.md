@@ -4,11 +4,11 @@
 > 每条固定三段：已完成改动 / 当前 commit 与状态 / 下一步待办，每段 1–2 句。
 > 只写下一个 AI 接手需要的结论与证据指针（commit、APK SHA-256、构建/截图目录路径各一次），不写操作流水、逐项实测叙述和原始日志；详细测试记录留在构建目录或对应计划/验收文档。
 
-## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 2（460k 边界检查点）
+## 2026-12-05 · UI/UX 全面重构 Batch 0–Batch 3 + 双端早预览闭环（460k 交接检查点）
 
-- 已完成改动。在 `dev` 完成 UI/UX 审计 Batch 0（`e885f387`，12 项止血与 Subpage 安全区/Kotlin 小组件修复）、Batch 1（`7c691ec0`，14 项《纸墨·轻陶》五级暖表面色彩/字体/圆角代币与 8 项共享底座组件）与 Batch 2（`f9a5a303052caeb65566823c88f0242e145345a2`，25 项首页与四 Tab 一致性重构、Override 1 顶栏四钮含外置 `待办` 与 `音效` 替代 `主题` 及右下角 FAB、Override 2 纤细书签条与砍掉外卡蓝晕、Decision 2 Option X 左侧本机完成确认弹窗+撤销及 `UI-007` 退场重毛玻璃）。
-- 当前提交与状态。Batch 0（14 套 Flutter `+187` 与 `--local-fast`）、Batch 1（7 套 Flutter `+81` 与 `--local-fast`）及 Batch 2（`dart analyze --fatal-infos lib test` 零问题，22 套 Flutter 测试 UTC 下 `+291` 全部通过）已入仓提交；Batch 2 Android 构建与真机/模拟器实测尚未执行。
-- 下一步。开新干净窗口按 `2.0.1+167` 原签名预览配置在 `D:/campus-tools/build-work/cx-v201-b2-preview` 对 MuMu 索引 `2` 与华为真机 `MKB4C20605047402` 做保数据早预览（验完 `device_close(shutdown=false)`），随后继续 Batch 3–5、Stage 1 全量门禁与 `codex` 跨厂商只读复审 `PASS` 及 Stage 2 `v2.1.0+168` 正式发版（全部需求详见脑目录检查点与需求清单）。
+- 已完成改动。在 `dev` 完成 Batch 0（`e885f387`）、Batch 1（`7c691ec0`）、Batch 2（`f9a5a303`）、双端早预览 P1 修复（`c62323c0`，修复短卡左轨底部留白与对齐、`TransientFeedbackController` 样式透传+浮动撤销条避让 FAB 及华为真机 Clawd 横向气泡顶距）与 Batch 3（`a1028289`，全部 15 项动效/M3E 双轨弹簧/物理键程下沉与 State Layer/Kotlin API 29+ 四档线性马达与 DND/临时 WAV 竞态修复/Dart 全类别 80ms 节流防双响双振/`JournalSwipeTile` ValueNotifier+单指保护+32dp 边缘排除/`JournalSearchField`/Clawd 同步 4 拍封顶与姿态终帧对齐）。
+- 当前提交与状态。Batch 2 原签名双 ABI 预览包 `2.0.1+167`（`D:/campus-tools/build-work/cx-v201-b2-preview/chaoxing-journal-2.0.1-b2-preview.apk`，66,466,294 字节，SHA-256 `72cebd7ebe86793f851e6567da28b82b22d1594ce721a3d6743d94edc763c810`，原图在同目录 `evidence/`）已完成 MuMu（`firstInstallTime=2026-11-04 19:05:10`）与华为真机（`firstInstallTime=2026-11-11 22:53:16`）保数据覆盖与 15 张原图体检并全部释放设备锁（`open: []`）；Batch 3 `dart analyze --fatal-infos lib test` 零问题、14 套 Flutter 套件 UTC `+157` 全绿、`python scripts/run_android_tests.py --local-fast` `BUILD SUCCESSFUL`，已推送 `origin/dev`。
+- 下一步。在干净接力线程中依次完成：Batch 3 交替跨厂商只读复审（`codex` `gpt-6.2-sol` `high`）与缺陷闭环 → Batch 4（59 项）实现/测试/复审 → Batch 5（12 项含 `UI-040`/`UI-049`/`UI-118` 零延期）实现/测试/复审 → Stage 1 全量 UTC 门禁（`verify_local_gate.py --mode full`）+ `--local-fast` + 终版跨厂商复审 `PASS` → Stage 2 `v2.1.0+168` 正式冻结 PR/CI/Tag、双 ABI 原签名正式包构建、MuMu+华为双端终验、GitHub Release+Gitee/官网核验及复盘归档收口（详细检查点见脑目录交接文件）。
 
 ## 2026-12-05 · PG16 证据复用与 L9 函数预检
 
