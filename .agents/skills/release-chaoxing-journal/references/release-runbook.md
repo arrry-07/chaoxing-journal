@@ -180,6 +180,14 @@ hints, not identity. Confirm the role before every install.
   final-HEAD PR review record is reused by default, or include fact-checked
   findings if an extra release audit was explicitly run.
 
+## Lessons from v2.1.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-05-v2.1.0-发布复盘与防再犯清单.md).
+
+- When adding a `MethodChannel`-calling method to a shared service base class (such as `WidgetSnapshotService`), audit legacy test doubles for unmocked `FakeAsync` hangs and explicitly handle Android plugin `false` return values (not only thrown exceptions).
+- When changing Android `RemoteViews` height budgets across legacy and API 31+ paths, keep one shared minimum-height/footer calculation and verify real `measure()`/`layout()` bounds at the minimum widget height (`110dp`) in `androidTest`.
+- When making a top-level shell widget scrollable (e.g. `NavigationRail(scrollable: true)`), check wide-viewport tests for unscoped `find.byType(Scrollable)` / `scrollUntilVisible` collisions.
+
 ## Lessons from v2.0.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-04-v2.0.0-发布复盘与防再犯清单.md).
@@ -197,7 +205,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-04-v2.0.0-发�
 
 ## Lessons from v1.99.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-03-v1.99.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-03-v1.99.0-发布复盘与防再犯清单.md).
 
 - On Windows, set `$env:TZ = 'UTC'` in the calling shell before launching `pwsh`
   (never nest double quotes inside single-quoted `pwsh -Command '...'`) and echo
