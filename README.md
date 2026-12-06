@@ -99,6 +99,6 @@ docs/archive/                  历史验收与实施资料
 - 学习通接口查询参考 [DanMo661/xuexitong-cli](https://github.com/DanMo661/xuexitong-cli/commit/74b843ad4a3439a6ee5ba33f6a3288d9be6ed990)，本仓库保留[参考代码与 MIT 许可](references/xuexitong-cli/LICENSE)。
 - 字体使用 [LXGW WenKai Screen](https://github.com/lxgw/LxgwWenKai-Screen)，遵循 [SIL OFL 1.1](study_assistant-1.1.0/local_app/assets/type/OFL-WenKai.txt)，保留[字体来源与校验信息](study_assistant-1.1.0/local_app/assets/type/README.md)。
 - 中文名称排序使用锁定 `lpinyin 2.0.3`，遵循 BSD 2-Clause 许可，声明文本见 [`lpinyin.txt`](study_assistant-1.1.0/local_app/assets/licenses/lpinyin.txt)。
-- 测试专用依赖 `cryptography` 2.9.0 来自 [pub.dev](https://pub.dev/packages/cryptography/versions/2.9.0)，遵循 Apache License 2.0；仅用于在 Flutter 测试进程验证与 Android `BackupCrypto` 兼容的 PBKDF2/AES-GCM 往返，不进入应用运行依赖。
+- 端到端加密云同步与加密备份兼容验证使用锁定 `cryptography` 2.9.0（来自 [pub.dev](https://pub.dev/packages/cryptography/versions/2.9.0)，遵循 Apache License 2.0，声明文本见 [`cryptography.txt`](study_assistant-1.1.0/local_app/assets/licenses/cryptography.txt)），用于待办与课业设置云同步密钥派生/加解密及测试进程中与 Android `BackupCrypto` 的 PBKDF2/AES-GCM 往返校验。
 
 本仓库的 MIT 许可不替代第三方组件各自的许可。Dart 依赖及版本见 [pubspec.yaml](study_assistant-1.1.0/local_app/pubspec.yaml) 与 [pubspec.lock](study_assistant-1.1.0/local_app/pubspec.lock)。
