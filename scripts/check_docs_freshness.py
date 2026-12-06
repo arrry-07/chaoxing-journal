@@ -12,11 +12,28 @@ from urllib.parse import unquote
 
 
 STATE = "docs/ai-workflow/PROJECT_STATE.md"
+DEV_STATE = "docs/ai-workflow/DEV_STATE.md"
+SKILL_ROUTING = ".agents/rules/skill-routing.md"
+VALIDATION = "docs/ai-workflow/VALIDATION.md"
 LEDGER = "docs/待处理体验反馈.md"
 ARCH = "docs/architecture/ARCHITECTURE.md"
 PUBSPEC = "study_assistant-1.1.0/local_app/pubspec.yaml"
+L0_MAX_LINES = 80
+L0_MAX_BYTES = 9000
+SKILL_ROUTING_MAX_LINES = 25
+SKILL_ROUTING_MAX_BYTES = 3200
+DEV_STATE_MAX_ENTRIES = 5
+DEV_STATE_MAX_LINES = 55
+MAX_TRACKED_PLANS = 2
+MAX_TRACKED_HANDOFFS = 1
+MAX_REVIEW_VERSIONS = 2
 VERSION = r"\d+\.\d+\.\d+"
+CANONICAL_VERSION = r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
 IDENTITY = rf"{VERSION}\+\d+"
+DATED_DOC_NAME = re.compile(
+    rf"^\d{{4}}-\d{{2}}-\d{{2}}-v({CANONICAL_VERSION})-.+\.md$"
+)
+REVIEW_VERSION_RE = re.compile(rf"-v({CANONICAL_VERSION})-")
 FENCE = re.compile(r"^ {0,3}(\x60{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r'<a\b[^>]*\b(?:id|name)=["\']([^"\']+)["\']')
@@ -58,6 +75,27 @@ def markdown_lines(text):
         yield line_number, line
 
 
+def normalized_utf8_bytes(text):
+    return len(text.replace("\r\n", "\n").encode("utf-8"))
+
+
+def version_tuple(version_str):
+    major, minor, patch = version_str.split(".", 2)
+    return int(major), int(minor), int(patch)
+
+
+def read_formal_release_marker(root):
+    pubspec = root / PUBSPEC
+    if not pubspec.is_file():
+        return None
+    marker = re.search(
+        rf"^# formal-release:\s+({IDENTITY})\s*$",
+        pubspec.read_text(encoding="utf-8"),
+        re.M,
+    )
+    return marker[1] if marker else None
+
+
 def check_versions(root, project_state):
     state = re.search(
         rf"^## 当前迭代进度[^\n]*?正式版\s+({IDENTITY})", project_state, re.M,
@@ -73,13 +111,9 @@ def check_versions(root, project_state):
         )
         if not re.match(r"[\s—–\-（(]*(?:未发布|未公开|冻结草稿|unreleased)", entry[3], re.I)
     ]
-    marker = re.search(
-        rf"^# formal-release:\s+({IDENTITY})\s*$",
-        (root / PUBSPEC).read_text(encoding="utf-8"),
-        re.M,
-    )
+    marker = read_formal_release_marker(root)
     # Stage 2 freezes the new changelog entry before the published state rolls forward.
-    if marker and state and versions[:1] == [marker[1]] and state[1] != marker[1]:
+    if marker and state and versions[:1] == [marker] and state[1] != marker:
         versions.pop(0)
     published = versions[0] if versions else None
     for path, version in {
@@ -179,6 +213,179 @@ def check_architecture(root, version):
         print(f"[WARN] {ARCH}: could not compare baseline {baseline[1]} with {tag} in this checkout")
 
 
+def check_workflow_docs(root, files, published):
+    ok = True
+    plans = sorted(
+        path for path in files if path.startswith("docs/plans/") and path.endswith(".md")
+    )
+    handoffs = sorted(
+        path
+        for path in files
+        if path.startswith("docs/ai-workflow/handoffs/") and path.endswith(".md")
+    )
+    plans_ok = len(plans) <= MAX_TRACKED_PLANS
+    handoffs_ok = len(handoffs) <= MAX_TRACKED_HANDOFFS
+    ok &= plans_ok and handoffs_ok
+    print(
+        f"[{'PASS' if plans_ok else 'FAIL'}] Tracked plans: "
+        f"{len(plans)} {'<=' if plans_ok else '>'} {MAX_TRACKED_PLANS}"
+    )
+    print(
+        f"[{'PASS' if handoffs_ok else 'FAIL'}] Tracked handoffs: "
+        f"{len(handoffs)} {'<=' if handoffs_ok else '>'} {MAX_TRACKED_HANDOFFS}"
+    )
+
+    formal_marker = read_formal_release_marker(root)
+    formal_target = formal_marker.split("+", 1)[0] if formal_marker else None
+    published_base = published.split("+", 1)[0] if published else None
+
+    naming_ok = True
+    for path in [*plans, *handoffs]:
+        name = PurePosixPath(path).name
+        match = DATED_DOC_NAME.fullmatch(name)
+        if not match:
+            print(
+                f"[FAIL] {path}: filename must match YYYY-MM-DD-vX.Y.Z-<topic>.md "
+                "(no leading zeros)"
+            )
+            naming_ok = False
+            continue
+        doc_ver = match[1]
+        if version_tuple(doc_ver)[2] == 0:
+            allowed_formal = formal_target == doc_ver or (
+                published_base is not None
+                and version_tuple(doc_ver) <= version_tuple(published_base)
+            )
+            if not allowed_formal:
+                print(
+                    f"[FAIL] {path}: dev workflow doc must not pre-claim unreleased "
+                    f"formal version v{doc_ver} (use Z > 0 until Stage 2 freeze)"
+                )
+                naming_ok = False
+    if plans or handoffs:
+        print(f"[{'PASS' if naming_ok else 'FAIL'}] Active plan/handoff naming & dev version policy")
+    ok &= naming_ok
+
+    reviews = sorted(
+        path for path in files if path.startswith("docs/reviews/") and path.endswith(".md")
+    )
+    if reviews:
+        review_versions = {
+            match[1]
+            for path in reviews
+            if (match := REVIEW_VERSION_RE.search(PurePosixPath(path).name))
+        }
+        reviews_ok = len(review_versions) <= MAX_REVIEW_VERSIONS
+        ok &= reviews_ok
+        print(
+            f"[{'PASS' if reviews_ok else 'FAIL'}] Active docs/reviews/ formal versions: "
+            f"{len(review_versions)} {'<=' if reviews_ok else '>'} {MAX_REVIEW_VERSIONS}"
+            f" ({', '.join(sorted(review_versions)) or 'none'})"
+        )
+    return ok
+
+
+def check_dev_state(root, files):
+    if DEV_STATE not in files:
+        return True
+    dev_path = root / DEV_STATE
+    if not dev_path.is_file():
+        print(f"[FAIL] Tracked dev state missing from working tree: {DEV_STATE}")
+        return False
+    text = dev_path.read_text(encoding="utf-8")
+    lines = len(text.splitlines())
+    entries = 0
+    for _, line in markdown_lines(text):
+        heading = HEADING.match(line)
+        if not heading or not line.lstrip().startswith("## "):
+            continue
+        if heading[1].strip() == "工作流成效观察":
+            break
+        entries += 1
+    entries_ok = entries <= DEV_STATE_MAX_ENTRIES
+    lines_ok = lines <= DEV_STATE_MAX_LINES
+    ok = entries_ok and lines_ok
+    print(
+        f"[{'PASS' if ok else 'FAIL'}] DEV_STATE budget: "
+        f"{entries}/{DEV_STATE_MAX_ENTRIES} entries, {lines}/{DEV_STATE_MAX_LINES} lines"
+    )
+    return ok
+
+
+def check_skill_routing_budget(root, files):
+    if SKILL_ROUTING not in files:
+        return True
+    routing_path = root / SKILL_ROUTING
+    if not routing_path.is_file():
+        print(f"[FAIL] Tracked skill routing missing from working tree: {SKILL_ROUTING}")
+        return False
+    text = routing_path.read_text(encoding="utf-8")
+    lines = len(text.splitlines())
+    size_bytes = normalized_utf8_bytes(text)
+    ok = lines <= SKILL_ROUTING_MAX_LINES and size_bytes <= SKILL_ROUTING_MAX_BYTES
+    print(
+        f"[{'PASS' if ok else 'FAIL'}] Skill routing budget: "
+        f"{lines}/{SKILL_ROUTING_MAX_LINES} lines, {size_bytes}/{SKILL_ROUTING_MAX_BYTES} bytes"
+    )
+    return ok
+
+
+def check_agent_skills(root, files):
+    tracked_skills = []
+    for path in sorted(files):
+        parts = PurePosixPath(path).parts
+        if (
+            len(parts) == 4
+            and parts[0] == ".agents"
+            and parts[1] == "skills"
+            and parts[3] == "SKILL.md"
+        ):
+            tracked_skills.append((path, parts[2]))
+        elif (
+            len(parts) == 3
+            and parts[0] == ".agents"
+            and parts[1] == "agents"
+            and path.endswith(".md")
+        ):
+            tracked_skills.append((path, PurePosixPath(path).stem))
+
+    ok = True
+    if tracked_skills:
+        corpus_chunks = []
+        for ref_path in ("AGENTS.md", SKILL_ROUTING, VALIDATION):
+            if ref_path in files and (root / ref_path).is_file():
+                corpus_chunks.append((root / ref_path).read_text(encoding="utf-8"))
+        corpus = "\n".join(corpus_chunks)
+        orphans = []
+        for path, name in tracked_skills:
+            pattern = rf"(?<![A-Za-z0-9_-]){re.escape(name)}(?![A-Za-z0-9_-])"
+            if not re.search(pattern, corpus):
+                orphans.append(path)
+                print(
+                    f"[FAIL] Unreferenced tracked agent/skill: {path} "
+                    "(not mentioned in AGENTS.md, skill-routing.md, or VALIDATION.md)"
+                )
+        ok = not orphans
+        print(
+            f"[{'PASS' if ok else 'FAIL'}] Tracked local skills/agents: "
+            f"{len(tracked_skills)} checked, {len(orphans)} unreferenced"
+        )
+
+    for base in (".agents/skills", ".claude/skills"):
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for child in sorted(base_dir.iterdir()):
+            skill_file = child / "SKILL.md"
+            if child.is_dir() and skill_file.is_file():
+                rel = f"{base}/{child.name}/SKILL.md"
+                if rel not in files:
+                    print(
+                        f"[WARN] Untracked/ignored skill still discoverable by host: {rel}"
+                    )
+    return ok
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -188,25 +395,44 @@ def main():
         print("[FAIL] Could not read the Git index")
         return 1
     files = set(filter(None, tracked.stdout.decode("utf-8").split("\0")))
+    agents_text = (root / "AGENTS.md").read_text(encoding="utf-8")
     state = (root / STATE).read_text(encoding="utf-8")
-    agent_lines = len((root / "AGENTS.md").read_text(encoding="utf-8").splitlines())
+    agent_lines = len(agents_text.splitlines())
     state_lines = len(state.splitlines())
-    total = agent_lines + state_lines
-    plan_count = sum(path.startswith("docs/plans/") and path.endswith(".md") for path in files)
-    ok = total <= 80 and plan_count <= 2
+    total_lines = agent_lines + state_lines
+    agent_bytes = normalized_utf8_bytes(agents_text)
+    state_bytes = normalized_utf8_bytes(state)
+    total_bytes = agent_bytes + state_bytes
+    l0_lines_ok = total_lines <= L0_MAX_LINES
+    l0_bytes_ok = total_bytes <= L0_MAX_BYTES
     print(
-        f"[{'PASS' if total <= 80 else 'FAIL'}] L0 doc line budget: "
-        f"{agent_lines} + {state_lines} = {total} {'<=' if total <= 80 else '>'} 80"
+        f"[{'PASS' if l0_lines_ok else 'FAIL'}] L0 doc line budget: "
+        f"{agent_lines} + {state_lines} = {total_lines} "
+        f"{'<=' if l0_lines_ok else '>'} {L0_MAX_LINES}"
     )
     print(
-        f"[{'PASS' if plan_count <= 2 else 'FAIL'}] Tracked plans: "
-        f"{plan_count} {'<=' if plan_count <= 2 else '>'} 2"
+        f"[{'PASS' if l0_bytes_ok else 'FAIL'}] L0 doc byte budget: "
+        f"{agent_bytes} + {state_bytes} = {total_bytes} "
+        f"{'<=' if l0_bytes_ok else '>'} {L0_MAX_BYTES}"
     )
     version = check_versions(root, state)
+    workflow_ok = check_workflow_docs(root, files, version)
+    dev_state_ok = check_dev_state(root, files)
+    routing_ok = check_skill_routing_budget(root, files)
+    skills_ok = check_agent_skills(root, files)
     if version is not None:
         check_architecture(root, version)
     links_ok = check_links(root, files)
-    if ok and version and links_ok:
+    if (
+        l0_lines_ok
+        and l0_bytes_ok
+        and version
+        and workflow_ok
+        and dev_state_ok
+        and routing_ok
+        and skills_ok
+        and links_ok
+    ):
         print("[PASS] Documentation freshness checks")
         return 0
     return 1
