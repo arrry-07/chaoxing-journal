@@ -1296,7 +1296,10 @@ extension _AssignmentStoreReminders on AssignmentStore {
     try {
       await _persistPrivacyCleanupPending(true);
       if (_manageBackgroundSchedule) {
-        if (hideCampusDetails) await _cancelCampusDetails?.call();
+        if (hideCampusDetails) {
+          await _cancelCampusDetails?.call();
+          _campusPrivacyCleanupRevision++;
+        }
         await notificationService.cancelPrivateSchedules();
       }
       final nativeTargets = <String>{

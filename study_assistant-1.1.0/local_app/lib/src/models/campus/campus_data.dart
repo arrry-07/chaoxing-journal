@@ -69,7 +69,7 @@ class CampusEntry {
       eventKind == CampusEventKind.exam ||
       (eventKind == CampusEventKind.mooc && details['类别'] == '测验');
   bool isInProgressAt(DateTime now) =>
-      (isExam || eventKind == CampusEventKind.phy) &&
+      (eventKind == CampusEventKind.exam || eventKind == CampusEventKind.phy) &&
       !completed &&
       startAt?.isAfter(now) == false &&
       endAt?.isAfter(now) == true;

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -5,12 +7,17 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_assistant_mobile/main.dart';
+import 'package:study_assistant_mobile/src/local/campus/campus_credential_store.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:study_assistant_mobile/src/models/account_identity.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
+import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -580,15 +587,33 @@ void main() {
     );
   });
 
-  test(
-      'pending privacy cleanup retry also clears campus details when details are hidden',
-      () async {
+  testWidgets(
+      'pending privacy cleanup retry cancels plaintext campus alerts and re-queues masked campus reminders',
+      (tester) async {
+    const student = 'fixture01';
+    final exam = CampusEntry(
+      id: '11223344556677889900112233445566',
+      title: '期末考试',
+      startAt: DateTime.utc(2030, 12, 10, 2),
+      endAt: DateTime.utc(2030, 12, 10, 4),
+      eventKind: CampusEventKind.exam,
+    );
     SharedPreferences.setMockInitialValues({
       'notification_details_v1': false,
       'notification_privacy_cleanup_pending_v1': true,
+      'csust_campus_local_v1': jsonEncode({
+        'owner': AccountIdentity.hash(student),
+        'data': {
+          'exams': {
+            'at': 0,
+            'payload': CampusDataset(entries: [exam]).toJson(),
+          },
+        },
+      }),
     });
     final recorder = _RecordingNotifications()..failCleanup = true;
     var campusCleanups = 0;
+    final replanned = <({int count, bool clearVisible})>[];
     final store = AssignmentStore(
       sessionStore: _Session(),
       notificationService: recorder,
@@ -598,18 +623,51 @@ void main() {
       widgetSnapshotService: _Widget(),
       chaoxingClient: _LoginClient(),
     );
+    final campus = CampusStore(
+      credentials: _FixedCampusCredentials(
+        const CampusCredentials(studentId: student, password: 'fixture'),
+      ),
+      writeNotifications: (events, {required clearVisible}) async {
+        replanned.add((count: events.length, clearVisible: clearVisible));
+      },
+    );
     addTearDown(store.dispose);
+    addTearDown(campus.dispose);
 
+    await campus.restore();
     await store.restoreSession();
     expect(store.notificationPrivacyPending, isTrue);
     expect(campusCleanups, greaterThanOrEqualTo(1));
 
+    await tester.pumpWidget(
+      StudyAssistantApp(
+        assignmentStore: store,
+        notificationService: recorder,
+        campusStore: campus,
+      ),
+    );
+    await tester.pump();
+    expect(replanned, isNotEmpty);
+
     campusCleanups = 0;
+    replanned.clear();
     recorder.failCleanup = false;
     await store.retryReminderRecovery();
+    await tester.pump();
+
     expect(store.notificationPrivacyPending, isFalse);
     expect(campusCleanups, 1);
+    expect(replanned, [(count: 1, clearVisible: true)]);
+    debugDefaultTargetPlatformOverride = null;
   });
+}
+
+class _FixedCampusCredentials extends CampusCredentialStore {
+  const _FixedCampusCredentials(this._value);
+  final CampusCredentials _value;
+
+  @override
+  Future<CampusCredentials?> read() async => _value;
 }
 
 class _PrivacyAssignmentClient extends ChaoxingLocalClient {

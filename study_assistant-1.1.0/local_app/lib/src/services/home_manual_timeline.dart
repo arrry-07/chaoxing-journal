@@ -39,7 +39,7 @@ class HomeTimelineItem {
       assignment?.isExam ??
       (manual != null
           ? manual?.kind == ManualEntry.kindExam
-          : campus?.eventKind == CampusEventKind.exam);
+          : campus?.isExam ?? false);
   String get itemId => assignment?.id ?? manual?.pinKey ?? campus!.deepLinkId!;
   String get pinKey {
     final row = assignment;

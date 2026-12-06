@@ -322,6 +322,177 @@ void main() {
     );
   });
 
+  test(
+      'open MOOC quiz due in 7 days is not counted as due today and still matches exam',
+      () {
+    final quiz = CampusEntry(
+      id: _id,
+      title: '第七天截止的测验',
+      eventKind: CampusEventKind.mooc,
+      startAt: now.subtract(const Duration(hours: 2)),
+      endAt: now.add(const Duration(days: 7)),
+      details: const {'类别': '测验'},
+    );
+    expect(quiz.isExam, isTrue);
+    expect(quiz.isInProgressAt(now), isFalse);
+    final merged = HomeManualTimeline.mergeAndSort(
+      assignments: const [],
+      manualEntries: const [],
+      order: HomeSortOrder.deadlineAsc,
+      now: now,
+      campusEvents: [quiz],
+    );
+    expect(merged.single.isExam, isTrue);
+    final summary =
+        HomeDueSummary.from(const [], now: now, campusEntries: [quiz]);
+    expect(summary.dueToday, 0);
+    expect(summary.dueIn3Days, 0);
+  });
+
+  test(
+      'cold-start schedule refresh and semester switch unwrap parallel expired auth',
+      () async {
+    final credentials = _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'));
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
+    });
+    var authed = false;
+    var renewals = 0;
+    const timetableHtml = '''
+      <select id="xnxq01id">
+        <option value="2026-2027-1" selected>2026-2027-1</option>
+        <option value="2025-2026-2">2025-2026-2</option>
+      </select>
+      <table id="kbtable"><tr><th>星期</th></tr><tr>
+      <td><div class="kbcontent">高等数学<br><font title="周次(节次)">1-4(周)[01-02节]</font>
+      <font title="教室">A101</font></div></td>
+      <td></td><td></td><td></td><td></td><td></td><td></td></tr></table>''';
+    const calendarHtml = '''
+      <table id="kbtable"><tr><th>周</th></tr><tr><td>一</td></tr>
+      <tr><td>二</td><td title="2026年09月13"></td></tr></table>''';
+    final adapter = _RoutingHttpAdapter((request) {
+      if (request.uri.host == CampusHttp.authHost &&
+          request.uri.path == '/authserver/login') {
+        renewals++;
+        authed = true;
+        return ResponseBody.fromString('', 302, headers: {
+          'location': ['https://vpn.csust.edu.cn/enclient/#accessToken=fresh'],
+        });
+      }
+      if (request.uri.path == '/enclient/api/users/info') {
+        return ResponseBody.fromString('{"code":0}', 200);
+      }
+      if (request.uri.path ==
+          '/enclient/api/users/admin/custom/page/login/sso/cas') {
+        return ResponseBody.fromString('', 302, headers: {
+          'location': [CampusVpnSite.hall.uri('/index.html').toString()],
+        });
+      }
+      if (request.uri.path.endsWith('/authserver/login')) {
+        if (!authed) return ResponseBody.fromString('<html>cas</html>', 200);
+        return ResponseBody.fromString('', 302, headers: {
+          'location': [CampusVpnSite.education.uri('/sso.jsp').toString()],
+        });
+      }
+      if (request.uri.path.endsWith('/sso.jsp')) {
+        return ResponseBody.fromString('ok', 200);
+      }
+      if (request.uri.path.endsWith('/xskb_list.do')) {
+        if (!authed) return ResponseBody.fromString('', 401);
+        return ResponseBody.fromString(timetableHtml, 200);
+      }
+      if (request.uri.path.endsWith('/jxzl_query')) {
+        if (!authed) return ResponseBody.fromString('', 401);
+        return ResponseBody.fromString(calendarHtml, 200);
+      }
+      return ResponseBody.fromString('ok', 200);
+    });
+    final store = CampusStore(
+      credentials: credentials,
+      createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
+    );
+    addTearDown(store.dispose);
+    await store.restore();
+    expect(await store.refresh(CampusSource.schedule), isTrue);
+    expect(renewals, 1);
+    expect(store.data(CampusSource.schedule)?.meetings.single.title, '高等数学');
+
+    authed = false;
+    final previous = await store.scheduleForSemester('2025-2026-2');
+    expect(previous?.meetings.single.title, '高等数学');
+    expect(renewals, 2);
+  });
+
+  test('grade refresh evicts cached breakdown only when a course score changes',
+      () async {
+    final credentials = _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'));
+    String gradeRow(String code, String name, String score) =>
+        '<tr><td>1</td><td>2026-2027-1</td><td>$code</td><td>$name</td>'
+        '<td>必修</td><td>$score</td><td>正常</td><td>初修</td><td>4.0</td>'
+        '<td>64</td><td>3.8</td><td>2026-2027-1</td><td>0</td><td>无</td>'
+        '<td>无</td><td>正常</td><td></td></tr>';
+    var updatedScore = '85';
+    final adapter = _RoutingHttpAdapter((request) {
+      if (request.uri.path.endsWith('/authserver/login')) {
+        return ResponseBody.fromString('', 302, headers: {
+          'location': [CampusVpnSite.education.uri('/sso.jsp').toString()],
+        });
+      }
+      if (request.uri.path.endsWith('/cjcx_list')) {
+        return ResponseBody.fromString(
+          '<table id="dataList"><tr><th>序号</th></tr>'
+          '${gradeRow('C1', '高等数学', updatedScore)}'
+          '${gradeRow('C2', '线性代数', '90')}</table>',
+          200,
+        );
+      }
+      return ResponseBody.fromString('ok', 200);
+    });
+    final store = CampusStore(
+      credentials: credentials,
+      createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
+    );
+    addTearDown(store.dispose);
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
+    });
+    await store.restore();
+    expect(await store.refresh(CampusSource.grades), isTrue);
+    final entries = store.data(CampusSource.grades)!.entries;
+    final mathId = entries.first.id;
+    final linearId = entries.last.id;
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({
+        'owner': AccountIdentity.hash(_student),
+        'gradeDetails': {
+          mathId: {'期末': '85'},
+          linearId: {'期末': '90'},
+        },
+        'data': {
+          'grades': {
+            'at': 0,
+            'payload': store.data(CampusSource.grades)!.toJson(),
+          },
+        },
+      }),
+    });
+    final reopened = CampusStore(
+      credentials: credentials,
+      createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
+    );
+    addTearDown(reopened.dispose);
+    await reopened.restore();
+    expect(await reopened.gradeDetail(mathId), {'期末': '85'});
+    expect(await reopened.gradeDetail(linearId), {'期末': '90'});
+
+    updatedScore = '92';
+    expect(await reopened.refresh(CampusSource.grades), isTrue);
+    expect(await reopened.gradeDetail(linearId), {'期末': '90'});
+    expect(await reopened.gradeDetail(mathId), isEmpty);
+  });
+
   testWidgets('unbound campus routes offer binding in narrow large text',
       (tester) async {
     SharedPreferences.setMockInitialValues({});

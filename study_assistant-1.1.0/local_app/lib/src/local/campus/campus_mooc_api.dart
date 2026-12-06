@@ -22,7 +22,7 @@ class CampusMoocApi {
     ));
     final events = <CampusEntry>[];
     for (final course in courses.entries) {
-      final replies = await (
+      final replies = await campusWaitBoth(
         _get('/meol/hw/stu/hwStuHwtList.do', {
           'courseId': course.key,
           'pagingPage': '1',
@@ -38,7 +38,7 @@ class CampusMoocApi {
           'sortDirection': '-1',
           'status': '1',
         }),
-      ).wait;
+      );
       events.addAll(
           readAssignments(campusJson(replies.$1), course.key, course.value));
       events.addAll(readQuizzes(

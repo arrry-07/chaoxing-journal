@@ -266,7 +266,7 @@ void main() {
         reconnectGateway: () async => fail('unexpected gateway renew'),
       );
       if (failure) {
-        await expectLater(read, throwsA(anything));
+        await expectLater(read, throwsA(isA<CampusRequestException>()));
       } else {
         expect((await read).entries.map((e) => e.title), ['第一页实验', '第二页实验']);
       }

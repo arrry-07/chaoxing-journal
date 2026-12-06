@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -22,6 +23,29 @@ class CampusAuthException implements Exception {
 
   @override
   String toString() => 'CampusAuthException(${issue.name})';
+}
+
+/// Runs two campus requests concurrently and unwraps [ParallelWaitError] so
+/// callers still observe [CampusAuthException] (preferred) or the first
+/// underlying [CampusRequestException] instead of Dart's wrapper error.
+Future<(A, B)> campusWaitBoth<A, B>(Future<A> first, Future<B> second) async {
+  try {
+    return await (first, second).wait;
+  } on ParallelWaitError<(A?, B?), (AsyncError?, AsyncError?)> catch (error) {
+    final firstError = error.errors.$1;
+    final secondError = error.errors.$2;
+    if (firstError?.error is CampusAuthException) {
+      Error.throwWithStackTrace(firstError!.error, firstError.stackTrace);
+    }
+    if (secondError?.error is CampusAuthException) {
+      Error.throwWithStackTrace(secondError!.error, secondError.stackTrace);
+    }
+    final chosen = firstError ?? secondError;
+    if (chosen != null) {
+      Error.throwWithStackTrace(chosen.error, chosen.stackTrace);
+    }
+    rethrow;
+  }
 }
 
 class CampusLoginChallenge {

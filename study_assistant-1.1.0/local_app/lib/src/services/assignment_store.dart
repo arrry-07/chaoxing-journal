@@ -824,8 +824,10 @@ class AssignmentStore extends ChangeNotifier {
   CourseworkGroup? courseworkGroupFor(String assignmentId) =>
       _courseworkGroupFor(assignmentId);
   bool _privacyCleanupPending = false;
+  int _campusPrivacyCleanupRevision = 0;
   final Set<String> _pendingNativeCleanupAccounts = <String>{};
   bool get notificationPrivacyPending => _privacyCleanupPending;
+  int get campusPrivacyCleanupRevision => _campusPrivacyCleanupRevision;
   bool get notificationDetails => notificationService.showDetails;
   Future<void> saveNotificationDetails(bool value) =>
       _saveNotificationDetails(value);

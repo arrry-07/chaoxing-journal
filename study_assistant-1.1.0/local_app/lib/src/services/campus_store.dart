@@ -387,12 +387,37 @@ class CampusStore extends ChangeNotifier {
             _binding = candidate;
           }
           final at = _clock();
+          Map<String, Map<String, String>>? nextGradeDetails;
+          if (source == CampusSource.grades && _gradeDetails.isNotEmpty) {
+            final previousScores = {
+              for (final entry in _data[CampusSource.grades]?.entries ??
+                  const <CampusEntry>[])
+                entry.id: entry.subtitle,
+            };
+            final retained = <String, Map<String, String>>{};
+            for (final entry in next.entries) {
+              final cached = _gradeDetails[entry.id];
+              if (cached != null &&
+                  previousScores[entry.id] == entry.subtitle) {
+                retained[entry.id] = cached;
+              }
+            }
+            if (retained.length != _gradeDetails.length) {
+              nextGradeDetails = retained;
+            }
+          }
           await _writeState(
               update: (source: source, data: next, at: at),
               updateDorm:
-                  source == CampusSource.electricity ? selectedDorm : null);
+                  source == CampusSource.electricity ? selectedDorm : null,
+              gradeDetails: nextGradeDetails);
           _data[source] = next;
           _updatedAt[source] = at;
+          if (nextGradeDetails != null) {
+            _gradeDetails
+              ..clear()
+              ..addAll(nextGradeDetails);
+          }
           if (source == CampusSource.electricity) _dorm = selectedDorm;
           if (_timely.contains(source)) await _refreshNotifications();
           _errors.remove(source);

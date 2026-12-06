@@ -38,11 +38,11 @@ class CampusPhysicsApi {
     }
     if (!_platformAuthenticated) await _login(credentials);
     try {
-      final result = await (
+      final result = await campusWaitBoth(
         _readAll('/Student/myalltasklist.aspx', _course, minimumColumns: 8),
         _readAll('/Student/GeneralCourseScore.aspx', const {},
             minimumColumns: 7),
-      ).wait;
+      );
       final data = makeDataset(result.$1, result.$2, const []);
       final ({List<List<String>> rows, String? quota}) choices;
       try {

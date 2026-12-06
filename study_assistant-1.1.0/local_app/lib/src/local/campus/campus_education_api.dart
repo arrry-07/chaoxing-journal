@@ -51,10 +51,10 @@ class CampusEducationApi {
   }
 
   Future<CampusDataset> schedule({String semester = ''}) async {
-    final results = await (
+    final results = await campusWaitBoth(
       _document('/jsxsd/xskb/xskb_list.do', form: {'xnxq01id': semester}),
       _document('/jsxsd/jxzl/jxzl_query', form: {'xnxq01id': semester}),
-    ).wait;
+    );
     return readSchedule(results.$1, results.$2);
   }
 

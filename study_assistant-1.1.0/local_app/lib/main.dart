@@ -329,6 +329,7 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
   bool? _campusNoticeDetails;
   bool? _campusNoticeUrgency;
   List<int>? _campusNoticeOffsets;
+  int? _campusPrivacyCleanupRevision;
 
   @override
   void initState() {
@@ -374,14 +375,17 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     final offsets = assignmentStore.isAuthenticated
         ? assignmentStore.reminderOffsetsMinutes
         : null;
+    final privacyRevision = assignmentStore.campusPrivacyCleanupRevision;
     if (details == _campusNoticeDetails &&
         urgency == _campusNoticeUrgency &&
-        listEquals(offsets, _campusNoticeOffsets)) {
+        listEquals(offsets, _campusNoticeOffsets) &&
+        privacyRevision == _campusPrivacyCleanupRevision) {
       return;
     }
     _campusNoticeDetails = details;
     _campusNoticeUrgency = urgency;
     _campusNoticeOffsets = offsets;
+    _campusPrivacyCleanupRevision = privacyRevision;
     unawaited(campus.replan(clearVisible: !details));
   }
 
