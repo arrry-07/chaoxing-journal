@@ -92,6 +92,38 @@ void main() {
     store.dispose();
   });
   testWidgets(
+      'manual dialog refreshes an available candidate cached at startup',
+      (t) async {
+    final source = Releases();
+    final task = AppUpdateController(service: source);
+    addTearDown(task.dispose);
+    expect(await t.runAsync(task.checkOnStartup), isTrue);
+    expect(task.update, next);
+    source.candidate = const AppUpdateInfo(
+      versionName: '10.0.0',
+      releaseUrl: '',
+      apkName: 'next.apk',
+      apkDownloadUrl: 'https://example.org/next.apk',
+      releaseNotes: '',
+    );
+    await t.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => showUpdateDialog(context, task),
+            child: const Text('检查更新'),
+          ),
+        ),
+      ),
+    ));
+    await t.tap(find.text('检查更新'));
+    await t.pumpAndSettle();
+
+    expect(source.checks, 2);
+    expect(task.update, source.candidate);
+    expect(find.textContaining('10.0.0'), findsOneWidget);
+  });
+  testWidgets(
       'manual dismissal during startup checking suppresses later auto prompt',
       (t) async {
     final source = DelayedRelease();
@@ -169,6 +201,7 @@ void main() {
         updateController: task));
     await t.pumpAndSettle();
     expect(find.text('发现新版本'), findsOneWidget);
+    expect(source.checks, 1);
     expect(find.text('忽略此版本'), findsOneWidget);
     await t.tap(find.text('忽略此版本'));
     await t.pumpAndSettle();

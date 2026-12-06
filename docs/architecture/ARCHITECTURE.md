@@ -66,7 +66,7 @@
 | Android 原生宿主与安全桥 | `study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/MainActivity.kt`、`PlatformChannels.kt`、`.../java/com/example/studyassistant/` | 统一通过 `PlatformChannels` 暴露安全验证 WebView、外部链接、后台线程池 APK 原签名/ABI 校验安装、SAF 口令加解密备份（`BackupCrypto`）、通知权限体检与音效等 `MethodChannel`（Java 策略由 `JavaPoliciesTest.kt` 覆盖） |
 | 后台检查与原生提醒引擎 | `study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/`（`FlutterCheckWorker.kt`、`BackgroundReminderBridge.kt`、`ReminderDatabase.kt`、`AssignmentAlarmScheduler.kt`、`AssignmentNotificationPublisher.kt`、`ChaoxingNotificationListener.kt`） | 统筹 WorkManager 后台检查、通知信号监听、跨引擎租约、SQLite 账号代次与提醒快照库、AlarmManager 精确闹钟与多版本有声通知渠道投递 |
 | 桌面小组件 | `.../services/widget_snapshot_service.dart`、`.../android/.../AssignmentWidgetProvider.kt` | 同步账号认证态与待办范围快照，并在系统字号、暗黑模式或尺寸变化时渲染 Android 原生桌面小组件 |
-| 应用更新与加密备份 | `.../services/app_update_service.dart`、`app_update_controller.dart`、`backup_service.dart` | 管理冷启动稳定源检查与手动双源（Gitee + GitHub）合并更新、分片下载校验，以及口令加密备份导入导出 |
+| 应用更新与加密备份 | `.../services/app_update_service.dart`、`app_update_controller.dart`、`backup_service.dart` | 管理启动与手动双源（Gitee + GitHub）合并更新、分片下载校验，以及口令加密备份导入导出 |
 | 意见反馈与脱敏日志 | `.../services/app_log_recorder.dart`、`privacy_redactor.dart`、`feedback_submission_service.dart`、`supabase/` | 前后台分别在应用私有目录滚动保存脱敏日志。用户可预览或关闭诊断附件。诊断通知升级后，新版附件可在飞书群展开或由维护者按回执读取 |
 | 工程门禁、架构守卫与发布脚本 | `scripts/`（`verify_local_gate.py` 自动发现 `test_*.py`、`run_android_tests.py`、`verify_apk_and_report.py` 等）、`local_app/test/architecture_guard_test.dart`、`local_app/test/support/`、`docs/adr/` | 提供秒级架构不变量门禁（零循环依赖、单向分层 DAG、Dart↔Kotlin↔SQL 核心常量同步、零测试互引）、ASCII 缓存 Android 测试编译、APK 校验报告与 CI/分发同步 |
 | 只读参考实现 | `references/xuexitong-cli/` | 上游超星协议只读对照参考，不参与构建且严禁直接修改 |
@@ -95,8 +95,8 @@
    - `SupabaseCloudSyncTransport` 携带 `x-sync-auth` 调用 `cloud_sync_pull` / `cloud_sync_push`。Supabase 私有 schema 保存待办密文，以及库标识、鉴权摘要、条目标识、版本、游标、删除标记和同步时间等元数据。内容解密使用客户端保存的密钥。
    - `SettingsCloudSyncEngine` 在待办同步后走独立 RPC，持久化并重放精确信封。置顶按 39 片整组比较版本，课程设置和课业状态按字段三方合并。`w-` 只用于身份可验证的正式作业和课堂活动。旧 pull 过滤 `w-`，首次 v2 pull 从零补齐。服务端保留每条设置最近 16 个密文哈希，在冲突外层返回 `applied_earlier`。置顶、课程、课业状态及同步元数据用同一个本机检查点提交和恢复；发现检查点损坏时暂停云同步推送与备份导出。
 5. **双源应用更新与口令加密备份链路**
-   - 更新模块冷启动先查 Gitee 稳定清单，失败时可回退 GitHub `releases/latest`。手动检查并行合并 Gitee 手动清单与 GitHub Release。原生预检核对包名、与已安装应用的签名一致性、递增版本码和最低 SDK。包含原生库的架构均须有 Flutter 引擎，其中至少一种架构须受本机支持。正式包的 ARM64 / x86_64 双 ABI 在发布时校验。备份模块通过原生 `BackupCrypto` 和系统文件选择器导入导出口令加密快照。
-   - GitHub Release 触发 Gitee 小索引同步。镜像 APK 完整回下载并核对签名与哈希后，更新清单才将 Gitee 设为主链。
+   - 默认源下，启动与手动检查并行读取各自的 Gitee 清单和 GitHub 正式 Release 列表，选择最高正式版本。原生预检核对包名、与已安装应用的签名一致性、递增版本码和最低 SDK。包含原生库的架构均须有 Flutter 引擎，其中至少一种架构须受本机支持。正式包的 ARM64 / x86_64 双 ABI 在发布时校验。备份模块通过原生 `BackupCrypto` 和系统文件选择器导入导出口令加密快照。
+   - GitHub Release 触发 Gitee 两份固定清单更新。镜像 APK 完整回下载并核对签名与哈希后，两份清单才将 Gitee 设为主链。
 
 ---
 

@@ -92,6 +92,27 @@ void main() {
     expect(stableOnly.manualManifestUrl, isEmpty);
   });
 
+  test('custom channel overrides fetch their own manifest only', () async {
+    const stable = 'https://updates.example.org/stable.json';
+    const manual = 'https://updates.example.org/manual.json';
+    final paths = <String>[];
+    final service = AppUpdateService.withGiteeDefaults(
+      dio: manifestDio((_) => manifest(), paths: paths),
+      legacyManifestUrl: '',
+      stableManifestUrl: stable,
+      manualManifestUrl: manual,
+    );
+
+    final startup =
+        await service.checkForStartup(currentVersionCode: AppVersion.code);
+    final manualResult =
+        await service.checkConfigured(currentVersionCode: AppVersion.code);
+
+    expect(startup.status, UpdateCheckStatus.available);
+    expect(manualResult.status, UpdateCheckStatus.available);
+    expect(paths, [stable, manual]);
+  });
+
   for (final pair in [
     (401, UpdateCheckStatus.authRequired),
     (403, UpdateCheckStatus.authRequired),

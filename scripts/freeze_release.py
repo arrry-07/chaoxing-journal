@@ -463,16 +463,9 @@ def _level_line(level: str, current: ReleaseVersion, mode: str | None = None) ->
             "Update level: patch (dev test package; publish only "
             "pubspec.yaml + AppVersion, no Gitee manifests)"
         )
-    if level == "patch":
-        return (
-            "Update level: patch (formal release; update-manual.json by "
-            "default; update-stable.json only with --promote-stable for an "
-            "urgent hotfix)"
-        )
     return (
-        f"Update level: {level} (formal release; update-manual.json by "
-        "default; update-stable.json only with --promote-stable for a major "
-        "update)"
+        f"Update level: {level} (formal release; publishing automatically "
+        "updates both update-manual.json and update-stable.json)"
     )
 
 

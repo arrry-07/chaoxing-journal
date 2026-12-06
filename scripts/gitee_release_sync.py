@@ -1478,7 +1478,7 @@ def render_readme(
 
 本仓库公开学习通课业手记的国内更新清单和经过校验的 Android 安装包。
 
-- stable：`{stable}`，仅在大更新或紧急热修时推进。
+- stable：`{stable}`，供客户端启动时读取。
 - manual：`{manual}`，指向最新正式发布。
 - 最多保留 3 个 APK Release；更早版本请前往 GitHub Releases。
 - GitHub 是每次正式发布的必发源和备用下载源，Gitee 是国内直连主链镜像。
@@ -1489,9 +1489,9 @@ def render_readme(
 - {GITEE_RAW_BASE}/update-manual.json
 
 维护流程由 `arrry-07/chaoxing-journal` 的 GitHub Actions 自动执行两步渐进同步：
-GitHub Release 发布后先秒级更新保底索引，随后自动将经大小、SHA-256、包名、
+每次正式发布先将 stable 和 manual 推进到最新正式版，随后将经大小、SHA-256、包名、
 版本与原签名核验的正式 APK 镜像至 Gitee Release，并经公网匿名完整回下载校验后
-将清单切换为 Gitee 国内主链 + GitHub 备用链。
+将两份清单切换为 Gitee 国内主链 + GitHub 备用链。
 """
 
 
@@ -2149,7 +2149,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--aapt", default="")
     parser.add_argument("--apksigner", default="")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--promote-stable", action="store_true")
+    parser.add_argument(
+        "--promote-stable",
+        action="store_true",
+        help="Advance the stable index alongside manual, as in automatic release sync.",
+    )
     parser.add_argument("--upload-missing", action="store_true")
     parser.add_argument("--local-apk", default="")
     parser.add_argument(

@@ -11,13 +11,12 @@ batch synchronization, manifest failures, or client fallback behavior.
   and `update-manual.json`.
 - Disclose both automatic Gitee writes before a GitHub-only release. Resolve any explicit restriction on Gitee writes before publishing.
 - GitHub Release is mandatory for every formal package. Every published
-  Release triggers the two-step progressive Gitee sync: Step A (`mode=index`)
-  publishes the lightweight GitHub-backed `update-manual.json` within seconds,
-  then Step B (`mode=latest --upload-missing`) mirrors the verified APK to
-  Gitee Release and switches `update-manual.json` to Gitee primary + GitHub
-  backup after anonymous full redownload and SHA-256 verification. Stable
-  promotion still requires explicit `workflow_dispatch` `promote_stable=true`
-  and authorization.
+  Release triggers the two-step progressive Gitee sync. Step A
+  (`--mode index --promote-stable`) points both manifests to the same formal
+  version on GitHub. Step B (`--mode latest --promote-stable --upload-missing`)
+  verifies the anonymous Gitee APK download and switches both manifests to
+  Gitee primary + GitHub backup. For an authorized manual run, explicitly set
+  `promote_stable=true` when it needs to advance the stable manifest.
 - The workflow subscribes only to `release: published` and `workflow_dispatch`
   (never `schedule`). `release: published` runs Step A (`mode=index`) followed
   by Step B (`mode=latest --upload-missing --upload-retries 0 --upload-timeout 240`
@@ -30,8 +29,8 @@ batch synchronization, manifest failures, or client fallback behavior.
   only when absent, skips idempotently when the exact matching APK already
   exists, and aborts on mismatched or duplicate APK attachments. If GitHub
   Actions hits a cross-border upload stall on that first Step B attempt, Step A
-  keeps the GitHub-backed index live while the publisher immediately switches
-  to uploading the identical verified APK locally (`--mode latest --local-apk <path> --upload-missing`,
+  keeps both GitHub-backed manifests live while the publisher switches
+  to uploading the identical verified APK locally (`--mode latest --local-apk <path> --upload-missing --promote-stable`,
   which runs with `-c credential.helper=` and `GCM_INTERACTIVE=never` to avoid
   Windows GCM blocks) or via Gitee web backend + `workflow_dispatch(mode=latest)`.
 - In batch mode, historical releases are checked for existence and matching
@@ -62,7 +61,7 @@ batch synchronization, manifest failures, or client fallback behavior.
    identity is proven wrong. Do not overwrite historical assets.
 7. After the selected Gitee Release is public, confirm GitHub
    `releases/latest` points to the intended batch target. Trigger one
-   `workflow_dispatch` with `mode=latest` and `retention=3`.
+   `workflow_dispatch` with `mode=latest`, `retention=3`, and `promote_stable=true`.
 8. Seed remains a one-time repair operation. Stop and reconcile the release
    selection instead of hand-editing manifests when the target is missing.
 
@@ -126,7 +125,7 @@ Bind tests to observable invariants:
 - only latest manual is fully downloaded;
 - missing/wrong/multiple APK attachments stop publication;
 - same-version note refresh uses a valid lower previous version;
-- stable is not replaced by a patch;
+- automatic index and mirror phases advance both channels without rolling back either;
 - pruning protects stable/manual and does not exceed the cap;
 - retries remain idempotent;
 - no Token appears in commands or output.
@@ -138,12 +137,12 @@ Bind tests to observable invariants:
 - Historical attachments are present with exact names; do not claim their bytes
   were rehashed when policy intentionally skipped that download.
 - Gitee APK Release count is within the approved limit.
-- After a verified mirror, the manual manifest points to Gitee with a same-version
-  GitHub backup. Check the stable manifest against its own authorized version.
+- After a verified automatic mirror, both manifests point to the same version
+  with Gitee as primary and the corresponding GitHub APK as backup.
 - MuMu from the installed previous client checks updates through the Gitee
   manifest and reaches the expected current-version result.
 - Record the actual workflow run, release IDs/URLs, manifest values, and any
   remaining external-network limitation.
-- If the automatic mirror fails, report the actual manual URL and mirror status.
+- If the automatic mirror fails, report the URLs for both channels and mirror status.
   Claim domestic APK availability once its anonymous full download matches the
   published size and SHA-256. Record GitHub publication separately.

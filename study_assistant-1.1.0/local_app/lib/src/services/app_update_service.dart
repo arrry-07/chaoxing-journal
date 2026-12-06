@@ -143,9 +143,37 @@ class AppUpdateService {
     required String currentVersionName,
     required int currentVersionCode,
     CancelToken? cancelToken,
+  }) =>
+      _checkChannel(
+        channelManifestUrl: manualManifestUrl,
+        currentVersionName: currentVersionName,
+        currentVersionCode: currentVersionCode,
+        listReleases: true,
+        cancelToken: cancelToken,
+      );
+
+  /// Compare official sources on cold start too. Custom sources keep their
+  /// configured manifest and the legacy latest-release fallback behavior.
+  Future<UpdateCheckResult> checkForStartup(
+          {required int currentVersionCode, CancelToken? cancelToken}) =>
+      _checkChannel(
+        channelManifestUrl: stableManifestUrl,
+        currentVersionName: AppVersion.name,
+        currentVersionCode: currentVersionCode,
+        listReleases: false,
+        cancelToken: cancelToken,
+      );
+
+  Future<UpdateCheckResult> _checkChannel({
+    required String channelManifestUrl,
+    required String currentVersionName,
+    required int currentVersionCode,
+    required bool listReleases,
+    CancelToken? cancelToken,
   }) async {
     await cleanupStaleDownloads();
-    final url = manualManifestUrl.isNotEmpty ? manualManifestUrl : manifestUrl;
+    final url =
+        channelManifestUrl.isNotEmpty ? channelManifestUrl : manifestUrl;
     if (url.isNotEmpty) {
       if (officialDualSource &&
           githubFallbackEnabled &&
@@ -161,8 +189,7 @@ class AppUpdateService {
         manifestUrl: url,
         currentVersionName: currentVersionName,
         currentVersionCode: currentVersionCode,
-        startupOnly: false,
-        githubListReleases: true,
+        githubListReleases: listReleases,
         cancelToken: cancelToken,
       );
     }
@@ -170,41 +197,7 @@ class AppUpdateService {
         currentVersionName: currentVersionName,
         currentVersionCode: currentVersionCode,
         cancelToken: cancelToken,
-        listReleases: true);
-  }
-
-  /// Check only the stable update channel on cold start so routine patch or
-  /// minor releases do not pop up on launch unless promoted to stable.
-  /// Official Gitee stable failure falls back to GitHub releases/latest only.
-  Future<UpdateCheckResult> checkForStartup(
-      {required int currentVersionCode, CancelToken? cancelToken}) async {
-    await cleanupStaleDownloads();
-    if (stableManifestUrl.isNotEmpty) {
-      return _checkManifestWithFallback(
-        manifestUrl: stableManifestUrl,
-        currentVersionName: AppVersion.name,
-        currentVersionCode: currentVersionCode,
-        startupOnly: false,
-        githubListReleases: false,
-        cancelToken: cancelToken,
-      );
-    }
-    if (manifestUrl.isNotEmpty) {
-      return _checkManifestWithFallback(
-        manifestUrl: manifestUrl,
-        currentVersionName: AppVersion.name,
-        currentVersionCode: currentVersionCode,
-        startupOnly: false,
-        githubListReleases: false,
-        cancelToken: cancelToken,
-      );
-    }
-    return _checkGitHub(
-      currentVersionName: AppVersion.name,
-      currentVersionCode: currentVersionCode,
-      cancelToken: cancelToken,
-      listReleases: false,
-    );
+        listReleases: listReleases);
   }
 
   Future<UpdateCheckResult> _checkDualOfficialSources({
@@ -221,7 +214,6 @@ class AppUpdateService {
         manifestUrl: manifestUrl,
         currentVersionName: currentVersionName,
         currentVersionCode: currentVersionCode,
-        startupOnly: false,
         cancelToken: cancelToken,
       ),
       _checkGitHub(
@@ -330,7 +322,6 @@ class AppUpdateService {
     required String manifestUrl,
     required String currentVersionName,
     required int currentVersionCode,
-    required bool startupOnly,
     required bool githubListReleases,
     CancelToken? cancelToken,
   }) async {
@@ -338,7 +329,6 @@ class AppUpdateService {
       manifestUrl: manifestUrl,
       currentVersionName: currentVersionName,
       currentVersionCode: currentVersionCode,
-      startupOnly: startupOnly,
       cancelToken: cancelToken,
     );
     if (!githubFallbackEnabled ||
@@ -394,7 +384,6 @@ class AppUpdateService {
     required String manifestUrl,
     required String currentVersionName,
     required int currentVersionCode,
-    required bool startupOnly,
     CancelToken? cancelToken,
   }) async {
     if (!_isSecureUrl(manifestUrl)) {
@@ -468,9 +457,6 @@ class AppUpdateService {
       if (!sameDisplayVersion &&
           !isRemoteVersionNewer(name, normalizedCurrent)) {
         return const UpdateCheckResult(UpdateCheckStatus.invalidManifest);
-      }
-      if (startupOnly && !isNewIteration(name, normalizedCurrent)) {
-        return const UpdateCheckResult(UpdateCheckStatus.upToDate);
       }
       return UpdateCheckResult(UpdateCheckStatus.available,
           update: AppUpdateInfo(

@@ -444,7 +444,7 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     final c = _navigatorKey.currentContext;
     if (c != null && c.mounted && _updates.phase == UpdatePhase.available) {
       _pendingUpdatePrompt = false;
-      showUpdateDialog(c, _updates);
+      showUpdateDialog(c, _updates, refreshOnOpen: false);
     }
   }
 

@@ -128,8 +128,8 @@ class AppUpdateController extends ChangeNotifier {
   }
 
   Future<void> check({bool startup = false}) async {
-    // A manual request must not inherit latest-only results from an in-flight
-    // startup request. Wait for it, then perform the manual list check.
+    // Honor a manual refresh even if the cold-start request is still running.
+    // Wait for it to finish before taking ownership of the shared task.
     final pendingStartup = _startupRequest;
     if (!startup && pendingStartup != null) {
       _manualDuringStartup = true;

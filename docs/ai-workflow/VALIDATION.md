@@ -7,7 +7,7 @@
 - **风险分档与默认顺延**：统一遵循全局 `staged-release-gate`；少文件若触及账号、存储、同步、时间、签名或跨模块契约仍按 L2 高风险处理。门 1 定稿的默认顺延项（既有历史问题与 P2 低概率边缘/体验项）记入 [DEV_STATE.md](DEV_STATE.md) 与[反馈台账](../待处理体验反馈.md)，不擅自返工、不阻塞收口；视觉改动在首个可运行代表页做 [MuMu 早预览](../guides/开发与贡献.md#mumu-自测包)。
 - **防高频刷接口触发 `9010`**：涉及学习通请求跳过、归档、降级或解析边界时，先用离线合成夹具把所有边界跑绿，最后在 MuMu 集中做 **1 次**真实账号端到端刷新验证。
 - **性能目标前置实测**：含明确耗时、帧率或体积指标的需求，在首个可运行预览即实测（关键阶段耗时、帧时间、目标 APK 字节数），超标立即定位原因。
-- **包名、签名与 Gitee 联动边界**：沿用现有包名与体验签名。公开 GitHub Release 会自动触发 Gitee 小索引更新与本版 APK 镜像；若当次要求仅发 GitHub 须先披露此联动，明确禁写 Gitee 时须在公开前解决冲突。独立手动写索引、`--promote-stable` 推进稳定通道、上传镜像、变更仓库可见性/签名/渠道策略或外传凭据、用户数据均须另行授权。
+- **包名、签名与 Gitee 联动边界**：沿用现有包名与体验签名。公开 GitHub Release 自动推进 Gitee 的两份清单与本版 APK 镜像。若当次要求仅发 GitHub，须先披露此联动，明确禁写 Gitee 时须在公开前解决冲突。独立手动写索引、手动晋升稳定清单、上传镜像、变更仓库可见性/签名/渠道策略或外传凭据、用户数据均须另行授权。
 - **单清单推进**：范围明确直接执行，只在新增耗时检查或扩大范围时说明依据；同一交付范围沿用一份任务/验收记录，不随新消息、压缩或 Git 节点重复建清单。
 
 <a id="local-checks"></a>
@@ -83,7 +83,7 @@ python scripts/verify_local_gate.py --mode full --release
 | 递增位 | 适用阶段 | 示例 | 同步范围与清单联动 |
 | --- | --- | --- | --- |
 | **修订号 `Z`**（`Z+1`） | `dev` 自测与日常集成 PR（每 1–3 个修订可开集成 PR 跑全量 CI） | `2.1.0+168 → 2.1.1+170` | 仅同步 `pubspec.yaml`、`AppVersion` 与 `DEV_STATE.md`；正式文档与 Gitee 清单维持当前正式版不变；CI 传 `--allow-dev` 豁免未标记的 `Z>0` |
-| **次版本号 `Y`**（`Y+1` 且 `Z=0`，上限 `99`） | Stage 2 正式发布（须维护者明确指令） | `2.1.1 → 2.2.0` | 冻结全套正式文档（`CHANGELOG`/`README`/安装指南），自动推进 `update-manual.json`；`update-stable.json` 仅显式 `--promote-stable` 推进 |
+| **次版本号 `Y`**（`Y+1` 且 `Z=0`，上限 `99`） | Stage 2 正式发布（须维护者明确指令） | `2.1.1 → 2.2.0` | 冻结全套正式文档（`CHANGELOG`/`README`/安装指南），公开后自动推进 `update-stable.json` 和 `update-manual.json` |
 | **主版本号 `X`**（`Y=99` 进位或跨代跃迁） | Stage 2 跨代正式发布 | `1.99.0 → 2.0.0` | 同上 |
 
 ## 集成验收与正式发布
@@ -95,7 +95,7 @@ python scripts/verify_local_gate.py --mode full --release
   - **Stage 2（正式发布，须维护者明确指令）**：业务源码与测试严格只读，发现缺陷即退回 `dev` 修复重审。
     1. **预检与单次冻结 PR**：一次性核对远端 Tag/Release/设备构建号、`GITEE_TOKEN` 可达（绝不回显）与官网备用同步授权；当 `origin/main` 已是已审 `dev` 祖先时，直接在 `dev` 补 `CHANGELOG.md` 并跑 `python scripts/freeze_release.py --apply --mode formal --version <X.Y.Z+build>`（写入 `# formal-release:` 标记；后续 `--mode dev` 自动移除），只开一轮冻结 PR（对比 `<已审dev_SHA>..HEAD` 仅改版本与发布文档可复用原审查）并过[正式冻结 UTC 门禁](#pwsh-utc-gate)。Hotfix 从最新正式 Tag 起步并回流 `main` 与 `dev`。
     2. **隔离双端与设备锁**：双端同步与断网（飞行模式/关 WLAN）固定用成对隔离 AVD（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性测试用单台隔离 AVD，**严禁对依赖 TCP 桥接的 MuMu 断网**。在 `main` CI 期间可预开保数据设备检查锁与华为锁屏，打双 ABI 正式包并完成保数据覆盖验收后，对保数据设备调 `device_close(shutdown=false)` 释放锁（临时隔离 AVD 用 `shutdown=true`）。
-    3. **Tag 并发与 Gitee 单次熔断切备用**：推不可变 Tag 触发严格 Tag CI，同时可建 Draft Release 传资产并验证认证回下载；Tag CI 全绿后方可公开并设 `latest`。公开后验证 GitHub 匿名下载：Gitee Step A 秒级发保底索引，Step B 仅做 **1 次有界上传（`--upload-retries 0 --upload-timeout 240` + 低速熔断）**；首次跨境上传超时/停滞即核对远端附件后**立即切本机 `--mode latest --local-apk <已验正式包> --upload-missing`**（已内置 `-c credential.helper=` 与 `GCM_INTERACTIVE=never` 避开 Windows GCM 阻塞）或网页补传 + `workflow_dispatch(mode=latest)`，禁止多轮长超时干等。`SITE_DISPATCH_TOKEN` 跳过时按授权触发官网备用工作流并回读 `release.json`。外部写入后必读回真实对象。
+    3. **Tag 并发与 Gitee 单次熔断切备用**：推不可变 Tag 触发严格 Tag CI，同时可建 Draft Release 传资产并验证认证回下载。Tag CI 全绿后方可公开并设 `latest`，随后验证 GitHub 匿名下载。Gitee Step A 用 GitHub 地址推进两份清单，Step B 仅做 **1 次有界上传（`--upload-retries 0 --upload-timeout 240` + 低速熔断）**。首次跨境上传超时或停滞，核对远端附件后切本机 `--mode latest --local-apk <已验正式包> --upload-missing --promote-stable` 或网页补传后运行 `workflow_dispatch`（`mode=latest`、`promote_stable=true`）。回读两份清单的版本、Gitee 主链、GitHub 备用链，并匿名完整下载镜像核对字节数和 SHA-256。`SITE_DISPATCH_TOKEN` 跳过时按授权触发官网备用工作流并回读 `release.json`。
 - **发布后自动复盘（长期授权，无需提醒）**：每次正式发布并核验完自动在 `docs/reviews/` 产出 `YYYY-MM-DD-vX.Y.Z-发布复盘与防再犯清单.md`（从状态页与发布手册链接），仅将可复用门禁写回 `release-runbook.md`（范例见 `Lessons from v2.1.0`），随收口文档走正常 `dev → main` PR，并在最终回复逐项列出复盘改动供维护者否决；用户偏好、授权边界与模型路由未经明确要求绝不修改。收口归档按[发布收口与归档](../README.md#发布收口与归档)执行。
 
 ## 协作与发布审读
