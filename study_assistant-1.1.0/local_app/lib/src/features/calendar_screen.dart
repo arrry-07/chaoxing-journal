@@ -26,6 +26,7 @@ import 'daily_plan_screen.dart';
 import 'manual_agenda_screen.dart';
 import 'manual_entry_detail_screen.dart';
 import 'widgets/assignment_card.dart';
+import 'widgets/campus_agenda_tile.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
 import 'widgets/journal_buttons.dart';
@@ -1762,8 +1763,10 @@ class _CalendarScreenState extends State<CalendarScreen>
               final target = AppDeepLinks.campusNotificationLocation(
                   event.deepLinkId!,
                   contains: (_) => true);
-              return JournalGroupTile(
-                title: event.title,
+              return CampusAgendaTile(
+                event: event,
+                now: now,
+                compact: widget.store.display.compact,
                 icon: Icons.event_rounded,
                 subtitle:
                     '${event.eventKind!.label} · ${DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(event.alertAt!))}',

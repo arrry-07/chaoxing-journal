@@ -8,15 +8,18 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_bookmark_ribbon.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:study_assistant_mobile/src/services/deadline_urgency_policy.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -80,6 +83,13 @@ class _TestStore extends AssignmentStore {
   }
 
   void notify() => notifyListeners();
+}
+
+class _TestCampusStore extends CampusStore {
+  _TestCampusStore(this.events);
+
+  @override
+  final List<CampusEntry> events;
 }
 
 Assignment _work(
@@ -679,8 +689,7 @@ void main() {
           ),
           findsNothing,
         );
-        expect(tester.getSize(find.byKey(soonBarKey).first).width,
-            closeTo(2.8, 0.001));
+        expect(tester.getSize(find.byKey(soonBarKey).first).width, 3.0);
 
         expect(
           _barColor(tester,
@@ -1035,8 +1044,7 @@ void main() {
           ),
           findsNothing,
         );
-        expect(tester.getSize(find.byKey(soonManualKey).first).width,
-            closeTo(2.8, 0.001));
+        expect(tester.getSize(find.byKey(soonManualKey).first).width, 3.0);
         expect(
           _barColor(tester, const ValueKey('manual-urgency-bar-m-upcoming')),
           palette.todoGreen,
@@ -1286,7 +1294,7 @@ void main() {
     });
 
     testWidgets(
-        'home urgency bar reaches the card edge in standard and compact modes',
+        'home urgency bar uses inset geometry in standard and compact modes',
         (tester) async {
       final now = DateTime.utc(2026, 11, 29, 2, 0);
       final stdItem = _work(
@@ -1340,10 +1348,10 @@ void main() {
         find.byKey(
             const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-std')),
       );
-      expect(stdBarRect.width, closeTo(2.8, 0.001));
-      expect(stdBarRect.left, stdCardRect.left);
-      expect(stdBarRect.top, stdCardRect.top);
-      expect(stdBarRect.bottom, stdCardRect.bottom);
+      expect(stdBarRect.width, 3.0);
+      expect(stdBarRect.left - stdCardRect.left, 2.0);
+      expect(stdBarRect.top - stdCardRect.top, 14.0);
+      expect(stdCardRect.bottom - stdBarRect.bottom, 14.0);
 
       final compactCardRect =
           tester.getRect(find.byKey(const ValueKey('card-compact')));
@@ -1351,10 +1359,50 @@ void main() {
         find.byKey(
             const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-compact')),
       );
-      expect(compactBarRect.width, closeTo(2.8, 0.001));
-      expect(compactBarRect.left, compactCardRect.left);
-      expect(compactBarRect.top, compactCardRect.top);
-      expect(compactBarRect.bottom, compactCardRect.bottom);
+      expect(compactBarRect.width, 3.0);
+      expect(compactBarRect.left - compactCardRect.left, 2.0);
+      expect(compactBarRect.top - compactCardRect.top, 11.0);
+      expect(compactCardRect.bottom - compactBarRect.bottom, 11.0);
+    });
+
+    testWidgets('campus entries use the same capsule on home and calendar',
+        (tester) async {
+      final now = DateTime.utc(2026, 11, 29, 2);
+      final campus = _TestCampusStore([
+        CampusEntry(
+          id: 'campus-exam',
+          title: '校园考试',
+          startAt: now.add(const Duration(hours: 4)),
+          eventKind: CampusEventKind.exam,
+        ),
+      ]);
+      addTearDown(campus.dispose);
+      final store = _TestStore(clock: () => now);
+      addTearDown(store.dispose);
+      FlutterSecureStorage.setMockInitialValues({});
+      await store.restoreSession();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 1400);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      for (final page in [
+        AssignmentListScreen(
+            store: store, campusStore: campus, clock: () => now),
+        CalendarScreen(store: store, campusStore: campus, clock: () => now),
+      ]) {
+        await tester.pumpWidget(MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: page),
+        ));
+        await tester.pumpAndSettle();
+
+        expect(find.text('校园考试'), findsOneWidget);
+        final ribbon = tester.widget<JournalBookmarkRibbon>(
+          find.byType(JournalBookmarkRibbon),
+        );
+        expect(ribbon.color, JournalPalette.light.examOrange);
+      }
     });
   });
 }

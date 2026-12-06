@@ -32,6 +32,7 @@ import '../../services/home_sync_presentation.dart';
 import '../../services/home_upcoming_exam.dart';
 import '../../services/interaction_feedback_service.dart';
 import 'assignment_card.dart';
+import 'campus_agenda_tile.dart';
 import 'home_course_picker_projection.dart';
 
 export 'home_course_picker_projection.dart';
@@ -844,9 +845,11 @@ class HomeTimelineList extends StatelessWidget {
       final payload = event.deepLinkId!;
       final location = AppDeepLinks.campusNotificationLocation(payload,
           contains: (_) => true);
-      return JournalGroupTile(
+      return CampusAgendaTile(
         key: ValueKey(payload),
-        title: event.title,
+        event: event,
+        now: now,
+        compact: compactDensity,
         icon: event.eventKind == CampusEventKind.mooc
             ? Icons.school_rounded
             : Icons.event_rounded,

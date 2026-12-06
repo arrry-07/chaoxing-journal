@@ -835,7 +835,6 @@ class AssignmentCard extends StatelessWidget {
           JournalBookmarkRibbon(
             ribbonKey: ValueKey('assignment-urgency-bar-${a.id}'),
             color: urgencyBarColor,
-            edgeToEdge: homeTimelineBar,
             compact: compact,
           ),
         Padding(
