@@ -318,7 +318,6 @@ def check_workflow_docs(root, files, published, recent_formal, formal_marker):
             parts = PurePosixPath(path).parts
             name = parts[-1]
             dated_match = DATED_DOC_NAME.fullmatch(name)
-            doc_ver = None
             if len(parts) == 3:
                 if not dated_match:
                     print(
@@ -327,26 +326,23 @@ def check_workflow_docs(root, files, published, recent_formal, formal_marker):
                     )
                     reviews_valid = False
                     continue
-                doc_ver = dated_match[1]
+                doc_versions = [dated_match[1]]
             else:
-                nested_match = dated_match or NESTED_VERSION_RE.search(name)
-                if nested_match:
-                    doc_ver = nested_match[1]
-            if doc_ver is None:
-                continue
-            if version_tuple(doc_ver)[1] > MAX_MINOR_VERSION:
-                print(
-                    f"[FAIL] {path}: minor version Y in v{doc_ver} exceeds {MAX_MINOR_VERSION}"
-                )
-                reviews_valid = False
-                continue
-            review_versions.add(doc_ver)
-            if allowed_review_versions and doc_ver not in allowed_review_versions:
-                print(
-                    f"[FAIL] {path}: review version v{doc_ver} is outside recent formal "
-                    f"versions ({', '.join(sorted(allowed_review_versions))})"
-                )
-                reviews_valid = False
+                doc_versions = list(dict.fromkeys(NESTED_VERSION_RE.findall(name)))
+            for doc_ver in doc_versions:
+                if version_tuple(doc_ver)[1] > MAX_MINOR_VERSION:
+                    print(
+                        f"[FAIL] {path}: minor version Y in v{doc_ver} exceeds {MAX_MINOR_VERSION}"
+                    )
+                    reviews_valid = False
+                    continue
+                review_versions.add(doc_ver)
+                if allowed_review_versions and doc_ver not in allowed_review_versions:
+                    print(
+                        f"[FAIL] {path}: review version v{doc_ver} is outside recent formal "
+                        f"versions ({', '.join(sorted(allowed_review_versions))})"
+                    )
+                    reviews_valid = False
         published_review_versions = (
             review_versions - {formal_target} if formal_target else review_versions
         )

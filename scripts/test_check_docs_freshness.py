@@ -210,15 +210,22 @@ class DocsFreshnessTest(unittest.TestCase):
         self.assertIn("outside recent formal versions", self.check(1))
         self.git("rm", "-q", "--cached", "--", wrong_ver)
 
-        # Nested versioned review docs (including underscore-delimited) are validated; unversioned notes pass.
+        # Nested versioned review docs (including underscore-delimited and multi-version names) are validated; unversioned notes pass.
         nested_note = "docs/reviews/evidence/notes.md"
         self.write(nested_note, "# notes\n")
         self.git("add", "--", nested_note)
         self.check(0)
+        nested_ok_pair = "docs/reviews/evidence/compare_v1.99.0-to-v1.98.0.md"
+        self.write(nested_ok_pair, "# valid pair\n")
+        self.git("add", "--", nested_ok_pair)
+        self.check(0)
+        self.git("rm", "-q", "--cached", "--", nested_ok_pair)
         for bad_nested, expected_msg in (
             ("docs/reviews/evidence/2026-11-30-v1.97.0-嵌套旧验收.md", "outside recent formal versions"),
             ("docs/reviews/evidence/test_v1.97.0.md", "outside recent formal versions"),
             ("docs/reviews/evidence/test_v2.100.0.md", "exceeds 99"),
+            ("docs/reviews/evidence/compare_v1.99.0-to-v1.97.0.md", "outside recent formal versions"),
+            ("docs/reviews/evidence/compare_v1.99.0-to-v2.100.0.md", "exceeds 99"),
         ):
             self.write(bad_nested, "# bad nested\n")
             self.git("add", "--", bad_nested)
