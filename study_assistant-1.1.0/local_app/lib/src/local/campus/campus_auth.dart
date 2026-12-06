@@ -110,6 +110,9 @@ class CampusAuth {
       'captcha': captcha.trim(),
     }));
     if (await _acceptLogin(page)) return;
+    if (page.uri.host == CampusHttp.authHost && page.status == 401) {
+      throw const CampusAuthException(CampusAuthIssue.credentials);
+    }
     final document = campusDocument(page);
     _checkProfile(page, document);
     final failure =
@@ -128,7 +131,13 @@ class CampusAuth {
   Future<bool> _acceptLogin(CampusHttpPage page) async {
     if (page.gatewayAccessToken != null) {
       http.acceptGatewaySession(page);
-      return true;
+      final state = await CampusGateway(http).probe();
+      if (state == CampusGatewayStatus.active) return true;
+      if (state == CampusGatewayStatus.expired) {
+        http.forgetVpnSession();
+        throw const CampusAuthException(CampusAuthIssue.expired);
+      }
+      throw const CampusRequestException(CampusRequestFailure.network);
     }
     return page.status == 200 &&
         page.uri.host == CampusHttp.vpnHost &&
@@ -217,11 +226,12 @@ class CampusGateway {
         return CampusGatewayStatus.uncertain;
       }
       final document = campusJson(page);
-      if (document['success'] == true || document['code'] == 0) {
-        return CampusGatewayStatus.active;
-      }
-      if (document['code'] == 401 || document['code'] == 403) {
+      final code = document['code']?.toString();
+      if (code == '3010' || code == '401' || code == '403') {
         return CampusGatewayStatus.expired;
+      }
+      if (code == '200' || code == '0' || document['success'] == true) {
+        return CampusGatewayStatus.active;
       }
       return CampusGatewayStatus.uncertain;
     } on CampusRequestException {

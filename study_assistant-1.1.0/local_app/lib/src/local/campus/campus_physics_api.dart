@@ -41,13 +41,74 @@ class CampusPhysicsApi {
         _readAll('/Student/myalltasklist.aspx', _course, minimumColumns: 8),
         _readAll('/Student/GeneralCourseScore.aspx', const {},
             minimumColumns: 7),
-        _readAll('/Student/choosecourse.aspx', _course, minimumColumns: 2),
+        _choices(),
       ).wait;
-      return makeDataset(result.$1, result.$2, result.$3);
+      final data = makeDataset(result.$1, result.$2, result.$3.rows);
+      return CampusDataset(
+          entries: data.entries,
+          notes: [if (result.$3.quota case final quota?) quota]);
     } catch (_) {
       _platformAuthenticated = false;
       rethrow;
     }
+  }
+
+  Future<({List<List<String>> rows, String? quota})> _choices() async {
+    final reply =
+        await http.request(_site.uri('/Student/choosecourse.aspx', _course));
+    _requirePlatform(reply);
+    return readChoices(campusDocument(reply));
+  }
+
+  static ({List<List<String>> rows, String? quota}) readChoices(
+      Document document) {
+    final grids = document.querySelectorAll('table.grid');
+    final headers = grids.firstOrNull
+            ?.querySelector('tr')
+            ?.children
+            .map((cell) => cell.text.trim())
+            .toList() ??
+        const <String>[];
+    final number = headers.indexOf('项目编号');
+    final title = headers.indexOf('项目名称');
+    if (grids.length < 2 || title < 0 || number < 0) throw _malformed;
+    final optional = [
+      for (final label in ['课时', '配额', '余量', '剩余名额', '操作'])
+        if (headers.contains(label)) headers.indexOf(label),
+    ];
+    final rows = <List<String>>[];
+    for (final row in grids[1].querySelectorAll('tr')) {
+      final cells =
+          row.children.where((item) => item.localName == 'td').toList();
+      if (cells.isEmpty ||
+          cells.every((cell) => cell.text.trim().isEmpty) ||
+          (cells.length == 1 && cells.first.text.contains('暂无'))) {
+        continue;
+      }
+      if (number >= cells.length ||
+          title >= cells.length ||
+          cells[title].text.trim().isEmpty) {
+        throw _malformed;
+      }
+      rows.add([
+        cells[number].text.trim(),
+        cells[title].text.trim(),
+        for (final index in optional)
+          if (index < cells.length) cells[index].text.trim(),
+      ]);
+    }
+    final quota = document
+        .querySelectorAll('div, p, span, td')
+        .map((node) => node.text.replaceAll(RegExp(r'\s+'), ' ').trim())
+        .where((text) =>
+            text.length < 180 && text.contains('应选') && text.contains('已选'))
+        .fold<String?>(
+            null,
+            (shortest, text) =>
+                shortest == null || text.length < shortest.length
+                    ? text
+                    : shortest);
+    return (rows: rows, quota: quota);
   }
 
   Future<void> _login(CampusCredentials credentials) async {
@@ -185,15 +246,12 @@ class CampusPhysicsApi {
           }));
     }
     for (final row in choices) {
-      final name = row.first.isEmpty || int.tryParse(row.first) != null
-          ? row[1]
-          : row.first;
+      final name = row[1];
       if (name.isEmpty) throw _malformed;
       items.add(CampusEntry(
-          id: _id(['choice', ...row]),
+          id: _id(['choice', row[0], name]),
           title: name,
-          subtitle:
-              row.skip(1).where((value) => value != name).take(4).join(' · '),
+          subtitle: row.skip(2).where((value) => value.isNotEmpty).join(' · '),
           details: const {'类别': '可选项目'}));
     }
     return CampusDataset(entries: items);

@@ -405,6 +405,13 @@ class _CampusScreenState extends State<CampusScreen> {
           for (final entry in entries)
             _entry(entry, source == CampusSource.grades)
         ]),
+      if (source == CampusSource.physics &&
+          data != null &&
+          data.notes.isNotEmpty)
+        JournalGroupedCard(title: '实验选课配额', children: [
+          for (final note in data.notes)
+            JournalGroupTile(title: note, showChevron: false),
+        ]),
       if ((data?.meetings.isEmpty ?? true) &&
           entries.isEmpty &&
           !store.isRefreshing(source))

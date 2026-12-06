@@ -50,6 +50,12 @@ void main() {
     for (final (status, body, expected) in [
       (500, '<html>gateway</html>', CampusGatewayStatus.uncertain),
       (200, '{"code":401}', CampusGatewayStatus.expired),
+      (200, '{"code":"3010","message":"会话已过期"}', CampusGatewayStatus.expired),
+      (
+        200,
+        '{"code":"200","data":{"name":"fixture"}}',
+        CampusGatewayStatus.active
+      ),
       (200, '{"code":0,"data":{"name":"fixture"}}', CampusGatewayStatus.active),
     ]) {
       final adapter = _FixtureAdapter([ResponseBody.fromString(body, status)]);
@@ -79,9 +85,10 @@ void main() {
           'myalltasklist.aspx' =>
             '<input type="hidden" name="__VIEWSTATE" value="fixture-view">'
                 '${table(experiment('1', '第一页实验') + r"""<tr><td><a href="javascript:__doPostBack('gvList','Page$2')">2</a></td></tr>""")}',
-          'GeneralCourseScore.aspx' ||
-          'choosecourse.aspx' =>
-            table('<tr><td>暂无记录</td></tr>'),
+          'choosecourse.aspx' => '<p>应选：2 已选：1</p>'
+              '<table class="grid"><tr><th>项目编号</th><th>项目名称</th></tr></table>'
+              '<table class="grid"><tr><td>暂无记录</td></tr></table>',
+          'GeneralCourseScore.aspx' => table('<tr><td>暂无记录</td></tr>'),
           _ => throw StateError('unexpected fixture endpoint'),
         };
         return ResponseBody.fromString(body, 200);

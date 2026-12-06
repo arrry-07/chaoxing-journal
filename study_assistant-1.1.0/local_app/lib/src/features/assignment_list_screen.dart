@@ -1187,18 +1187,11 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       if (widget.campusStore case final campus? when campus.isBound) {
         unawaited(campus.refreshTimely());
       }
-      final (attempted, cloud) = await (
-        act(action),
-        store.refreshCloudFromHome(),
-      ).wait;
+      final primary = act(action);
+      unawaited(store.refreshCloudFromHome());
+      final attempted = await primary;
       if (!mounted || store.accountEpoch != epoch) return;
-      final cloudNeedsAttention = cloud != null &&
-          cloud != CloudSyncStatus.synced &&
-          cloud != CloudSyncStatus.sessionChanged;
-      if (!attempted) {
-        if (cloudNeedsAttention) feedback('加密云同步待处理', details: true);
-        return;
-      }
+      if (!attempted) return;
       final report = store.syncReport;
       if (identical(report, before) ||
           report.phase == SyncPhase.idle ||
@@ -1213,15 +1206,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           afterEpoch: store.accountEpoch,
           operationError: store.operationError,
         );
-        final needsAttention = cloudNeedsAttention || store.error != null;
-        feedback(
-          cloudNeedsAttention
-              ? '作业已更新，加密云同步待处理'
-              : needsAttention
-                  ? '作业已更新，本机服务需要处理'
-                  : '作业已更新',
-          details: needsAttention,
-        );
+        feedback(store.error == null ? '作业已更新' : '作业已更新，本机服务需要处理',
+            details: store.error != null);
       } else if (report.phase == SyncPhase.partial) {
         final detailOnly = report.issues.isNotEmpty &&
             report.issues.every((issue) => issue.stage == 'detail');
@@ -1778,13 +1764,20 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             if (cloud.pendingCount > 0) '${cloud.pendingCount} 条待办待同步',
             if (store.hasUnconfirmedCloudSettings) '设置待同步',
           ];
+          final lastResult = cloud.lastResult?.status;
+          final needsAttention = cloud.hasStorageError ||
+              (lastResult != null &&
+                  lastResult != CloudSyncStatus.synced &&
+                  lastResult != CloudSyncStatus.sessionChanged);
           final cloudText = cloud.isSyncing
               ? '加密云同步中'
               : pending.isNotEmpty
                   ? pending.join(' · ')
-                  : cloud.lastSyncedAt == null
-                      ? '加密云同步已开启'
-                      : '加密云同步已就绪';
+                  : needsAttention
+                      ? '加密云同步待处理'
+                      : cloud.lastSyncedAt == null
+                          ? '加密云同步已开启'
+                          : '加密云同步已就绪';
           statusText = '${data.statusText} · $cloudText';
         } else {
           statusText = data.statusText;
