@@ -98,7 +98,15 @@ class CampusMoocApi {
     final data = json['datas'];
     if (data is! Map<String, dynamic>) throw _malformed;
     final records = data['hwtList'];
-    if (records == null && data.containsKey('hwtList')) return const [];
+    if (records == null) {
+      final pageInfo = data['pageInfo'];
+      if (pageInfo != null) {
+        if (pageInfo is! Map || !_isEmptyPageInfo(pageInfo)) throw _malformed;
+        return const [];
+      }
+      if (data.containsKey('hwtList')) return const [];
+      throw _malformed;
+    }
     if (records is! List || records.length > 1000) throw _malformed;
     return records.map((record) {
       if (record is! Map<String, dynamic> ||
@@ -153,6 +161,17 @@ class CampusMoocApi {
           completed: submitted,
           details: {'类别': '测验', '时限': row[4].text.trim()});
     }).toList();
+  }
+
+  static bool _isEmptyPageInfo(Map<Object?, Object?> pageInfo) {
+    for (final key in const ['totalCount', 'totalRows', 'total', 'rowCount']) {
+      if (!pageInfo.containsKey(key)) continue;
+      final raw = pageInfo[key];
+      final count =
+          raw is int ? raw : (raw is String ? int.tryParse(raw.trim()) : null);
+      if (count != 0) return false;
+    }
+    return true;
   }
 
   static String _id(List<String> key) =>

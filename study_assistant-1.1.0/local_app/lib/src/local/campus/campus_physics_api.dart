@@ -146,14 +146,16 @@ class CampusPhysicsApi {
     );
     _requirePlatform(response);
     final result = campusText(response).trim();
-    if (result == 'true' || result == '"true"') {
+    final token = result.split('|').first.trim();
+    if (token == 'true' || token == '"true"') {
       _platformAuthenticated = true;
       return;
     }
-    if (result == 'false' ||
-        result == '"false"' ||
+    if (token == 'false' ||
+        token == '"false"' ||
         result.contains('密码错误') ||
-        result.contains('用户名或密码')) {
+        result.contains('用户名或密码') ||
+        result.contains('用户名或者密码')) {
       throw const CampusAuthException(CampusAuthIssue.platformPassword);
     }
     throw _malformed;
@@ -239,10 +241,16 @@ class CampusPhysicsApi {
       if (!form.containsKey('__VIEWSTATE')) throw _malformed;
       return form;
     }
+    final declaredPages = pager == null
+        ? null
+        : int.tryParse(
+            RegExp(r'共\s*(\d+)\s*页').firstMatch(pager.text)?[1] ?? '');
+    final singlePageText = pager != null &&
+        (RegExp(r'^\s*1\s*$').hasMatch(pager.text) ||
+            (current == 1 && declaredPages == 1));
     if (lastLink > current ||
-        (pager != null &&
-            !knownPage &&
-            !RegExp(r'^\s*1\s*$').hasMatch(pager.text))) {
+        (declaredPages != null && declaredPages > current) ||
+        (pager != null && !knownPage && !singlePageText)) {
       throw _malformed;
     }
     return null;

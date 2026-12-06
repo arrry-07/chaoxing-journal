@@ -28,7 +28,9 @@ enum CampusVpnSite {
   auth('https',
       'b9fbab94ec37584ef499d74673ec2c940949105c7b30eca147702d9482299f99'),
   hall('https',
-      '1e2b5c384f0dc42e4d0db781d590f8e2f8f129ae812718586ddba3948db7b103');
+      '1e2b5c384f0dc42e4d0db781d590f8e2f8f129ae812718586ddba3948db7b103'),
+  card('https',
+      '6a312b2d860191c92db8c011e7e418eac2691c647e6e2b00de67552d70884967');
 
   const CampusVpnSite(this.innerScheme, this.routeId);
   final String innerScheme;
@@ -110,6 +112,8 @@ class CampusHttp {
     return path == '/' ||
         path == '/enclient' ||
         path.startsWith('/enclient/') ||
+        path == '/engateway' ||
+        path.startsWith('/engateway/') ||
         CampusVpnSite.values.any(
             (site) => path == site.root || path.startsWith('${site.root}/'));
   }
@@ -123,7 +127,7 @@ class CampusHttp {
     var next = uri;
     var payload = form;
     final originalHost = uri.host;
-    for (var hops = 0; hops <= 10; hops++) {
+    for (var hops = 0; hops <= 15; hops++) {
       if (!isAllowed(next)) {
         throw const CampusRequestException(CampusRequestFailure.unsafeAddress);
       }
@@ -197,7 +201,7 @@ class CampusHttp {
         return CampusHttpPage(clean, status, bytes.takeBytes());
       }
       final locations = response.headers['location'];
-      if (hops == 10 ||
+      if (hops == 15 ||
           locations?.length != 1 ||
           locations!.single.trim().isEmpty) {
         throw CampusRequestException(CampusRequestFailure.redirect, status);
@@ -208,15 +212,12 @@ class CampusHttp {
       }
       next = clean.resolveUri(redirect);
       if (status == 301 || status == 302 || status == 303) payload = null;
-      if (payload != null &&
-          (next.host != clean.host || _route(next) != _route(clean))) {
+      if (payload != null) {
         throw CampusRequestException(CampusRequestFailure.redirect, status);
       }
     }
     throw const CampusRequestException(CampusRequestFailure.redirect);
   }
-
-  static String? _route(Uri uri) => uri.pathSegments.take(2).join('/');
 
   void _rememberCookies(Uri uri, List<String> headers) {
     if (headers.isEmpty) return;

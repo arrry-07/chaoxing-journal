@@ -1,8 +1,7 @@
 name: study_assistant_mobile
 description: 学习通作业提醒本地版 App。
 publish_to: "none"
-version: 2.2.0+171
-# formal-release: 2.2.0+171
+version: 2.2.1+172
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
