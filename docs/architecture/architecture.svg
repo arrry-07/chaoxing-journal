@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1938 1250" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14" xmlns="http://www.w3.org/2000/svg" width="1938" height="1250" data-theme="light" data-archify-bake="static">
         <title id="archify-diagram-title">学习通课业手记 · 系统架构与模块边界</title>
-        <desc id="archify-diagram-description">v1.99.2 dev · 2026-12-04</desc>
+        <desc id="archify-diagram-description">v2.1.1 dev · 2026-12-05</desc>
         <style><![CDATA[
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
@@ -474,16 +474,16 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
         <text data-detail="fine" x="1410.6" y="766" class="t-frontend" font-size="7" text-anchor="middle">搜索筛选 + 置顶</text>
         </g>
 
-        <g id="node-assignment_store" data-node-id="assignment_store" data-node-label="课业状态与协调中枢" tabindex="0" role="button" aria-label="聚焦课业状态与协调中枢，公共接口 · 共享状态与事务, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="公共接口 · 共享状态与事务" data-node-tag="AssignmentStore" data-node-context="Flutter 业务与状态层 (Dart)" data-emphasis="">
-          <title>课业状态与协调中枢 · 公共接口 · 共享状态与事务 · Flutter 业务与状态层 (Dart) · AssignmentStore</title>
+        <g id="node-assignment_store" data-node-id="assignment_store" data-node-label="课业与校园状态协调" tabindex="0" role="button" aria-label="聚焦课业与校园状态协调，业务入口与独立会话, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="业务入口与独立会话" data-node-tag="AssignmentStore · CampusStore" data-node-context="Flutter 业务与状态层 (Dart)" data-emphasis="">
+          <title>课业与校园状态协调 · 业务入口与独立会话 · Flutter 业务与状态层 (Dart) · AssignmentStore · CampusStore</title>
           <rect x="1321.6" y="534" width="178" height="72" rx="8" class="c-mask"/>
           <rect x="1321.6" y="534" width="178" height="72" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1327.6 540) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1410.6" y="568" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">课业状态与协调中枢</text>
-        <text data-detail="context" x="1410.6" y="584" class="t-muted" font-size="10.5" text-anchor="middle">公共接口 · 共享状态与事务</text>
-        <text data-detail="fine" x="1410.6" y="598" class="t-backend" font-size="7" text-anchor="middle">AssignmentStore</text>
+          <text data-node-label="" data-detail-anchor="" x="1410.6" y="568" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">课业与校园状态协调</text>
+        <text data-detail="context" x="1410.6" y="584" class="t-muted" font-size="10.5" text-anchor="middle">业务入口与独立会话</text>
+        <text data-detail="fine" x="1410.6" y="598" class="t-backend" font-size="7" text-anchor="middle">AssignmentStore · CampusStore</text>
         </g>
 
         <g id="node-assignment_personal" data-node-id="assignment_personal" data-node-label="个人状态" tabindex="0" role="button" aria-label="聚焦个人状态，待办 · 置顶 · 课程设置, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="待办 · 置顶 · 课程设置" data-node-context="Flutter 业务与状态层 (Dart)">
