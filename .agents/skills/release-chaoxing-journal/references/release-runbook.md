@@ -180,6 +180,15 @@ hints, not identity. Confirm the role before every install.
   final-HEAD PR review record is reused by default, or include fact-checked
   findings if an extra release audit was explicitly run.
 
+## Lessons from v2.3.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.3.0-发布复盘与防再犯清单.md).
+
+- When integrating portals behind WebVPN/CAS, verify proxy-CAS login routes, `401` auth error mapping, and frontend AES-CBC padding/IV/salt rules against independent OpenSSL golden vectors, and reject body-preserving `307/308` redirects.
+- When parsing composite `<id>&<name>` select values, single-page pager labels, or omitted list arrays on empty pages, strictly validate declared totals/page counts before accepting an empty list so error payloads never overwrite good cache or truncate multi-page data.
+- Guard independent item-detail fetches (such as `gradeDetail()`) with a monotonic parent-refresh generation so slow concurrent responses cannot overwrite newer refresh caches.
+- On Windows, place multi-line or `$`-interpolated release commands in standalone scratch `.ps1` scripts executed via `pwsh -NoLogo -NoProfile -File` (avoiding outer PowerShell 5.1 variable expansion and multi-line `python -c` parse errors).
+
 ## Lessons from v2.2.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.2.0-发布复盘与防再犯清单.md).
@@ -192,7 +201,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.2.0-发�
 
 ## Lessons from v2.1.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-05-v2.1.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-05-v2.1.0-发布复盘与防再犯清单.md).
 
 - When adding a `MethodChannel`-calling method to a shared service base class (such as `WidgetSnapshotService`), audit legacy test doubles for unmocked `FakeAsync` hangs and explicitly handle Android plugin `false` return values (not only thrown exceptions).
 - When changing Android `RemoteViews` height budgets across legacy and API 31+ paths, keep one shared minimum-height/footer calculation and verify real `measure()`/`layout()` bounds at the minimum widget height (`110dp`) in `androidTest`.
