@@ -180,6 +180,16 @@ hints, not identity. Confirm the role before every install.
   final-HEAD PR review record is reused by default, or include fact-checked
   findings if an extra release audit was explicitly run.
 
+## Lessons from v2.2.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.2.0-发布复盘与防再犯清单.md).
+
+- When combining Dart 3 `(a, b).wait` with typed retry/renewal handlers (such as `on CampusAuthException`), route parallel waits through a shared `ParallelWaitError` unwrapper so concurrent auth failures never bypass session renewal.
+- When integrating multi-SPA external campus portals, verify each sub-app's public client config from its own official frontend entry (e.g. `/plat/` vs `/charge-app/`) without guessing or copying adjacent-app credentials.
+- When cross-store cleanup retries (such as notification privacy cleanup) must trigger an independent store's replan even though the boolean setting itself did not change, expose a monotonic cleanup revision rather than relying solely on boolean transitions.
+- During T3 `agent-device` inspection, always re-run `snapshot -i` after any dialog, long-press menu, or `back` transition because prior `@eN` refs expire immediately.
+- Verify public latest Release status via `gh api repos/<owner>/<repo>/releases/latest` (not `gh release view --json isLatest`, which is unsupported), and switch immediately to local `--mode latest --local-apk --upload-missing` via T3 `request_secret` whenever the first cross-border GitHub Actions Gitee Step B upload triggers low-speed abort.
+
 ## Lessons from v2.1.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-05-v2.1.0-发布复盘与防再犯清单.md).
@@ -190,7 +200,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-05-v2.1.0-发�
 
 ## Lessons from v2.0.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-04-v2.0.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-04-v2.0.0-发布复盘与防再犯清单.md).
 
 - After a major-version freeze, run the update policy and channel tests against the frozen version.
   Derive mock future versions from the app version in those tests.
