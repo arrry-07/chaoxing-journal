@@ -80,17 +80,9 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final tabs = JournalNavTab.values;
-    final home = widget.selectedIndex == JournalNavTab.home.index;
-    final indicatorColor = home
-        ? (journal.isDark
-            ? journal.accent.withValues(alpha: 0.20)
-            : journal.sage)
-        : (journal.isDark
-            ? journal.parchment
-            : Color.lerp(journal.parchment, journal.sage, 0.35)!);
-    final activeForeground =
-        home && journal.isDark ? journal.accent : journal.ink;
-    final slotHeight = home ? 48.0 : 50.0;
+    final indicatorColor =
+        journal.isDark ? journal.accent.withValues(alpha: 0.20) : journal.sage;
+    final activeForeground = journal.isDark ? journal.accent : journal.ink;
 
     return RepaintBoundary(
       child: DecoratedBox(
@@ -148,9 +140,7 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                             ),
                           )
                         : null,
-                    padding: home
-                        ? const EdgeInsets.symmetric(horizontal: 6)
-                        : const EdgeInsets.all(5),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final slotWidth = constraints.maxWidth / tabs.length;
@@ -158,18 +148,14 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                           constraints: BoxConstraints(
                             minWidth: slotWidth,
                             maxWidth: slotWidth,
-                            minHeight: slotHeight,
+                            minHeight: 48,
                           ),
                           child: Padding(
-                            padding: home
-                                ? const EdgeInsets.symmetric(horizontal: 3)
-                                : EdgeInsets.zero,
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 color: indicatorColor,
-                                borderRadius: home
-                                    ? JournalRadius.xlBorder
-                                    : JournalRadius.fullBorder,
+                                borderRadius: JournalRadius.xlBorder,
                               ),
                             ),
                           ),
@@ -183,7 +169,7 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                                 child: AnimatedBuilder(
                                   animation: _slideController,
                                   child: SizedBox(
-                                    height: slotHeight,
+                                    height: 48,
                                     width: slotWidth,
                                     child: indicatorPill,
                                   ),

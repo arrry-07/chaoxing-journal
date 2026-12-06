@@ -92,7 +92,12 @@ class AppUpdateService {
     String manualManifestUrl = _configuredManualManifestUrl,
   }) {
     if (legacyManifestUrl.isNotEmpty) {
-      return AppUpdateService(dio: dio, manifestUrl: legacyManifestUrl);
+      return AppUpdateService(
+        dio: dio,
+        manifestUrl: legacyManifestUrl,
+        stableManifestUrl: '',
+        manualManifestUrl: '',
+      );
     }
     final hasCustomManifest =
         stableManifestUrl.isNotEmpty || manualManifestUrl.isNotEmpty;
@@ -172,8 +177,7 @@ class AppUpdateService {
     CancelToken? cancelToken,
   }) async {
     await cleanupStaleDownloads();
-    final url =
-        channelManifestUrl.isNotEmpty ? channelManifestUrl : manifestUrl;
+    final url = manifestUrl.isNotEmpty ? manifestUrl : channelManifestUrl;
     if (url.isNotEmpty) {
       if (officialDualSource &&
           githubFallbackEnabled &&

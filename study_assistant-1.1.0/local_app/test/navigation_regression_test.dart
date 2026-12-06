@@ -161,10 +161,18 @@ void main() {
     tester.view.physicalSize = const Size(412, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await launch(tester, '/profile', authenticated: true);
+    await launch(tester, '/assignments', authenticated: true);
+    final homeHeight =
+        tester.getRect(find.byType(JournalFloatingNavBar)).height;
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
     final nav = tester
         .widget<JournalFloatingNavBar>(find.byType(JournalFloatingNavBar));
     expect(nav.selectedIndex, 3);
+    expect(
+      tester.getRect(find.byType(JournalFloatingNavBar)).height,
+      homeHeight,
+    );
   });
 }
 

@@ -113,6 +113,55 @@ void main() {
     expect(paths, [stable, manual]);
   });
 
+  test(
+      'legacy UPDATE_MANIFEST_URL takes precedence when split channel URLs are also set',
+      () async {
+    const legacy = 'https://updates.example.org/legacy.json';
+    const stable = 'https://updates.example.org/stable.json';
+    const manual = 'https://updates.example.org/manual.json';
+
+    final factoryPaths = <String>[];
+    final fromFactory = AppUpdateService.withGiteeDefaults(
+      dio: manifestDio((_) => manifest(), paths: factoryPaths),
+      legacyManifestUrl: legacy,
+      stableManifestUrl: stable,
+      manualManifestUrl: manual,
+    );
+    expect(fromFactory.manifestUrl, legacy);
+    expect(fromFactory.stableManifestUrl, isEmpty);
+    expect(fromFactory.manualManifestUrl, isEmpty);
+    expect(
+      (await fromFactory.checkForStartup(currentVersionCode: AppVersion.code))
+          .status,
+      UpdateCheckStatus.available,
+    );
+    expect(
+      (await fromFactory.checkConfigured(currentVersionCode: AppVersion.code))
+          .status,
+      UpdateCheckStatus.available,
+    );
+    expect(factoryPaths, [legacy, legacy]);
+
+    final directPaths = <String>[];
+    final direct = AppUpdateService(
+      dio: manifestDio((_) => manifest(), paths: directPaths),
+      manifestUrl: legacy,
+      stableManifestUrl: stable,
+      manualManifestUrl: manual,
+    );
+    expect(
+      (await direct.checkForStartup(currentVersionCode: AppVersion.code))
+          .status,
+      UpdateCheckStatus.available,
+    );
+    expect(
+      (await direct.checkConfigured(currentVersionCode: AppVersion.code))
+          .status,
+      UpdateCheckStatus.available,
+    );
+    expect(directPaths, [legacy, legacy]);
+  });
+
   for (final pair in [
     (401, UpdateCheckStatus.authRequired),
     (403, UpdateCheckStatus.authRequired),
