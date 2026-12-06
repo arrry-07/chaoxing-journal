@@ -27,14 +27,18 @@ DEV_STATE_MAX_LINES = 55
 MAX_TRACKED_PLANS = 2
 MAX_TRACKED_HANDOFFS = 1
 MAX_REVIEW_VERSIONS = 2
+MAX_MINOR_VERSION = 99
 VERSION = r"\d+\.\d+\.\d+"
 CANONICAL_VERSION = r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
 IDENTITY = rf"{VERSION}\+\d+"
+CANONICAL_IDENTITY = rf"{CANONICAL_VERSION}\+[1-9]\d*"
 DATED_DOC_NAME = re.compile(
     rf"^\d{{4}}-\d{{2}}-\d{{2}}-v({CANONICAL_VERSION})-.+(?i:\.md)$"
 )
+NESTED_VERSION_RE = re.compile(rf"(?:^|-)v({CANONICAL_VERSION})(?:-|\.)")
 FENCE = re.compile(r"^ {0,3}(\x60{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$")
+H2_HEADING = re.compile(r"^ {0,3}##\s+(.+?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r'<a\b[^>]*\b(?:id|name)=["\']([^"\']+)["\']')
 INLINE_CODE = re.compile(r"(\x60+).*?\1")
 LINK_TARGET = r"(<[^>\n]+>|(?:[^\s()<>]|\([^()\n]*\))+)"
@@ -96,25 +100,36 @@ def version_tuple(version_str):
 
 
 def read_formal_release_marker(root):
-    pubspec = root / PUBSPEC
-    if not pubspec.is_file():
-        return None
-    marker = re.search(
-        rf"^# formal-release:\s+({IDENTITY})\s*$",
-        pubspec.read_text(encoding="utf-8"),
-        re.M,
-    )
-    return marker[1] if marker else None
+    pubspec_text = read_required_text(root, PUBSPEC)
+    if pubspec_text is None:
+        return None, False
+    version_match = re.search(rf"^version:\s+({CANONICAL_IDENTITY})\r?$", pubspec_text, re.M)
+    pubspec_ver = version_match[1] if version_match else None
+    marks = [
+        mark.strip()
+        for mark in re.findall(r"^# formal-release:([^\r\n]*)", pubspec_text, re.M)
+    ]
+    if not marks:
+        return None, True
+    if pubspec_ver is None or marks != [pubspec_ver]:
+        print(
+            f"[FAIL] {PUBSPEC}: formal-release marker {marks!r} must match "
+            f"pubspec version {pubspec_ver!r}"
+        )
+        return None, False
+    return marks[0], True
 
 
-def check_versions(root, project_state):
+def check_versions(root, project_state, formal_marker, pubspec_ok):
+    if not pubspec_ok:
+        return None, []
     state = re.search(
         rf"^## 当前迭代进度[^\n]*?正式版\s+({IDENTITY})", project_state, re.M,
     )
     ledger_text = read_required_text(root, LEDGER)
     changelog = read_required_text(root, "CHANGELOG.md")
     if ledger_text is None or changelog is None:
-        return None
+        return None, []
     ledger = re.search(rf"^基线\s+\*\*({IDENTITY})\*\*", ledger_text, re.M)
     versions = [
         f"{entry[1]}+{entry[2]}"
@@ -123,11 +138,11 @@ def check_versions(root, project_state):
         )
         if not re.match(r"[\s—–\-（(]*(?:未发布|未公开|冻结草稿|unreleased)", entry[3], re.I)
     ]
-    marker = read_formal_release_marker(root)
     # Stage 2 freezes the new changelog entry before the published state rolls forward.
-    if marker and state and versions[:1] == [marker] and state[1] != marker:
+    if formal_marker and state and versions[:1] == [formal_marker] and state[1] != formal_marker:
         versions.pop(0)
     published = versions[0] if versions else None
+    recent_formal = [entry.split("+", 1)[0] for entry in versions[:MAX_REVIEW_VERSIONS]]
     for path, version in {
         STATE: state[1] if state else None,
         LEDGER: ledger[1] if ledger else None,
@@ -135,9 +150,9 @@ def check_versions(root, project_state):
     }.items():
         if version is None or version != published:
             print(f"[FAIL] {path} formal baseline {version!r}; CHANGELOG.md expects {published!r}")
-            return None
+            return None, []
     print(f"[PASS] Published version documents agree: {published}")
-    return published
+    return published, recent_formal
 
 
 def check_links(root, files):
@@ -229,7 +244,7 @@ def check_architecture(root, version):
         print(f"[WARN] {ARCH}: could not compare baseline {baseline[1]} with {tag} in this checkout")
 
 
-def check_workflow_docs(root, files, published):
+def check_workflow_docs(root, files, published, recent_formal, formal_marker):
     ok = True
     plans = sorted(
         path for path in files if path.startswith("docs/plans/") and is_markdown(path)
@@ -251,7 +266,6 @@ def check_workflow_docs(root, files, published):
         f"{len(handoffs)} {'<=' if handoffs_ok else '>'} {MAX_TRACKED_HANDOFFS}"
     )
 
-    formal_marker = read_formal_release_marker(root)
     formal_target = formal_marker.split("+", 1)[0] if formal_marker else None
     published_base = published.split("+", 1)[0] if published else None
 
@@ -267,7 +281,14 @@ def check_workflow_docs(root, files, published):
             naming_ok = False
             continue
         doc_ver = match[1]
-        if version_tuple(doc_ver)[2] == 0:
+        _, minor, patch = version_tuple(doc_ver)
+        if minor > MAX_MINOR_VERSION:
+            print(
+                f"[FAIL] {path}: minor version Y in v{doc_ver} exceeds {MAX_MINOR_VERSION}"
+            )
+            naming_ok = False
+            continue
+        if patch == 0:
             allowed_formal = formal_target == doc_ver or (
                 published_base is not None
                 and version_tuple(doc_ver) <= version_tuple(published_base)
@@ -282,28 +303,49 @@ def check_workflow_docs(root, files, published):
         print(f"[{'PASS' if naming_ok else 'FAIL'}] Active plan/handoff naming & dev version policy")
     ok &= naming_ok
 
-    reviews = sorted(
-        path
-        for path in files
-        if path.startswith("docs/reviews/")
-        and is_markdown(path)
-        and len(PurePosixPath(path).parts) == 3
+    all_reviews = sorted(
+        path for path in files if path.startswith("docs/reviews/") and is_markdown(path)
     )
-    if reviews:
+    if all_reviews:
+        allowed_review_versions = set(recent_formal)
+        if formal_target:
+            allowed_review_versions.add(formal_target)
         review_versions = set()
-        reviews_naming_ok = True
-        for path in reviews:
-            name = PurePosixPath(path).name
-            match = DATED_DOC_NAME.fullmatch(name)
-            if not match:
-                print(
-                    f"[FAIL] {path}: review filename must match "
-                    "YYYY-MM-DD-vX.Y.Z-<topic>.md (no leading zeros)"
-                )
-                reviews_naming_ok = False
+        reviews_valid = True
+        for path in all_reviews:
+            parts = PurePosixPath(path).parts
+            name = parts[-1]
+            dated_match = DATED_DOC_NAME.fullmatch(name)
+            doc_ver = None
+            if len(parts) == 3:
+                if not dated_match:
+                    print(
+                        f"[FAIL] {path}: review filename must match "
+                        "YYYY-MM-DD-vX.Y.Z-<topic>.md (no leading zeros)"
+                    )
+                    reviews_valid = False
+                    continue
+                doc_ver = dated_match[1]
             else:
-                review_versions.add(match[1])
-        reviews_ok = reviews_naming_ok and len(review_versions) <= MAX_REVIEW_VERSIONS
+                nested_match = dated_match or NESTED_VERSION_RE.search(name)
+                if nested_match:
+                    doc_ver = nested_match[1]
+            if doc_ver is None:
+                continue
+            if version_tuple(doc_ver)[1] > MAX_MINOR_VERSION:
+                print(
+                    f"[FAIL] {path}: minor version Y in v{doc_ver} exceeds {MAX_MINOR_VERSION}"
+                )
+                reviews_valid = False
+                continue
+            review_versions.add(doc_ver)
+            if allowed_review_versions and doc_ver not in allowed_review_versions:
+                print(
+                    f"[FAIL] {path}: review version v{doc_ver} is outside recent formal "
+                    f"versions ({', '.join(sorted(allowed_review_versions))})"
+                )
+                reviews_valid = False
+        reviews_ok = reviews_valid and len(review_versions) <= MAX_REVIEW_VERSIONS
         ok &= reviews_ok
         print(
             f"[{'PASS' if reviews_ok else 'FAIL'}] Active docs/reviews/ formal versions: "
@@ -324,8 +366,8 @@ def check_dev_state(root, files):
     lines = len(text.splitlines())
     entries = 0
     for _, line in markdown_lines(text):
-        heading = HEADING.match(line)
-        if not heading or not line.lstrip().startswith("## "):
+        heading = H2_HEADING.match(line)
+        if not heading:
             continue
         if heading[1].strip() == "工作流成效观察":
             continue
@@ -460,8 +502,9 @@ def main():
         f"{agent_bytes} + {state_bytes} = {total_bytes} "
         f"{'<=' if l0_bytes_ok else '>'} {L0_MAX_BYTES}"
     )
-    version = check_versions(root, state)
-    workflow_ok = check_workflow_docs(root, files, version)
+    formal_marker, pubspec_ok = read_formal_release_marker(root)
+    version, recent_formal = check_versions(root, state, formal_marker, pubspec_ok)
+    workflow_ok = check_workflow_docs(root, files, version, recent_formal, formal_marker)
     dev_state_ok = check_dev_state(root, files)
     routing_ok = check_skill_routing_budget(root, files)
     skills_ok = check_agent_skills(root, files)
@@ -471,6 +514,7 @@ def main():
     if (
         l0_lines_ok
         and l0_bytes_ok
+        and pubspec_ok
         and version
         and workflow_ok
         and dev_state_ok

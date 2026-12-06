@@ -137,12 +137,38 @@ class DocsFreshnessTest(unittest.TestCase):
         self.git("add", "--", premature)
         self.assertIn("pre-claim unreleased formal version v2.0.0", self.check(1))
 
-        # Stage 2 formal freeze authorizes the frozen Z==0 version.
+        # Stale formal-release marker mismatched with pubspec version must fail and never authorize v2.0.0.
+        self.write(PUBSPEC, "version: 1.99.1+164\n# formal-release: 2.0.0+166\n")
+        self.assertIn("must match pubspec version", self.check(1))
+
+        # Stage 2 formal freeze with matching marker authorizes the frozen Z==0 version.
         self.write(PUBSPEC, "version: 2.0.0+166\n# formal-release: 2.0.0+166\n")
         self.write("CHANGELOG.md", "## 2.0.0（166） — 下一版\n" + FORMAL)
         self.check(0)
 
+        # Minor version Y <= 99 boundary check (99 passes, 100 fails).
+        self.git("rm", "-q", "--cached", "--", premature)
+        self.write(PUBSPEC, "version: 1.99.1+164\n")
+        self.write("CHANGELOG.md", FORMAL)
+        ok_minor = "docs/plans/2026-12-05-v2.99.1-合法次版本.md"
+        bad_minor = "docs/plans/2026-12-05-v2.100.1-越界次版本.md"
+        self.write(ok_minor, "# ok minor\n")
+        self.git("add", "--", ok_minor)
+        self.check(0)
+        self.git("rm", "-q", "--cached", "--", ok_minor)
+        self.write(bad_minor, "# bad minor\n")
+        self.git("add", "--", bad_minor)
+        self.assertIn("exceeds 99", self.check(1))
+        self.git("rm", "-q", "--cached", "--", bad_minor)
+
+        # Missing pubspec.yaml fails cleanly instead of silently passing.
+        (self.root / PUBSPEC).unlink()
+        missing_pubspec = self.check(1)
+        self.assertIn(PUBSPEC, missing_pubspec)
+        self.assertNotIn("Traceback", missing_pubspec)
+
     def test_handoff_count_and_review_version_window_are_enforced(self):
+        self.write("CHANGELOG.md", FORMAL + "## 1.98.0（161） — 上一版\n")
         h1 = "docs/ai-workflow/handoffs/2026-12-01-v1.99.1-交接1.md"
         h2 = "docs/ai-workflow/handoffs/2026-12-02-v1.99.1-交接2.md"
         self.write(h1, "# Handoff 1\n")
@@ -153,13 +179,37 @@ class DocsFreshnessTest(unittest.TestCase):
         self.assertIn("2 > 1", self.check(1))
         self.git("rm", "-q", "--cached", "--", h2)
 
-        for ver in ("1.97.0", "1.98.0", "1.99.0"):
+        # Exact latest two formal versions (1.99.0 & 1.98.0) pass; third or wrong versions fail.
+        for ver in ("1.98.0", "1.99.0"):
             path = f"docs/reviews/2026-12-01-v{ver}-验收.md"
             self.write(path, f"# {ver}\n")
             self.git("add", "--", path)
-        self.assertIn("3 > 2", self.check(1))
-        self.git("rm", "-q", "--cached", "--", "docs/reviews/2026-12-01-v1.97.0-验收.md")
         self.check(0)
+
+        third = "docs/reviews/2026-12-01-v1.97.0-验收.md"
+        self.write(third, "# 1.97.0\n")
+        self.git("add", "--", third)
+        self.assertIn("outside recent formal versions", self.check(1))
+        self.git("rm", "-q", "--cached", "--", third)
+
+        # Even with count == 2, non-recent/unreleased review versions must fail.
+        self.git("rm", "-q", "--cached", "--", "docs/reviews/2026-12-01-v1.99.0-验收.md")
+        wrong_ver = "docs/reviews/2026-12-01-v9.0.0-未发布验收.md"
+        self.write(wrong_ver, "# 9.0.0\n")
+        self.git("add", "--", wrong_ver)
+        self.assertIn("outside recent formal versions", self.check(1))
+        self.git("rm", "-q", "--cached", "--", wrong_ver)
+
+        # Nested versioned review doc outside recent two also fails, while unversioned note passes.
+        nested_note = "docs/reviews/evidence/notes.md"
+        self.write(nested_note, "# notes\n")
+        self.git("add", "--", nested_note)
+        self.check(0)
+        nested_old = "docs/reviews/evidence/2026-11-30-v1.97.0-嵌套旧验收.md"
+        self.write(nested_old, "# old nested\n")
+        self.git("add", "--", nested_old)
+        self.assertIn("outside recent formal versions", self.check(1))
+        self.git("rm", "-q", "--cached", "--", nested_old)
 
         bad_review = "docs/reviews/2026-12-01-1.99.0-缺前缀v.MD"
         self.write(bad_review, "# bad review\n")
@@ -185,6 +235,10 @@ class DocsFreshnessTest(unittest.TestCase):
             + "## 尾部追加条目\n- ok\n"
         )
         self.write("docs/ai-workflow/DEV_STATE.md", trailing_overflow)
+        self.assertIn("6/5 entries", self.check(1))
+
+        tab_overflow = "# dev 本地状态\n" + "".join(f"##\t条目 {i}\n- ok\n" for i in range(6))
+        self.write("docs/ai-workflow/DEV_STATE.md", tab_overflow)
         self.assertIn("6/5 entries", self.check(1))
 
         line_overflow = "# dev 本地状态\n## 条目 1\n" + ("- line\n" * 54)
