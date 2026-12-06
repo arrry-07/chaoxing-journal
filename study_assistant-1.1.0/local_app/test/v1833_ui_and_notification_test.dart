@@ -58,8 +58,8 @@ void main() {
         expect(_contrastRatio(p.accent, p.slateBg), greaterThanOrEqualTo(4.5));
         expect(_contrastRatio(p.ochre, p.ochreBg), greaterThanOrEqualTo(4.5));
       }
-      expect(JournalPalette.light.primaryFill, const Color(0xFFC53F2B));
-      expect(JournalPalette.dark.primaryFill, const Color(0xFFE56B55));
+      expect(JournalPalette.light.primaryFill, const Color(0xFF221F1C));
+      expect(JournalPalette.dark.primaryFill, const Color(0xFFF0EAE1));
       expect(JournalPalette.light.onInvertedSurface, const Color(0xFFFFFFFF));
       expect(JournalPalette.dark.onInvertedSurface, const Color(0xFF1A1513));
     });

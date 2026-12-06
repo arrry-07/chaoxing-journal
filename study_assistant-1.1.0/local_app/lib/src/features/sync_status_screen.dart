@@ -14,6 +14,8 @@ import '../services/sync_issue_presentation.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_expansion_tile.dart';
 import 'widgets/journal_grouped_card.dart';
+import 'widgets/journal_segmented_control.dart';
+import 'widgets/journal_subpage_scaffold.dart';
 
 class SyncStatusScreen extends StatefulWidget {
   const SyncStatusScreen({
@@ -158,17 +160,24 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
           if (report.reusedWorkLists > 0) '复用作业列表 ${report.reusedWorkLists} 门',
         ];
 
-        return Scaffold(
-          backgroundColor: journal.paper,
-          appBar: AppBar(
-            backgroundColor: journal.paper,
-            leading: IconButton(
-              tooltip: '返回',
-              icon: const Icon(Icons.arrow_back_rounded),
-              onPressed: () =>
-                  context.canPop() ? context.pop() : context.go('/profile'),
-            ),
-            title: const Text('作业数据同步'),
+        final statusToneBg = lastAttemptFailed
+            ? journal.examOrangeBg
+            : stale
+                ? journal.berryBg
+                : journal.todoGreenBg;
+        final statusToneFg = lastAttemptFailed
+            ? journal.examOrange
+            : stale
+                ? journal.berry
+                : journal.todoGreen;
+
+        return JournalSubpageScaffold(
+          title: '作业数据同步',
+          leading: IconButton(
+            tooltip: '返回',
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () =>
+                context.canPop() ? context.pop() : context.go('/profile'),
           ),
           body: ListView(
             padding: JournalLayout.subpagePadding(context),
@@ -203,31 +212,65 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              Text(
-                '账号凭据保存在本机安全存储中，同步时直连超星学习通并更新提醒。',
-                style: journal.metadata,
+              const JournalCalloutBanner(
+                icon: Icons.lock_rounded,
+                message: '账号凭据保存在本机安全存储中，同步时直连超星学习通并更新提醒。',
               ),
               const SizedBox(height: 12),
               JournalGroupedCard(
-                dividerIndent: 52,
+                dividerIndent: 16,
                 children: [
-                  ListTile(
-                    leading: Icon(
-                      lastAttemptFailed || stale
-                          ? Icons.warning_amber_rounded
-                          : Icons.check_circle_outline_rounded,
-                      color: lastAttemptFailed
-                          ? journal.examOrange
-                          : stale
-                              ? journal.berry
-                              : journal.ink,
-                    ),
-                    title: Text(store.syncSummary, style: journal.entryTitle),
-                    subtitle: Column(
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                color: statusToneBg,
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: Icon(
+                                lastAttemptFailed || stale
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.check_rounded,
+                                size: 17,
+                                color: statusToneFg,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                store.syncSummary,
+                                style: journal.entryTitle.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Divider(
+                          height: 1,
+                          thickness: 0.7,
+                          color: journal.divider,
+                        ),
+                        const SizedBox(height: 10),
                         if (lastSyncAt == null)
-                          Text('尚无完整同步记录', style: journal.metadata)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              '尚无完整同步记录',
+                              style: journal.metadata.copyWith(
+                                color: journal.subtle,
+                              ),
+                            ),
+                          )
                         else
                           _SyncTimeRow(
                             label: '最近完整同步',
@@ -253,8 +296,28 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             at: report.lastDataSuccessAt!,
                             style: journal.metadata,
                           ),
-                        if (detailLines.isNotEmpty)
-                          Text(detailLines.join('\n'), style: journal.metadata),
+                        if (detailLines.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: journal.parchment,
+                              borderRadius: JournalRadius.smBorder,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              child: Text(
+                                detailLines.join('\n'),
+                                style: journal.caption.copyWith(
+                                  color: journal.muted,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -275,9 +338,12 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
               ),
               const SizedBox(height: 12),
               if (store.syncReport.skippedEndedCourses > 0) ...[
-                Text(
-                  '已跳过 ${store.syncReport.skippedEndedCourses} 门已结课课程',
-                  style: journal.metadata,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    '已跳过 ${store.syncReport.skippedEndedCourses} 门已结课课程',
+                    style: journal.caption.copyWith(color: journal.subtle),
+                  ),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -325,7 +391,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 onPressed:
                     store.isLoading ? null : () => _runDeepSync(allTerms: true),
               ),
-              const SizedBox(height: 14),
+              const JournalSectionLabel(title: '后台检查与提醒'),
               JournalGroupedCard(
                 children: [
                   Column(
@@ -336,7 +402,9 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                         contentPadding: journalSwitchTilePadding,
                         title: Text('白天后台检查', style: journal.entryTitle),
                         subtitle: Text(
-                          '白天 08:00–24:00 定时轮询检查更新（非实时推送），实际执行受系统省电与国产 ROM 策略影响',
+                          store.nextBackgroundCheckAt != null
+                              ? '白天 08:00–24:00 定时轮询 · 下次目标 ${DateFormat('M月d日 HH:mm').format(store.nextBackgroundCheckAt!.toLocal())}'
+                              : '白天 08:00–24:00 定时轮询检查更新（非实时推送）',
                           style: journal.metadata,
                         ),
                         value: store.backgroundCheckEnabled,
@@ -346,64 +414,44 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: [
-                                for (final minutes in DaytimeCheckPolicy
-                                    .allowedIntervalsMinutes.reversed)
-                                  ChoiceChip(
-                                    key: ValueKey(
-                                        'sync-background-interval-$minutes'),
-                                    label: Text(
-                                      minutes ==
-                                              DaytimeCheckPolicy
-                                                  .mediumIntervalMinutes
-                                          ? '中频 · 每 1 小时'
-                                          : '低频 · 每 4 小时',
-                                    ),
-                                    selected:
-                                        store.backgroundCheckIntervalMinutes ==
-                                            minutes,
-                                    onSelected: store.isLoading ||
-                                            _savingBackground ||
-                                            !store.backgroundCheckEnabled
-                                        ? null
-                                        : (_) =>
-                                            _saveBackgroundInterval(minutes),
-                                  ),
-                              ],
-                            ),
-                            if (store.nextBackgroundCheckAt != null) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                '下次目标：${DateFormat('M月d日 HH:mm').format(store.nextBackgroundCheckAt!.toLocal())}',
-                                style: journal.metadata
-                                    .copyWith(color: journal.ink),
+                        child: JournalSegmentedControl<int>(
+                          enabled: !store.isLoading &&
+                              !_savingBackground &&
+                              store.backgroundCheckEnabled,
+                          selected: store.backgroundCheckIntervalMinutes,
+                          onChanged: _saveBackgroundInterval,
+                          options: [
+                            for (final minutes in DaytimeCheckPolicy
+                                .allowedIntervalsMinutes.reversed)
+                              JournalSegmentOption<int>(
+                                optionKey: ValueKey(
+                                    'sync-background-interval-$minutes'),
+                                value: minutes,
+                                label: minutes ==
+                                        DaytimeCheckPolicy.mediumIntervalMinutes
+                                    ? '中频 · 每 1 小时'
+                                    : '低频 · 每 4 小时',
                               ),
-                            ],
-                            const SizedBox(height: 12),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: JournalSecondaryButton(
-                                expanded: false,
-                                height: 40,
-                                icon: Icons.tune_rounded,
-                                label: '通知触发与提醒设置',
-                                onPressed: () => context.push('/reminders'),
-                              ),
-                            ),
                           ],
                         ),
                       ),
                     ],
                   ),
+                  JournalGroupTile(
+                    title: '通知触发与提醒设置',
+                    icon: Icons.tune_rounded,
+                    onTap: () => context.push('/reminders'),
+                  ),
                 ],
               ),
-              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                child: Text(
+                  '后台轮询非实时推送，实际执行受系统省电与国产 ROM 策略影响。',
+                  style: journal.caption.copyWith(color: journal.subtle),
+                ),
+              ),
+              const JournalSectionLabel(title: '诊断与来源'),
               JournalGroupedCard(
                 children: [
                   JournalExpansionTile(

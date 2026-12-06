@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:dio/dio.dart';
+import 'package:study_assistant_mobile/src/services/background_check_settings.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
 import 'package:study_assistant_mobile/src/models/sync_scope.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
@@ -1407,6 +1408,572 @@ void main() {
       }
     });
   });
+
+  test(
+      'app version upgrade triggers one automatic foreground refresh even when background polling is off',
+      () async {
+    final now = DateTime(2026, 12, 6, 21, 0);
+    final staleReport = SyncReport(
+      phase: SyncPhase.failed,
+      attemptedAt: now.subtract(const Duration(seconds: 30)),
+      lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+      issues: const [SyncIssue(SyncIssueKind.network, 'timeout')],
+    );
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 173,
+      'sync_report_v1': jsonEncode(staleReport.toJson()),
+    });
+    final client = _QueuedChaoxingClient([
+      [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
+      [_assignment(deadlineAt: now.add(const Duration(days: 2)))],
+    ]);
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+      appVersionCode: 174,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    final ranFirst = await store.runDueAutoSync(now: now);
+    expect(ranFirst, isTrue);
+    expect(client.fetchCount, 1);
+    expect(store.syncReport.phase, SyncPhase.success);
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
+
+    // Reopening the same version does not trigger another unscheduled refresh.
+    final reopened = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now.add(const Duration(minutes: 1)),
+      appVersionCode: 174,
+    );
+    addTearDown(reopened.dispose);
+    await reopened.restoreSession();
+    expect(
+      await reopened.runDueAutoSync(now: now.add(const Duration(minutes: 1))),
+      isFalse,
+    );
+    expect(client.fetchCount, 1);
+  });
+
+  test(
+      'pure network failure retries automatically on foreground launch after 2 minutes but never retries auth or verification errors',
+      () async {
+    var now = DateTime(2026, 12, 6, 21, 0);
+    final networkReport = SyncReport(
+      phase: SyncPhase.failed,
+      attemptedAt: now.subtract(const Duration(minutes: 1)),
+      lastDataSuccessAt: now.subtract(const Duration(hours: 3)),
+      issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
+    );
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 174,
+      'sync_report_v1': jsonEncode(networkReport.toJson()),
+    });
+    final client = _QueuedChaoxingClient([
+      [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
+    ]);
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+      appVersionCode: 174,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    // Only 1 minute since last failed attempt: still cooling down.
+    expect(await store.runDueAutoSync(now: now), isFalse);
+    expect(client.fetchCount, 0);
+
+    // After 2+ minutes since the pure network failure, foreground auto-retries.
+    now = now.add(const Duration(minutes: 2));
+    expect(await store.runDueAutoSync(now: now), isTrue);
+    expect(client.fetchCount, 1);
+    expect(store.syncReport.phase, SyncPhase.success);
+
+    // Verification required must never auto-retry even across an app upgrade.
+    final verifyReport = SyncReport(
+      phase: SyncPhase.failed,
+      attemptedAt: now.subtract(const Duration(minutes: 10)),
+      lastDataSuccessAt: now.subtract(const Duration(hours: 3)),
+      issues: const [SyncIssue(SyncIssueKind.verificationRequired, '9010')],
+    );
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 174,
+      'sync_report_v1': jsonEncode(verifyReport.toJson()),
+    });
+    final blockedStore = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+      appVersionCode: 175,
+    );
+    addTearDown(blockedStore.dispose);
+    await blockedStore.restoreSession();
+    expect(await blockedStore.runDueAutoSync(now: now), isFalse);
+    expect(client.fetchCount, 1);
+    final blockedPrefs = await SharedPreferences.getInstance();
+    expect(blockedPrefs.getInt('last_launched_app_version_code_v1'), 174);
+  });
+
+  test(
+      'post-upgrade and pure-network foreground recovery run during 00:00-08:00 and keep upgrade trigger when lease is denied',
+      () async {
+    final lateNight = DateTime(2026, 12, 7, 2, 15);
+    final staleReport = SyncReport(
+      phase: SyncPhase.failed,
+      attemptedAt: lateNight.subtract(const Duration(minutes: 10)),
+      lastDataSuccessAt: lateNight.subtract(const Duration(hours: 6)),
+      issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
+    );
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 173,
+      'sync_report_v1': jsonEncode(staleReport.toJson()),
+    });
+    final client = _QueuedChaoxingClient([
+      [_assignment(deadlineAt: lateNight.add(const Duration(days: 1)))],
+      [_assignment(deadlineAt: lateNight.add(const Duration(days: 2)))],
+    ]);
+    final gateway = _ToggleLeaseGateway(allowAcquire: false);
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      backgroundReminderGateway: gateway,
+      nativeReminderDeliveryEnabled: true,
+      chaoxingClient: client,
+      clock: () => lateNight,
+      appVersionCode: 174,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    // Lease denied: upgrade trigger must not be consumed and version marker stays at 173.
+    await store.runDueAutoSync(now: lateNight);
+    expect(client.fetchCount, 0);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('last_launched_app_version_code_v1'), 173);
+
+    // Once lease is available, 02:15 AM post-upgrade refresh bypasses daytime window and stamps 174.
+    gateway.allowAcquire = true;
+    expect(await store.runDueAutoSync(now: lateNight), isTrue);
+    expect(client.fetchCount, 1);
+    expect(store.syncReport.phase, SyncPhase.success);
+    expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
+
+    // Pure-network foreground retry also runs during 00:00-08:00 after cooldown.
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 174,
+      'sync_report_v1': jsonEncode(staleReport.toJson()),
+    });
+    final retryStore = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => lateNight,
+      appVersionCode: 174,
+    );
+    addTearDown(retryStore.dispose);
+    await retryStore.restoreSession();
+    expect(await retryStore.runDueAutoSync(now: lateNight), isTrue);
+    expect(client.fetchCount, 2);
+    expect(retryStore.syncReport.phase, SyncPhase.success);
+  });
+
+  test(
+      'fresh install first login stamps app version so second launch on same version does not misdetect upgrade',
+      () async {
+    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    final now = DateTime(2026, 12, 6, 15, 0);
+    final sessionStore = _MutableMemorySessionStore();
+    final client = _QueuedChaoxingClient([
+      [_assignment(deadlineAt: now.add(const Duration(days: 2)))],
+      [_assignment(deadlineAt: now.add(const Duration(days: 3)))],
+    ]);
+    final first = AssignmentStore(
+      sessionStore: sessionStore,
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+      appVersionCode: 174,
+    );
+    addTearDown(first.dispose);
+    await first.restoreSession();
+    await first.loginChaoxing(
+      account: 'student',
+      password: 'pw',
+      agreementAccepted: true,
+    );
+    await pumpEventQueue();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
+    final fetchesAfterLogin = client.fetchCount;
+
+    final second = AssignmentStore(
+      sessionStore: sessionStore,
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now.add(const Duration(minutes: 5)),
+      appVersionCode: 174,
+    );
+    addTearDown(second.dispose);
+    await second.restoreSession();
+    expect(
+      await second.runDueAutoSync(now: now.add(const Duration(minutes: 5))),
+      isFalse,
+    );
+    expect(client.fetchCount, fetchesAfterLogin);
+  });
+
+  test(
+      'authExpired, active server backoff, and interrupted running report do not trigger pure-network auto retry',
+      () async {
+    final now = DateTime(2026, 12, 6, 16, 0);
+    final client = _QueuedChaoxingClient([
+      [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
+    ]);
+
+    // 1. authExpired must never auto-retry.
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 174,
+      'sync_report_v1': jsonEncode(SyncReport(
+        phase: SyncPhase.failed,
+        attemptedAt: now.subtract(const Duration(minutes: 10)),
+        lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+        issues: const [SyncIssue(SyncIssueKind.authExpired, 'expired')],
+      ).toJson()),
+    });
+    final authStore = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+      appVersionCode: 175,
+    );
+    addTearDown(authStore.dispose);
+    await authStore.restoreSession();
+    expect(await authStore.runDueAutoSync(now: now), isFalse);
+    expect(client.fetchCount, 0);
+    final authPrefs = await SharedPreferences.getInstance();
+    expect(authPrefs.getInt('last_launched_app_version_code_v1'), 174);
+
+    // 2. Active server backoff blocks both upgrade and pure-network auto-retry.
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 173,
+      'background_server_backoff_until_v1':
+          now.add(const Duration(hours: 2)).toUtc().toIso8601String(),
+      'sync_report_v1': jsonEncode(SyncReport(
+        phase: SyncPhase.failed,
+        attemptedAt: now.subtract(const Duration(minutes: 10)),
+        lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+        issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
+      ).toJson()),
+    });
+    final backoffStore = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+      appVersionCode: 174,
+    );
+    addTearDown(backoffStore.dispose);
+    await backoffStore.restoreSession();
+    expect(await backoffStore.runDueAutoSync(now: now), isFalse);
+    expect(client.fetchCount, 0);
+
+    // 3. Interrupted running report deserialized with synthetic network issue must not auto-retry.
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 174,
+      'sync_report_v1': jsonEncode({
+        'phase': 'running',
+        'attemptedAt':
+            now.subtract(const Duration(minutes: 10)).toUtc().toIso8601String(),
+        'lastDataSuccessAt':
+            now.subtract(const Duration(hours: 2)).toUtc().toIso8601String(),
+      }),
+    });
+    final interruptedStore = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+      appVersionCode: 174,
+    );
+    addTearDown(interruptedStore.dispose);
+    await interruptedStore.restoreSession();
+    expect(
+      interruptedStore.syncReport.issues.single.message,
+      SyncReport.interruptedSyncMessage,
+    );
+    expect(await interruptedStore.runDueAutoSync(now: now), isFalse);
+    expect(client.fetchCount, 0);
+  });
+
+  test(
+      'account logout clears pending upgrade flag and blocks stale upgrade refresh',
+      () async {
+    final now = DateTime(2026, 12, 6, 16, 0);
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 173,
+      'sync_report_v1': jsonEncode(SyncReport(
+        phase: SyncPhase.failed,
+        attemptedAt: now.subtract(const Duration(minutes: 10)),
+        lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+        issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
+      ).toJson()),
+    });
+    final client = _QueuedChaoxingClient([
+      [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
+    ]);
+    final store = AssignmentStore(
+      sessionStore:
+          _MutableMemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+      appVersionCode: 174,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+    await store.logout();
+    expect(store.isAuthenticated, isFalse);
+    expect(await store.runDueAutoSync(now: now), isFalse);
+    expect(client.fetchCount, 0);
+  });
+
+  test(
+      'scheduled foreground sync crossing midnight while awaiting lease is blocked by execution clock',
+      () async {
+    var clockNow = DateTime(2026, 12, 6, 23, 59);
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 60,
+      'last_launched_app_version_code_v1': 174,
+    });
+    final client = _QueuedChaoxingClient([
+      [_assignment(deadlineAt: clockNow.add(const Duration(days: 1)))],
+    ]);
+    final gateway = _ToggleLeaseGateway(
+      allowAcquire: true,
+      onAcquire: () => clockNow = DateTime(2026, 12, 7, 0, 1),
+    );
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      backgroundReminderGateway: gateway,
+      nativeReminderDeliveryEnabled: true,
+      chaoxingClient: client,
+      clock: () => clockNow,
+      appVersionCode: 174,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    expect(
+      await store.runDueAutoSync(now: DateTime(2026, 12, 6, 23, 59)),
+      isFalse,
+    );
+    expect(client.fetchCount, 0);
+  });
+
+  test(
+      'upgrade refresh blocked mid-flight by 9010 verificationRequired does not stamp new app version',
+      () async {
+    final now = DateTime(2026, 12, 6, 16, 0);
+    SharedPreferences.setMockInitialValues({
+      'auto_sync_interval_minutes': 0,
+      'last_launched_app_version_code_v1': 173,
+      'sync_report_v1': jsonEncode(SyncReport(
+        phase: SyncPhase.failed,
+        attemptedAt: now.subtract(const Duration(minutes: 10)),
+        lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+        issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
+      ).toJson()),
+    });
+    final client = _RestrictedClient(
+      const SyncIssue(SyncIssueKind.verificationRequired, '需要滑块验证 9010'),
+      throws: true,
+    );
+    final store = AssignmentStore(
+      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+      notificationService: _RecordingNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      chaoxingClient: client,
+      clock: () => now,
+      appVersionCode: 174,
+    );
+    addTearDown(store.dispose);
+    await store.restoreSession();
+
+    expect(await store.runDueAutoSync(now: now), isFalse);
+    expect(client.calls, 1);
+    expect(
+      store.syncReport.issues.map((i) => i.kind),
+      contains(SyncIssueKind.verificationRequired),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('last_launched_app_version_code_v1'), 173);
+  });
+}
+
+class _MutableMemorySessionStore extends SecureSessionStore {
+  _MutableMemorySessionStore({String? account, String? password})
+      : _account = account,
+        _password = password;
+
+  String? _account;
+  String? _password;
+
+  @override
+  Future<void> saveChaoxingAccount({
+    required String account,
+    required String password,
+    String? displayName,
+    String? avatarUrl,
+  }) async {
+    _account = account;
+    _password = password;
+  }
+
+  @override
+  Future<String?> readChaoxingAccount() async => _account;
+
+  @override
+  Future<String?> readChaoxingPassword() async => _password;
+
+  @override
+  Future<String?> readChaoxingDisplayName() async => null;
+
+  @override
+  Future<String?> readChaoxingAvatarUrl() async => null;
+
+  @override
+  Future<void> clearWebSession() async {}
+
+  @override
+  Future<void> clearAuthentication() async {
+    _account = null;
+    _password = null;
+  }
+
+  @override
+  Future<void> clear() async {
+    _account = null;
+    _password = null;
+  }
+}
+
+class _ToggleLeaseGateway extends BackgroundReminderGateway {
+  _ToggleLeaseGateway({required this.allowAcquire, this.onAcquire});
+
+  bool allowAcquire;
+  final void Function()? onAcquire;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<int> ensureActiveAccount(String accountHash) async => 1;
+
+  @override
+  Future<int> clearActiveAccount(String accountHash) async => 2;
+
+  @override
+  Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>
+      true;
+
+  @override
+  Future<void> markPendingUpdate({
+    required String accountHash,
+    required int sessionEpoch,
+  }) async {}
+
+  @override
+  Future<void> updateSettings(
+    String accountHash,
+    int sessionEpoch,
+    BackgroundCheckSettings settings, {
+    required bool showDetails,
+    bool reconcileSchedules = true,
+    bool allowUrgentNightBreakthrough = false,
+    String? deadlineChannelId,
+  }) async {}
+
+  @override
+  Future<BackgroundReminderHealth> inspectHealth({
+    required String accountHash,
+    required int sessionEpoch,
+  }) async =>
+      const BackgroundReminderHealth(
+        backgroundEnabled: false,
+        intervalMinutes: 240,
+        newAssignmentReminderEnabled: false,
+        notificationListenerEnabled: false,
+        notificationListenerGranted: false,
+        nextCheckAt: null,
+        pendingNewCount: 0,
+        pendingDeadlineCount: 0,
+        baselineCompleted: false,
+        pendingSignalCount: 0,
+        migrationPending: false,
+        lastFailure: null,
+      );
+
+  @override
+  Future<bool> acquireWriteLease(String owner) async => true;
+
+  @override
+  Future<void> releaseWriteLease(String owner) async {}
+
+  @override
+  Future<SyncLeaseResult> acquireSyncLease({
+    required String accountHash,
+    required String requestId,
+    required DateTime requestedAt,
+  }) async {
+    onAcquire?.call();
+    return SyncLeaseResult(
+      acquired: allowAcquire,
+      waited: false,
+      lastAttemptAt: null,
+      lastFullSuccessAt: null,
+    );
+  }
+
+  @override
+  Future<void> releaseSyncLease({
+    required String accountHash,
+    required String requestId,
+  }) async {}
 }
 
 Map<String, String> _formalCourse(String id) => {

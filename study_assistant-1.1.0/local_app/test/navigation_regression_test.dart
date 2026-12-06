@@ -99,6 +99,7 @@ void main() {
     expect(find.byKey(const ValueKey('home-theme-toggle')), findsNothing);
     final soundToggle = find.byKey(const ValueKey('home-sound-toggle'));
     expect(soundToggle, findsOneWidget);
+    expect(Journal.of(tester.element(soundToggle)).primaryFill, Journal.slate);
 
     await store
         .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.dark));
@@ -110,6 +111,8 @@ void main() {
     expect(homeHeadingColor(), JournalPalette.dark.ink);
     expect(Theme.of(tester.element(soundToggle)).scaffoldBackgroundColor,
         JournalPalette.dark.paper);
+    expect(Journal.of(tester.element(soundToggle)).primaryFill,
+        const Color(0xFFE56B55));
     await store
         .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.light));
     await tester.pumpAndSettle();
@@ -138,6 +141,11 @@ void main() {
         DisplayPreferences.decode(prefs.getString('display_preferences_v1'))
             .themeMode,
         JournalThemeMode.dark);
+
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(Journal.of(tester.element(find.text('检查更新'))).primaryFill,
+        JournalPalette.dark.primaryFill);
   });
 
   for (final location in ['/courses', '/records', '/help']) {
@@ -153,10 +161,18 @@ void main() {
     tester.view.physicalSize = const Size(412, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await launch(tester, '/profile', authenticated: true);
+    await launch(tester, '/assignments', authenticated: true);
+    final homeHeight =
+        tester.getRect(find.byType(JournalFloatingNavBar)).height;
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
     final nav = tester
         .widget<JournalFloatingNavBar>(find.byType(JournalFloatingNavBar));
     expect(nav.selectedIndex, 3);
+    expect(
+      tester.getRect(find.byType(JournalFloatingNavBar)).height,
+      homeHeight,
+    );
   });
 }
 

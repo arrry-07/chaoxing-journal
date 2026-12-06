@@ -170,7 +170,7 @@ void main() {
             of: launch,
             matching: find.byIcon(Icons.open_in_new_rounded),
           ));
-          expect(icon.color, palette.accent);
+          expect(icon.color, palette.subtle);
         }
       }
     }

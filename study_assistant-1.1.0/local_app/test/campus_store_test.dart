@@ -622,4 +622,350 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+      'bound campus overview renders hero electricity meter and 6 service tiles while schedule renders week grid and bottom sheet',
+      (tester) async {
+    final scheduleData = CampusDataset(
+      semester: '2026-2027-1',
+      semesters: const ['2026-2027-1', '2025-2026-2'],
+      firstDay: DateTime.utc(2026, 9, 6, 16), // 2026-09-07 Monday 00:00 Beijing
+      meetings: const [
+        CampusMeeting(
+          title: '大学物理B（下）',
+          weekday: 2,
+          weeks: {1, 2, 13, 14, 15, 16},
+          firstPeriod: 1,
+          lastPeriod: 2,
+          room: '金6-206',
+          teacher: '陈老师',
+        ),
+        CampusMeeting(
+          title: '离散结构',
+          weekday: 2,
+          weeks: {1, 2, 13, 14, 15, 16},
+          firstPeriod: 5,
+          lastPeriod: 6,
+          room: '金1A-401',
+          teacher: '李老师',
+        ),
+      ],
+      notes: const ['实验周次以实验室通知为准'],
+    );
+    const powerData = CampusDataset(
+      entries: [
+        CampusEntry(
+          id: 'elec-1',
+          title: '东苑15栋 509',
+          subtitle: '288.79 度',
+        ),
+      ],
+    );
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({
+        'owner': AccountIdentity.hash(_student),
+        'showSchedule': true,
+        'data': {
+          'schedule': {
+            'at': DateTime.utc(2026, 12, 6, 12, 8).millisecondsSinceEpoch,
+            'payload': scheduleData.toJson(),
+          },
+          'electricity': {
+            'at': DateTime.utc(2026, 12, 6, 12, 12).millisecondsSinceEpoch,
+            'payload': powerData.toJson(),
+          },
+        },
+      }),
+    });
+    final campus = CampusStore(
+      credentials: _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'),
+      ),
+    );
+    addTearDown(campus.dispose);
+    await campus.restore();
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    // 1. Overview renders hero electricity meter & 6 service tiles.
+    await tester.pumpWidget(MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: CampusScreen(store: campus),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('东苑15栋 509'), findsOneWidget);
+    expect(find.text('288.79'), findsOneWidget);
+    expect(find.text('电量充足'), findsOneWidget);
+    for (final label in ['课表', '成绩', '考试', '大物实验', '校内网课', '空教室']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+
+    // 2. Schedule renders Monday-first week grid with time axis and opens bottom sheet on tap.
+    await tester.pumpWidget(MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: CampusScreen(
+        store: campus,
+        source: CampusSource.schedule,
+        clock: () => DateTime.utc(2026, 12, 8, 2), // Week 14 Tuesday Beijing
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('周一'), findsOneWidget);
+    expect(find.text('周五'), findsOneWidget);
+    expect(find.text('08:00'), findsOneWidget);
+    expect(find.text('14:00'), findsOneWidget);
+    expect(find.text('大学物理B（下）'), findsOneWidget);
+    expect(find.text('@金6-206'), findsOneWidget);
+
+    await tester.tap(find.text('大学物理B（下）'));
+    await tester.pumpAndSettle();
+    expect(find.text('陈老师'), findsOneWidget);
+    expect(find.text('金6-206'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'week grid lays out overlapping courses and experiments side-by-side and renders periods 13-14',
+      (tester) async {
+    final scheduleData = CampusDataset(
+      semester: '2026-2027-1',
+      semesters: const ['2026-2027-1'],
+      firstDay: DateTime.utc(2026, 9, 6, 16), // 2026-09-07 Monday 00:00 Beijing
+      meetings: const [
+        CampusMeeting(
+          title: '重叠课程甲',
+          weekday: 2,
+          weeks: {14},
+          firstPeriod: 1,
+          lastPeriod: 2,
+          room: 'A101',
+          teacher: '甲老师',
+        ),
+        CampusMeeting(
+          title: '重叠课程乙',
+          weekday: 2,
+          weeks: {14},
+          firstPeriod: 1,
+          lastPeriod: 2,
+          room: 'B202',
+          teacher: '乙老师',
+        ),
+        CampusMeeting(
+          title: '晚间十四节研讨',
+          weekday: 3,
+          weeks: {14},
+          firstPeriod: 13,
+          lastPeriod: 14,
+          room: 'C303',
+          teacher: '丙老师',
+        ),
+      ],
+    );
+    final labData = CampusDataset(
+      entries: [
+        CampusEntry(
+          id: 'phy-overlap',
+          title: '重叠物理实验',
+          subtitle: '实验楼402',
+          eventKind: CampusEventKind.phy,
+          // Week 14 Tuesday 08:00-09:40 Beijing == 2026-12-08 00:00-01:40 UTC
+          startAt: DateTime.utc(2026, 12, 8, 0, 0),
+          endAt: DateTime.utc(2026, 12, 8, 1, 40),
+        ),
+      ],
+    );
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({
+        'owner': AccountIdentity.hash(_student),
+        'data': {
+          'schedule': {
+            'at': DateTime.utc(2026, 12, 6, 12).millisecondsSinceEpoch,
+            'payload': scheduleData.toJson(),
+          },
+          'physics': {
+            'at': DateTime.utc(2026, 12, 6, 12).millisecondsSinceEpoch,
+            'payload': labData.toJson(),
+          },
+        },
+      }),
+    });
+    final campus = CampusStore(
+      credentials: _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'),
+      ),
+    );
+    addTearDown(campus.dispose);
+    await campus.restore();
+
+    await tester.binding.setSurfaceSize(const Size(420, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: CampusScreen(
+        store: campus,
+        source: CampusSource.schedule,
+        clock: () => DateTime.utc(2026, 12, 8, 2),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // All three overlapping Tuesday period 1-2 blocks render side-by-side with distinct horizontal bounds.
+    final rectA = tester.getRect(find.text('重叠课程甲'));
+    final rectB = tester.getRect(find.text('重叠课程乙'));
+    final rectLab = tester.getRect(find.text('重叠物理实验'));
+    expect(rectA.overlaps(rectB), isFalse);
+    expect(rectA.overlaps(rectLab), isFalse);
+    expect(rectB.overlaps(rectLab), isFalse);
+
+    // Period 13-14 course is rendered visibly and tappable.
+    await tester.scrollUntilVisible(
+      find.text('晚间十四节研讨'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('晚间十四节研讨'), findsOneWidget);
+    expect(find.text('14'), findsOneWidget);
+    await tester.tap(find.text('晚间十四节研讨'));
+    await tester.pumpAndSettle();
+    expect(find.text('丙老师'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'unbound dorm electricity error is shown even before any dorm or cache exists',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
+    });
+    final adapter = _RoutingHttpAdapter((request) {
+      throw DioException(
+        requestOptions: request,
+        type: DioExceptionType.connectionError,
+      );
+    });
+    final campus = CampusStore(
+      credentials: _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'),
+      ),
+      createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
+    );
+    addTearDown(campus.dispose);
+    await campus.restore();
+    expect(await campus.refresh(CampusSource.electricity), isFalse);
+    expect(campus.error(CampusSource.electricity), isNotNull);
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: CampusScreen(store: campus),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('选择宿舍查看电量'), findsOneWidget);
+    expect(find.text(campus.error(CampusSource.electricity)!), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'narrow 360dp 7-day grid folds 4 overlapping records into a full-width picker so all 4 stay accessible',
+      (tester) async {
+    final scheduleData = CampusDataset(
+      semester: '2026-2027-1',
+      semesters: const ['2026-2027-1'],
+      firstDay: DateTime.utc(2026, 9, 6, 16),
+      meetings: const [
+        CampusMeeting(
+          title: '窄屏重叠一',
+          weekday: 2,
+          weeks: {14},
+          firstPeriod: 1,
+          lastPeriod: 2,
+          room: 'R1',
+          teacher: '王老师',
+        ),
+        CampusMeeting(
+          title: '窄屏重叠二',
+          weekday: 2,
+          weeks: {14},
+          firstPeriod: 1,
+          lastPeriod: 2,
+          room: 'R2',
+          teacher: '赵老师',
+        ),
+        CampusMeeting(
+          title: '窄屏重叠三',
+          weekday: 2,
+          weeks: {14},
+          firstPeriod: 1,
+          lastPeriod: 2,
+          room: 'R3',
+          teacher: '孙老师',
+        ),
+        CampusMeeting(
+          title: '窄屏重叠四',
+          weekday: 2,
+          weeks: {14},
+          firstPeriod: 1,
+          lastPeriod: 2,
+          room: 'R4',
+          teacher: '周老师',
+        ),
+        // Weekend course ensures 7-day mode is active by default.
+        CampusMeeting(
+          title: '周末选修课',
+          weekday: 6,
+          weeks: {14},
+          firstPeriod: 3,
+          lastPeriod: 4,
+          room: 'W1',
+        ),
+      ],
+    );
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({
+        'owner': AccountIdentity.hash(_student),
+        'data': {
+          'schedule': {
+            'at': DateTime.utc(2026, 12, 6, 12).millisecondsSinceEpoch,
+            'payload': scheduleData.toJson(),
+          },
+        },
+      }),
+    });
+    final campus = CampusStore(
+      credentials: _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'),
+      ),
+    );
+    addTearDown(campus.dispose);
+    await campus.restore();
+
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: CampusScreen(
+        store: campus,
+        source: CampusSource.schedule,
+        clock: () => DateTime.utc(2026, 12, 8, 2),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('共4项'), findsOneWidget);
+    await tester.tap(find.text('共4项'));
+    await tester.pumpAndSettle();
+    expect(find.text('窄屏重叠一'), findsWidgets);
+    expect(find.text('窄屏重叠二'), findsOneWidget);
+    expect(find.text('窄屏重叠三'), findsOneWidget);
+    expect(find.text('窄屏重叠四'), findsOneWidget);
+
+    await tester.tap(find.text('窄屏重叠四'));
+    await tester.pumpAndSettle();
+    expect(find.text('周老师'), findsOneWidget);
+    expect(find.text('R4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

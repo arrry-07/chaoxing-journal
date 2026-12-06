@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../services/assignment_store.dart';
 import 'agreement_screen.dart';
 import 'widgets/journal_buttons.dart';
+import 'widgets/journal_feature_card.dart';
+import 'widgets/journal_grouped_card.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -55,42 +57,73 @@ class _LoginScreenState extends State<LoginScreen> {
             child: ListView(
               padding: EdgeInsets.fromLTRB(
                 horizontalPadding,
-                64,
+                40,
                 horizontalPadding,
-                24,
+                28,
               ),
               children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: journal.sage,
+                      borderRadius: JournalRadius.mdBorder,
+                      border: Border.all(
+                        color: journal.sageBorder,
+                        width: 0.9,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.menu_book_rounded,
+                      size: 24,
+                      color: journal.accent,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 Text(
                   '学习通登录',
                   style: journal.tabTitle,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   '使用学习通账号同步课程作业和截止时间。',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: journal.muted,
                       ),
                 ),
-                const SizedBox(height: 18),
-                _ChaoxingForm(
-                  account: _chaoxingAccount,
-                  password: _chaoxingPassword,
-                  obscurePassword: _obscurePassword,
-                  onTogglePassword: () =>
-                      setState(() => _obscurePassword = !_obscurePassword),
-                  onChanged: () => setState(() {}),
-                ),
-                if (widget.store.error != null) ...[
-                  const SizedBox(height: 18),
-                  _LoginErrorCard(message: widget.store.error!),
-                ],
                 const SizedBox(height: 22),
-                JournalPrimaryButton(
-                  label: '登录学习通',
-                  loading: widget.store.isLoading,
-                  onPressed: canLogin ? _login : null,
+                JournalGroupedCard(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _ChaoxingForm(
+                          account: _chaoxingAccount,
+                          password: _chaoxingPassword,
+                          obscurePassword: _obscurePassword,
+                          onTogglePassword: () => setState(
+                              () => _obscurePassword = !_obscurePassword),
+                          onChanged: () => setState(() {}),
+                        ),
+                        if (widget.store.error != null) ...[
+                          const SizedBox(height: 14),
+                          _LoginErrorCard(message: widget.store.error!),
+                        ],
+                        const SizedBox(height: 16),
+                        JournalPrimaryButton(
+                          label: '登录学习通',
+                          loading: widget.store.isLoading,
+                          onPressed: canLogin ? _login : null,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 14),
                 _AgreementPanel(
                   accepted: _accepted,
                   enabled: !widget.store.isLoading,
@@ -100,13 +133,45 @@ class _LoginScreenState extends State<LoginScreen> {
                     builder: (_) => AgreementScreen(kind: kind),
                   )),
                 ),
-                if (widget.campusAvailable)
-                  TextButton(
-                    onPressed: widget.store.isLoading
+                if (widget.campusAvailable) ...[
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Divider(
+                          height: 1,
+                          thickness: 0.8,
+                          color: journal.rule,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          '或免登录使用',
+                          style: journal.caption.copyWith(
+                            color: journal.subtle,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Divider(
+                          height: 1,
+                          thickness: 0.8,
+                          color: journal.rule,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  JournalFeatureCard(
+                    icon: Icons.school_rounded,
+                    title: '长沙理工校园服务',
+                    subtitle: '无需登录学习通 · 直接查课表、成绩与电量',
+                    onTap: widget.store.isLoading
                         ? null
                         : () => context.push('/campus'),
-                    child: const Text('长沙理工校园服务'),
                   ),
+                ],
               ],
             ),
           ),
@@ -144,86 +209,76 @@ class _AgreementPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
-      decoration: BoxDecoration(
-        color: journal.sheet,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: journal.cardBorder, width: 0.8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                container: true,
-                child: Checkbox(
-                  value: accepted,
-                  semanticLabel: '我已阅读并同意服务协议和隐私协议',
-                  materialTapTargetSize: MaterialTapTargetSize.padded,
-                  visualDensity: VisualDensity.standard,
-                  shape: const CircleBorder(),
-                  checkColor: journal.onPrimaryFill,
-                  fillColor: WidgetStateProperty.resolveWith((states) =>
-                      states.contains(WidgetState.selected)
-                          ? journal.primaryFill
-                          : Colors.transparent),
-                  side: BorderSide(
-                    color: journal.muted,
-                    width: 1.6,
-                  ),
-                  onChanged:
-                      enabled ? (value) => onChanged(value ?? false) : null,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              container: true,
+              child: Checkbox(
+                value: accepted,
+                semanticLabel: '我已阅读并同意服务协议和隐私协议',
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                visualDensity: VisualDensity.standard,
+                shape: const CircleBorder(),
+                checkColor: journal.onPrimaryFill,
+                fillColor: WidgetStateProperty.resolveWith((states) =>
+                    states.contains(WidgetState.selected)
+                        ? journal.primaryFill
+                        : Colors.transparent),
+                side: BorderSide(
+                  color: journal.muted,
+                  width: 1.5,
                 ),
+                onChanged:
+                    enabled ? (value) => onChanged(value ?? false) : null,
               ),
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.zero,
-                  child: Wrap(
-                    spacing: 0,
-                    runSpacing: 0,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      InkWell(
-                        borderRadius: JournalRadius.xsBorder,
-                        onTap: enabled ? () => onChanged(!accepted) : null,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 13.5,
-                          ),
-                          child: Text(
-                            '我已阅读并同意',
-                            style: journal.entryTitle.copyWith(
-                              color: journal.ink,
-                              fontWeight: FontWeight.w600,
-                              height: 1.45,
-                            ),
-                          ),
+            ),
+            Expanded(
+              child: Wrap(
+                spacing: 0,
+                runSpacing: 0,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  InkWell(
+                    borderRadius: JournalRadius.xsBorder,
+                    onTap: enabled ? () => onChanged(!accepted) : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 13.5,
+                      ),
+                      child: Text(
+                        '我已阅读并同意',
+                        style: journal.metadata.copyWith(
+                          color: journal.ink,
+                          fontWeight: FontWeight.w500,
+                          height: 1.45,
                         ),
                       ),
-                      _link(context, AgreementKind.service),
-                      _link(context, AgreementKind.privacy),
-                    ],
+                    ),
                   ),
-                ),
+                  _link(context, AgreementKind.service),
+                  _link(context, AgreementKind.privacy),
+                ],
               ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(52, 12, 0, 0),
-            child: Text(
-              '课程与作业数据保存在本机。',
-              style: journal.dayHeading.copyWith(
-                  height: 1.58,
-                  color: journal.muted,
-                  fontWeight: FontWeight.w400),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(50, 0, 4, 0),
+          child: Text(
+            '课程与作业数据保存在本机。',
+            style: journal.dayHeading.copyWith(
+              color: journal.muted,
+              fontWeight: FontWeight.w400,
+              height: 1.5,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -241,7 +296,7 @@ class _AgreementPanel extends StatelessWidget {
               padding: EdgeInsets.zero,
               tapTargetSize: MaterialTapTargetSize.padded,
               visualDensity: VisualDensity.standard,
-              textStyle: Journal.of(context).body.copyWith(
+              textStyle: Journal.of(context).metadata.copyWith(
                     color: Journal.of(context).ink,
                     fontWeight: FontWeight.w600,
                     height: 1.45,
@@ -370,15 +425,19 @@ InputDecoration _fieldDecoration(
     hintStyle: journal.metadata,
     suffixIcon: suffixIcon,
     filled: true,
-    fillColor: journal.sheet,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+    fillColor: journal.parchment,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
     border: OutlineInputBorder(
       borderRadius: JournalRadius.mdBorder,
-      borderSide: BorderSide(color: journal.controlBorder, width: 0.9),
+      borderSide: BorderSide(color: journal.controlBorderOnWell, width: 1.0),
     ),
     enabledBorder: OutlineInputBorder(
       borderRadius: JournalRadius.mdBorder,
-      borderSide: BorderSide(color: journal.controlBorder, width: 0.9),
+      borderSide: BorderSide(color: journal.controlBorderOnWell, width: 1.0),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: JournalRadius.mdBorder,
+      borderSide: BorderSide(color: journal.accent, width: 1.4),
     ),
   );
 }

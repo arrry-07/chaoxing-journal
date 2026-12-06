@@ -444,7 +444,7 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     final c = _navigatorKey.currentContext;
     if (c != null && c.mounted && _updates.phase == UpdatePhase.available) {
       _pendingUpdatePrompt = false;
-      showUpdateDialog(c, _updates);
+      showUpdateDialog(c, _updates, refreshOnOpen: false);
     }
   }
 
@@ -623,8 +623,13 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
               pageBuilder: (context, state) => _buildPrimaryTabPage(
                 context,
                 state,
-                AssignmentListScreen(
-                    store: assignmentStore, campusStore: widget.campusStore),
+                Theme(
+                  data: StudyAssistantTheme.forFont(
+                      _fontChoice, Theme.of(context).brightness,
+                      home: true),
+                  child: AssignmentListScreen(
+                      store: assignmentStore, campusStore: widget.campusStore),
+                ),
               ),
             ),
             GoRoute(

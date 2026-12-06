@@ -58,7 +58,8 @@ class UpdateDownloadBanner extends StatelessWidget {
                 ]);
             final actions = Row(mainAxisSize: MainAxisSize.min, children: [
               TextButton(
-                  onPressed: () => showUpdateDialog(context, controller),
+                  onPressed: () => showUpdateDialog(context, controller,
+                      refreshOnOpen: false),
                   child: Text(
                       controller.phase == UpdatePhase.ready ? '安装更新' : '查看进度')),
               if (!controller.busy)

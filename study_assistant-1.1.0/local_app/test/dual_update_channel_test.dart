@@ -292,8 +292,7 @@ void main() {
     expect(result.update!.versionCode, AppVersion.code + 1);
   });
 
-  test(
-      'startup only reads stable manifest and stays silent when manual advances',
+  test('startup selects the newer formal release over the Gitee stable index',
       () async {
     final newer = nextPatchVersion();
     final paths = <String>[];
@@ -313,15 +312,26 @@ void main() {
                       versionName: AppVersion.name,
                       versionCode: AppVersion.code,
                     )
-                  : [release(versionName: newer)],
+                  : [
+                      release(versionName: nextMinorVersion())
+                        ..['prerelease'] = true,
+                      release(versionName: newer),
+                    ],
         ));
       }));
 
     final service = dualService(dio);
     final startup =
         await service.checkForStartup(currentVersionCode: AppVersion.code);
-    expect(startup.status, UpdateCheckStatus.upToDate);
-    expect(paths, [service.stableManifestUrl]);
+    expect(startup.status, UpdateCheckStatus.available);
+    expect(startup.update!.versionName, newer);
+    expect(
+        paths,
+        unorderedEquals([
+          service.stableManifestUrl,
+          'https://api.github.com/repos/${AppUpdateService.owner}/'
+              '${AppUpdateService.repo}/releases?per_page=100&page=1',
+        ]));
 
     final manual =
         await service.checkConfigured(currentVersionCode: AppVersion.code);
@@ -329,8 +339,7 @@ void main() {
     expect(manual.update!.versionName, newer);
   });
 
-  test(
-      'startup falls back to latest GitHub release only when Gitee stable fails',
+  test('startup still selects the newest GitHub release if Gitee fails',
       () async {
     final newer = nextPatchVersion();
     final paths = <String>[];
@@ -347,7 +356,7 @@ void main() {
         handler.resolve(Response(
           requestOptions: options,
           statusCode: 200,
-          data: release(versionName: newer),
+          data: [release(versionName: newer)],
         ));
       }));
 
@@ -357,10 +366,13 @@ void main() {
 
     expect(result.status, UpdateCheckStatus.available);
     expect(result.update!.versionName, newer);
-    expect(paths, [
-      service.stableManifestUrl,
-      'https://api.github.com/repos/arrry-07/chaoxing-journal/releases/latest',
-    ]);
+    expect(
+        paths,
+        unorderedEquals([
+          service.stableManifestUrl,
+          'https://api.github.com/repos/${AppUpdateService.owner}/'
+              '${AppUpdateService.repo}/releases?per_page=100&page=1',
+        ]));
   });
 
   test('ignored stable version stays silent until a manual check', () async {

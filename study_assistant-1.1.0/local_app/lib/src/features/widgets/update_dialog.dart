@@ -10,24 +10,34 @@ import 'journal_expansion_tile.dart';
 import 'journal_grouped_card.dart';
 import 'readable_update_notes.dart';
 
-Future<void> showUpdateDialog(
-    BuildContext context, AppUpdateController task) async {
+Future<void> showUpdateDialog(BuildContext context, AppUpdateController task,
+    {bool refreshOnOpen = true}) async {
   if (task.dialogIsOpen) return;
   task.dialogIsOpen = true;
   task.hasShownDialog = true;
   try {
     await showDialog<void>(
-        context: context, builder: (_) => UpdateDialog(controller: task));
+      context: context,
+      builder: (_) =>
+          UpdateDialog(controller: task, refreshOnOpen: refreshOnOpen),
+    );
   } finally {
     task.dialogIsOpen = false;
   }
 }
 
 class UpdateDialog extends StatefulWidget {
-  const UpdateDialog({super.key, this.controller, this.service, this.links});
+  const UpdateDialog({
+    super.key,
+    this.controller,
+    this.service,
+    this.links,
+    this.refreshOnOpen = false,
+  });
   final AppUpdateController? controller;
   final AppUpdateService? service;
   final ExternalLinkService? links;
+  final bool refreshOnOpen;
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
 }
@@ -55,7 +65,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
         AppUpdateController(service: widget.service, links: widget.links);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
-          (task.phase == UpdatePhase.idle ||
+          (widget.refreshOnOpen ||
+              task.phase == UpdatePhase.idle ||
               task.phase == UpdatePhase.checked ||
               task.phase == UpdatePhase.checking)) {
         task.check();

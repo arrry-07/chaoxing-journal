@@ -319,6 +319,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   const JournalPalette({
     required this.isDark,
     this.fontChoice = FontChoice.wenkai,
+    this.isHomeStyle = false,
     required this.paper,
     required this.sheet,
     required this.sheetElevated,
@@ -391,6 +392,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   /// Drives every [TextStyle] this palette hands out. Defaults to WenKai so
   /// the const light/dark instances keep the shipped look.
   final FontChoice fontChoice;
+  final bool isHomeStyle;
 
   static const light = JournalPalette(
     isDark: false,
@@ -399,19 +401,19 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     sheetElevated: Color(0xFFFFFEFB),
     parchment: Color(0xFFF2ECE3),
     ink: Color(0xFF221F1C),
-    primaryFill: Color(0xFFC53F2B),
-    accentPressed: Color(0xFFA33221),
+    primaryFill: Color(0xFF221F1C),
+    accentPressed: Color(0xFF3A3530),
     onPrimaryFill: Color(0xFFFFFFFF),
     muted: Color(0xFF45403B),
     subtle: Color(0xFF6E685F),
     sage: Color(0xFFFDF0EC),
     sageBorder: Color(0xFFEFC8BE),
-    rule: Color(0xFFE4DDD2),
+    rule: Color(0xFFE6DFD5),
     ruleStrong: Color(0xFF8A8276),
     controlBorder: Color(0xFF8A8276),
     controlBorderOnWell: Color(0xFF8A8276),
-    cardBorder: Color(0xFFD4CABD),
-    divider: Color(0xFFE4DDD2),
+    cardBorder: Color(0xFFE3DBD0),
+    divider: Color(0xFFECE6DC),
     berry: Color(0xFFB83227),
     berryBg: Color(0xFFFDF0EC),
     berryBorder: Color(0xFFEFC8BE),
@@ -433,9 +435,9 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     navGlassHighlight: Color(0x80FFFFFF),
     ambientPrimaryGlow: Color(0x00C53F2B),
     ambientWarmGlow: Color(0x0AE09A6B),
-    cardShadowContact: Color(0x1C544331),
-    cardShadowAmbient: Color(0x0F2C2218),
-    cardTopHighlight: Color(0xB8FFFFFF),
+    cardShadowContact: Color(0x0C3A2B1C),
+    cardShadowAmbient: Color(0x0B2C2218),
+    cardTopHighlight: Color(0x88FFFFFF),
     cardEmphasisTintStart: Color(0x12C53F2B),
     cardEmphasisTintEnd: Color(0x00C53F2B),
     cardEmphasisBar: Color(0xFFB86F24),
@@ -471,8 +473,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     sheetElevated: Color(0xFF262420),
     parchment: Color(0xFF2B2925),
     ink: Color(0xFFF2EEE7),
-    primaryFill: Color(0xFFE56B55),
-    accentPressed: Color(0xFFD35A45),
+    primaryFill: Color(0xFFF0EAE1),
+    accentPressed: Color(0xFFDCD5CA),
     onPrimaryFill: Color(0xFF1A1513),
     muted: Color(0xFFC7C1B8),
     subtle: Color(0xFF9E988E),
@@ -482,7 +484,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     ruleStrong: Color(0xFF7E786D),
     controlBorder: Color(0xFF7E786D),
     controlBorderOnWell: Color(0xFF8A8377),
-    cardBorder: Color(0xFF3A3731),
+    cardBorder: Color(0xFF34312C),
     divider: Color(0x14FFF6E8),
     berry: Color(0xFFEC776A),
     berryBg: Color(0xFF33221E),
@@ -505,9 +507,9 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     navGlassHighlight: Color(0x1EFFF6E8),
     ambientPrimaryGlow: Color(0x00E56B55),
     ambientWarmGlow: Color(0x0AE09A6B),
-    cardShadowContact: Color(0x5C000000),
-    cardShadowAmbient: Color(0x6B000000),
-    cardTopHighlight: Color(0x14FFF6E8),
+    cardShadowContact: Color(0x2E000000),
+    cardShadowAmbient: Color(0x42000000),
+    cardTopHighlight: Color(0x12FFF6E8),
     cardEmphasisTintStart: Color(0x1CE56B55),
     cardEmphasisTintEnd: Color(0x00E56B55),
     cardEmphasisBar: Color(0xFFE6AC62),
@@ -636,6 +638,17 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     return colors[hash % colors.length];
   }
 
+  /// Soft paper-pastel palette triple `(bg, fg, border)` for timetable course
+  /// blocks, deterministically keyed by course name across app restarts.
+  ({Color bg, Color fg, Color border}) courseBlockColors(
+      String courseIdentity) {
+    final dot = courseDotColor(courseIdentity);
+    final fg = Color.lerp(dot, ink, isDark ? 0.30 : 0.42)!;
+    final bg = Color.lerp(sheet, dot, isDark ? 0.18 : 0.10)!;
+    final border = Color.lerp(cardBorder, dot, isDark ? 0.42 : 0.34)!;
+    return (bg: bg, fg: fg, border: border);
+  }
+
   Color get accent => slate;
 
   /// Segmented control borders derived from stored interpolated colors (`UI-116`).
@@ -684,6 +697,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   JournalPalette copyWith({
     bool? isDark,
     FontChoice? fontChoice,
+    bool? isHomeStyle,
     Color? paper,
     Color? sheet,
     Color? sheetElevated,
@@ -755,6 +769,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       JournalPalette(
         isDark: isDark ?? this.isDark,
         fontChoice: fontChoice ?? this.fontChoice,
+        isHomeStyle: isHomeStyle ?? this.isHomeStyle,
         paper: paper ?? this.paper,
         sheet: sheet ?? this.sheet,
         sheetElevated: sheetElevated ?? this.sheetElevated,
@@ -835,6 +850,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       isDark: t < 0.5 ? isDark : other.isDark,
       // Family is discrete: never settle mid-transition on a third state.
       fontChoice: t < 0.5 ? fontChoice : other.fontChoice,
+      isHomeStyle: t < 0.5 ? isHomeStyle : other.isHomeStyle,
       paper: Color.lerp(paper, other.paper, t)!,
       sheet: Color.lerp(sheet, other.sheet, t)!,
       sheetElevated: Color.lerp(sheetElevated, other.sheetElevated, t)!,

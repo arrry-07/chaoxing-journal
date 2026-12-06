@@ -1047,15 +1047,27 @@ class IndexTests(unittest.TestCase):
                 current_manual_json=first_manual,
                 tags=["v1.7.55"],
             )
+            self.assertEqual(published[-1], (first_stable, first_manual))
+            args.promote_stable = True
+            promoted = sync.synchronize_index(
+                args,
+                client=mock.sentinel.client,  # type: ignore[arg-type]
+                github=github,  # type: ignore[arg-type]
+                work_dir=Path(args.work_dir),
+                current_stable_json=stable,
+                current_manual_json=manual,
+                tags=["v1.7.55"],
+            )
 
         self.assertEqual(result, 0)
         self.assertEqual(result_again, 0)
+        self.assertEqual(promoted, 0)
         self.assertEqual(github.tag, "v1.7.55")
         self.assertEqual(first_stable, stable)
         self.assertEqual(first_manual["versionName"], "1.7.55")
         self.assertEqual(first_manual["apkUrl"], candidate_github_url(candidate))
         self.assertNotIn("backupApkUrl", first_manual)
-        self.assertEqual(published[-1], (first_stable, first_manual))
+        self.assertEqual(published[-1], (first_manual, first_manual))
         prune.assert_not_called()
 
     def test_batch_switches_same_version_github_index_to_verified_mirror(
@@ -1079,6 +1091,7 @@ class IndexTests(unittest.TestCase):
             [
                 "--mode",
                 "latest",
+                "--promote-stable",
                 "--work-dir",
                 tempfile.mkdtemp(prefix="journal-batch-test-"),
             ]

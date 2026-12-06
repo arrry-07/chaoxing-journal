@@ -1725,20 +1725,33 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
+      final verticalScrollable = find.byType(Scrollable).first;
       final groupsFinder = find.byKey(const ValueKey('sync-issue-groups'));
-      await tester.scrollUntilVisible(groupsFinder, 200);
+      await tester.scrollUntilVisible(
+        groupsFinder,
+        200,
+        scrollable: verticalScrollable,
+      );
       await tester.ensureVisible(groupsFinder);
       await tester.pumpAndSettle();
       await tester.tap(groupsFinder);
       await tester.pumpAndSettle();
       final group0Finder = find.byKey(const ValueKey('sync-issue-group-0'));
-      await tester.scrollUntilVisible(group0Finder, 200);
+      await tester.scrollUntilVisible(
+        group0Finder,
+        200,
+        scrollable: verticalScrollable,
+      );
       await tester.ensureVisible(group0Finder);
       await tester.pumpAndSettle();
       await tester.tap(group0Finder);
       await tester.pumpAndSettle();
       final raw0Finder = find.byKey(const ValueKey('sync-issue-raw-0'));
-      await tester.scrollUntilVisible(raw0Finder, 200);
+      await tester.scrollUntilVisible(
+        raw0Finder,
+        200,
+        scrollable: verticalScrollable,
+      );
       await tester.ensureVisible(raw0Finder);
       await tester.pumpAndSettle();
       await tester.tap(raw0Finder);

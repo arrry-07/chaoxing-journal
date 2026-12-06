@@ -767,7 +767,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.backgroundCheckEnabled, isFalse);
     expect(
-      tester.widget<ChoiceChip>(medium).onSelected,
+      tester.widget<InkWell>(medium).onTap,
       isNull,
     );
   });

@@ -146,6 +146,9 @@ class AssignmentStore extends ChangeNotifier {
   static const defaultAutoSyncIntervalMinutes =
       DaytimeCheckPolicy.defaultIntervalMinutes;
   static const _serverBackoffKey = 'background_server_backoff_until_v1';
+  static const _lastLaunchedAppVersionCodeKey =
+      'last_launched_app_version_code_v1';
+  static const _networkRetryCooldown = Duration(minutes: 2);
   static const _notificationClickMissingKey = 'notification_click_missing_v1';
   static const _privacyCleanupPendingKey =
       'notification_privacy_cleanup_pending_v1';
@@ -179,6 +182,7 @@ class AssignmentStore extends ChangeNotifier {
     this.nativeReminderDeliveryEnabled = false,
     AppLogRecorder? logRecorder,
     DateTime Function()? clock,
+    int? appVersionCode,
     CloudSyncTransport? cloudSyncTransport,
     CloudSyncTransport? cloudSettingsTransport,
   })  : manualAttachmentService =
@@ -196,6 +200,7 @@ class AssignmentStore extends ChangeNotifier {
         _cancelCampusDetails = cancelCampusDetails,
         _logRecorder = logRecorder ?? AppLogRecorder.foreground,
         _clock = clock ?? DateTime.now,
+        _appVersionCode = appVersionCode ?? AppVersion.code,
         _manualCloudSync = ManualCloudSyncEngine(
           transport: cloudSyncTransport ?? SupabaseCloudSyncTransport(),
           clock: clock,
@@ -570,6 +575,8 @@ class AssignmentStore extends ChangeNotifier {
     migratedFromLegacy: false,
   );
   final List<Assignment> _assignments = [];
+  final int _appVersionCode;
+  bool _pendingVersionUpgradeRefresh = false;
   bool _autoSyncRunning = false;
   bool _nativeReminderAvailable = false;
   bool _reminderHistoryReady = false;

@@ -158,10 +158,10 @@ hints, not identity. Confirm the role before every install.
   single-attempt automatic APK mirror (`--upload-retries 0 --upload-timeout 240`
   plus low-speed abort). If that first automatic Step B attempt stalls or times
   out, check remote release/asset state and immediately switch to local
-  `--mode latest --local-apk <verified-apk> --upload-missing` (which disables Windows GCM
+  `--mode latest --local-apk <verified-apk> --upload-missing --promote-stable` (which disables Windows GCM
   credential prompts via `-c credential.helper=` and `GCM_INTERACTIVE=never`)
-  or web upload + `workflow_dispatch(mode=latest)` instead of waiting through
-  multiple remote timeout retries. Check the public manual index and the mirror's
+  or web upload + `workflow_dispatch` with `mode=latest` and `promote_stable=true`.
+  Check both public indexes for the same version and links, and check the mirror's
   anonymous full-download size and SHA-256 against the final APK. Cite matching
   run evidence when available. Record failures or pending steps separately from
   GitHub publication. Check remote state and authorization before manual repair.
