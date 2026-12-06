@@ -1,3 +1,5 @@
+import '../beijing_time.dart';
+
 enum CampusSource {
   schedule('课表'),
   grades('成绩'),
@@ -151,6 +153,8 @@ class CampusMeeting {
 }
 
 class CampusDataset {
+  static const int currentWeekdaySchema = 2;
+
   const CampusDataset({
     this.entries = const [],
     this.meetings = const [],
@@ -158,6 +162,7 @@ class CampusDataset {
     this.notes = const [],
     this.semesters = const [],
     this.semester,
+    this.weekdaySchema = currentWeekdaySchema,
   });
 
   final List<CampusEntry> entries;
@@ -166,6 +171,7 @@ class CampusDataset {
   final List<String> notes;
   final List<String> semesters;
   final String? semester;
+  final int weekdaySchema;
 
   int? weekAt(DateTime instant) {
     final start = firstDay;
@@ -201,23 +207,52 @@ class CampusDataset {
         'notes': notes,
         'semesters': semesters,
         'semester': semester,
+        'weekdaySchema': weekdaySchema,
       };
 
-  factory CampusDataset.fromJson(Map<String, dynamic> json) => CampusDataset(
-        entries: (json['entries'] as List)
-            .cast<Map<String, dynamic>>()
-            .map(CampusEntry.fromJson)
-            .toList(),
-        meetings: (json['meetings'] as List)
-            .cast<Map<String, dynamic>>()
-            .map(CampusMeeting.fromJson)
-            .toList(),
-        firstDay: json['firstDay'] is int
-            ? DateTime.fromMillisecondsSinceEpoch(json['firstDay'] as int,
-                isUtc: true)
-            : null,
-        notes: (json['notes'] as List).cast<String>(),
-        semesters: (json['semesters'] as List?)?.cast<String>() ?? const [],
-        semester: json['semester'] as String?,
-      );
+  factory CampusDataset.fromJson(Map<String, dynamic> json) {
+    final parsedFirstDay = json['firstDay'] is int
+        ? DateTime.fromMillisecondsSinceEpoch(json['firstDay'] as int,
+            isUtc: true)
+        : null;
+    final rawMeetings = (json['meetings'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(CampusMeeting.fromJson)
+        .toList();
+    final rawSchema = json['weekdaySchema'] as int?;
+    final needsLegacySundayShift = rawSchema == null &&
+        parsedFirstDay != null &&
+        rawMeetings.isNotEmpty &&
+        BeijingTime.wallClock(parsedFirstDay).weekday == DateTime.sunday;
+    final meetings = needsLegacySundayShift
+        ? [
+            for (final m in rawMeetings)
+              CampusMeeting(
+                title: m.title,
+                weekday: m.weekday == 1
+                    ? DateTime.sunday
+                    : (m.weekday >= 2 && m.weekday <= 7
+                        ? m.weekday - 1
+                        : m.weekday),
+                weeks: m.weeks,
+                firstPeriod: m.firstPeriod,
+                lastPeriod: m.lastPeriod,
+                room: m.room,
+                teacher: m.teacher,
+              ),
+          ]
+        : rawMeetings;
+    return CampusDataset(
+      entries: (json['entries'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(CampusEntry.fromJson)
+          .toList(),
+      meetings: meetings,
+      firstDay: parsedFirstDay,
+      notes: (json['notes'] as List).cast<String>(),
+      semesters: (json['semesters'] as List?)?.cast<String>() ?? const [],
+      semester: json['semester'] as String?,
+      weekdaySchema: rawSchema ?? currentWeekdaySchema,
+    );
+  }
 }

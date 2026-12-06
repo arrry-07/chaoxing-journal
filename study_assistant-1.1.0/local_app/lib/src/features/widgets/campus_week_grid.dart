@@ -109,8 +109,18 @@ class CampusWeekGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final days =
-        showWeekend ? const [1, 2, 3, 4, 5, 6, 7] : const [1, 2, 3, 4, 5];
+    final todayWall = BeijingTime.wallClock(now);
+    final firstDay = schedule.firstDay;
+    final weekStart = firstDay == null
+        ? null
+        : BeijingTime.wallClock(firstDay).add(Duration(days: (week - 1) * 7));
+    final sundayFirstWeek =
+        weekStart != null && weekStart.weekday == DateTime.sunday;
+    final days = showWeekend
+        ? (sundayFirstWeek
+            ? const [7, 1, 2, 3, 4, 5, 6]
+            : const [1, 2, 3, 4, 5, 6, 7])
+        : const [1, 2, 3, 4, 5];
     final weekMeetings = schedule.meetings
         .where(
             (m) => m.weeks.contains(week) && m.weekday >= 1 && m.weekday <= 7)
@@ -169,12 +179,9 @@ class CampusWeekGrid extends StatelessWidget {
       }
     }
 
-    final todayWall = BeijingTime.wallClock(now);
-    final firstDay = schedule.firstDay;
-    final weekMonday = firstDay == null
-        ? null
-        : BeijingTime.wallClock(firstDay).add(Duration(days: (week - 1) * 7));
-    final monthLabel = weekMonday != null ? '${weekMonday.month}月' : '节次';
+    final firstVisibleDate = _dateForDay(weekStart, days.first);
+    final monthLabel =
+        firstVisibleDate != null ? '${firstVisibleDate.month}月' : '节次';
 
     final largeText = JournalLayout.isLargeText(context);
     final slotHeight = largeText ? 62.0 : 52.0;
@@ -184,7 +191,7 @@ class CampusWeekGrid extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildToolbar(journal),
+        _buildToolbar(journal, sundayFirstWeek: sundayFirstWeek),
         const SizedBox(height: 10),
         JournalGroupedCard(
           dividerIndent: 0,
@@ -194,7 +201,7 @@ class CampusWeekGrid extends StatelessWidget {
               days: days,
               axisWidth: axisWidth,
               monthLabel: monthLabel,
-              weekMonday: weekMonday,
+              weekStart: weekStart,
               todayWall: todayWall,
             ),
             ConstrainedBox(
@@ -262,7 +269,7 @@ class CampusWeekGrid extends StatelessWidget {
                         isLastColumn: colIndex == days.length - 1,
                         isToday: _isTodayColumn(
                           day: days[colIndex],
-                          weekMonday: weekMonday,
+                          weekStart: weekStart,
                           todayWall: todayWall,
                         ),
                         slotCount: slotCount,
@@ -317,13 +324,19 @@ class CampusWeekGrid extends StatelessWidget {
     );
   }
 
+  static DateTime? _dateForDay(DateTime? weekStart, int day) {
+    if (weekStart == null) return null;
+    final offset = (day - weekStart.weekday + 7) % 7;
+    return weekStart.add(Duration(days: offset));
+  }
+
   bool _isTodayColumn({
     required int day,
-    required DateTime? weekMonday,
+    required DateTime? weekStart,
     required DateTime todayWall,
   }) {
-    if (weekMonday != null) {
-      final colDate = weekMonday.add(Duration(days: day - 1));
+    final colDate = _dateForDay(weekStart, day);
+    if (colDate != null) {
       return colDate.year == todayWall.year &&
           colDate.month == todayWall.month &&
           colDate.day == todayWall.day;
@@ -331,7 +344,10 @@ class CampusWeekGrid extends StatelessWidget {
     return currentWeek == week && todayWall.weekday == day;
   }
 
-  Widget _buildToolbar(JournalPalette journal) {
+  Widget _buildToolbar(
+    JournalPalette journal, {
+    required bool sundayFirstWeek,
+  }) {
     final canPrev = week > 1;
     final canNext = week < maxWeek;
     return Wrap(
@@ -407,7 +423,7 @@ class CampusWeekGrid extends StatelessWidget {
           ),
         _toolbarChip(
           journal: journal,
-          label: showWeekend ? '周一–周日' : '周一–周五',
+          label: showWeekend ? (sundayFirstWeek ? '周日–周六' : '周一–周日') : '周一–周五',
           active: false,
           onTap: onToggleWeekend,
         ),
@@ -472,7 +488,7 @@ class CampusWeekGrid extends StatelessWidget {
     required List<int> days,
     required double axisWidth,
     required String monthLabel,
-    required DateTime? weekMonday,
+    required DateTime? weekStart,
     required DateTime todayWall,
   }) {
     return Row(
@@ -493,10 +509,10 @@ class CampusWeekGrid extends StatelessWidget {
             child: Builder(builder: (context) {
               final isToday = _isTodayColumn(
                 day: day,
-                weekMonday: weekMonday,
+                weekStart: weekStart,
                 todayWall: todayWall,
               );
-              final colDate = weekMonday?.add(Duration(days: day - 1));
+              final colDate = _dateForDay(weekStart, day);
               final dayName =
                   showWeekend ? '一二三四五六日'[day - 1] : '周${'一二三四五六日'[day - 1]}';
               return Container(

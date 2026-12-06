@@ -31,6 +31,58 @@ void main() {
     expect(dataset.notes, ['期末调课', '实验另行通知']);
   });
 
+  test(
+      'timetable maps weekday columns from table headers for both Sunday-first and Monday-first grids',
+      () {
+    final sundayCalendar = parse('''
+      <table id="kbtable"><tr><th>周</th></tr><tr><td>一</td></tr>
+      <tr><td>二</td><td title="2026年09月13"></td></tr></table>''');
+    final sundayTimetable = parse('''
+      <table id="kbtable">
+        <tr><th>节次</th><th>星期日</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th><th>星期六</th></tr>
+        <tr>
+          <th>第一大节</th>
+          <td><div class="kbcontent">周日选修<br><font title="周次(节次)">14(周)[01-02节]</font></div></td>
+          <td><div class="kbcontent">大学物理B<br><font title="周次(节次)">14(周)[01-02节]</font></div></td>
+          <td></td>
+          <td></td>
+          <td></td>
+          <td><div class="kbcontent">算法实验<br><font title="周次(节次)">14(周)[01-02节]</font></div></td>
+          <td></td>
+        </tr>
+      </table>''');
+    final sunDataset =
+        CampusEducationApi.readSchedule(sundayTimetable, sundayCalendar);
+    expect(
+      {for (final m in sunDataset.meetings) m.title: m.weekday},
+      {
+        '周日选修': DateTime.sunday,
+        '大学物理B': DateTime.monday,
+        '算法实验': DateTime.friday
+      },
+    );
+
+    final mondayCalendar = parse('''
+      <table id="kbtable"><tr><th>周</th></tr><tr><td>一</td></tr>
+      <tr><td>二</td><td title="2026年09月14"></td></tr></table>''');
+    final mondayTimetable = parse('''
+      <table id="kbtable">
+        <tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th><th>星期六</th><th>星期日</th></tr>
+        <tr>
+          <th>第一大节</th>
+          <td><div class="kbcontent">周一高数<br><font title="周次(节次)">14(周)[01-02节]</font></div></td>
+          <td></td><td></td><td></td><td></td><td></td>
+          <td><div class="kbcontent">周日研讨<br><font title="周次(节次)">14(周)[01-02节]</font></div></td>
+        </tr>
+      </table>''');
+    final monDataset =
+        CampusEducationApi.readSchedule(mondayTimetable, mondayCalendar);
+    expect(
+      {for (final m in monDataset.meetings) m.title: m.weekday},
+      {'周一高数': DateTime.monday, '周日研讨': DateTime.sunday},
+    );
+  });
+
   test('exam times use Beijing time and reject malformed table rows', () {
     const exam = '''
       <table id="dataList"><tr><th>序号</th></tr>

@@ -2,6 +2,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
 import '../../models/account_identity.dart';
+import '../../models/beijing_time.dart';
 import '../../models/campus/campus_data.dart';
 import 'campus_auth.dart';
 import 'campus_http.dart';
@@ -71,6 +72,12 @@ class CampusEducationApi {
     if (secondWeek == null) throw _malformed;
     final firstDay =
         campusInstant(secondWeek).subtract(const Duration(days: 7));
+    final calendarStartsSunday =
+        BeijingTime.wallClock(firstDay).weekday == DateTime.sunday;
+    final columnWeekdays = _timetableColumnWeekdays(
+      table,
+      calendarStartsSunday: calendarStartsSunday,
+    );
     final items = <CampusMeeting>[];
     final notes = <String>[];
     final format = RegExp(
@@ -87,8 +94,9 @@ class CampusEducationApi {
       }
       if (cells.isEmpty) continue;
       if (cells.length != 7) throw _malformed;
-      for (var weekday = 1; weekday <= 7; weekday++) {
-        final block = cells[weekday - 1].querySelector('.kbcontent');
+      for (var column = 0; column < 7; column++) {
+        final weekday = columnWeekdays[column];
+        final block = cells[column].querySelector('.kbcontent');
         if (block == null || block.text.trim().isEmpty) continue;
         for (final markup in block.innerHtml.split(RegExp(r'-{10,}'))) {
           final section = html.parseFragment(markup);
@@ -335,6 +343,41 @@ class CampusEducationApi {
               '第 $week 周 · ${labels[weekday - 1]} · 第 $firstPeriod–$lastPeriod 节'));
     }
     return CampusDataset(entries: available);
+  }
+
+  static List<int> _timetableColumnWeekdays(
+    Element table, {
+    required bool calendarStartsSunday,
+  }) {
+    for (final row in table.querySelectorAll('tr').take(3)) {
+      final parsed = <int>[];
+      for (final cell in row.children) {
+        final tag = cell.localName;
+        if (tag != 'th' && tag != 'td') continue;
+        final day = _parseWeekdayHeader(cell.text);
+        if (day != null) parsed.add(day);
+      }
+      if (parsed.length == 7 && parsed.toSet().length == 7) {
+        return parsed;
+      }
+    }
+    return calendarStartsSunday
+        ? const [7, 1, 2, 3, 4, 5, 6]
+        : const [1, 2, 3, 4, 5, 6, 7];
+  }
+
+  static int? _parseWeekdayHeader(String raw) {
+    final text = raw.replaceAll(RegExp(r'\s+'), '');
+    return switch (text) {
+      '星期一' || '周一' || '一' => DateTime.monday,
+      '星期二' || '周二' || '二' => DateTime.tuesday,
+      '星期三' || '周三' || '三' => DateTime.wednesday,
+      '星期四' || '周四' || '四' => DateTime.thursday,
+      '星期五' || '周五' || '五' => DateTime.friday,
+      '星期六' || '周六' || '六' => DateTime.saturday,
+      '星期日' || '星期天' || '周日' || '周天' || '日' || '天' => DateTime.sunday,
+      _ => null,
+    };
   }
 
   static String _id(List<String> parts) =>
