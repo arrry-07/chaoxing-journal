@@ -21,7 +21,7 @@ class BackupBridge(private val activity: Activity, private val channel: MethodCh
     init { channel.setMethodCallHandler(::handle) }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method !in setOf("encrypt", "decrypt", "save", "pick")) {
+        if (call.method !in setOf("encrypt", "encryptRecovery", "decrypt", "save", "pick")) {
             result.notImplemented()
             return
         }
@@ -37,15 +37,18 @@ class BackupBridge(private val activity: Activity, private val channel: MethodCh
         pending = operation
         try {
             when (call.method) {
-                "encrypt", "decrypt" -> {
-                    val content = requiredString(call, if (call.method == "encrypt") "plaintext" else "envelope")
+                "encrypt", "encryptRecovery", "decrypt" -> {
+                    val content = requiredString(call, if (call.method == "decrypt") "envelope" else "plaintext")
                     val passwordText = requiredString(call, "password")
                     require(passwordText.length in 1..1024)
                     val password = passwordText.toCharArray()
                     background(operation) {
                         // BackupCrypto clears this mutable copy even if validation or authentication fails.
-                        val output = if (operation.kind == "encrypt") BackupCrypto.encrypt(content, password)
-                            else BackupCrypto.decrypt(content, password)
+                        val output = when (operation.kind) {
+                            "encrypt" -> BackupCrypto.encrypt(content, password)
+                            "encryptRecovery" -> BackupCrypto.encryptRecovery(content, password)
+                            else -> BackupCrypto.decrypt(content, password)
+                        }
                         succeed(operation, output)
                     }
                 }

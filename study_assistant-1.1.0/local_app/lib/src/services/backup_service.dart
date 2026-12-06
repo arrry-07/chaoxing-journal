@@ -19,14 +19,21 @@ class BackupService {
     }
   }
 
-  Future<String> encrypt(BackupSnapshot snapshot, String password) async {
+  Future<String> encrypt(BackupSnapshot snapshot, String password) =>
+      _encrypt('encrypt', snapshot.encode(), password);
+
+  Future<String> encryptRecoveryCopy(
+          Map<String, Object?> recovery, String password) =>
+      _encrypt('encryptRecovery', jsonEncode(recovery), password);
+
+  Future<String> _encrypt(
+      String method, String plaintext, String password) async {
     _password(password);
-    final plaintext = snapshot.encode();
     if (utf8.encode(plaintext).length > BackupSnapshot.maxPlaintextBytes) {
       throw const FormatException('备份数据超过8 MiB上限');
     }
     final result = await _channel.invokeMethod<String>(
-        'encrypt', {'plaintext': plaintext, 'password': password});
+        method, {'plaintext': plaintext, 'password': password});
     if (result == null) throw StateError('未能加密备份');
     _envelope(result);
     return result;

@@ -617,7 +617,6 @@ class HomeTimelineList extends StatelessWidget {
     required this.onOpenContextMenu,
     this.onPullRefresh,
     this.onRefresh,
-    this.onRequestLocalComplete,
     this.campusSlot,
   });
 
@@ -629,7 +628,6 @@ class HomeTimelineList extends StatelessWidget {
   final Widget headerBlock;
   final Widget? campusSlot;
   final VoidCallback? onRefresh;
-  final Future<void> Function(Assignment)? onRequestLocalComplete;
   final double topPadding;
   final List<Assignment> catalogAssignments;
   final List<Assignment> displayAssignments;
@@ -704,14 +702,6 @@ class HomeTimelineList extends StatelessWidget {
           onOpenAssignment: preview || AssignmentWebLink.validatedUrl(a) == null
               ? null
               : () => onOpenAssignment(a.id),
-          onRequestLocalComplete: (!preview &&
-                  !previewOnly &&
-                  !isRecovery &&
-                  !a.isExam &&
-                  !a.isCompleted &&
-                  onRequestLocalComplete != null)
-              ? () => onRequestLocalComplete!(a)
-              : null,
           opening: !preview && openingAssignments.contains(a.id),
           onLongPress: preview ? null : onLongPress,
           onTap: preview
@@ -826,23 +816,14 @@ class HomeTimelineList extends StatelessWidget {
       inPinnedSection: false,
       showCountdown: store.display.countdown,
     );
-    final effectiveRailWidth = !isRecovery && onRequestLocalComplete != null
-        ? math.max(baseRailWidth, 48.0)
-        : baseRailWidth;
-    final dynamicDividerIndent =
-        largeText ? 14.0 : 14.0 + effectiveRailWidth + 10.0;
+    final dynamicDividerIndent = largeText ? 14.0 : 14.0 + baseRailWidth + 10.0;
     final pinnedBaseWidth = AssignmentCard.measureRailWidth(
       context,
       inPinnedSection: true,
       showCountdown: false,
     );
-    final pinnedDividerIndent = largeText
-        ? 14.0
-        : 14.0 +
-            (!isRecovery && onRequestLocalComplete != null
-                ? math.max(pinnedBaseWidth, 48.0)
-                : pinnedBaseWidth) +
-            10.0;
+    final pinnedDividerIndent =
+        largeText ? 14.0 : 14.0 + pinnedBaseWidth + 10.0;
 
     Widget buildEmptyState() {
       if (isRecovery) {
@@ -1005,6 +986,7 @@ class HomeTimelineList extends StatelessWidget {
           final sectionItems = section.items;
           return JournalGroupedCard(
             emphasized: section.pinned,
+            pinnedSpine: section.pinned,
             children: [
               Builder(
                 builder: (context) {
@@ -1028,7 +1010,12 @@ class HomeTimelineList extends StatelessWidget {
                       shadowColor: Colors.black.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(12),
                       clipBehavior: Clip.antiAlias,
-                      child: child,
+                      child: CustomPaint(
+                        painter: JournalCardAccentPainter(
+                          spineColor: journal.cardEmphasisBar,
+                        ),
+                        child: child,
+                      ),
                     ),
                     onReorderStart: (_) =>
                         JournalMotion.selectionTick(store.display),
@@ -1237,6 +1224,7 @@ class HomeTimelineList extends StatelessWidget {
                           padSliver(
                             JournalSliverGroupedCard(
                               emphasized: section.pinned,
+                              pinnedSpine: section.pinned,
                               dividerIndent: section.pinned
                                   ? pinnedDividerIndent
                                   : dynamicDividerIndent,

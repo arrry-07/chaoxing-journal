@@ -18,6 +18,7 @@ import '../local/sync_timing_recorder.dart';
 import '../models/assignment.dart';
 import '../models/assignment_sync_progress.dart';
 import '../models/cloud_sync_state.dart';
+import '../models/checkpoint_recovery_copy.dart';
 import '../models/course_chapter_progress.dart';
 import '../models/course_notice.dart';
 import '../models/sync_report.dart';
@@ -54,6 +55,7 @@ import 'assignment_personal_state_coordinator.dart';
 import 'assignment_reminder_coordinator.dart';
 import 'assignment_session_coordinator.dart';
 import 'assignment_sync_coordinator.dart';
+import 'backup_service.dart';
 import 'course_term_catalog.dart';
 import 'coursework_deadline.dart';
 import 'manual_cloud_sync_engine.dart';
@@ -63,6 +65,7 @@ part 'assignment_store_personal.dart';
 part 'assignment_store_session.dart';
 part 'assignment_store_sync.dart';
 part 'assignment_store_reminders.dart';
+part 'assignment_store_foreground_sync.dart';
 
 class ReturnCheckConfirmation {
   const ReturnCheckConfirmation({
@@ -261,6 +264,11 @@ class AssignmentStore extends ChangeNotifier {
   bool _cloudHasKey = false, _cloudBusy = false, _cloudStorageFailed = false;
   bool _cloudPauseRequested = false;
   int _cloudRevision = 0;
+  bool _cloudForeground = false;
+  Timer? _cloudAutoTimer;
+  int _cloudAutoRequest = 0;
+  int? _cloudSettingsPendingEpoch;
+  ({int epoch, DateTime at})? _lastForegroundCloudRequest;
   CloudSyncResult? _lastCloudResult;
   CloudSyncStatus? _lastCloudSettingsStatus;
   int get courseworkCloudSyncDropped => _courseworkCloudSyncDropped;
@@ -269,6 +277,66 @@ class AssignmentStore extends ChangeNotifier {
   var _courseworkCloudSyncUnabsorbed = 0;
   bool get hasCloudCheckpointRecoveryBackup =>
       isAuthenticated && repository.syncCheckpointNeedsRecovery;
+  bool get hasUnverifiedCheckpointCopy =>
+      _authenticated &&
+      _account != null &&
+      repository.hasUnverifiedCheckpointCopy(_account!);
+
+  Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies() {
+    final session = _captureSession();
+    if (!session.authenticated || session.account == null) {
+      return Future.value(null);
+    }
+    return repository.readCheckpointRecoveryCopies(session.account!,
+        canCommit: _scopedWriteGateFor(session));
+  }
+
+  Future<bool> exportCheckpointRecoveryCopy({
+    required int epoch,
+    required String bundleFingerprint,
+    required CheckpointRecoverySource source,
+    required int slot,
+    required String password,
+  }) async {
+    final session = _captureSession();
+    final account = session.account;
+    if (account == null ||
+        !session.authenticated ||
+        session.generation != epoch) {
+      return false;
+    }
+    final canCommit = _scopedWriteGateFor(session);
+    Future<CheckpointRecoveryCopies?> read() =>
+        repository.readCheckpointRecoveryCopies(account, canCommit: canCommit);
+    final initial = await read();
+    if (initial == null || initial.fingerprint != bundleFingerprint) {
+      return false;
+    }
+    final copy = initial.copies
+        .where((copy) => copy.source == source && copy.slot == slot)
+        .firstOrNull;
+    if (copy == null || copy.data == null || !await canCommit()) return false;
+    final backup = BackupService();
+    final envelope = await backup.encryptRecoveryCopy({
+      'format': 'recovery_export_v1',
+      'owner': session.accountHash,
+      'source': source.name,
+      'slot': slot,
+      'fingerprint': copy.fingerprint,
+      'state': copy.state.name,
+      'values': copy.data,
+    }, password);
+    if ((await read())?.fingerprint != bundleFingerprint ||
+        !await canCommit()) {
+      return false;
+    }
+    final saved = await backup.save(envelope,
+        suggestedName: '课业手记恢复副本-${source.name}-$slot.xxtrecovery');
+    return saved &&
+        (await read())?.fingerprint == bundleFingerprint &&
+        await canCommit();
+  }
+
   String? get cloudCheckpointRecoveryFingerprint =>
       repository.checkpointRecoveryFingerprint;
   Future<bool> clearCloudCheckpointRecoveryBackup(
@@ -338,6 +406,23 @@ class AssignmentStore extends ChangeNotifier {
     }
     return _queueCloudSync(_CloudSyncAction.sync);
   }
+
+  bool get hasUnsyncedCloudChanges =>
+      cloudSyncState.pendingCount != 0 || hasUnconfirmedCloudSettings;
+
+  bool get hasUnconfirmedCloudSettings =>
+      _authenticated &&
+      _cloudSettingsAccountHash == _accountHash &&
+      _cloudSettings.metadata != null &&
+      _settingsCloudSync.transport.isConfigured &&
+      (_cloudSettingsPendingEpoch == _generation ||
+          _lastCloudSettingsStatus != CloudSyncStatus.synced);
+
+  void setCloudForegroundActive(bool active) =>
+      _setCloudForegroundActive(active);
+
+  /// The home refresh uses the same queue and account gate as settings sync.
+  Future<CloudSyncStatus?> refreshCloudFromHome() => _refreshCloudFromHome();
 
   Future<CloudSyncResult> disableCloudSync({bool forgetKey = false}) =>
       _disableCloudSync(forgetKey: forgetKey);
@@ -963,24 +1048,7 @@ class AssignmentStore extends ChangeNotifier {
   /// background check persisted newer state while this foreground store was idle.
   Future<bool> reconcileExternalSyncState() => _reconcileExternalSyncState();
 
-  Future<bool> runDueAutoSync({DateTime? now}) async {
-    try {
-      return await _runDueAutoSync(now: now);
-    } finally {
-      final state = cloudSyncState;
-      if (_manageBackgroundSchedule && state.isConfigured && state.enabled) {
-        unawaited(syncManualEntriesNow().then<void>(
-          (_) {},
-          onError: (Object error, StackTrace stack) {
-            // The cloud operation exposes persistence errors in its UI state.
-            if (error is! CloudSyncStorageException) {
-              Error.throwWithStackTrace(error, stack);
-            }
-          },
-        ));
-      }
-    }
-  }
+  Future<bool> runDueAutoSync({DateTime? now}) => _runDueAutoSync(now: now);
 
   Future<BackgroundCheckResult> runBackgroundAutomaticCheck(
     BackgroundSyncTrigger trigger,
@@ -1299,6 +1367,7 @@ class AssignmentStore extends ChangeNotifier {
       chaoxingClient.onVerificationProbe = null;
     }
     _disposed = true;
+    _cancelForegroundCloudRequest();
     _syncCancelled = true;
     _syncOperation++;
     repository.dispose();

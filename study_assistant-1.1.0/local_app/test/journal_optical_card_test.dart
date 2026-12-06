@@ -252,8 +252,7 @@ void main() {
     });
   });
 
-  testWidgets(
-      'JournalBookmarkRibbon follows Override 2 slim geometry and hides on null',
+  testWidgets('JournalBookmarkRibbon meets the card edge and hides on null',
       (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -281,13 +280,12 @@ void main() {
     final pos = tester.widget<Positioned>(
       find.ancestor(of: ribbonFinder, matching: find.byType(Positioned)).first,
     );
-    expect(pos.left, 2.0);
-    expect(pos.width, 3.0);
-    expect(pos.top, 14.0);
-    expect(pos.bottom, 14.0);
+    expect(pos.left, 0.0);
+    expect(pos.width, 2.8);
+    expect(pos.top, 0.0);
+    expect(pos.bottom, 0.0);
     final deco =
         tester.widget<DecoratedBox>(ribbonFinder).decoration as BoxDecoration;
-    expect(deco.borderRadius, BorderRadius.circular(1.5));
     expect(deco.color, const Color(0xFFC53F2B));
   });
 

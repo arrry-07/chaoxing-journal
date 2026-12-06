@@ -9,6 +9,7 @@ import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../models/assignment.dart';
+import '../models/cloud_sync_state.dart';
 import '../models/assignment_sync_progress.dart';
 import '../models/home_filters.dart';
 import '../models/local_coursework_state.dart';
@@ -1043,7 +1044,23 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     final isPinned = store.isPinned(assignment);
     final pinKey = AssignmentStore.pinKeyOf(assignment);
     final pinIndex = pinnedVisibleKeys.indexOf(pinKey);
+    final epoch = store.accountEpoch;
     final actions = <JournalContextMenuAction>[
+      if (AssignmentRecoveryScope.of(itemContext) == null &&
+          !assignment.isExam &&
+          !store.isEffectivelyCompleted(assignment))
+        JournalContextMenuAction(
+          label: '标记为本机已完成',
+          icon: Icons.check_rounded,
+          onSelected: () {
+            if (!mounted ||
+                store.accountEpoch != epoch ||
+                store.isHomeAssignmentPreviewOnly(assignment.id)) {
+              return;
+            }
+            unawaited(_requestLocalComplete(context, assignment));
+          },
+        ),
       if (url != null)
         JournalContextMenuAction(
           label: assignment.isExam ? '在学习通查看' : '在学习通打开',
@@ -1162,8 +1179,18 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     final before = store.syncReport;
     final epoch = store.accountEpoch;
     try {
-      final attempted = await act(action);
-      if (!mounted || !attempted) return;
+      final (attempted, cloud) = await (
+        act(action),
+        store.refreshCloudFromHome(),
+      ).wait;
+      if (!mounted || store.accountEpoch != epoch) return;
+      final cloudNeedsAttention = cloud != null &&
+          cloud != CloudSyncStatus.synced &&
+          cloud != CloudSyncStatus.sessionChanged;
+      if (!attempted) {
+        if (cloudNeedsAttention) feedback('加密云同步待处理', details: true);
+        return;
+      }
       final report = store.syncReport;
       if (identical(report, before) ||
           report.phase == SyncPhase.idle ||
@@ -1178,8 +1205,15 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           afterEpoch: store.accountEpoch,
           operationError: store.operationError,
         );
-        feedback(store.error == null ? '作业已更新' : '作业已更新，本机服务需要处理',
-            details: store.error != null);
+        final needsAttention = cloudNeedsAttention || store.error != null;
+        feedback(
+          cloudNeedsAttention
+              ? '作业已更新，加密云同步待处理'
+              : needsAttention
+                  ? '作业已更新，本机服务需要处理'
+                  : '作业已更新',
+          details: needsAttention,
+        );
       } else if (report.phase == SyncPhase.partial) {
         final detailOnly = report.issues.isNotEmpty &&
             report.issues.every((issue) => issue.stage == 'detail');
@@ -1727,6 +1761,24 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           });
         }
 
+        final cloud = store.cloudSyncState;
+        final String statusText;
+        if (cloud.enabled && recoveryScope == null && !data.sync.gentle) {
+          final pending = [
+            if (cloud.pendingCount > 0) '${cloud.pendingCount} 条待办待同步',
+            if (store.hasUnconfirmedCloudSettings) '设置待同步',
+          ];
+          final cloudText = cloud.isSyncing
+              ? '加密云同步中'
+              : pending.isNotEmpty
+                  ? pending.join(' · ')
+                  : cloud.lastSyncedAt == null
+                      ? '加密云同步已开启'
+                      : '加密云同步已就绪';
+          statusText = '${data.statusText} · $cloudText';
+        } else {
+          statusText = data.statusText;
+        }
         final headerBlock = HomeAccountGuardScope(
           currentAccountEpoch: () => store.accountEpoch,
           currentAccount: () => store.account,
@@ -1751,7 +1803,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             speechCoveringListenable: _coversStatusText,
             sync: data.sync,
             syncPhase: store.syncReport.phase,
-            statusText: data.statusText,
+            statusText: statusText,
             syncStage: store.homeSyncProgress?.stage,
             syncBusyWithBuddy: syncBusyWithBuddy,
             showDueSummary: data.showDueSummary,
@@ -1908,7 +1960,6 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           onToggleTodayPlan: _toggleTodayPlan,
           onTogglePin: _togglePin,
           onOpenContextMenu: _openContextMenu,
-          onRequestLocalComplete: (a) => _requestLocalComplete(context, a),
           onRefresh: () => refresh(syncAction),
           onPullRefresh: canPullRefresh ? () => refresh(syncAction) : null,
         );

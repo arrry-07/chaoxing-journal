@@ -673,14 +673,14 @@ void main() {
           palette.urgencySoonBar,
         );
         expect(
-          _barColorInside(
-            tester,
-            const ValueKey('wrap-pinned-soon'),
-            soonBarKey,
+          find.descendant(
+            of: find.byKey(const ValueKey('wrap-pinned-soon')),
+            matching: find.byKey(soonBarKey),
           ),
-          palette.cardEmphasisBar,
+          findsNothing,
         );
-        expect(tester.getSize(find.byKey(soonBarKey).first).width, 3.0);
+        expect(tester.getSize(find.byKey(soonBarKey).first).width,
+            closeTo(2.8, 0.001));
 
         expect(
           _barColor(tester,
@@ -717,12 +717,11 @@ void main() {
           palette.overdueBar,
         );
         expect(
-          _barColorInside(
-            tester,
-            const ValueKey('wrap-pinned-overdue'),
-            overdueBarKey,
+          find.descendant(
+            of: find.byKey(const ValueKey('wrap-pinned-overdue')),
+            matching: find.byKey(overdueBarKey),
           ),
-          palette.cardEmphasisBar,
+          findsNothing,
         );
         for (final hiddenId in [
           'cx:work:1:2:localdone',
@@ -1030,14 +1029,14 @@ void main() {
           palette.urgencySoonBar,
         );
         expect(
-          _barColorInside(
-            tester,
-            const ValueKey('wrap-manual-pinned-soon'),
-            soonManualKey,
+          find.descendant(
+            of: find.byKey(const ValueKey('wrap-manual-pinned-soon')),
+            matching: find.byKey(soonManualKey),
           ),
-          palette.todoGreen,
+          findsNothing,
         );
-        expect(tester.getSize(find.byKey(soonManualKey).first).width, 3.0);
+        expect(tester.getSize(find.byKey(soonManualKey).first).width,
+            closeTo(2.8, 0.001));
         expect(
           _barColor(tester, const ValueKey('manual-urgency-bar-m-upcoming')),
           palette.todoGreen,
@@ -1059,12 +1058,11 @@ void main() {
           palette.overdueBar,
         );
         expect(
-          _barColorInside(
-            tester,
-            const ValueKey('wrap-manual-pinned-overdue'),
-            overdueManualKey,
+          find.descendant(
+            of: find.byKey(const ValueKey('wrap-manual-pinned-overdue')),
+            matching: find.byKey(overdueManualKey),
           ),
-          palette.todoGreen,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('manual-urgency-bar-m-done')),
@@ -1145,12 +1143,19 @@ void main() {
         return tester.widget<JournalSliverGroupedCard>(sliver.first).emphasized;
       }
 
-      // Pinned group keeps emphasized: true and uses cardEmphasisBar.
+      // The group paints one continuous spine instead of painting per row.
       expect(sectionEmphasizedFor('置顶任务'), isTrue);
+      final pinnedCard = find
+          .ancestor(
+            of: find.text('置顶任务'),
+            matching: find.byType(JournalSliverGroupedCard),
+          )
+          .first;
+      expect(tester.widget<JournalSliverGroupedCard>(pinnedCard).pinnedSpine,
+          isTrue);
       expect(
-        _barColor(tester,
-            const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned')),
-        JournalPalette.light.cardEmphasisBar,
+        find.byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned')),
+        findsNothing,
       );
 
       // Today non-pinned card no longer carries section-level emphasized: true.
@@ -1281,7 +1286,7 @@ void main() {
     });
 
     testWidgets(
-        'urgency bar insets clear 16dp card corner radius in standard and compact modes',
+        'home urgency bar reaches the card edge in standard and compact modes',
         (tester) async {
       final now = DateTime.utc(2026, 11, 29, 2, 0);
       final stdItem = _work(
@@ -1335,11 +1340,10 @@ void main() {
         find.byKey(
             const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-std')),
       );
-      expect(stdBarRect.width, 3.0);
-      expect(stdBarRect.left - stdCardRect.left, greaterThanOrEqualTo(1.9));
-      expect(stdBarRect.top - stdCardRect.top, greaterThanOrEqualTo(13.5));
-      expect(
-          stdCardRect.bottom - stdBarRect.bottom, greaterThanOrEqualTo(13.5));
+      expect(stdBarRect.width, closeTo(2.8, 0.001));
+      expect(stdBarRect.left, stdCardRect.left);
+      expect(stdBarRect.top, stdCardRect.top);
+      expect(stdBarRect.bottom, stdCardRect.bottom);
 
       final compactCardRect =
           tester.getRect(find.byKey(const ValueKey('card-compact')));
@@ -1347,13 +1351,10 @@ void main() {
         find.byKey(
             const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-compact')),
       );
-      expect(compactBarRect.width, 3.0);
-      expect(compactBarRect.left - compactCardRect.left,
-          greaterThanOrEqualTo(1.9));
-      expect(
-          compactBarRect.top - compactCardRect.top, greaterThanOrEqualTo(10.5));
-      expect(compactCardRect.bottom - compactBarRect.bottom,
-          greaterThanOrEqualTo(10.5));
+      expect(compactBarRect.width, closeTo(2.8, 0.001));
+      expect(compactBarRect.left, compactCardRect.left);
+      expect(compactBarRect.top, compactCardRect.top);
+      expect(compactBarRect.bottom, compactCardRect.bottom);
     });
   });
 }

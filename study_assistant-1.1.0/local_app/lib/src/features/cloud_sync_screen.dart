@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
 import '../models/cloud_sync_state.dart';
+import '../models/checkpoint_recovery_copy.dart';
 import '../services/assignment_store.dart';
 import '../services/cloud_sync_crypto.dart';
 import 'widgets/journal_buttons.dart';
@@ -15,7 +16,7 @@ String cloudSyncEntrySummary(ManualCloudSyncState state) {
   if (!state.enabled) {
     return state.hasRecoveryCode ? '已暂停，恢复码保留在本机' : '未开启 · 同步待办、置顶与本机状态';
   }
-  if (state.pendingCount > 0) return '待同步 ${state.pendingCount} 条';
+  if (state.pendingCount > 0) return '${state.pendingCount} 条待办待同步';
   return state.lastSyncedAt == null ? '已开启，尚未同步' : '已同步';
 }
 
@@ -335,6 +336,115 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     }
   }
 
+  Future<void> _exportRecoveryCopy() async {
+    final session = _session;
+    final epoch = widget.store.accountEpoch;
+    setState(() => _busy = true);
+    try {
+      final bundle = await widget.store.readCheckpointRecoveryCopies();
+      if (!mounted || _session != session) return;
+      if (bundle == null) {
+        setState(() => _notice = '当前账号没有可核对的恢复副本。');
+        return;
+      }
+      final selected = await showDialog<CheckpointRecoveryCopy>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('选择恢复副本'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final copy in bundle.copies)
+                ListTile(
+                  title: Text(switch (copy.source) {
+                    CheckpointRecoverySource.primary => '主恢复副本',
+                    CheckpointRecoverySource.history => '历史副本 ${copy.slot + 1}',
+                    CheckpointRecoverySource.unverifiedActive => '待核对的本机副本',
+                  }),
+                  subtitle: Text(switch (copy.state) {
+                    CheckpointRecoveryState.verified => '可导出已核对的课业记录',
+                    CheckpointRecoveryState.partial => '仅可导出已核对的部分',
+                    CheckpointRecoveryState.unavailable => '没有可用的业务记录',
+                    CheckpointRecoveryState.unverified => '归属或内容无法核对',
+                  }),
+                  enabled: copy.data != null,
+                  onTap: copy.data == null
+                      ? null
+                      : () => Navigator.pop(dialog, copy),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      );
+      if (selected == null || !mounted || _session != session) return;
+
+      final form = GlobalKey<FormState>();
+      var passphrase = '';
+      final password = await showDialog<String>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('设置恢复副本口令'),
+          content: Form(
+            key: form,
+            child: TextFormField(
+              obscureText: true,
+              maxLength: 1024,
+              decoration: const InputDecoration(
+                labelText: '本次导出的独立口令',
+                helperText: '请记下口令，解密文件时需要它。',
+              ),
+              validator: (text) =>
+                  text == null || text.trim().isEmpty ? '请输入口令' : null,
+              onSaved: (value) => passphrase = value!,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final state = form.currentState;
+                if (state == null || !state.validate()) return;
+                state.save();
+                Navigator.pop(dialog, passphrase);
+              },
+              child: const Text('选择保存位置'),
+            ),
+          ],
+        ),
+      );
+      if (password == null || !mounted || _session != session) return;
+      final saved = await widget.store.exportCheckpointRecoveryCopy(
+        epoch: epoch,
+        bundleFingerprint: bundle.fingerprint,
+        source: selected.source,
+        slot: selected.slot,
+        password: password,
+      );
+      if (!mounted || _session != session) return;
+      setState(() => _notice = saved ? '加密恢复副本已保存。' : '未确认本次文件保存，请重新核对副本。');
+    } on Exception {
+      if (mounted && _session == session) {
+        setState(() => _notice = '恢复副本暂时无法保存，请重试。');
+      }
+    } on StateError {
+      if (mounted && _session == session) {
+        setState(() => _notice = '恢复副本暂时无法保存，请重试。');
+      }
+    } finally {
+      if (mounted && _session == session) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
@@ -444,12 +554,12 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                     children: [
                       Text(
                         '待办上次同步：${_syncedAt(state.lastSyncedAt)}\n'
-                        '${state.pendingCount > 0 ? '待同步 ${state.pendingCount} 条' : '本机待办已全部同步'}',
+                        '${state.pendingCount > 0 ? '${state.pendingCount} 条待办待同步' : '本机待办已全部同步'}',
                         style: inkMetadata,
                       ),
                       if (state.enabled)
                         Text(
-                          '置顶、课程设置、课业完成与手动截止：${_settingsStatusText(state.settingsStatus)}',
+                          '置顶、课程设置、课业完成与手动截止：${widget.store.hasUnconfirmedCloudSettings && state.settingsStatus == CloudSyncStatus.synced ? '本机修改待同步' : _settingsStatusText(state.settingsStatus)}',
                           style: inkMetadata,
                         ),
                       if (state.enabled &&
@@ -677,21 +787,32 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: LinearProgressIndicator(),
               ),
-            if (widget.store.hasCloudCheckpointRecoveryBackup)
+            if (widget.store.hasCloudCheckpointRecoveryBackup ||
+                widget.store.hasUnverifiedCheckpointCopy)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
                 child: JournalGroupedCard(
                   title: '检查点恢复',
                   padding: const EdgeInsets.all(16),
                   children: [
-                    const Text('检查点损坏，已暂停云同步。请先核对本机记录。'),
+                    Text(widget.store.hasCloudCheckpointRecoveryBackup
+                        ? '检查点损坏，已暂停云同步。请先核对本机记录。'
+                        : '有一份账号切换时留下的本机副本，可核对可导出的记录。'),
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: JournalSecondaryButton(
-                        label: '已核对，清除检查点备份',
-                        onPressed: locked ? null : _clearCheckpointBackup,
+                        label: '导出恢复副本',
+                        onPressed: locked ? null : _exportRecoveryCopy,
                       ),
                     ),
+                    if (widget.store.hasCloudCheckpointRecoveryBackup)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: JournalSecondaryButton(
+                          label: '已核对，清除检查点备份',
+                          onPressed: locked ? null : _clearCheckpointBackup,
+                        ),
+                      ),
                   ],
                 ),
               ),

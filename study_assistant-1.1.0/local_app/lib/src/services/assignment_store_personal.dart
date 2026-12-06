@@ -364,13 +364,22 @@ extension _AssignmentStorePersonal on AssignmentStore {
     StudyNotebook Function(StudyNotebook) update,
   ) async {
     final account = session.account!;
+    final previous = _cloudSettings.metadata;
     final (next, settings) = await repository.saveTrackedNotebook(
       account,
       update,
       now: _clock(),
       canCommit: _scopedWriteGateFor(session),
     );
-    if (_isSessionCurrent(session)) _cloudSettings = settings;
+    if (_isSessionCurrent(session)) {
+      _cloudSettings = settings;
+      final pending = settings.metadata?.dirtyEntryIds;
+      if (pending != null &&
+          pending.isNotEmpty &&
+          !identical(previous, settings.metadata)) {
+        _scheduleCloudEdit();
+      }
+    }
     return next;
   }
 
@@ -804,6 +813,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
       _courseworkState = next;
       saved = accepted;
       if (!changed && !memoryChanged) return;
+      if (changed) _scheduleCloudEdit(settings: true);
       _invalidateHomeDisplayIndex();
       await _afterAssignmentsChanged(
         updateSummary: true,
@@ -1013,6 +1023,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
         if (!saved || !current()) return false;
         _pinned = next;
         _pinsNeedSave = false;
+        _scheduleCloudEdit(settings: true);
         return true;
       } catch (error, stack) {
         if (current()) {
@@ -1160,6 +1171,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
       }
       if (!_isSessionCurrent(snap)) return;
       _courseTermPreferences = next;
+      _scheduleCloudEdit(settings: true);
       _invalidateHomeDisplayIndex();
       saved = true;
       await _afterAssignmentsChanged(

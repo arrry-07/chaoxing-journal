@@ -22,6 +22,49 @@ void main() {
   const courseworkKey = 'local_coursework_state_v1';
   const checkpointKey = 'journal_account_switch';
 
+  test('recovery reads only attributable, whitelisted copies and retains fuse',
+      () async {
+    final a = AccountIdentity.hash('A');
+    final b = AccountIdentity.hash('B');
+    final book = StudyNotebook(entries: [
+      const ManualEntry(
+          id: 'fixture', title: 'Safe note', kind: ManualEntry.kindTodo),
+    ]).encode();
+    String checkpoint(String owner, String body) => jsonEncode({
+          'owner': owner,
+          'values': {'notebook_v1': body, 'secret_fixture': 'never-export'},
+        });
+    SharedPreferences.setMockInitialValues({
+      'journal_account_owner': a,
+      '${checkpointKey}_recovery_backup': checkpoint(a, book),
+      '${checkpointKey}_recovery_backups': [checkpoint(b, book), '{unknown'],
+      'journal_account_unverified_active_$a': checkpoint(a, book),
+      'journal_account_archive_$a': checkpoint(a, book),
+    });
+    final repo = LocalAssignmentRepository();
+    await repo.activateAccount('A');
+    final bundle = await repo.readCheckpointRecoveryCopies('A',
+        canCommit: () async => true);
+    expect(bundle, isNotNull);
+    final copies = bundle!.copies;
+    expect(copies.map((copy) => copy.data != null), [true, false, false, true]);
+    expect(jsonEncode(copies.first.data), contains('Safe note'));
+    expect(jsonEncode(copies.first.data), isNot(contains('never-export')));
+    expect(repo.syncCheckpointNeedsRecovery, isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        '${checkpointKey}_recovery_backup', checkpoint(b, book));
+    final updated = await repo.readCheckpointRecoveryCopies('A',
+        canCommit: () async => true);
+    expect(updated?.fingerprint, isNot(bundle.fingerprint));
+    expect(updated?.copies.first.data, isNull);
+    await repo.activateAccount('B', previousAccount: 'A');
+    expect(
+        await repo.readCheckpointRecoveryCopies('A',
+            canCommit: () async => true),
+        isNull);
+  });
+
   test('oversized damage enters a durable and clearable recovery state',
       () async {
     final prefix = '{oversized-private-fixture:';

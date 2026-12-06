@@ -89,6 +89,7 @@ class JournalGroupedCard extends StatelessWidget {
     this.backgroundColor,
     this.padding = EdgeInsets.zero,
     this.emphasized = false,
+    this.pinnedSpine = false,
     this.elevated = true,
   });
 
@@ -103,6 +104,7 @@ class JournalGroupedCard extends StatelessWidget {
   final Color? backgroundColor;
   final EdgeInsetsGeometry padding;
   final bool emphasized;
+  final bool pinnedSpine;
   final bool elevated;
 
   @override
@@ -126,10 +128,11 @@ class JournalGroupedCard extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: CustomPaint(
-        painter: emphasized
-            ? _JournalCardEmphasisTintPainter(
-                startColor: journal.cardEmphasisTintStart,
-                endColor: journal.cardEmphasisTintEnd,
+        painter: emphasized || pinnedSpine
+            ? JournalCardAccentPainter(
+                tintStart: emphasized ? journal.cardEmphasisTintStart : null,
+                tintEnd: emphasized ? journal.cardEmphasisTintEnd : null,
+                spineColor: pinnedSpine ? journal.cardEmphasisBar : null,
               )
             : null,
         foregroundPainter: JournalTopHighlightPainter(
@@ -225,35 +228,54 @@ class JournalGroupedCard extends StatelessWidget {
   }
 }
 
-/// Warm light tint wash when [emphasized] is set; outer left stripe &
-/// blue glow removed (`S1-09` / Override 2) in favor of [JournalBookmarkRibbon].
-class _JournalCardEmphasisTintPainter extends CustomPainter {
-  const _JournalCardEmphasisTintPainter({
-    required this.startColor,
-    required this.endColor,
+/// The surrounding Material clips accents to the visible card corners.
+class JournalCardAccentPainter extends CustomPainter {
+  const JournalCardAccentPainter({
+    this.tintStart,
+    this.tintEnd,
+    this.spineColor,
   });
 
-  final Color startColor;
-  final Color endColor;
+  final Color? tintStart;
+  final Color? tintEnd;
+  final Color? spineColor;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final rect = Offset.zero & size;
+    final start = tintStart;
+    final end = tintEnd;
+    if (start != null && end != null) {
+      final rect = Offset.zero & size;
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [start, end],
+          ).createShader(rect),
+      );
+    }
+    final spine = spineColor;
+    if (spine == null) return;
     canvas.drawRect(
-      rect,
+        Rect.fromLTWH(0, 0, 4, size.height), Paint()..color = spine);
+    final glow = Rect.fromLTWH(4, 0, 7, size.height);
+    canvas.drawRect(
+      glow,
       Paint()
         ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [startColor, endColor],
-        ).createShader(rect),
+          colors: [spine.withValues(alpha: 0.30), spine.withValues(alpha: 0)],
+        ).createShader(glow),
     );
   }
 
   @override
-  bool shouldRepaint(covariant _JournalCardEmphasisTintPainter oldDelegate) =>
-      oldDelegate.startColor != startColor || oldDelegate.endColor != endColor;
+  bool shouldRepaint(covariant JournalCardAccentPainter oldDelegate) =>
+      oldDelegate.tintStart != tintStart ||
+      oldDelegate.tintEnd != tintEnd ||
+      oldDelegate.spineColor != spineColor;
 }
 
 class JournalGroupTile extends StatelessWidget {

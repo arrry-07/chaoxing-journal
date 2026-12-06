@@ -10,6 +10,7 @@ class JournalSliverGroupedCard extends StatelessWidget {
     required this.itemBuilder,
     this.dividerIndent = 16.0,
     this.emphasized = false,
+    this.pinnedSpine = false,
     this.findChildIndexCallback,
   });
 
@@ -17,6 +18,7 @@ class JournalSliverGroupedCard extends StatelessWidget {
   final IndexedWidgetBuilder itemBuilder;
   final double dividerIndent;
   final bool emphasized;
+  final bool pinnedSpine;
   final ChildIndexGetter? findChildIndexCallback;
 
   @override
@@ -51,10 +53,12 @@ class JournalSliverGroupedCard extends StatelessWidget {
             bottom: last ? corner : Radius.zero,
           );
           final body = CustomPaint(
-            painter: emphasized
-                ? _SliverEmphasisTintPainter(
-                    startColor: journal.cardEmphasisTintStart,
-                    endColor: journal.cardEmphasisTintEnd,
+            painter: emphasized || pinnedSpine
+                ? JournalCardAccentPainter(
+                    tintStart:
+                        emphasized ? journal.cardEmphasisTintStart : null,
+                    tintEnd: emphasized ? journal.cardEmphasisTintEnd : null,
+                    spineColor: pinnedSpine ? journal.cardEmphasisBar : null,
                   )
                 : null,
             foregroundPainter: first
@@ -104,33 +108,4 @@ class JournalSliverGroupedCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _SliverEmphasisTintPainter extends CustomPainter {
-  const _SliverEmphasisTintPainter({
-    required this.startColor,
-    required this.endColor,
-  });
-
-  final Color startColor;
-  final Color endColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final rect = Offset.zero & size;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [startColor, endColor],
-        ).createShader(rect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _SliverEmphasisTintPainter oldDelegate) =>
-      oldDelegate.startColor != startColor || oldDelegate.endColor != endColor;
 }

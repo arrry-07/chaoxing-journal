@@ -1,6 +1,5 @@
 import '../../models/display_preferences.dart';
 import 'dart:collection';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import '../../app/journal.dart';
@@ -23,7 +22,6 @@ class AssignmentCard extends StatelessWidget {
       required this.now,
       required this.onTap,
       this.onOpenAssignment,
-      this.onRequestLocalComplete,
       this.examSources = const [],
       this.displayIndex,
       this.courseworkEntry,
@@ -49,7 +47,6 @@ class AssignmentCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onTap;
   final VoidCallback? onOpenAssignment;
-  final VoidCallback? onRequestLocalComplete;
   final VoidCallback? onLongPress;
   final Widget? dragHandle;
   final EdgeInsetsGeometry contentPadding;
@@ -583,11 +580,8 @@ class AssignmentCard extends StatelessWidget {
     }
 
     final verticalPad = compact ? 5.0 : 12.0;
-    final leftRailWidth = (!largeText && onRequestLocalComplete != null)
-        ? math.max(railWidth, 48.0)
-        : railWidth;
     const railGap = 10.0;
-    final contentLeftInset = leftRailWidth + railGap;
+    final contentLeftInset = railWidth + railGap;
     final resolvedPadding = contentPadding.resolve(Directionality.of(context));
     final hasInlineLaunch = onOpenAssignment != null && !largeText;
     final hasInlineDrag = dragHandle != null && !largeText;
@@ -600,86 +594,6 @@ class AssignmentCard extends StatelessWidget {
                 : dragRightInset,
           )
         : resolvedPadding;
-
-    Widget? buildLocalCompleteControl() {
-      if (onRequestLocalComplete == null) return null;
-      final enabled = !previewOnly;
-      final tip = previewOnly ? '保存后可标记' : '标记为本机已完成（仅保存本机）';
-      final semanticLabel = '将 ${a.title} 标记为本机已完成';
-      if (largeText) {
-        return Semantics(
-          container: true,
-          button: true,
-          enabled: enabled,
-          label: semanticLabel,
-          onTap: enabled ? onRequestLocalComplete : null,
-          excludeSemantics: true,
-          child: Tooltip(
-            message: tip,
-            child: JournalPressableScale(
-              enabled: enabled,
-              pressScale: 0.92,
-              child: OutlinedButton.icon(
-                key: ValueKey('local-complete-assignment-${a.id}'),
-                onPressed: enabled ? onRequestLocalComplete : null,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  backgroundColor: journal.parchment,
-                  side: BorderSide.none,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                ),
-                icon: Icon(
-                  Icons.check_box_outline_blank_rounded,
-                  size: 17,
-                  color: enabled ? journal.ink : journal.muted,
-                ),
-                label: ExcludeSemantics(
-                  child: Text(
-                    '本机已完成',
-                    style: journal.metadata.copyWith(
-                      color: enabled ? journal.ink : journal.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-      return Semantics(
-        container: true,
-        button: true,
-        enabled: enabled,
-        label: semanticLabel,
-        onTap: enabled ? onRequestLocalComplete : null,
-        excludeSemantics: true,
-        child: Tooltip(
-          message: tip,
-          child: JournalPressableScale(
-            enabled: enabled,
-            pressScale: 0.92,
-            child: IconButton(
-              key: ValueKey('local-complete-assignment-${a.id}'),
-              onPressed: enabled ? onRequestLocalComplete : null,
-              enableFeedback: false,
-              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-              padding: EdgeInsets.zero,
-              alignment: const Alignment(0, 0.25),
-              icon: Icon(
-                Icons.check_box_outline_blank_rounded,
-                size: 19,
-                color: enabled ? journal.muted : journal.ruleStrong,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
 
     Widget buildPinnedRail() {
       if (d == null || !hasTime) {
@@ -873,9 +787,6 @@ class AssignmentCard extends StatelessWidget {
       );
     }
 
-    final localCompleteInline = largeText ? null : buildLocalCompleteControl();
-    final localCompleteWrap = largeText ? buildLocalCompleteControl() : null;
-
     final deadlineSemantic = a.isExam
         ? '$examSemantics${a.exam!.startTrusted || a.exam!.endTrusted ? '，北京时间' : ''}'
         : isManualDeadline
@@ -920,16 +831,18 @@ class AssignmentCard extends StatelessWidget {
 
     return Stack(
       children: [
-        JournalBookmarkRibbon(
-          ribbonKey: ValueKey('assignment-urgency-bar-${a.id}'),
-          color: urgencyBarColor,
-          compact: compact,
-        ),
+        if (!homeTimelineBar || !inPinnedSection)
+          JournalBookmarkRibbon(
+            ribbonKey: ValueKey('assignment-urgency-bar-${a.id}'),
+            color: urgencyBarColor,
+            edgeToEdge: homeTimelineBar,
+            compact: compact,
+          ),
         Padding(
           padding: rowPadding,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: hasTrailing || localCompleteInline != null ? 48 : 0,
+              minHeight: hasTrailing ? 48 : 0,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -937,49 +850,30 @@ class AssignmentCard extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (localCompleteInline != null) ...[
-                      Padding(
-                        padding: EdgeInsets.only(bottom: verticalPad),
-                        child: SizedBox(
-                          width: leftRailWidth,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              localCompleteInline,
-                              buildRailWidget(),
-                            ],
-                          ),
-                        ),
+                    Expanded(
+                      child: buildCardTapSurface(
+                        largeText
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  buildRailWidget(),
+                                  SizedBox(height: bodyGap),
+                                  bodyColumn,
+                                ],
+                              )
+                            : Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: railWidth,
+                                    child: buildRailWidget(),
+                                  ),
+                                  const SizedBox(width: railGap),
+                                  Expanded(child: bodyColumn),
+                                ],
+                              ),
                       ),
-                      const SizedBox(width: railGap),
-                      Expanded(child: buildCardTapSurface(bodyColumn)),
-                    ] else
-                      Expanded(
-                        child: buildCardTapSurface(
-                          largeText
-                              ? Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    buildRailWidget(),
-                                    SizedBox(height: bodyGap),
-                                    bodyColumn,
-                                  ],
-                                )
-                              : Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    SizedBox(
-                                      width: railWidth,
-                                      child: buildRailWidget(),
-                                    ),
-                                    const SizedBox(width: railGap),
-                                    Expanded(child: bodyColumn),
-                                  ],
-                                ),
-                        ),
-                      ),
+                    ),
                     if (hasTrailing)
                       Padding(
                         padding: EdgeInsets.only(
@@ -996,10 +890,8 @@ class AssignmentCard extends StatelessWidget {
                       ),
                   ],
                 ),
-                if ((localCompleteWrap != null ||
-                        onOpenAssignment != null ||
-                        dragHandle != null) &&
-                    largeText)
+                if (largeText &&
+                    (onOpenAssignment != null || dragHandle != null))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Wrap(
@@ -1007,7 +899,6 @@ class AssignmentCard extends StatelessWidget {
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (localCompleteWrap != null) localCompleteWrap,
                         if (onOpenAssignment != null) buildLaunchControl(),
                         if (dragHandle != null) dragHandle!,
                       ],

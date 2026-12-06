@@ -512,7 +512,7 @@ void main() {
       final overdueHeader =
           find.byKey(const ValueKey('home-overdue-group-header'));
       await tester.scrollUntilVisible(
-        overdueHeader,
+        overdueHeader.hitTestable(),
         200,
         scrollable: find.byType(Scrollable).first,
       );

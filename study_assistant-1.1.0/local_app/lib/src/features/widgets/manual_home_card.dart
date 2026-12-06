@@ -380,11 +380,12 @@ class ManualHomeCard extends StatelessWidget {
       pulse: bouncePulse,
       child: Stack(
         children: [
-          JournalBookmarkRibbon(
-            ribbonKey: ValueKey('manual-urgency-bar-${entry.id}'),
-            color: urgencyBarColor,
-            compact: compact,
-          ),
+          if (!inPinnedSection)
+            JournalBookmarkRibbon(
+              ribbonKey: ValueKey('manual-urgency-bar-${entry.id}'),
+              color: urgencyBarColor,
+              compact: compact,
+            ),
           Padding(
             padding: rowPadding,
             child: ConstrainedBox(
