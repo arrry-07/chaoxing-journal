@@ -161,6 +161,7 @@ class AssignmentStore extends ChangeNotifier {
   AssignmentStore({
     required this.sessionStore,
     required this.notificationService,
+    Future<void> Function()? cancelCampusDetails,
     required this.widgetSnapshotService,
     this.personalFileService = const PersonalFileService(),
     ManualAttachmentService? manualAttachmentService,
@@ -192,6 +193,7 @@ class AssignmentStore extends ChangeNotifier {
         reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
         backgroundReminderGateway = backgroundReminderGateway,
         _manageBackgroundSchedule = manageBackgroundSchedule,
+        _cancelCampusDetails = cancelCampusDetails,
         _logRecorder = logRecorder ?? AppLogRecorder.foreground,
         _clock = clock ?? DateTime.now,
         _manualCloudSync = ManualCloudSyncEngine(
@@ -223,6 +225,7 @@ class AssignmentStore extends ChangeNotifier {
 
   final SecureSessionStore sessionStore;
   final LocalNotificationService notificationService;
+  final Future<void> Function()? _cancelCampusDetails;
   final WidgetSnapshotService widgetSnapshotService;
   final PersonalFileService personalFileService;
   final ManualAttachmentService manualAttachmentService;

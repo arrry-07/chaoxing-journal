@@ -23,7 +23,8 @@ class CampusPhysicsApi {
   bool _platformAuthenticated = false;
 
   Future<CampusDataset> read(CampusCredentials credentials,
-      {required Future<void> Function() reconnectGateway}) async {
+      {required Future<void> Function() reconnectGateway,
+      CampusDataset? previous}) async {
     final gateway = await CampusGateway(http).probe();
     switch (gateway) {
       case CampusGatewayStatus.expired:
@@ -41,17 +42,37 @@ class CampusPhysicsApi {
         _readAll('/Student/myalltasklist.aspx', _course, minimumColumns: 8),
         _readAll('/Student/GeneralCourseScore.aspx', const {},
             minimumColumns: 7),
-        _choices(),
       ).wait;
-      final data = makeDataset(result.$1, result.$2, result.$3.rows);
-      return CampusDataset(
-          entries: data.entries,
-          notes: [if (result.$3.quota case final quota?) quota]);
+      final data = makeDataset(result.$1, result.$2, const []);
+      final ({List<List<String>> rows, String? quota}) choices;
+      try {
+        choices = await _choices();
+      } on CampusRequestException catch (error) {
+        if (error.code != CampusRequestFailure.malformed &&
+            error.code != CampusRequestFailure.response) {
+          rethrow;
+        }
+        return CampusDataset(entries: [
+          ...data.entries,
+          ...?previous?.entries.where((row) => row.details['类别'] == '可选项目'),
+        ], notes: [
+          ...?previous?.notes.where((note) => note != _choicesUnavailable),
+          _choicesUnavailable,
+        ]);
+      }
+      return CampusDataset(entries: [
+        ...data.entries,
+        ...makeDataset(const [], const [], choices.rows).entries,
+      ], notes: [
+        if (choices.quota case final quota?) quota
+      ]);
     } catch (_) {
       _platformAuthenticated = false;
       rethrow;
     }
   }
+
+  static const _choicesUnavailable = '可选项目暂不可用，已保留本机记录';
 
   Future<({List<List<String>> rows, String? quota})> _choices() async {
     final reply =
@@ -161,6 +182,10 @@ class CampusPhysicsApi {
       final reply = await http.request(uri, form: postback);
       _requirePlatform(reply);
       final document = campusDocument(reply);
+      if (document.querySelector('input[name="txtUserName"], #txtUserName') !=
+          null) {
+        throw const CampusAuthException(CampusAuthIssue.expired);
+      }
       final selector = document.querySelector('table#gvList') == null
           ? 'table.msgtable'
           : 'table#gvList';
@@ -183,17 +208,23 @@ class CampusPhysicsApi {
 
   static Map<String, String>? _nextPage(
       Document document, Element table, int current) {
+    final pager = document.querySelector('#pager1');
     final pattern = RegExp(
-        r"""__doPostBack\(\s*['"]([\w$]+)['"]\s*,\s*['"]Page\$(\d+|Next)['"]\s*\)""");
-    for (final link in table.querySelectorAll('a[href]')) {
+        r"""__doPostBack\(\s*['"]([\w$]+)['"]\s*,\s*['"]((?:Page\$)?(?:\d+|Next))['"]\s*\)""");
+    var knownPage = false;
+    var lastLink = current;
+    for (final link in (pager ?? table).querySelectorAll('a[href]')) {
       final event = pattern.firstMatch(link.attributes['href']!);
-      if (event == null ||
-          (event[2] != 'Next' && int.tryParse(event[2]!) != current + 1)) {
-        continue;
-      }
+      if (event == null) continue;
+      final argument = event[2]!;
+      final page = argument.split(r'$').last;
+      final index = int.tryParse(page);
+      knownPage = true;
+      if (index != null && index > lastLink) lastLink = index;
+      if (page != 'Next' && index != current + 1) continue;
       final form = <String, String>{
         '__EVENTTARGET': event[1]!,
-        '__EVENTARGUMENT': 'Page\$${event[2]}',
+        '__EVENTARGUMENT': argument,
       };
       for (final input
           in document.querySelectorAll('input[type="hidden"][name]')) {
@@ -207,6 +238,12 @@ class CampusPhysicsApi {
       }
       if (!form.containsKey('__VIEWSTATE')) throw _malformed;
       return form;
+    }
+    if (lastLink > current ||
+        (pager != null &&
+            !knownPage &&
+            !RegExp(r'^\s*1\s*$').hasMatch(pager.text))) {
+      throw _malformed;
     }
     return null;
   }

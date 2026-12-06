@@ -60,8 +60,14 @@ class CampusMoocApi {
 
   Future<CampusHttpPage> _get(String path, [Map<String, String>? query]) async {
     final reply = await http.request(_site.uri(path, query));
+    final source = reply.status == 200 ? campusText(reply, gbkPage: true) : '';
     if (reply.uri.host != CampusHttp.vpnHost ||
-        !reply.uri.path.startsWith('${_site.root}/')) {
+        !reply.uri.path.startsWith('${_site.root}/') ||
+        reply.status == 401 ||
+        reply.status == 403 ||
+        (RegExp(r'<title>\s*错误[！!]\s*</title>', caseSensitive: false)
+                .hasMatch(source) &&
+            source.contains('请登录'))) {
       throw const CampusAuthException(CampusAuthIssue.expired);
     }
     return reply;
@@ -98,14 +104,19 @@ class CampusMoocApi {
       if (record is! Map<String, dynamic> ||
           record['title'] is! String ||
           (record['title'] as String).trim().isEmpty ||
-          record['deadLine'] is! String ||
-          record['startDateTime'] is! String ||
           (record['id'] is! String && record['id'] is! int)) {
         throw _malformed;
       }
-      final start = campusInstant(record['startDateTime'] as String);
-      final due = campusInstant(record['deadLine'] as String);
-      if (due.isBefore(start)) throw _malformed;
+      DateTime? timestamp(String key) {
+        final value = record[key];
+        if (value == null || value == '') return null;
+        if (value is! String) throw _malformed;
+        return campusInstant(value);
+      }
+
+      final start = timestamp('startDateTime');
+      final due = timestamp('deadLine');
+      if (start != null && due != null && due.isBefore(start)) throw _malformed;
       final answer = record['answerStatus'];
       return CampusEntry(
           id: _id([course, 'homework', '${record['id']}']),
@@ -114,7 +125,11 @@ class CampusMoocApi {
           startAt: start,
           endAt: due,
           eventKind: CampusEventKind.mooc,
-          completed: answer != null && answer != '' && answer != false,
+          completed: answer == true ||
+              answer == 1 ||
+              answer == '1' ||
+              (answer is String &&
+                  const {'submitted', '已提交'}.contains(answer.trim())),
           details: const {'类别': '作业'});
     }).toList();
   }

@@ -17,11 +17,17 @@ class CampusEducationApi {
   final _gradeDetails = <String, Uri>{};
   Future<void>? _session;
 
+  bool hasGradeDetailLink(String id) => _gradeDetails.containsKey(id);
+
   Future<void> _connect() => _session ??= () async {
         try {
-          final page = await http.request(_site.uri('/sso.jsp'));
+          await http.request(_site.uri('/sso.jsp'));
+          final page = await http.request(CampusVpnSite.auth.uri(
+            '/authserver/login',
+            {'service': 'http://xk.csust.edu.cn/sso.jsp'},
+          ));
           if (page.uri.host != CampusHttp.vpnHost ||
-              !page.uri.path.startsWith(_site.root) ||
+              !page.uri.path.startsWith('${_site.root}/') ||
               page.status >= 400) {
             throw const CampusAuthException(CampusAuthIssue.expired);
           }
@@ -35,7 +41,9 @@ class CampusEducationApi {
     await _connect();
     final page = await http.request(_site.uri(path), form: form);
     if (page.uri.host != CampusHttp.vpnHost ||
-        !page.uri.path.startsWith(_site.root)) {
+        !page.uri.path.startsWith('${_site.root}/') ||
+        page.status == 401 ||
+        page.status == 403) {
       _session = null;
       throw const CampusAuthException(CampusAuthIssue.expired);
     }
@@ -66,7 +74,7 @@ class CampusEducationApi {
     final items = <CampusMeeting>[];
     final notes = <String>[];
     final format = RegExp(
-        r'^([\d,，\-–\s]+)\s*[(（](周|单周|双周)[)）]\s*\[?(\d+)(?:-(\d+))?(?:节\]?|\]节?)?$');
+        r'^([\d,，\-–\s]+)\s*[(（](周|单周|双周)[)）]\s*\[?(\d+(?:-\d+)*)(?:节\]?|\]节?)?$');
     for (final row in table.querySelectorAll('tr')) {
       final cells =
           row.children.where((node) => node.localName == 'td').toList();
@@ -97,9 +105,15 @@ class CampusEducationApi {
             continue;
           }
           if (name == null || parsed == null) throw _malformed;
-          final start = int.parse(parsed[3]!);
-          final end = int.parse(parsed[4] ?? parsed[3]!);
-          if (start < 1 || end > 16 || end < start) throw _malformed;
+          final periods = parsed[3]!.split('-').map(int.parse).toList();
+          final start = periods.first;
+          final end = periods.last;
+          if (start < 1 ||
+              end > 16 ||
+              List.generate(periods.length - 1, (i) => i)
+                  .any((i) => periods[i] >= periods[i + 1])) {
+            throw _malformed;
+          }
           items.add(CampusMeeting(
             title: name,
             weekday: weekday,
@@ -112,7 +126,23 @@ class CampusEducationApi {
         }
       }
     }
-    return CampusDataset(meetings: items, firstDay: firstDay, notes: notes);
+    final options = timetable.querySelectorAll('#xnxq01id option');
+    String semesterValue(Element option) =>
+        (option.attributes['value'] ?? option.text).trim();
+    final validSemester = RegExp(r'^\d{4}-\d{4}-[123]$');
+    final semesters = options.map(semesterValue).where(validSemester.hasMatch);
+    final selected = options
+        .where((option) => option.attributes.containsKey('selected'))
+        .map(semesterValue)
+        .where(validSemester.hasMatch)
+        .firstOrNull;
+    return CampusDataset(
+      meetings: items,
+      firstDay: firstDay,
+      notes: notes,
+      semesters: semesters.toSet().toList(),
+      semester: selected,
+    );
   }
 
   Future<CampusDataset> exams({String? semester}) async {
@@ -203,8 +233,13 @@ class CampusEducationApi {
   Future<Map<String, String>> gradeDetail(String id) async {
     final link = _gradeDetails[id];
     if (link == null) return const {};
+    await _connect();
     final page = await http.request(link);
-    if (!page.uri.path.startsWith(_site.root)) {
+    if (page.uri.host != CampusHttp.vpnHost ||
+        !page.uri.path.startsWith('${_site.root}/') ||
+        page.status == 401 ||
+        page.status == 403) {
+      _session = null;
       throw const CampusAuthException(CampusAuthIssue.expired);
     }
     final rows =
@@ -288,9 +323,14 @@ class CampusEducationApi {
       }
       if (indices.any((index) => cells[index].text.trim().isNotEmpty)) continue;
       final room = cells.first.text.trim();
+      final building = cells.first.attributes['data-building'] ??
+          RegExp(r'^(.+?(?:教学楼|教楼|楼|馆|中心))').firstMatch(room)?[1];
       available.add(CampusEntry(
           id: _id([campus, room]),
           title: room,
+          details: {
+            if (building != null && building.isNotEmpty) '教学楼': building
+          },
           subtitle:
               '第 $week 周 · ${labels[weekday - 1]} · 第 $firstPeriod–$lastPeriod 节'));
     }

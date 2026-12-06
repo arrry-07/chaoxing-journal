@@ -65,6 +65,14 @@ class CampusEntry {
   final CampusEventKind? eventKind;
   final bool completed;
   DateTime? get alertAt => eventKind == CampusEventKind.mooc ? endAt : startAt;
+  bool get isExam =>
+      eventKind == CampusEventKind.exam ||
+      (eventKind == CampusEventKind.mooc && details['类别'] == '测验');
+  bool isInProgressAt(DateTime now) =>
+      (isExam || eventKind == CampusEventKind.phy) &&
+      !completed &&
+      startAt?.isAfter(now) == false &&
+      endAt?.isAfter(now) == true;
   String? get deepLinkId =>
       eventKind == null ? null : 'c:${eventKind!.name}:$id';
 
@@ -148,12 +156,23 @@ class CampusDataset {
     this.meetings = const [],
     this.firstDay,
     this.notes = const [],
+    this.semesters = const [],
+    this.semester,
   });
 
   final List<CampusEntry> entries;
   final List<CampusMeeting> meetings;
   final DateTime? firstDay;
   final List<String> notes;
+  final List<String> semesters;
+  final String? semester;
+
+  int? weekAt(DateTime instant) {
+    final start = firstDay;
+    if (start == null) return null;
+    final days = instant.toUtc().difference(start).inDays;
+    return instant.isBefore(start) ? null : days ~/ 7 + 1;
+  }
 
   double? get weightedGradePoint {
     var totalCredits = 0.0;
@@ -180,6 +199,8 @@ class CampusDataset {
         'meetings': meetings.map((meeting) => meeting.toJson()).toList(),
         'firstDay': firstDay?.toUtc().millisecondsSinceEpoch,
         'notes': notes,
+        'semesters': semesters,
+        'semester': semester,
       };
 
   factory CampusDataset.fromJson(Map<String, dynamic> json) => CampusDataset(
@@ -196,5 +217,7 @@ class CampusDataset {
                 isUtc: true)
             : null,
         notes: (json['notes'] as List).cast<String>(),
+        semesters: (json['semesters'] as List?)?.cast<String>() ?? const [],
+        semester: json['semester'] as String?,
       );
 }

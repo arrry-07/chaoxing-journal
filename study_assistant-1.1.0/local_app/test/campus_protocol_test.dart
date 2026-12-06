@@ -17,17 +17,17 @@ void main() {
       () {
     final schedule = parse('''
       <table id="kbtable"><tr><th>星期</th></tr><tr>
-      <td><div class="kbcontent">离散数学<br><font title="周次(节次)">1-6(单周)[1-2节]</font>
+      <td><div class="kbcontent">离散数学<br><font title="周次(节次)">1-6(单周)[01-02-03-04节]</font>
       <font title="教室">云塘 A101</font></div></td>
       <td></td><td></td><td></td><td></td><td></td><td></td></tr>
       <tr><th>备注</th><td>期末调课；实验另行通知</td></tr></table>''');
     final calendar = parse('''
       <table id="kbtable"><tr><th>周</th></tr><tr><td>一</td></tr>
-      <tr><td>二</td><td title="2026年09月14"></td></tr></table>''');
+      <tr><td>二</td><td title="2026年09月13"></td></tr></table>''');
     final dataset = CampusEducationApi.readSchedule(schedule, calendar);
-    expect(dataset.firstDay, DateTime.utc(2026, 9, 6, 16));
+    expect(dataset.firstDay, DateTime.utc(2026, 9, 5, 16));
     expect(dataset.meetings.single.weeks, {1, 3, 5});
-    expect(dataset.meetings.single.lastPeriod, 2);
+    expect(dataset.meetings.single.lastPeriod, 4);
     expect(dataset.notes, ['期末调课', '实验另行通知']);
   });
 
@@ -81,6 +81,26 @@ void main() {
     expect(homework.completed, isTrue);
     expect(homework.alertAt, DateTime.utc(2026, 12, 6, 15, 59));
     expect(homework.startAt, DateTime.utc(2026, 12, 3, 0, 20));
+  });
+
+  test('MOOC open homework is pending without a deadline', () {
+    for (final state in [0, '0', false, null]) {
+      final item = CampusMoocApi.readAssignments({
+        'datas': {
+          'hwtList': [
+            {
+              'id': 11,
+              'title': '开放作业',
+              'startDateTime': '2026-12-03 08:20',
+              'answerStatus': state,
+            },
+          ],
+        },
+      }, '162', '高等数学')
+          .single;
+      expect(item.alertAt, isNull);
+      expect(item.completed, isFalse);
+    }
   });
 
   test('experiment sections keep their schedule, grade and readonly choices',

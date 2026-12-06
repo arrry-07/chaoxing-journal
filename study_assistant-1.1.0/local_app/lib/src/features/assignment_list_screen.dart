@@ -1053,6 +1053,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     final actions = <JournalContextMenuAction>[
       if (AssignmentRecoveryScope.of(itemContext) == null &&
           !assignment.isExam &&
+          (assignment.isFormal || assignment.isSupportedClassroomTask) &&
+          !store.isHomeAssignmentPreviewOnly(assignment.id) &&
           !store.isEffectivelyCompleted(assignment))
         JournalContextMenuAction(
           label: '标记为本机已完成',
@@ -1934,9 +1936,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                   child: JournalGroupedCard(children: [
                     JournalGroupTile(
                         title: '今日下节课 · ${nextClass.$1.title}',
-                        subtitle: nextClass.$1.room.isEmpty
-                            ? null
-                            : nextClass.$1.room,
+                        subtitle: [
+                          if (nextClass.$1.room.isNotEmpty) nextClass.$1.room,
+                          '今日还剩 ${nextClass.$3} 节课',
+                        ].join(' · '),
                         icon: Icons.schedule_rounded,
                         onTap: () => context.push('/campus/schedule')),
                   ]),

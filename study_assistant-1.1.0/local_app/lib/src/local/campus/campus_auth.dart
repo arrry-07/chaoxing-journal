@@ -132,23 +132,45 @@ class CampusAuth {
     if (page.gatewayAccessToken != null) {
       http.acceptGatewaySession(page);
       final state = await CampusGateway(http).probe();
-      if (state == CampusGatewayStatus.active) return true;
+      if (state == CampusGatewayStatus.active) {
+        await _openProxySession();
+        return true;
+      }
       if (state == CampusGatewayStatus.expired) {
         http.forgetVpnSession();
         throw const CampusAuthException(CampusAuthIssue.expired);
       }
       throw const CampusRequestException(CampusRequestFailure.network);
     }
-    return page.status == 200 &&
+    final atGateway = page.status == 200 &&
         page.uri.host == CampusHttp.vpnHost &&
-        (page.uri.path == '/enclient/' || page.uri.path == '/enclient') &&
-        await CampusGateway(http).probe() == CampusGatewayStatus.active;
+        (page.uri.path == '/enclient/' || page.uri.path == '/enclient');
+    if (!atGateway ||
+        await CampusGateway(http).probe() != CampusGatewayStatus.active) {
+      return false;
+    }
+    await _openProxySession();
+    return true;
+  }
+
+  Future<void> _openProxySession() async {
+    final result = await _continue(await http.request(Uri.https(
+      CampusHttp.vpnHost,
+      '/enclient/api/users/admin/custom/page/login/sso/cas',
+    )));
+    if (result.status != 200 ||
+        result.uri.host != CampusHttp.vpnHost ||
+        !result.uri.path.startsWith('${CampusVpnSite.hall.root}/')) {
+      throw const CampusAuthException(CampusAuthIssue.expired);
+    }
   }
 
   Future<CampusHttpPage> _continue(CampusHttpPage initial) async {
     var page = initial;
     for (var attempt = 0; attempt < 3; attempt++) {
-      if (page.uri.host != CampusHttp.authHost ||
+      final proxied = page.uri.host == CampusHttp.vpnHost &&
+          page.uri.path.startsWith('${CampusVpnSite.auth.root}/');
+      if ((page.uri.host != CampusHttp.authHost && !proxied) ||
           page.gatewayAccessToken != null) {
         return page;
       }
@@ -157,9 +179,11 @@ class CampusAuth {
       final form = document.querySelector('form#continue');
       if (form == null) return page;
       final destination = page.uri.resolve(form.attributes['action'] ?? '');
+      final allowedPath =
+          proxied ? '${CampusVpnSite.auth.root}/authserver/' : '/authserver/';
       if (!CampusHttp.isAllowed(destination) ||
-          destination.host != CampusHttp.authHost ||
-          !destination.path.startsWith('/authserver/')) {
+          destination.host != page.uri.host ||
+          !destination.path.startsWith(allowedPath)) {
         throw const CampusRequestException(CampusRequestFailure.unsafeAddress);
       }
       final inputs = form.querySelectorAll('input[type="hidden"][name]');

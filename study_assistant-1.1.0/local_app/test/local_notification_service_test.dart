@@ -146,6 +146,38 @@ void main() {
           NotificationVisibility.private.index);
     });
 
+    test(
+        'campus privacy cleanup cancels pending and payload-free campus alerts',
+        () async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(notifications, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'getNotificationAppLaunchDetails' => {
+              'notificationLaunchedApp': false
+            },
+          'getNotificationChannels' => [],
+          'pendingNotificationRequests' => [
+              {'id': 2000000001, 'payload': 'c:exam:${'a' * 32}'},
+              {'id': 2000000002, 'payload': 'p:fixture'},
+            ],
+          'getActiveNotifications' => [
+              {'id': 2000000003, 'channelId': 'campus_schedule_v1'},
+              {'id': 2000000004, 'channelId': 'personal_schedule_v3'},
+            ],
+          _ => true,
+        };
+      });
+      await LocalNotificationService().cancelCampusDetails();
+      expect(
+        calls
+            .where((call) => call.method == 'cancel')
+            .map((call) => (call.arguments as Map)['id']),
+        unorderedEquals([2000000001, 2000000003]),
+      );
+    });
+
     test('invalid schedule arguments do not retry with inexact mode', () async {
       final plugin = _InvalidSchedulePlugin();
       FlutterLocalNotificationsPlatform.instance = plugin;
@@ -627,8 +659,8 @@ void main() {
 
     expect(service, contains("'a:studyassistant:///assignments/"));
     expect(service, contains("payload?.startsWith('a:')"));
-    expect(transactions,
-        contains('NotificationSchedulePolicy.isPrivatePayload(item.payload)'));
+    expect(
+        transactions, contains('NotificationSchedulePolicy.isPrivatePayload'));
   });
 
   test('notification taps are wired to route payloads', () {

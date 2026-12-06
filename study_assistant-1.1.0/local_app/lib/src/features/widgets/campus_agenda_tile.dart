@@ -15,6 +15,8 @@ class CampusAgendaTile extends StatelessWidget {
     required this.compact,
     required this.icon,
     required this.subtitle,
+    this.timeRail,
+    this.railWidth,
     this.onTap,
   });
 
@@ -23,6 +25,8 @@ class CampusAgendaTile extends StatelessWidget {
   final bool compact;
   final IconData icon;
   final String subtitle;
+  final String? timeRail;
+  final double? railWidth;
   final VoidCallback? onTap;
 
   @override
@@ -40,8 +44,7 @@ class CampusAgendaTile extends StatelessWidget {
       isOverdue: overdue,
     );
     final isMooc = event.eventKind == CampusEventKind.mooc;
-    final isExam = event.eventKind == CampusEventKind.exam ||
-        (isMooc && event.details['类别'] == '测验');
+    final isExam = event.isExam;
     final color =
         isMooc && !isExam && tier == DeadlineUrgencyTier.withinTwoWeeks
             ? journal.ochre
@@ -57,10 +60,38 @@ class CampusAgendaTile extends StatelessWidget {
     return Stack(
       children: [
         JournalBookmarkRibbon(color: color, compact: compact),
+        if (timeRail case final time?)
+          Positioned(
+            top: 13,
+            left: 12,
+            width: railWidth,
+            child: IgnorePointer(
+              child: Text(time, style: journal.metadata, maxLines: 1),
+            ),
+          ),
         JournalGroupTile(
           title: event.title,
-          icon: icon,
+          icon: timeRail == null ? icon : null,
           subtitle: subtitle,
+          padding: railWidth == null
+              ? null
+              : EdgeInsetsDirectional.fromSTEB(railWidth! + 16, 13, 9, 13),
+          trailing: event.isInProgressAt(now)
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: journal.examOrangeBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    child: Text('进行中',
+                        style: journal.metadata.copyWith(
+                          color: journal.examOrange,
+                        )),
+                  ),
+                )
+              : null,
           onTap: onTap,
         ),
       ],

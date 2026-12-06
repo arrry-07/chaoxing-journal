@@ -52,9 +52,12 @@ extension _AssignmentStoreReminders on AssignmentStore {
       await _markReminderMutationPending();
       if (!_isSessionCurrent(snap)) return;
       if (!value) {
+        final previousDetails = notificationService.showDetails;
+        notificationService.showDetails = false;
         try {
-          await _cancelPrivateNotifications();
+          await _cancelPrivateNotifications(hideCampusDetails: true);
         } catch (_) {
+          notificationService.showDetails = previousDetails;
           throw StateError('旧提醒未能清理，通知详情尚未关闭，请在提醒体检重试');
         }
         if (!_isSessionCurrent(snap)) return;
@@ -1284,11 +1287,14 @@ extension _AssignmentStoreReminders on AssignmentStore {
     return true;
   }
 
-  Future<void> _cancelPrivateNotifications() async {
+  Future<void> _cancelPrivateNotifications({
+    bool hideCampusDetails = false,
+  }) async {
     _privacyCleanupPending = true;
     try {
       await _persistPrivacyCleanupPending(true);
       if (_manageBackgroundSchedule) {
+        if (hideCampusDetails) await _cancelCampusDetails?.call();
         await notificationService.cancelPrivateSchedules();
       }
       final nativeTargets = <String>{

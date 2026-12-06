@@ -1072,7 +1072,8 @@ extension _AssignmentStoreSession on AssignmentStore {
               _pendingNativeCleanupAccounts.isNotEmpty;
       if (_privacyCleanupPending) {
         try {
-          await _cancelPrivateNotifications();
+          await _cancelPrivateNotifications(
+              hideCampusDetails: !details && !verifiedHidden);
         } catch (error) {
           _recoveryWarnings.add(_privacyCleanupMessage(error));
         }

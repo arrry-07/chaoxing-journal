@@ -213,7 +213,7 @@ class HomeManualTimeline {
     final needle = query.trim().toLowerCase();
     return events.where((event) {
       final at = event.alertAt;
-      if (event.completed || at == null || event.deepLinkId == null) {
+      if (event.completed || event.deepLinkId == null) {
         return false;
       }
       final matchesType = switch (type) {
@@ -224,8 +224,7 @@ class HomeManualTimeline {
               event.details['类别'] != '测验',
         AssignmentTypeFilter.exam ||
         AssignmentTypeFilter.examNotice =>
-          event.eventKind != CampusEventKind.mooc ||
-              event.details['类别'] == '测验',
+          event.isExam,
         AssignmentTypeFilter.todo => false,
       };
       if (!matchesType ||
@@ -235,15 +234,17 @@ class HomeManualTimeline {
                   .contains(needle))) {
         return false;
       }
+      if (at == null) {
+        return deadline == AssignmentDeadlineFilter.all ||
+            deadline == AssignmentDeadlineFilter.noDeadline;
+      }
       final overdue = !(event.endAt ?? at).isAfter(now);
       return switch (deadline) {
         AssignmentDeadlineFilter.all => true,
-        AssignmentDeadlineFilter.next7Days => !overdue &&
-            at.isAfter(now) &&
-            !at.isAfter(now.add(const Duration(days: 7))),
-        AssignmentDeadlineFilter.next30Days => !overdue &&
-            at.isAfter(now) &&
-            !at.isAfter(now.add(const Duration(days: 30))),
+        AssignmentDeadlineFilter.next7Days =>
+          !overdue && !at.isAfter(now.add(const Duration(days: 7))),
+        AssignmentDeadlineFilter.next30Days =>
+          !overdue && !at.isAfter(now.add(const Duration(days: 30))),
         AssignmentDeadlineFilter.overdue => overdue,
         AssignmentDeadlineFilter.notExpired => !overdue,
         _ => false,

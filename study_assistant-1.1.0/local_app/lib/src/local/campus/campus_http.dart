@@ -90,13 +90,12 @@ class CampusHttp {
     final token = callback.gatewayAccessToken;
     if (token == null || callback.uri.host != vpnHost) return;
     final jar = _cookies.putIfAbsent(vpnHost, () => {});
-    jar.putIfAbsent(
-        ('access_token', '/'),
-        () => (
-              cookie: Cookie('access_token', token),
-              path: '/',
-              expires: null,
-            ));
+    jar.removeWhere((key, _) => key.$1 == 'access_token');
+    jar[('access_token', '/')] = (
+      cookie: Cookie('access_token', token),
+      path: '/',
+      expires: null,
+    );
   }
 
   static bool isAllowed(Uri uri) {

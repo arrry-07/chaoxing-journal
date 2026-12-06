@@ -845,6 +845,7 @@ class HomeTimelineList extends StatelessWidget {
       final payload = event.deepLinkId!;
       final location = AppDeepLinks.campusNotificationLocation(payload,
           contains: (_) => true);
+      final instant = event.alertAt;
       return CampusAgendaTile(
         key: ValueKey(payload),
         event: event,
@@ -853,9 +854,17 @@ class HomeTimelineList extends StatelessWidget {
         icon: event.eventKind == CampusEventKind.mooc
             ? Icons.school_rounded
             : Icons.event_rounded,
+        timeRail: instant == null
+            ? null
+            : DateFormat('HH:mm').format(AssignmentQuery.beijing(instant)),
+        railWidth: instant == null
+            ? null
+            : AssignmentCard.measureRailWidth(
+                context,
+                inPinnedSection: false,
+                showCountdown: store.display.countdown,
+              ),
         subtitle: [
-          if (event.alertAt case final instant?)
-            DateFormat('HH:mm').format(AssignmentQuery.beijing(instant)),
           event.eventKind!.label,
           if (event.subtitle.isNotEmpty) event.subtitle,
         ].join(' · '),

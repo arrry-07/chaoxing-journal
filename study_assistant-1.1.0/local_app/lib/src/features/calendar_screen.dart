@@ -2275,13 +2275,13 @@ class _CalendarScreenState extends State<CalendarScreen>
     final personalCount = manualEntries.length;
     final campusEntries =
         _calendarDataCache?.campusByDay[date] ?? const <CampusEntry>[];
-    final campusExamCount = campusEntries
-        .where((event) =>
-            event.eventKind != CampusEventKind.mooc ||
-            event.details['类别'] == '测验')
+    final campusExamCount = campusEntries.where((event) => event.isExam).length;
+    final campusExperimentCount = campusEntries
+        .where((event) => event.eventKind == CampusEventKind.phy)
         .length;
-    final homeworkCount =
-        items.length - exams + campusEntries.length - campusExamCount;
+    final campusHomeworkCount =
+        campusEntries.length - campusExamCount - campusExperimentCount;
+    final homeworkCount = items.length - exams;
     final examCount = exams + manualExams + campusExamCount;
     final todoCount = personalCount - manualExams;
     final activeCount = (dayWorkloadCounts[date] ?? 0) +
@@ -2292,18 +2292,28 @@ class _CalendarScreenState extends State<CalendarScreen>
     final isSelected = selected == date;
     final isToday = date == today;
 
-    final categoryCounts = <int>[homeworkCount, examCount, todoCount];
+    final categoryCounts = <int>[
+      homeworkCount,
+      examCount,
+      todoCount,
+      campusExperimentCount,
+      campusHomeworkCount,
+    ];
     const categoryKinds = <_CalendarMarkerKind>[
       _CalendarMarkerKind.homework,
       _CalendarMarkerKind.exam,
       _CalendarMarkerKind.todo,
+      _CalendarMarkerKind.todo,
+      _CalendarMarkerKind.homework,
     ];
     final categoryColors = <Color>[
       journal.accent,
       journal.examOrange,
       journal.todoGreen,
+      journal.todoGreen,
+      journal.ochre,
     ];
-    final allocated = <int>[0, 0, 0];
+    final allocated = List<int>.filled(categoryCounts.length, 0);
     var allocatedTotal = 0;
     for (var i = 0; i < categoryCounts.length && allocatedTotal < 3; i++) {
       if (categoryCounts[i] > 0) {
@@ -2327,7 +2337,7 @@ class _CalendarScreenState extends State<CalendarScreen>
         for (var j = 0; j < allocated[i]; j++)
           (color: categoryColors[i], kind: categoryKinds[i]),
     ];
-    final totalEvents = homeworkCount + examCount + todoCount;
+    final totalEvents = categoryCounts.fold<int>(0, (total, n) => total + n);
     final hasMoreDots = totalEvents > 3;
 
     void handleSelect() {

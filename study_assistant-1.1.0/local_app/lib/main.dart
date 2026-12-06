@@ -82,6 +82,7 @@ Future<void> main() async {
   final assignmentStore = AssignmentStore(
     sessionStore: sessionStore,
     notificationService: notificationService,
+    cancelCampusDetails: notificationService.cancelCampusDetails,
     widgetSnapshotService: widgetSnapshotService,
     reminderRuleStore: reminderRuleStore,
     reminderHistoryEnabled: true,

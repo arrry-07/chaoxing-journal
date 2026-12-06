@@ -11,6 +11,7 @@ import 'package:study_assistant_mobile/src/models/account_identity.dart';
 import 'package:study_assistant_mobile/src/models/app_deep_links.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';
+import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:study_assistant_mobile/src/services/home_manual_timeline.dart';
 import 'package:study_assistant_mobile/src/services/home_sync_presentation.dart';
@@ -38,11 +39,103 @@ void main() {
       startAt: now.add(const Duration(hours: 6)),
       endAt: now.add(const Duration(hours: 8)),
       eventKind: CampusEventKind.exam);
+  test('weekly schedule aligns the Sunday term anchor with local weekdays',
+      () async {
+    final credentials = _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'));
+    final schedule = CampusDataset(
+      firstDay: DateTime.utc(2026, 9, 5, 16),
+      meetings: const [
+        CampusMeeting(
+            title: '周日课',
+            weekday: 7,
+            weeks: {1},
+            firstPeriod: 1,
+            lastPeriod: 1),
+        CampusMeeting(
+            title: '周一课',
+            weekday: 1,
+            weeks: {1},
+            firstPeriod: 1,
+            lastPeriod: 1),
+        CampusMeeting(
+            title: '第二周周日课',
+            weekday: 7,
+            weeks: {2},
+            firstPeriod: 1,
+            lastPeriod: 1),
+      ],
+    );
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({
+        'owner': AccountIdentity.hash(_student),
+        'data': {
+          'schedule': {'at': 0, 'payload': schedule.toJson()},
+        },
+      }),
+    });
+    final store = CampusStore(credentials: credentials);
+    addTearDown(store.dispose);
+    await store.restore();
+    expect(store.nextClass(DateTime.utc(2026, 9, 5, 23))?.$1.title, '周日课');
+    expect(store.nextClass(DateTime.utc(2026, 9, 6, 23))?.$1.title, '周一课');
+    expect(store.nextClass(DateTime.utc(2026, 9, 12, 23))?.$1.title, '第二周周日课');
+  });
   final prior = CampusEntry(
       id: 'a' * 32,
       title: '逾期测验',
       endAt: now.subtract(const Duration(hours: 1)),
       eventKind: CampusEventKind.mooc);
+
+  test('in-progress experiments stay in recent results outside the exam filter',
+      () {
+    final active = CampusEntry(
+      id: _id,
+      title: '实验进行中',
+      eventKind: CampusEventKind.phy,
+      startAt: now.subtract(const Duration(minutes: 20)),
+      endAt: now.add(const Duration(minutes: 40)),
+    );
+    List<CampusEntry> filter(AssignmentTypeFilter type) =>
+        HomeManualTimeline.filterCampusEvents([active],
+            now: now,
+            query: '',
+            deadline: AssignmentDeadlineFilter.next7Days,
+            type: type);
+    expect(filter(AssignmentTypeFilter.all), [active]);
+    expect(filter(AssignmentTypeFilter.exam), isEmpty);
+    expect(
+        HomeDueSummary.from([], now: now, campusEntries: [active]).dueToday, 1);
+  });
+
+  test('account-scoped grade details are available from cache after restart',
+      () async {
+    final credentials = _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'));
+    const grade = CampusEntry(id: _id, title: '测试课程');
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({
+        'owner': AccountIdentity.hash(_student),
+        'gradeDetails': {
+          _id: {'期末': '88'}
+        },
+        'data': {
+          'grades': {
+            'at': 0,
+            'payload': const CampusDataset(entries: [grade]).toJson(),
+          },
+        },
+      }),
+    });
+    final store = CampusStore(
+      credentials: credentials,
+      createHttp: () => throw StateError('Cache should not open the network'),
+    );
+    addTearDown(store.dispose);
+    await store.restore();
+    expect(await store.gradeDetail(_id), {'期末': '88'});
+    expect(await store.gradeDetail('another-grade'), isEmpty);
+  });
 
   test(
       'campus events count and stay in the trailing overdue tier in both time orders',

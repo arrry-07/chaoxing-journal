@@ -39,6 +39,13 @@ class _CampusScreenState extends State<CampusScreen> {
   int _lastPeriod = 2;
   String _campus = '';
   bool _choosingDorm = false;
+  CampusDataset? _selectedSchedule;
+  String? _selectedScheduleSemester;
+  int? _scheduleWeek;
+  String? _gradeSemester;
+
+  static const _gatewayDisclosure =
+      '手机至学校统一认证与 WebVPN 网关全程使用 HTTPS，校内老系统由学校网关在内网代转。';
 
   @override
   void initState() {
@@ -112,6 +119,13 @@ class _CampusScreenState extends State<CampusScreen> {
                 campus: _campus
               )
             : null);
+    if (mounted && source == CampusSource.schedule) {
+      setState(() {
+        _selectedSchedule = null;
+        _selectedScheduleSemester = null;
+        _scheduleWeek = null;
+      });
+    }
   }
 
   Future<void> _physicsPassword() async {
@@ -257,13 +271,17 @@ class _CampusScreenState extends State<CampusScreen> {
                   JournalGroupedCard(children: [
                     JournalGroupTile(title: '继续清理校园记录', onTap: _unbind),
                   ])
-                else if (!store.isBound)
+                else if (!store.isBound) ...[
                   JournalFeatureCard(
                       icon: Icons.account_balance_rounded,
                       title: '绑定校园账号',
                       subtitle: '绑定长沙理工统一认证账号后即可查看校园记录',
-                      onTap: _signIn)
-                else if (source == null)
+                      onTap: _signIn),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(_gatewayDisclosure, style: journal.metadata),
+                  ),
+                ] else if (source == null)
                   ..._overview(context)
                 else
                   ..._sourceView(context, source),
@@ -316,7 +334,20 @@ class _CampusScreenState extends State<CampusScreen> {
 
   List<Widget> _sourceView(BuildContext context, CampusSource source) {
     final data = store.data(source);
-    final entries = data?.entries ?? const [];
+    final allEntries = data?.entries ?? const <CampusEntry>[];
+    final terms = allEntries
+        .map((entry) => entry.details['学期'])
+        .whereType<String>()
+        .where((term) => term.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
+    final entries =
+        source == CampusSource.grades && terms.contains(_gradeSemester)
+            ? allEntries
+                .where((entry) => entry.details['学期'] == _gradeSemester)
+                .toList()
+            : allEntries;
     final focus =
         entries.where((entry) => entry.id == widget.focusId).firstOrNull;
     final notice = store.error(source);
@@ -369,38 +400,19 @@ class _CampusScreenState extends State<CampusScreen> {
           title: '通知对应的记录',
           children: [_entry(focus, false)],
         ),
-      if ((source == CampusSource.grades ? data?.weightedGradePoint : null)
-          case final gpa?)
-        JournalGroupedCard(children: [
-          JournalGroupTile(
-              title: '学分加权平均绩点',
-              trailingText: gpa.toStringAsFixed(2),
-              showChevron: false),
-        ]),
+      if (source == CampusSource.grades && entries.isNotEmpty)
+        _gradeSummary(entries, terms),
       if (source == CampusSource.schedule && data != null) ...[
-        for (var day = 1; day <= 7; day++)
-          if (data.meetings.any((meeting) => meeting.weekday == day))
-            Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: JournalGroupedCard(
-                    title: '星期${'一二三四五六日'[day - 1]}',
-                    children: [
-                      for (final meeting in data.meetings
-                          .where((value) => value.weekday == day))
-                        JournalGroupTile(
-                            title: meeting.title,
-                            showChevron: false,
-                            subtitle:
-                                '第 ${meeting.firstPeriod}–${meeting.lastPeriod} 节 · ${meeting.room}\n'
-                                '第 ${meeting.weeks.join('、')} 周 · ${meeting.teacher}'),
-                    ])),
-        if (data.notes.isNotEmpty)
+        _weekSchedule(data),
+        if ((_selectedSchedule ?? data).notes.isNotEmpty)
           JournalGroupedCard(title: '课表备注', children: [
-            for (final note in data.notes)
+            for (final note in (_selectedSchedule ?? data).notes)
               JournalGroupTile(title: note, showChevron: false),
           ]),
       ],
-      if (entries.isNotEmpty)
+      if (entries.isNotEmpty && source == CampusSource.classrooms)
+        ..._classroomGroups(entries)
+      else if (entries.isNotEmpty)
         JournalGroupedCard(children: [
           for (final entry in entries)
             _entry(entry, source == CampusSource.grades)
@@ -419,6 +431,164 @@ class _CampusScreenState extends State<CampusScreen> {
             padding: const EdgeInsets.symmetric(vertical: 18),
             child: Text(data == null ? '暂无本机记录' : '学校暂未返回记录',
                 style: Journal.of(context).metadata)),
+    ];
+  }
+
+  Widget _gradeSummary(List<CampusEntry> entries, List<String> terms) {
+    final point = CampusDataset(entries: entries).weightedGradePoint;
+    var total = 0.0, weighted = 0.0, earned = 0.0;
+    for (final entry in entries) {
+      final credit = double.tryParse(entry.details['学分'] ?? '');
+      if (credit == null || !credit.isFinite || credit <= 0) continue;
+      final mark = double.tryParse(entry.subtitle);
+      if (mark != null && mark.isFinite && mark >= 0 && mark <= 100) {
+        total += credit;
+        weighted += mark * credit;
+      }
+      if ((mark != null && mark >= 60 && mark <= 100) ||
+          const {'及格', '合格', '中等', '良好', '优秀', '通过'}.contains(entry.subtitle)) {
+        earned += credit;
+      }
+    }
+    return JournalGroupedCard(children: [
+      if (terms.isNotEmpty)
+        JournalGroupTile(
+          title: '学期',
+          trailingText: _gradeSemester ?? '全部学期',
+          onTap: () async {
+            final value = await _choose(
+                '选择学期', ['', ...terms], (term) => term.isEmpty ? '全部学期' : term);
+            if (value != null && mounted) {
+              setState(() => _gradeSemester = value.isEmpty ? null : value);
+            }
+          },
+        ),
+      if (point != null)
+        JournalGroupTile(
+            title: '学分加权平均绩点', trailingText: point.toStringAsFixed(2)),
+      if (total > 0)
+        JournalGroupTile(
+            title: '学分加权均分',
+            trailingText: (weighted / total).toStringAsFixed(2)),
+      JournalGroupTile(title: '已修学分', trailingText: earned.toStringAsFixed(1)),
+    ]);
+  }
+
+  Widget _weekSchedule(CampusDataset current) {
+    final schedule = _selectedSchedule ?? current;
+    final date = DateTime.now();
+    final experiments = schedule == current
+        ? store.events.where((entry) => entry.eventKind == CampusEventKind.phy)
+        : const <CampusEntry>[];
+    final maxWeek = [
+      1,
+      for (final meeting in schedule.meetings) ...meeting.weeks,
+      for (final event in experiments)
+        if (event.startAt case final start?)
+          if (schedule.weekAt(start) case final week?) week,
+    ].reduce((a, b) => a > b ? a : b);
+    final week =
+        (_scheduleWeek ?? schedule.weekAt(date) ?? 1).clamp(1, maxWeek);
+    const days = [7, 1, 2, 3, 4, 5, 6];
+    return JournalGroupedCard(children: [
+      if (current.semesters.isNotEmpty)
+        JournalGroupTile(
+          title: '学期',
+          trailingText: _selectedScheduleSemester ?? current.semester ?? '当前学期',
+          onTap: () async {
+            final value =
+                await _choose('选择学期', current.semesters, (term) => term);
+            if (value == null || !mounted) return;
+            final epoch = store.campusBindingEpoch;
+            try {
+              final data = await store.scheduleForSemester(value);
+              if (data == null ||
+                  !mounted ||
+                  epoch != store.campusBindingEpoch) {
+                return;
+              }
+              setState(() {
+                _selectedSchedule = value == current.semester ? null : data;
+                _selectedScheduleSemester = value;
+                _scheduleWeek = null;
+              });
+            } on Object {
+              if (mounted) showJournalMessage(context, '学期课表暂时无法加载');
+            }
+          },
+        ),
+      _number('课表周次', week, maxWeek, (value) => _scheduleWeek = value),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final day in days)
+              SizedBox(
+                width: MediaQuery.textScalerOf(context)
+                    .scale(112)
+                    .clamp(112, 180)
+                    .toDouble(),
+                child: Column(
+                  children: [
+                    JournalGroupTile(title: '周${'一二三四五六日'[day - 1]}'),
+                    for (final meeting in schedule.meetings.where((row) =>
+                        row.weekday == day && row.weeks.contains(week)))
+                      JournalGroupTile(
+                        title: meeting.title,
+                        subtitle:
+                            '第 ${meeting.firstPeriod}–${meeting.lastPeriod} 节 · ${meeting.room}',
+                        onTap: () => showDialog<void>(
+                          context: context,
+                          builder: (dialogContext) => AlertDialog(
+                            title: Text(meeting.title),
+                            content: Text([
+                              '第 ${meeting.firstPeriod}–${meeting.lastPeriod} 节',
+                              meeting.room,
+                              meeting.teacher,
+                            ].where((line) => line.isNotEmpty).join('\n')),
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(dialogContext),
+                                  child: const Text('关闭')),
+                            ],
+                          ),
+                        ),
+                      ),
+                    for (final event in experiments)
+                      if (event.startAt case final start?)
+                        if (schedule.weekAt(start) == week &&
+                            BeijingTime.wallClock(start).weekday == day)
+                          _entry(event, false),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  List<Widget> _classroomGroups(List<CampusEntry> entries) {
+    final groups = <String, List<String>>{};
+    for (final entry in entries) {
+      final building = entry.details['教学楼'] ?? '其他教室';
+      (groups[building] ??= []).add(entry.title);
+    }
+    return [
+      for (final group in groups.entries)
+        JournalGroupedCard(title: group.key, children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final room in group.value) Chip(label: Text(room))
+              ],
+            ),
+          ),
+        ]),
     ];
   }
 
@@ -492,6 +662,7 @@ class _CampusLoginDialogState extends State<_CampusLoginDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Text(_CampusScreenState._gatewayDisclosure),
                 TextField(
                     controller: _id,
                     enabled: !_working,

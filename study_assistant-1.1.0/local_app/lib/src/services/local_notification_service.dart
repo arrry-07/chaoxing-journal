@@ -232,6 +232,9 @@ class LocalNotificationService {
   /// Privacy tightening must not retain detailed alarms if replacement fails.
   Future<void> cancelPrivateSchedules() => _cancelPrivateSchedules();
 
+  Future<void> cancelCampusDetails() =>
+      _cancelPrivateSchedules(campusOnly: true);
+
   /// Native-only migration fact. A missing/failed bridge is not evidence of a
   /// completed migration, so callers must keep native reminder activation
   /// paused until this returns true.

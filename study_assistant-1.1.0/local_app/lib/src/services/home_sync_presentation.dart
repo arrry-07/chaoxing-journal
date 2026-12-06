@@ -276,8 +276,10 @@ class HomeDueSummary {
     }
     for (final event in campusEntries) {
       final at = event.alertAt;
-      if (event.completed || at == null || !at.isAfter(now)) continue;
-      final day = AssignmentQuery.dayKey(at);
+      if (event.completed || at == null) continue;
+      final ongoing = event.isInProgressAt(now);
+      if (!ongoing && !at.isAfter(now)) continue;
+      final day = AssignmentQuery.dayKey(ongoing ? now : at);
       if (day == todayDay) dueToday++;
       if (!day.isBefore(todayDay) && !day.isAfter(day3End)) dueIn3Days++;
     }

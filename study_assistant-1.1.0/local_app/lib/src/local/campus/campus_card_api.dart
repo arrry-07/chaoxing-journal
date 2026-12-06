@@ -12,7 +12,10 @@ class CampusCardApi {
   static const _malformed =
       CampusRequestException(CampusRequestFailure.malformed);
   String? _token;
-  String? _authorization;
+  static const _tokenPath = '/berserker-auth/oauth/token';
+  static const _chargePath = '/charge/feeitem/getThirdData';
+  String? _clientScript;
+  Future<String>? _clientScriptFlight;
 
   Future<List<CampusCardOption>> buildings(CampusCardSite site) async =>
       _options(await _query(site, 'select', '1'));
@@ -84,11 +87,13 @@ class CampusCardApi {
     String? building,
     String? room,
   }) async {
+    final source = await _publicClientScript();
+    final authorization = _readAuthorization(source, _chargePath);
     for (var attempt = 0; attempt < 2; attempt++) {
       final token = _token ??= await _getToken();
       final page = await http.request(
-          Uri.https(CampusHttp.cardHost, '/charge/feeitem/getThirdData'),
-          campusCardAuthorization: _authorization,
+          Uri.https(CampusHttp.cardHost, _chargePath),
+          campusCardAuthorization: authorization,
           campusCardToken: 'bearer $token',
           form: {
             'feeitemid': site.feeItem,
@@ -101,16 +106,17 @@ class CampusCardApi {
       _checkHost(page);
       if (page.status != 401 && page.status != 403) {
         final json = campusJson(page);
-        if (json['code'] != 401 && json['code'] != 403) return json;
+        if (!const {'400', '401', '403'}.contains(json['code']?.toString())) {
+          return json;
+        }
       }
-      _token = null;
+      if (_token == token) _token = null;
     }
     throw const CampusAuthException(CampusAuthIssue.expired);
   }
 
   Future<String> _getToken() async {
-    final authorization =
-        _authorization ??= await _readPublicClientAuthorization();
+    final authorization = readClientAuthorization(await _publicClientScript());
     final callback =
         Uri.https(CampusHttp.cardHost, '/plat/', {'name': 'loginTransit'});
     final login = await http.request(Uri.https(
@@ -118,15 +124,20 @@ class CampusCardApi {
         '/berserker-auth/cas/login/wisedu',
         {'targetUrl': callback.toString()}));
     _checkHost(login);
-    final ticket = login.uri.queryParameters['ticket'];
+    final encoded = login.uri.queryParameters['ticket'];
     if (!login.uri.path.startsWith('/plat/') ||
-        ticket == null ||
-        ticket.isEmpty ||
-        ticket.length > 4096) {
+        encoded == null ||
+        encoded.isEmpty ||
+        encoded.length > 4096) {
       throw _malformed;
     }
-    final reply = await http.request(
-        Uri.https(CampusHttp.cardHost, '/berserker-auth/oauth/token'),
+    final String ticket;
+    try {
+      ticket = Uri.decodeComponent(encoded);
+    } on FormatException {
+      throw _malformed;
+    }
+    final reply = await http.request(Uri.https(CampusHttp.cardHost, _tokenPath),
         campusCardAuthorization: authorization,
         form: {
           'username': ticket,
@@ -155,7 +166,17 @@ class CampusCardApi {
     }
   }
 
-  Future<String> _readPublicClientAuthorization() async {
+  Future<String> _publicClientScript() async {
+    if (_clientScript case final cached?) return cached;
+    final flight = _clientScriptFlight ??= _readPublicClientScript();
+    try {
+      return _clientScript = await flight;
+    } finally {
+      if (identical(flight, _clientScriptFlight)) _clientScriptFlight = null;
+    }
+  }
+
+  Future<String> _readPublicClientScript() async {
     // The official campus-card site publishes its web client's OAuth metadata.
     // Read the literal without executing the site's JavaScript.
     final home = await http.request(Uri.https(CampusHttp.cardHost, '/plat/'));
@@ -174,17 +195,30 @@ class CampusCardApi {
       }
       final script = await http.request(target);
       if (script.uri != target) throw _malformed;
-      return readClientAuthorization(campusText(script));
+      return campusText(script);
     }
     throw const CampusRequestException(CampusRequestFailure.configuration);
   }
 
-  static String readClientAuthorization(String source) {
-    final endpoint = source.indexOf('/berserker-auth/oauth/token');
-    if (endpoint < 0) throw _malformed;
+  static String readClientAuthorization(String source) =>
+      _readAuthorization(source, _tokenPath);
+
+  static String _readAuthorization(String source, String path) {
+    final endpoint = source.indexOf(path);
+    if (endpoint < 0) {
+      throw const CampusRequestException(CampusRequestFailure.configuration);
+    }
+    final otherPath = path == _tokenPath ? _chargePath : _tokenPath;
+    final otherEndpoint = source.indexOf(otherPath);
+    final lower = (endpoint - 900).clamp(0, source.length);
+    final upper = (endpoint + 900).clamp(0, source.length);
     final bounds = source.substring(
-      (endpoint - 900).clamp(0, source.length),
-      (endpoint + 900).clamp(0, source.length),
+      otherEndpoint >= lower && otherEndpoint < endpoint
+          ? (endpoint + otherEndpoint) ~/ 2
+          : lower,
+      otherEndpoint > endpoint && otherEndpoint < upper
+          ? (endpoint + otherEndpoint) ~/ 2
+          : upper,
     );
     final values = RegExp(
             r'''[Aa]uthorization["']?\s*:\s*["'](Basic [A-Za-z0-9+/]{8,160}={0,2})["']''')

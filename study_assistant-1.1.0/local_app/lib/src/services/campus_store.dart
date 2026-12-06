@@ -68,6 +68,7 @@ class CampusStore extends ChangeNotifier {
   final _updatedAt = <CampusSource, DateTime>{};
   final _errors = <CampusSource, String>{};
   final _refreshes = <CampusSource, Future<bool>>{};
+  final _gradeDetails = <String, Map<String, String>>{};
   CampusDorm? _dorm;
 
   int get campusBindingEpoch => _epoch;
@@ -130,6 +131,16 @@ class CampusStore extends ChangeNotifier {
           _errors[source] = '本机缓存无法读取，请刷新';
         }
       }
+      if (config['gradeDetails'] case final Map<String, dynamic> snapshots) {
+        for (final entry in snapshots.entries) {
+          final fields = entry.value;
+          if (fields is Map<String, dynamic> &&
+              fields.values.every((value) => value is String)) {
+            _gradeDetails[entry.key] =
+                Map<String, String>.unmodifiable(fields.cast<String, String>());
+          }
+        }
+      }
       if (config['dorm'] case final Map<String, dynamic> dorm) {
         final site = CampusCardSite.values
             .where((site) => site.name == dorm['site'])
@@ -162,6 +173,7 @@ class CampusStore extends ChangeNotifier {
   Future<void> _writeState({
     ({CampusSource source, CampusDataset data, DateTime at})? update,
     CampusDorm? updateDorm,
+    Map<String, Map<String, String>>? gradeDetails,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final dorm = updateDorm ?? _dorm;
@@ -172,6 +184,7 @@ class CampusStore extends ChangeNotifier {
           'owner': _owner,
           'campusUnbindingPending': _pendingUnbind,
           'showSchedule': _showSchedule,
+          'gradeDetails': gradeDetails ?? _gradeDetails,
           if (dorm != null)
             'dorm': {
               'site': dorm.site.name,
@@ -340,8 +353,9 @@ class CampusStore extends ChangeNotifier {
           CampusSource.schedule => _edu.schedule(),
           CampusSource.exams => _edu.exams(),
           CampusSource.grades => _edu.grades(),
-          CampusSource.physics =>
-            _lab.read(candidate, reconnectGateway: _renewGateway),
+          CampusSource.physics => _lab.read(candidate,
+              reconnectGateway: _renewGateway,
+              previous: _data[CampusSource.physics]),
           CampusSource.mooc => _courses.read(),
           CampusSource.classrooms when classroom != null => _edu.classrooms(
               week: classroom.week,
@@ -399,10 +413,67 @@ class CampusStore extends ChangeNotifier {
   }
 
   Future<void> refreshTimely() async {
-    await Future.wait([for (final source in _timely) refresh(source)]);
+    await Future.wait([
+      for (final source in _timely) refresh(source),
+      if (_showSchedule && !_data.containsKey(CampusSource.schedule))
+        refresh(CampusSource.schedule),
+    ]);
   }
 
-  Future<Map<String, String>> gradeDetail(String id) => _edu.gradeDetail(id);
+  Future<CampusDataset?> scheduleForSemester(String semester) async {
+    final current = _data[CampusSource.schedule];
+    if (!isBound || current == null || !current.semesters.contains(semester)) {
+      return null;
+    }
+    if (semester == current.semester) return current;
+    final epoch = _epoch;
+    CampusDataset result;
+    try {
+      result = await _edu.schedule(semester: semester);
+    } on CampusAuthException catch (error) {
+      if (error.issue != CampusAuthIssue.expired || !_owns(epoch)) rethrow;
+      await _renewGateway();
+      if (!_owns(epoch)) return null;
+      result = await _edu.schedule(semester: semester);
+    }
+    return _owns(epoch) ? result : null;
+  }
+
+  Future<Map<String, String>> gradeDetail(String id) async {
+    if (!isBound ||
+        !(_data[CampusSource.grades]?.entries.any((entry) => entry.id == id) ??
+            false)) {
+      return const {};
+    }
+    final epoch = _epoch;
+    if (_gradeDetails[id] case final saved?) return saved;
+    Future<Map<String, String>> fetch() async {
+      final edu = _edu;
+      if (!edu.hasGradeDetailLink(id)) await edu.grades();
+      return edu.gradeDetail(id);
+    }
+
+    Map<String, String> detail;
+    try {
+      detail = await fetch();
+    } on CampusAuthException catch (error) {
+      if (error.issue != CampusAuthIssue.expired || !_owns(epoch)) rethrow;
+      await _renewGateway();
+      if (!_owns(epoch)) return const {};
+      detail = await fetch();
+    }
+    return _serialize(() async {
+      if (!_owns(epoch) || !isBound || detail.isEmpty) return const {};
+      final next = {
+        ..._gradeDetails,
+        id: Map<String, String>.unmodifiable(detail)
+      };
+      await _writeState(gradeDetails: next);
+      _gradeDetails[id] = next[id]!;
+      return next[id]!;
+    });
+  }
+
   Future<List<CampusCardOption>> buildings(CampusCardSite site) =>
       _electricity.buildings(site);
   Future<List<CampusCardOption>> rooms(CampusCardSite site, String building) =>
@@ -456,6 +527,7 @@ class CampusStore extends ChangeNotifier {
     await _credentialStore.clear();
     await _writeNotifications?.call(const [], clearVisible: true);
     _data.clear();
+    _gradeDetails.clear();
     _updatedAt.clear();
     _errors.clear();
     _binding = null;
@@ -473,16 +545,17 @@ class CampusStore extends ChangeNotifier {
     _changed();
   }
 
-  (CampusMeeting, DateTime)? nextClass(DateTime now) {
+  (CampusMeeting, DateTime, int)? nextClass(DateTime now) {
     final schedule = _data[CampusSource.schedule];
     final start = schedule?.firstDay;
     if (!isBound || !_showSchedule || start == null) return null;
     final days = BeijingTime.dayDiff(now, start);
     if (days < 0) return null;
     final week = days ~/ 7 + 1;
-    final weekday = days % 7 + 1;
+    final weekday = BeijingTime.wallClock(now).weekday;
     const starts = [480, 535, 610, 665, 840, 895, 970, 1025, 1170, 1225];
     (CampusMeeting, DateTime)? next;
+    var remaining = 0;
     for (final meeting in schedule!.meetings) {
       if (meeting.weekday != weekday ||
           !meeting.weeks.contains(week) ||
@@ -492,11 +565,12 @@ class CampusStore extends ChangeNotifier {
       }
       final at = start
           .add(Duration(days: days, minutes: starts[meeting.firstPeriod - 1]));
-      if (at.isAfter(now) && (next == null || at.isBefore(next.$2))) {
-        next = (meeting, at);
+      if (at.isAfter(now)) {
+        remaining++;
+        if (next == null || at.isBefore(next.$2)) next = (meeting, at);
       }
     }
-    return next;
+    return next == null ? null : (next.$1, next.$2, remaining);
   }
 
   static String _message(Object error) => switch (error) {
