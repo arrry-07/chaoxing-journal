@@ -57,13 +57,13 @@ class JournalFeatureCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Flexible(
-                                child: Text(title, style: journal.entryTitle),
-                              ),
-                              if (badge != null && badge!.isNotEmpty) ...[
-                                const SizedBox(width: 6),
+                              Text(title, style: journal.entryTitle),
+                              if (badge != null && badge!.isNotEmpty)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
@@ -75,7 +75,6 @@ class JournalFeatureCard extends StatelessWidget {
                                   ),
                                   child: Text(badge!, style: journal.badge),
                                 ),
-                              ],
                             ],
                           ),
                           if (subtitle != null && subtitle!.isNotEmpty) ...[

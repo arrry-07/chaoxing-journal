@@ -12,10 +12,12 @@ class LoginScreen extends StatefulWidget {
     super.key,
     required this.store,
     this.returnTo,
+    this.campusAvailable = false,
   });
 
   final AssignmentStore store;
   final String? returnTo;
+  final bool campusAvailable;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -98,6 +100,13 @@ class _LoginScreenState extends State<LoginScreen> {
                     builder: (_) => AgreementScreen(kind: kind),
                   )),
                 ),
+                if (widget.campusAvailable)
+                  TextButton(
+                    onPressed: widget.store.isLoading
+                        ? null
+                        : () => context.push('/campus'),
+                    child: const Text('长沙理工校园服务'),
+                  ),
               ],
             ),
           ),

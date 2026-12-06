@@ -1,13 +1,23 @@
 part of 'local_notification_service.dart';
 
 extension _LocalNotificationTransactions on LocalNotificationService {
-  Future<void> _cancelPrivateSchedules() async {
-    _pendingManualTestTimer?.cancel();
-    _pendingManualTestTimer = null;
-    await _ensurePluginInitialized();
-    await _runScheduleMutation(() async {
+  Future<void> _cancelPrivateSchedules({bool campusOnly = false}) async {
+    final categories = campusOnly
+        ? const ['campus']
+        : LocalNotificationService._learningScheduleCategories;
+    final matchesPayload = campusOnly
+        ? AppDeepLinks.isCampusPayload
+        : NotificationSchedulePolicy.isPrivatePayload;
+    if (!campusOnly) {
       _pendingManualTestTimer?.cancel();
       _pendingManualTestTimer = null;
+    }
+    await _ensurePluginInitialized();
+    await _runScheduleMutation(() async {
+      if (!campusOnly) {
+        _pendingManualTestTimer?.cancel();
+        _pendingManualTestTimer = null;
+      }
       final prefs = await SharedPreferences.getInstance();
       final ids = <int>{};
       final validActiveManifests = <String>{};
@@ -23,8 +33,7 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       try {
         final pending = await _plugin.pendingNotificationRequests();
         ids.addAll(pending
-            .where((item) =>
-                NotificationSchedulePolicy.isPrivatePayload(item.payload))
+            .where((item) => matchesPayload(item.payload))
             .map((item) => item.id));
       } catch (error) {
         systemReadFailure = error;
@@ -36,14 +45,20 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       try {
         final active = await _plugin.getActiveNotifications();
         ids.addAll(active
-            .where(
-                (item) => _isPrivateActiveNotification(item) && item.id != null)
+            .where((item) =>
+                item.id != null &&
+                item.tag == null &&
+                (matchesPayload(item.payload) ||
+                    categories.contains(
+                      NotificationSchedulePolicy.scheduleCategoryForChannel(
+                          item.channelId),
+                    )))
             .map((item) => item.id!));
       } catch (error) {
         systemReadFailure ??= error;
       }
 
-      for (final category in LocalNotificationService._scheduleCategories) {
+      for (final category in categories) {
         try {
           final activeIds = _readActiveIds(prefs, category);
           if (prefs.containsKey(_activeKey(category))) {
@@ -81,7 +96,7 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       }
 
       try {
-        for (final category in LocalNotificationService._scheduleCategories) {
+        for (final category in categories) {
           // A corrupt journal may contain the only copy of staged or already
           // delivered IDs. Keep all metadata for that category for diagnosis.
           if (damagedJournals.contains(category)) continue;
@@ -1026,16 +1041,4 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       '${LocalNotificationService._scheduleJournalPrefix}$category';
   String _activeKey(String category) =>
       '${LocalNotificationService._scheduleActivePrefix}$category';
-
-  bool _isPrivateActiveNotification(ActiveNotification item) {
-    // Android plugin v18 omits payload on delivered notifications, but still
-    // returns the channel and tag. Only full privacy cleanup may use this
-    // fallback for untagged notifications on app-owned channels. Journal
-    // recovery requires independent evidence of category ownership.
-    return item.tag == null &&
-        (NotificationSchedulePolicy.isPrivatePayload(item.payload) ||
-            NotificationSchedulePolicy.scheduleCategoryForChannel(
-                    item.channelId) !=
-                null);
-  }
 }

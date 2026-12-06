@@ -36,6 +36,7 @@ import 'src/app/unsaved_edit_guard.dart';
 import 'src/features/assignment_detail_screen.dart';
 import 'src/features/assignment_list_screen.dart';
 import 'src/features/calendar_screen.dart';
+import 'src/features/campus_screen.dart';
 import 'src/features/login_screen.dart';
 import 'src/features/profile_screen.dart';
 import 'src/features/reminder_settings_screen.dart';
@@ -47,6 +48,7 @@ import 'src/models/platform_channels.dart';
 import 'src/services/app_log_recorder.dart';
 import 'src/services/assignment_store.dart';
 import 'src/services/background_reminder_gateway.dart';
+import 'src/services/campus_store.dart';
 import 'src/services/interaction_feedback_service.dart';
 import 'src/services/local_notification_service.dart';
 import 'src/services/local_record_query.dart';
@@ -61,6 +63,10 @@ Future<void> main() async {
     for (final entry in const {
       'HY': 'assets/licenses/HY.txt',
       'lpinyin': 'assets/licenses/lpinyin.txt',
+      'CSUSTKit': 'assets/licenses/CSUSTKit.txt',
+      'CSUSTPlanet': 'assets/licenses/CSUSTPlanet.txt',
+      'fast_gbk': 'assets/licenses/fast_gbk.txt',
+      'html': 'assets/licenses/html.txt',
       'xuexitong-cli': 'assets/licenses/xuexitong-cli.txt',
       'LXGW WenKai Screen / 霞鹜文楷': 'assets/type/OFL-WenKai.txt',
     }.entries) {
@@ -76,12 +82,21 @@ Future<void> main() async {
   final assignmentStore = AssignmentStore(
     sessionStore: sessionStore,
     notificationService: notificationService,
+    cancelCampusDetails: notificationService.cancelCampusDetails,
     widgetSnapshotService: widgetSnapshotService,
     reminderRuleStore: reminderRuleStore,
     reminderHistoryEnabled: true,
     nativeReminderDeliveryEnabled: true,
   );
   InteractionFeedback.systemClickPrefs = () => assignmentStore.display;
+  final campusStore = CampusStore(
+    writeNotifications: (events, {required clearVisible}) =>
+        notificationService.rescheduleCampus(events,
+            clearVisible: clearVisible,
+            courseworkOffsets: assignmentStore.isAuthenticated
+                ? assignmentStore.reminderOffsetsMinutes
+                : null),
+  );
 
   await launchRestoredApp(
     assignmentStore,
@@ -89,11 +104,13 @@ Future<void> main() async {
       runApp(StudyAssistantApp(
         assignmentStore: assignmentStore,
         notificationService: notificationService,
+        campusStore: campusStore,
       ));
     },
     startupTasks: [
       () => initializeDateFormatting('zh_CN'),
       notificationService.initializeSafely,
+      campusStore.restore,
     ],
   );
 }
@@ -280,10 +297,12 @@ class StudyAssistantApp extends StatefulWidget {
     this.updateController,
     this.clock,
     this.onExitApp,
+    this.campusStore,
   });
 
   final AssignmentStore assignmentStore;
   final LocalNotificationService notificationService;
+  final CampusStore? campusStore;
   final AppUpdateController? updateController;
   final DateTime Function()? clock;
   final Future<void> Function()? onExitApp;
@@ -307,6 +326,10 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
   late final AppUpdateController _updates;
   bool _pendingUpdatePrompt = false;
   bool _notificationRouterReady = false;
+  bool? _campusNoticeDetails;
+  bool? _campusNoticeUrgency;
+  List<int>? _campusNoticeOffsets;
+  int? _campusPrivacyCleanupRevision;
 
   @override
   void initState() {
@@ -324,6 +347,7 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _notificationRouterReady = true;
+      _updateCampusNoticePolicy();
       _checkUpdateOnStartup();
     });
   }
@@ -340,6 +364,29 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     final fontChoice = assignmentStore.display.fontChoice;
     if (_fontChoice != fontChoice) setState(() => _fontChoice = fontChoice);
     _handleStoreIdentityChanged();
+    _updateCampusNoticePolicy();
+  }
+
+  void _updateCampusNoticePolicy() {
+    final campus = widget.campusStore;
+    if (campus == null) return;
+    final details = widget.notificationService.showDetails;
+    final urgency = widget.notificationService.allowUrgentNightBreakthrough;
+    final offsets = assignmentStore.isAuthenticated
+        ? assignmentStore.reminderOffsetsMinutes
+        : null;
+    final privacyRevision = assignmentStore.campusPrivacyCleanupRevision;
+    if (details == _campusNoticeDetails &&
+        urgency == _campusNoticeUrgency &&
+        listEquals(offsets, _campusNoticeOffsets) &&
+        privacyRevision == _campusPrivacyCleanupRevision) {
+      return;
+    }
+    _campusNoticeDetails = details;
+    _campusNoticeUrgency = urgency;
+    _campusNoticeOffsets = offsets;
+    _campusPrivacyCleanupRevision = privacyRevision;
+    unawaited(campus.replan(clearVisible: !details));
   }
 
   /// Account replacement must invalidate the old dialog/approval before a new
@@ -367,6 +414,7 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
       final isCleanRootTab =
           AppShell.primaryTabPaths.contains(uri.path) && !uri.hasQuery;
       final isStaticRoute = uri.path == '/login' ||
+          _isCampusRoute(uri.path) ||
           uri.path == '/help' ||
           uri.path == '/open-source';
       if (!isCleanRootTab && !isStaticRoute) {
@@ -498,8 +546,21 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
           builder: (_, state) => LoginScreen(
             store: assignmentStore,
             returnTo: state.uri.queryParameters['from'],
+            campusAvailable: widget.campusStore != null,
           ),
         ),
+        if (widget.campusStore case final campus?) ...[
+          GoRoute(
+              path: '/campus', builder: (_, __) => CampusScreen(store: campus)),
+          for (final entry in CampusScreen.paths.entries)
+            GoRoute(
+                path: entry.value,
+                builder: (_, state) => CampusScreen(
+                      store: campus,
+                      source: entry.key,
+                      focusId: state.uri.queryParameters['event'],
+                    )),
+        ],
         ShellRoute(
           observers: [_shellNavObserver],
           builder: (_, __, child) => AppShell(
@@ -562,7 +623,8 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
               pageBuilder: (context, state) => _buildPrimaryTabPage(
                 context,
                 state,
-                AssignmentListScreen(store: assignmentStore),
+                AssignmentListScreen(
+                    store: assignmentStore, campusStore: widget.campusStore),
               ),
             ),
             GoRoute(
@@ -607,7 +669,8 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
               pageBuilder: (context, state) => _buildPrimaryTabPage(
                 context,
                 state,
-                CalendarScreen(store: assignmentStore),
+                CalendarScreen(
+                    store: assignmentStore, campusStore: widget.campusStore),
               ),
             ),
             GoRoute(
@@ -663,7 +726,8 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
               pageBuilder: (context, state) => _buildPrimaryTabPage(
                 context,
                 state,
-                ProfileScreen(store: assignmentStore),
+                ProfileScreen(
+                    store: assignmentStore, campusStore: widget.campusStore),
               ),
             ),
             GoRoute(
@@ -698,7 +762,7 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
 
         final loggedIn = assignmentStore.isAuthenticated;
         final loggingIn = state.matchedLocation == '/login';
-        if (!loggedIn && !loggingIn) {
+        if (!loggedIn && !loggingIn && !_isCampusRoute(state.matchedLocation)) {
           final target =
               AppDeepLinks.validatedAssignmentLocation(state.uri.toString());
           return target == null
@@ -716,11 +780,23 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     );
   }
 
+  bool _isCampusRoute(String path) =>
+      widget.campusStore != null &&
+      (path == '/campus' || CampusScreen.paths.containsValue(path));
+
   void _handleNotificationPayload(String payload) {
     unawaited(_navigateForNotification(payload));
   }
 
   String _notificationTarget(String payload) {
+    final campus = widget.campusStore;
+    if (campus != null && AppDeepLinks.isCampusPayload(payload)) {
+      return AppDeepLinks.campusNotificationLocation(
+        payload,
+        contains: (value) =>
+            campus.events.any((event) => event.deepLinkId == value),
+      )!;
+    }
     var missing = false;
     final target = AppDeepLinks.notificationLocation(
       payload,
@@ -750,6 +826,9 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
 
   Future<void> _navigateForNotification(String payload) async {
     final epoch = assignmentStore.accountEpoch;
+    final campus =
+        AppDeepLinks.isCampusPayload(payload) ? widget.campusStore : null;
+    final campusEpoch = campus?.campusBindingEpoch;
     // Only a cached click delivered during initState needs the first frame.
     // Warm clicks must enter the shared guard immediately: delaying them a
     // frame would let older notifications supersede a newer tab selection.
@@ -766,7 +845,10 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     // the same confirmation used for back navigation. `navigate` also makes
     // concurrent notifications/tabs resolve to one winning destination.
     await _leaveGuard.navigate(
-      isCurrent: () => mounted && assignmentStore.accountEpoch == epoch,
+      isCurrent: () =>
+          mounted &&
+          assignmentStore.accountEpoch == epoch &&
+          campus?.campusBindingEpoch == campusEpoch,
       // A same-account sync can remove the record while the discard dialog
       // is open. Resolve again at commit, without delaying guard ordering.
       action: () => _router.go(_notificationTarget(payload)),

@@ -462,8 +462,7 @@ void main() {
     );
   });
 
-  testWidgets(
-      'Batch 2 regressions: Option X local complete + undo, empty refresh, UI-059/060/065',
+  testWidgets('Home local completion and undo use the long-press menu',
       (t) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     FlutterSecureStorage.setMockInitialValues({});
@@ -499,14 +498,17 @@ void main() {
     // UI-060: cross-day <24h timestamp displays yesterday prefix.
     expect(find.textContaining('昨天 '), findsOneWidget);
 
-    // Decision 2 Option X: left local-complete button opens confirmation dialog + undo.
     final localBtn = find.byKey(
       const ValueKey('local-complete-assignment-cx:work:1:9999:1'),
     );
-    expect(localBtn, findsOneWidget);
-    await t.tap(localBtn);
+    await t.longPress(find.text('今天待办作业'));
+    await t.pumpAndSettle();
+    final markComplete = find.text('标记为本机已完成');
+    expect(markComplete, findsOneWidget);
+    await t.tap(markComplete);
     await t.pumpAndSettle();
     expect(find.text('标记为本机已完成？'), findsOneWidget);
+    expect(localBtn, findsNothing);
     await t.tap(find.byKey(const ValueKey('local-complete-confirm-button')));
     await t.pumpAndSettle();
     expect(

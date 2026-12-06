@@ -36,6 +36,15 @@ class SecureSessionStore {
     'shuniZuilingPassword',
     'shuniZuilingSchoolCode',
   ];
+  static const _authenticationKeys = [
+    'chaoxingAccount',
+    'chaoxingPassword',
+    'chaoxingDisplayName',
+    'chaoxingAvatarUrl',
+    ..._retiredCredentialKeys,
+  ];
+  static final _fallbackCloudKey =
+      RegExp(r'^cloudSyncMasterKey_[0-9a-f]{64}(_alternate)?$');
 
   Future<void> saveChaoxingAccount({
     required String account,
@@ -165,13 +174,7 @@ class SecureSessionStore {
   /// Rolls authentication back without removing saved cloud recovery keys.
   Future<void> clearAuthentication() async {
     try {
-      for (final key in const [
-        'chaoxingAccount',
-        'chaoxingPassword',
-        'chaoxingDisplayName',
-        'chaoxingAvatarUrl',
-        ..._retiredCredentialKeys,
-      ]) {
+      for (final key in _authenticationKeys) {
         await _storage.delete(key: key);
       }
     } finally {
@@ -182,7 +185,16 @@ class SecureSessionStore {
   Future<void> clear() async {
     StackTrace? cloudCleanupFailure;
     try {
-      await _storage.deleteAll();
+      for (final key in _authenticationKeys) {
+        await _storage.delete(key: key);
+      }
+      final keys = (await _storage.readAll())
+          .keys
+          .where(_fallbackCloudKey.hasMatch)
+          .toList();
+      for (final key in keys) {
+        await _storage.delete(key: key);
+      }
     } finally {
       try {
         if (_useAndroidCloudKeys) await _commitAndroidCloudKeys('clear');

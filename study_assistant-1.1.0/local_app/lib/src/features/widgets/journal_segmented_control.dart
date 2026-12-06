@@ -36,6 +36,20 @@ class JournalSegmentedControl<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final thumbRadius = BorderRadius.circular(JournalRadius.xl);
+    final scrollable = JournalLayout.isLargeText(context);
+    final items = [
+      for (final option in options)
+        _SegmentItem<T>(
+          key: ValueKey(option.value),
+          option: option,
+          selected: option.value == selected,
+          enabled: enabled,
+          journal: journal,
+          thumbRadius: thumbRadius,
+          revealSelection: scrollable,
+          onTap: () => onChanged(option.value),
+        ),
+    ];
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -43,32 +57,26 @@ class JournalSegmentedControl<T> extends StatelessWidget {
         borderRadius: JournalRadius.xlBorder,
         border: journal.segmentBorder,
       ),
-      child: Row(
-        children: [
-          for (final option in options)
-            Expanded(
-              child: _SegmentItem<T>(
-                option: option,
-                selected: option.value == selected,
-                enabled: enabled,
-                journal: journal,
-                thumbRadius: thumbRadius,
-                onTap: () => onChanged(option.value),
-              ),
-            ),
-        ],
-      ),
+      child: scrollable
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.antiAlias,
+              child: Row(children: items),
+            )
+          : Row(children: [for (final item in items) Expanded(child: item)]),
     );
   }
 }
 
-class _SegmentItem<T> extends StatelessWidget {
+class _SegmentItem<T> extends StatefulWidget {
   const _SegmentItem({
+    super.key,
     required this.option,
     required this.selected,
     required this.enabled,
     required this.journal,
     required this.thumbRadius,
+    required this.revealSelection,
     required this.onTap,
   });
 
@@ -77,10 +85,56 @@ class _SegmentItem<T> extends StatelessWidget {
   final bool enabled;
   final JournalPalette journal;
   final BorderRadius thumbRadius;
+  final bool revealSelection;
   final VoidCallback onTap;
 
   @override
+  State<_SegmentItem<T>> createState() => _SegmentItemState<T>();
+}
+
+class _SegmentItemState<T> extends State<_SegmentItem<T>> {
+  @override
+  void initState() {
+    super.initState();
+    _revealIfSelected();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SegmentItem<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.selected || !oldWidget.revealSelection) _revealIfSelected();
+  }
+
+  void _revealIfSelected() {
+    if (!widget.revealSelection || !widget.selected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.revealSelection || !widget.selected) return;
+      final item = context.findRenderObject();
+      if (item == null) return;
+      // Scroll only the selector, leaving its parent page at the user's position.
+      Scrollable.maybeOf(context, axis: Axis.horizontal)
+          ?.position
+          .ensureVisible(
+            item,
+            alignment: 0.5,
+            duration: JournalMotion.duration(
+                context, const Duration(milliseconds: 180)),
+            curve: JournalMotion.easeOut,
+          );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final _SegmentItem<T>(
+      :selected,
+      :enabled,
+      :option,
+      :onTap,
+      :thumbRadius,
+      :journal,
+      :revealSelection
+    ) = widget;
     return Semantics(
       button: true,
       selected: selected,
@@ -100,7 +154,7 @@ class _SegmentItem<T> extends StatelessWidget {
               const Duration(milliseconds: 180),
             ),
             curve: JournalMotion.easeOut,
-            constraints: const BoxConstraints(minHeight: 48),
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
@@ -110,7 +164,7 @@ class _SegmentItem<T> extends StatelessWidget {
             ),
             child: Text(
               option.label,
-              maxLines: 2,
+              maxLines: revealSelection ? 1 : 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: journal.pillLabel.copyWith(

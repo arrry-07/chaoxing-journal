@@ -4,6 +4,81 @@
 part of 'local_notification_service.dart';
 
 extension _LocalNotificationSchedulers on LocalNotificationService {
+  Future<void> _rescheduleCampus(
+    List<CampusEntry> events, {
+    required bool clearVisible,
+    List<int>? courseworkOffsets,
+  }) async {
+    await _ensurePluginInitialized();
+    if (clearVisible) {
+      await _runScheduleMutation(() async {
+        final visible = await _plugin.getActiveNotifications();
+        final failures = await _cancelIds([
+          for (final item in visible)
+            if (item.id != null &&
+                item.tag == null &&
+                (item.channelId == LocalNotificationService.campusChannel ||
+                    AppDeepLinks.isCampusPayload(item.payload)))
+              item.id!,
+        ]);
+        if (failures.isNotEmpty) throw StateError('已显示的校园提醒未能清理');
+      });
+    }
+    final now = _clock();
+    final schedules = <({CampusEntry entry, DateTime at, String payload})>[];
+    final seen = <(String, int)>{};
+    for (final event in events) {
+      final time = event.alertAt;
+      final payload = event.deepLinkId;
+      if (time == null ||
+          payload == null ||
+          event.completed ||
+          !time.isAfter(now) ||
+          !AppDeepLinks.isCampusPayload(payload)) {
+        continue;
+      }
+      final offsets = switch (event.eventKind) {
+        CampusEventKind.exam => const [1440, 60],
+        CampusEventKind.phy => const [60, 30],
+        _ => courseworkOffsets?.isNotEmpty == true
+            ? courseworkOffsets!
+            : const [1440, 120],
+      };
+      for (final offset in offsets) {
+        final raw = time.subtract(Duration(minutes: offset));
+        if (offset <= 0 || !raw.isAfter(now)) continue;
+        final at = DeadlineQuietHoursPolicy.adjustManualCandidate(
+          candidateAt: raw,
+          eventAt: time,
+          now: now,
+          allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,
+          location: _location,
+        );
+        if (at != null && seen.add((payload, at.millisecondsSinceEpoch))) {
+          schedules.add((entry: event, at: at, payload: payload));
+        }
+      }
+    }
+    if (schedules.isNotEmpty) {
+      await _ensureAndroidChannel(LocalNotificationService.campusChannel);
+    }
+    await _replaceScheduleBatch(
+      category: 'campus',
+      belongs: AppDeepLinks.isCampusPayload,
+      schedules: schedules,
+      schedule: (id, item) {
+        final row = item as ({CampusEntry entry, DateTime at, String payload});
+        return _zonedSchedule(
+            id: id,
+            channelId: LocalNotificationService.campusChannel,
+            title: '${row.entry.eventKind!.label}提醒',
+            body: showDetails ? row.entry.title : '有校园安排即将到时，请打开课业手记查看',
+            notifyAt: row.at,
+            payload: row.payload);
+      },
+    );
+  }
+
   Future<void> _rescheduleManual(List<ManualEntry> entries) async {
     lastWarning = null;
     lastManualNotice = null;

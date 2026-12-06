@@ -664,10 +664,9 @@ void main() {
       addTearDown(store.dispose);
 
       await _pumpHome(tester, store, now);
-      await tester.tap(
-        find.byKey(
-            const ValueKey('local-complete-assignment-cx:work:1:2:today-optx')),
-      );
+      await tester.longPress(find.text('今日唯一作业'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('标记为本机已完成'));
       await tester.pumpAndSettle();
       calls.clear();
 

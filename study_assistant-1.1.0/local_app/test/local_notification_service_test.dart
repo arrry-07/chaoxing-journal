@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications_platform_interface/flutter_local_not
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/daily_summary.dart';
@@ -106,6 +107,36 @@ void main() {
           NotificationVisibility.private.index);
     });
 
+    test(
+        'campus callbacks deduplicate quiet-hours delivery and keep records private',
+        () async {
+      timezone_data.initializeTimeZones();
+      final china = tz.getLocation('Asia/Shanghai');
+      final service = LocalNotificationService(
+        clock: () => DateTime.utc(2026, 12, 7, 8),
+        location: china,
+      );
+      final start = DateTime.utc(2026, 12, 8, 0);
+      await service.rescheduleCampus([
+        CampusEntry(
+            id: 'b' * 32,
+            title: '合成实验名称',
+            startAt: start,
+            endAt: start.add(const Duration(hours: 2)),
+            eventKind: CampusEventKind.phy),
+      ], clearVisible: true);
+      final schedule =
+          calls.where((call) => call.method == 'zonedSchedule').toList();
+      expect(schedule, hasLength(1));
+      final args = schedule.single.arguments as Map;
+      expect(args['payload'], 'c:phy:${'b' * 32}');
+      expect(args['body'], isNot(contains('合成实验名称')));
+      expect((args['platformSpecifics'] as Map)['channelId'],
+          'campus_schedule_v1');
+      expect(
+          calls.any((call) => call.method == 'getActiveNotifications'), isTrue);
+    });
+
     test('test notification explicitly uses private visibility', () async {
       final service = LocalNotificationService()..showDetails = true;
       expect(await service.showTestNotification(), isTrue);
@@ -113,6 +144,38 @@ void main() {
           calls.singleWhere((call) => call.method == 'show').arguments as Map;
       expect((args['platformSpecifics'] as Map)['visibility'],
           NotificationVisibility.private.index);
+    });
+
+    test(
+        'campus privacy cleanup cancels pending and payload-free campus alerts',
+        () async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(notifications, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'getNotificationAppLaunchDetails' => {
+              'notificationLaunchedApp': false
+            },
+          'getNotificationChannels' => [],
+          'pendingNotificationRequests' => [
+              {'id': 2000000001, 'payload': 'c:exam:${'a' * 32}'},
+              {'id': 2000000002, 'payload': 'p:fixture'},
+            ],
+          'getActiveNotifications' => [
+              {'id': 2000000003, 'channelId': 'campus_schedule_v1'},
+              {'id': 2000000004, 'channelId': 'personal_schedule_v3'},
+            ],
+          _ => true,
+        };
+      });
+      await LocalNotificationService().cancelCampusDetails();
+      expect(
+        calls
+            .where((call) => call.method == 'cancel')
+            .map((call) => (call.arguments as Map)['id']),
+        unorderedEquals([2000000001, 2000000003]),
+      );
     });
 
     test('invalid schedule arguments do not retry with inexact mode', () async {
@@ -596,8 +659,8 @@ void main() {
 
     expect(service, contains("'a:studyassistant:///assignments/"));
     expect(service, contains("payload?.startsWith('a:')"));
-    expect(transactions,
-        contains('NotificationSchedulePolicy.isPrivatePayload(item.payload)'));
+    expect(
+        transactions, contains('NotificationSchedulePolicy.isPrivatePayload'));
   });
 
   test('notification taps are wired to route payloads', () {

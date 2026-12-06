@@ -1,21 +1,19 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/assignment.dart';
+import '../models/campus/campus_data.dart';
 import '../models/local_coursework_state.dart';
 import '../models/study_notebook.dart';
 import 'assignment_query.dart';
 import 'assignment_grouping.dart';
 
-/// One home-timeline row, either a Chaoxing assignment or a local manual entry.
-///
-/// Manual entries deliberately stay outside assignment storage, statistics and
-/// submission state. This projection is the only place where both sources are
-/// mixed for display.
+/// One home row projected from coursework, personal entries, or campus data.
 @immutable
 class HomeTimelineItem {
   const HomeTimelineItem._({
     this.assignment,
     this.manual,
+    this.campus,
     this.preparedDisplayAt,
     this.preparedEndAt,
     this.sortIndex = 0,
@@ -30,23 +28,34 @@ class HomeTimelineItem {
 
   final Assignment? assignment;
   final ManualEntry? manual;
+  final CampusEntry? campus;
   final DateTime? preparedDisplayAt;
   final DateTime? preparedEndAt;
   final int sortIndex;
   final bool treatAsActiveForSorting;
 
   bool get isManual => manual != null;
-  bool get isExam => assignment?.isExam ?? manual?.kind == ManualEntry.kindExam;
-  String get itemId => assignment?.id ?? manual!.pinKey;
-  String get pinKey => assignment == null
-      ? manual!.pinKey
-      : AssignmentGrouping.examKey(assignment!) ??
-          assignment!.courseTaskKey ??
-          assignment!.id;
-  String get title => assignment?.title ?? manual!.title;
-  String get courseKey => assignment?.courseKey ?? '';
+  bool get isExam =>
+      assignment?.isExam ??
+      (manual != null
+          ? manual?.kind == ManualEntry.kindExam
+          : campus?.isExam ?? false);
+  String get itemId => assignment?.id ?? manual?.pinKey ?? campus!.deepLinkId!;
+  String get pinKey {
+    final row = assignment;
+    return row == null
+        ? itemId
+        : AssignmentGrouping.examKey(row) ?? row.courseTaskKey ?? row.id;
+  }
+
+  String get title => assignment?.title ?? manual?.title ?? campus!.title;
+  String get courseKey =>
+      assignment?.courseKey ?? campus?.eventKind?.name ?? '';
   String get displayCourse {
-    final raw = assignment?.courseName ?? manual!.course;
+    final raw = assignment?.courseName ??
+        manual?.course ??
+        campus?.eventKind?.label ??
+        '';
     final trimmed = raw.trim();
     if (trimmed.isNotEmpty || !isManual) return trimmed;
     if (!isExam) return '待办';
@@ -60,19 +69,23 @@ class HomeTimelineItem {
   AssignmentDeadlineBucket bucketAt(
     DateTime now, {
     LocalCourseworkState coursework = const LocalCourseworkState.empty(),
-  }) =>
-      assignment == null
-          ? HomeManualTimeline.manualBucketAt(
-              treatAsActiveForSorting && manual!.done
-                  ? manual!.completed(false)
-                  : manual!,
-              now,
-            )
-          : AssignmentQuery.timelineBucketAt(
-              assignment!,
-              now,
-              coursework: coursework,
-            );
+  }) {
+    if (assignment case final row?) {
+      return AssignmentQuery.timelineBucketAt(row, now, coursework: coursework);
+    }
+    if (manual case final row?) {
+      return HomeManualTimeline.manualBucketAt(
+          treatAsActiveForSorting && row.done ? row.completed(false) : row,
+          now);
+    }
+    final event = campus!;
+    if (event.completed) return AssignmentDeadlineBucket.completed;
+    final end = event.endAt ?? event.alertAt;
+    if (end == null) return AssignmentDeadlineBucket.confirmedNoDeadline;
+    return end.isAfter(now)
+        ? AssignmentDeadlineBucket.notExpiredWithDeadline
+        : AssignmentDeadlineBucket.overdue;
+  }
 }
 
 class HomeManualTimeline {
@@ -133,6 +146,7 @@ class HomeManualTimeline {
     bool prioritizeStartOnly = true,
     LocalCourseworkState coursework = const LocalCourseworkState.empty(),
     Set<String> keepVisibleIds = const {},
+    List<CampusEntry> campusEvents = const [],
   }) {
     final sources = sourceRecords.isEmpty ? assignments : sourceRecords;
     final items = <HomeTimelineItem>[
@@ -165,6 +179,12 @@ class HomeManualTimeline {
           treatAsActiveForSorting:
               keepVisibleIds.contains(manualEntries[index].id),
         ),
+      for (var index = 0; index < campusEvents.length; index++)
+        HomeTimelineItem._(
+          campus: campusEvents[index],
+          preparedDisplayAt: campusEvents[index].alertAt,
+          sortIndex: assignments.length + manualEntries.length + index,
+        ),
     ];
     if (order == HomeSortOrder.grouped || items.length <= 1) return items;
     final nearLimit = now.add(const Duration(days: 7));
@@ -181,6 +201,55 @@ class HomeManualTimeline {
     ];
     prepared.sort((left, right) => _comparePrepared(left, right, order));
     return [for (final entry in prepared) entry.item];
+  }
+
+  static List<CampusEntry> filterCampusEvents(
+    Iterable<CampusEntry> events, {
+    required DateTime now,
+    required String query,
+    required AssignmentDeadlineFilter deadline,
+    required AssignmentTypeFilter type,
+  }) {
+    final needle = query.trim().toLowerCase();
+    return events.where((event) {
+      final at = event.alertAt;
+      if (event.completed || event.deepLinkId == null) {
+        return false;
+      }
+      final matchesType = switch (type) {
+        AssignmentTypeFilter.all => true,
+        AssignmentTypeFilter.homework ||
+        AssignmentTypeFilter.task =>
+          event.eventKind == CampusEventKind.mooc &&
+              event.details['类别'] != '测验',
+        AssignmentTypeFilter.exam ||
+        AssignmentTypeFilter.examNotice =>
+          event.isExam,
+        AssignmentTypeFilter.todo => false,
+      };
+      if (!matchesType ||
+          (needle.isNotEmpty &&
+              !'${event.title} ${event.subtitle} ${event.eventKind?.label}'
+                  .toLowerCase()
+                  .contains(needle))) {
+        return false;
+      }
+      if (at == null) {
+        return deadline == AssignmentDeadlineFilter.all ||
+            deadline == AssignmentDeadlineFilter.noDeadline;
+      }
+      final overdue = !(event.endAt ?? at).isAfter(now);
+      return switch (deadline) {
+        AssignmentDeadlineFilter.all => true,
+        AssignmentDeadlineFilter.next7Days =>
+          !overdue && !at.isAfter(now.add(const Duration(days: 7))),
+        AssignmentDeadlineFilter.next30Days =>
+          !overdue && !at.isAfter(now.add(const Duration(days: 30))),
+        AssignmentDeadlineFilter.overdue => overdue,
+        AssignmentDeadlineFilter.notExpired => !overdue,
+        _ => false,
+      };
+    }).toList();
   }
 
   static bool _matchesType(ManualEntry entry, AssignmentTypeFilter type) =>

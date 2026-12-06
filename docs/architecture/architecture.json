@@ -3,14 +3,14 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "学习通课业手记 · 系统架构与模块边界",
-    "subtitle": "v1.99.2 dev · 2026-12-04",
+    "subtitle": "v2.1.1 dev · 2026-12-05",
     "locale": "zh-CN",
     "output": "docs/architecture/architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "216cc8411d7467303cbeb0ae06e10eb9eb4dbf77"
+      "revision": "88e352614b1ca5a75e24f446cd9503b368345191"
     },
     "views": [
       {
@@ -57,6 +57,17 @@
           "release_channels"
         ],
         "note": "待办使用删除墓碑与冲突副本。置顶与课程设置使用独立密文记录、发件箱和三方合并。"
+      },
+      {
+        "id": "campus_flow",
+        "label": "校园数据与独立提醒",
+        "focus": [
+          "ui_shell",
+          "assignment_store",
+          "native_host",
+          "assignment_reminders"
+        ],
+        "note": "校园账号与学习通独立。考试、实验与网课进入首页和日历。校园通知通过 Flutter 排期事务登记。"
       }
     ]
   },
@@ -118,9 +129,9 @@
       "id": "assignment_store",
       "type": "backend",
       "emphasis": true,
-      "label": "课业状态与协调中枢",
-      "sublabel": "公共接口 · 共享状态与事务",
-      "tag": "AssignmentStore",
+      "label": "课业与校园状态协调",
+      "sublabel": "业务入口与独立会话",
+      "tag": "AssignmentStore · CampusStore",
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/services"
@@ -129,13 +140,11 @@
           "path": "study_assistant-1.1.0/local_app/lib/src/models"
         },
         {
-          "path": "study_assistant-1.1.0/local_app/lib/src/services/assignment_store.dart",
-          "line": 96,
-          "end_line": 160,
-          "label": "AssignmentStore 公共入口与依赖"
+          "path": "study_assistant-1.1.0/local_app/lib/src/services/campus_store.dart",
+          "label": "校园账号、分源提交与独立排期"
         }
       ],
-      "explanation": "AssignmentStore 保留公共接口、共享状态与事务协调。个人状态、提醒、同步和会话各由对应的 Dart part 执行编排，独立协调器承担判断与状态计算。"
+      "explanation": "AssignmentStore 保留公共接口、共享状态与事务协调。个人状态、提醒、同步和会话各由对应的 Dart part 执行编排，独立协调器承担判断与状态计算。 CampusStore 管理独立校园账号与分源缓存，并将考试、实验与网课投影给首页、日历和提醒。"
     },
     {
       "id": "assignment_personal",
@@ -239,7 +248,7 @@
           "label": "考试与通知多源采集"
         }
       ],
-      "explanation": "快速刷新为同会话课表提供 30 分钟缓存，正式作业、课堂活动及考试共享最多 3 路读取，课堂列表可使用正式作业尾段空位。命中指纹及 6 小时有效期的可信详情可复用。429 或 9010 停止后续请求，保留原课业快照。"
+      "explanation": "快速刷新为同会话课表提供 30 分钟缓存，正式作业、课堂活动及考试共享最多 3 路读取，课堂列表可使用正式作业尾段空位。命中指纹及 6 小时有效期的可信详情可复用。429 或 9010 停止后续请求，保留原课业快照。 校园协议客户端与学习通客户端分别管理会话。"
     },
     {
       "id": "local_storage",
@@ -302,12 +311,10 @@
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/java/com/example/studyassistant"
         },
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/MainActivity.kt",
-          "line": 88,
-          "end_line": 160,
-          "label": "原生通道注册与安全校验"
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/CampusCredentialVault.kt"
         }
-      ]
+      ],
+      "explanation": " 校园账号使用独立偏好文件与 Keystore 密钥。"
     },
     {
       "id": "native_reminder_worker",

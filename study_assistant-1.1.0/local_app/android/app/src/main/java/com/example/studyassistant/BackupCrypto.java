@@ -25,14 +25,21 @@ public final class BackupCrypto {
     public static final int MAX_ENVELOPE_BYTES = 12 * 1024 * 1024;
     private static final int ITERATIONS = 600_000;
     private static final String FORMAT = "study-assistant-backup";
+    private static final String RECOVERY_FORMAT = "recovery_export_v1";
     private static final String KDF = "PBKDF2-HMAC-SHA256";
     private static final String CIPHER = "AES-256-GCM";
-    private static final byte[] AAD = (FORMAT + "\n1\n" + KDF + "\n" + ITERATIONS + "\n" + CIPHER)
-        .getBytes(StandardCharsets.US_ASCII);
     private static final SecureRandom RANDOM = new SecureRandom();
     private BackupCrypto() {}
 
     public static String encrypt(String plaintext, char[] password) throws Exception {
+        return encrypt(plaintext, password, FORMAT);
+    }
+
+    public static String encryptRecovery(String plaintext, char[] password) throws Exception {
+        return encrypt(plaintext, password, RECOVERY_FORMAT);
+    }
+
+    private static String encrypt(String plaintext, char[] password, String format) throws Exception {
         byte[] bytes = null;
         try {
             validatePassword(password);
@@ -44,9 +51,9 @@ public final class BackupCrypto {
             byte[] iv = new byte[12];
             RANDOM.nextBytes(salt);
             RANDOM.nextBytes(iv);
-            Cipher cipher = cipher(Cipher.ENCRYPT_MODE, password, salt, iv);
+            Cipher cipher = cipher(Cipher.ENCRYPT_MODE, password, salt, iv, format);
             byte[] encrypted = cipher.doFinal(bytes);
-            return new JSONObject().put("format", FORMAT).put("version", 1)
+            return new JSONObject().put("format", format).put("version", 1)
                 .put("iterations", ITERATIONS).put("kdf", KDF).put("cipher", CIPHER)
                 .put("salt", encode(salt)).put("iv", encode(iv))
                 .put("ciphertext", encode(encrypted)).toString();
@@ -74,7 +81,7 @@ public final class BackupCrypto {
             byte[] salt = decode(json.get("salt"), 16, 16);
             byte[] iv = decode(json.get("iv"), 12, 12);
             byte[] ciphertext = decode(json.get("ciphertext"), 17, MAX_PLAINTEXT_BYTES + 16);
-            plaintext = cipher(Cipher.DECRYPT_MODE, password, salt, iv).doFinal(ciphertext);
+            plaintext = cipher(Cipher.DECRYPT_MODE, password, salt, iv, FORMAT).doFinal(ciphertext);
             if (plaintext.length == 0 || plaintext.length > MAX_PLAINTEXT_BYTES)
                 throw new IllegalArgumentException("Invalid backup size");
             return decodeUtf8(plaintext);
@@ -108,14 +115,16 @@ public final class BackupCrypto {
         return (value instanceof Integer || value instanceof Long) && ((Number) value).longValue() == expected;
     }
 
-    private static Cipher cipher(int mode, char[] password, byte[] salt, byte[] iv) throws GeneralSecurityException {
+    private static Cipher cipher(int mode, char[] password, byte[] salt, byte[] iv, String format) throws GeneralSecurityException {
         PBEKeySpec spec = new PBEKeySpec(password, salt, ITERATIONS, 256);
         byte[] key = null;
         try {
             key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
-            cipher.updateAAD(AAD);
+            byte[] aad = (format + "\n1\n" + KDF + "\n" + ITERATIONS + "\n" + CIPHER)
+                .getBytes(StandardCharsets.US_ASCII);
+            cipher.updateAAD(aad);
             return cipher;
         } finally {
             spec.clearPassword();

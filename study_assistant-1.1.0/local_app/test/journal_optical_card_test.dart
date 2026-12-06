@@ -252,8 +252,7 @@ void main() {
     });
   });
 
-  testWidgets(
-      'JournalBookmarkRibbon follows Override 2 slim geometry and hides on null',
+  testWidgets('JournalBookmarkRibbon is an inset capsule and hides on null',
       (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -287,8 +286,8 @@ void main() {
     expect(pos.bottom, 14.0);
     final deco =
         tester.widget<DecoratedBox>(ribbonFinder).decoration as BoxDecoration;
-    expect(deco.borderRadius, BorderRadius.circular(1.5));
     expect(deco.color, const Color(0xFFC53F2B));
+    expect(deco.borderRadius, BorderRadius.circular(1.5));
   });
 
   for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {

@@ -21,9 +21,11 @@ import '../app/app_version.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
+import '../models/cloud_sync_state.dart';
 import '../models/sync_report.dart';
 import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';
+import '../services/campus_store.dart';
 import '../services/clawd_companion_controller.dart';
 import '../services/external_link_service.dart';
 import '../services/interaction_feedback_service.dart';
@@ -34,6 +36,7 @@ class ProfileScreen extends StatefulWidget {
     required this.store,
     this.updateService,
     this.externalLinkService,
+    this.campusStore,
   });
 
   static const _githubUrl = AppUpdateService.repositoryUrl;
@@ -41,6 +44,7 @@ class ProfileScreen extends StatefulWidget {
   final AssignmentStore store;
   final AppUpdateService? updateService;
   final ExternalLinkService? externalLinkService;
+  final CampusStore? campusStore;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -329,18 +333,32 @@ class _ProfileScreenState extends State<ProfileScreen>
                               ],
                             ),
                             const SizedBox(height: 12),
-                            JournalFeatureCard(
-                              key:
-                                  const ValueKey('profile-campus-service-slot'),
-                              icon: Icons.account_balance_rounded,
-                              title: '长沙理工校园服务',
-                              badge: '扩展槽位',
-                              subtitle: '课表、教务与校园快捷服务将在此接入',
-                              onTap: () => showJournalMessage(
-                                context,
-                                '长沙理工校园服务扩展槽位已预留，敬请期待后续版本',
+                            if (widget.campusStore case final campus?)
+                              ListenableBuilder(
+                                listenable: campus,
+                                builder: (context, _) => JournalFeatureCard(
+                                  key: const ValueKey(
+                                      'profile-campus-service-slot'),
+                                  icon: Icons.account_balance_rounded,
+                                  title: '长沙理工校园服务',
+                                  badge: campus.isBound ? '已绑定' : '未绑定',
+                                  subtitle: '课表、考试与其他校园查询',
+                                  onTap: () => context.push('/campus'),
+                                ),
+                              )
+                            else
+                              JournalFeatureCard(
+                                key: const ValueKey(
+                                    'profile-campus-service-slot'),
+                                icon: Icons.account_balance_rounded,
+                                title: '长沙理工校园服务',
+                                badge: '扩展槽位',
+                                subtitle: '课表、教务与校园快捷服务将在此接入',
+                                onTap: () => showJournalMessage(
+                                  context,
+                                  '长沙理工校园服务扩展槽位已预留，敬请期待后续版本',
+                                ),
                               ),
-                            ),
                             const SizedBox(height: 12),
                             AppearanceControls(
                               store: store,
@@ -603,64 +621,112 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Future<void> _confirmLogout(BuildContext context) async {
-    final action = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        final journal = Journal.of(dialogContext);
-        return AlertDialog(
-          title: const Text('退出并清理本机记录？'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '将清除：',
-                  style: journal.entryTitle.copyWith(color: journal.berry),
+    final epoch = store.accountEpoch;
+    final pending = store.hasUnsyncedCloudChanges;
+    final action = pending
+        ? await showDialog<String>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('还有本机修改待同步'),
+              content: const Text('退出会清除学习通在本机保存的记录。同步后再退出可以保留这些修改。'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('取消'),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '· 本机账号凭据、课程作业、隐藏状态、个人计划、待办备注与文件关联\n'
-                  '· 本机提醒与摘要设置、同步记录、损坏备份，以及已排程通知与桌面小组件',
-                  style: journal.metadata.copyWith(color: journal.ink),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, 'logout'),
+                  child: const Text('直接退出并清理'),
                 ),
-                const SizedBox(height: 12),
-                Text('不会影响：', style: journal.entryTitle),
-                const SizedBox(height: 4),
-                Text(
-                  '· 学习通服务器上的课程作业不会删除，重新登录后可再次同步\n'
-                  '· 自动同步间隔会保留；个人记录建议先导出加密备份',
-                  style: journal.metadata.copyWith(color: journal.ink),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, 'sync'),
+                  child: const Text('同步后退出'),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, 'backup'),
-              child: const Text('先备份'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, 'cancel'),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, 'logout'),
-              style: FilledButton.styleFrom(
-                backgroundColor: journal.berry,
-                foregroundColor: journal.onPrimaryFill,
-              ),
-              child: const Text('确认退出并清理'),
-            ),
-          ],
-        );
-      },
-    );
-    if (action == 'backup' && context.mounted) {
+          )
+        : await showDialog<String>(
+            context: context,
+            builder: (dialogContext) {
+              final journal = Journal.of(dialogContext);
+              return AlertDialog(
+                title: const Text('退出并清理本机记录？'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '将清除：',
+                        style:
+                            journal.entryTitle.copyWith(color: journal.berry),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '· 本机账号凭据、课程作业、隐藏状态、个人计划、待办备注与文件关联\n'
+                        '· 本机提醒与摘要设置、同步记录、损坏备份，以及已排程通知与桌面小组件',
+                        style: journal.metadata.copyWith(color: journal.ink),
+                      ),
+                      const SizedBox(height: 12),
+                      Text('不会影响：', style: journal.entryTitle),
+                      const SizedBox(height: 4),
+                      Text(
+                        '· 学习通服务器上的课程作业不会删除，重新登录后可再次同步\n'
+                        '· 自动同步间隔会保留；个人记录建议先导出加密备份',
+                        style: journal.metadata.copyWith(color: journal.ink),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, 'backup'),
+                    child: const Text('先备份'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, 'cancel'),
+                    child: const Text('取消'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(dialogContext, 'logout'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: journal.berry,
+                      foregroundColor: journal.onPrimaryFill,
+                    ),
+                    child: const Text('确认退出并清理'),
+                  ),
+                ],
+              );
+            },
+          );
+    if (!context.mounted || store.accountEpoch != epoch) return;
+    if (action == 'backup') {
       await context.push('/backup');
       return;
     }
-    if (action != 'logout' || !context.mounted) return;
+    if (action != 'logout' && action != 'sync') return;
+    if (action == 'logout' && !pending && store.hasUnsyncedCloudChanges) {
+      await _confirmLogout(context);
+      return;
+    }
+    if (action == 'sync') {
+      try {
+        final result = store.cloudSyncState.enabled
+            ? await store.syncManualEntriesNow()
+            : await store.resumeCloudSync();
+        if (!context.mounted || store.accountEpoch != epoch) return;
+        if (result.status != CloudSyncStatus.synced ||
+            store.hasUnsyncedCloudChanges) {
+          showJournalMessage(context, '仍有修改待同步，已保留登录和本机记录');
+          return;
+        }
+      } on CloudSyncStorageException {
+        if (context.mounted && store.accountEpoch == epoch) {
+          showJournalMessage(context, '云同步暂未完成，已保留登录和本机记录');
+        }
+        return;
+      }
+    }
     try {
       await store.logout();
       if (!context.mounted) return;

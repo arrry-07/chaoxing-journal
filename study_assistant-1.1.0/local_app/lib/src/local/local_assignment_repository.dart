@@ -14,6 +14,7 @@ import '../models/course_notice.dart';
 import '../models/course_term_preferences.dart';
 import '../models/backup_snapshot.dart';
 import '../models/cloud_sync_state.dart';
+import '../models/checkpoint_recovery_copy.dart';
 import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
 import '../models/pinned_assignments.dart';
@@ -1979,6 +1980,10 @@ class LocalAssignmentRepository {
       _recoveryStatusByKey.containsKey(_switchRecoveryKey);
   String? _checkpointRecoveryFingerprint;
   String? get checkpointRecoveryFingerprint => _checkpointRecoveryFingerprint;
+  String? _unverifiedRecoveryAccount;
+
+  bool hasUnverifiedCheckpointCopy(String account) =>
+      _unverifiedRecoveryAccount == _owner(account);
 
   Future<bool> cloudPushIsAllowed(
     String account, {
@@ -1989,6 +1994,11 @@ class LocalAssignmentRepository {
 
   void _refreshCheckpointRecovery(SharedPreferences prefs,
       {bool includePending = false}) {
+    final owner = prefs.get(_ownerKey);
+    _unverifiedRecoveryAccount =
+        owner is String && prefs.containsKey('$_unverifiedActivePrefix$owner')
+            ? owner
+            : null;
     final backup = prefs.get(_switchRecoveryKey);
     final pending = includePending ? prefs.get(_switchKey) : null;
     _checkpointRecoveryFingerprint = backup == null && pending == null
@@ -2003,6 +2013,130 @@ class LocalAssignmentRepository {
     } else {
       _recoveryStatusByKey.remove(_switchRecoveryKey);
     }
+  }
+
+  Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) =>
+      _serialized(() async {
+        if (!await canCommit()) return null;
+        final prefs = await SharedPreferences.getInstance();
+        if (!crossEngineLockEnabled) await prefs.reload();
+        final owner = _owner(account);
+        if (!await canCommit() || prefs.get(_ownerKey) != owner) return null;
+        final primary = prefs.get(_switchRecoveryKey);
+        final history = prefs.get(_switchRecoveryHistoryKey);
+        final active = prefs.get('$_unverifiedActivePrefix$owner');
+        final archived =
+            active == null ? null : prefs.get('$_archivePrefix$owner');
+        final pending = prefs.get(_switchKey);
+        if (primary == null &&
+            history == null &&
+            active == null &&
+            pending == null) {
+          return null;
+        }
+        final verifiedArchive = _checkpointValues(archived, owner);
+        final slots = history is List
+            ? history.take(_maxAdditionalRecoveryBackups).toList()
+            : const [];
+        final copies = <CheckpointRecoveryCopy>[
+          if (primary != null || pending != null)
+            _exportRecoveryCopy(
+                primary, owner, CheckpointRecoverySource.primary, 0),
+          for (var index = 0; index < slots.length; index++)
+            _exportRecoveryCopy(
+                slots[index], owner, CheckpointRecoverySource.history, index),
+          if (active != null)
+            _exportRecoveryCopy(
+                active, owner, CheckpointRecoverySource.unverifiedActive, 0,
+                corroboratedBy: verifiedArchive ?? const {}),
+        ];
+        return (
+          fingerprint: AccountIdentity.hash(
+              jsonEncode([owner, primary, history, active, archived, pending])),
+          copies: List<CheckpointRecoveryCopy>.unmodifiable(copies),
+        );
+      });
+
+  static Map<String, dynamic>? _checkpointValues(Object? raw, String owner) {
+    if (raw is! String ||
+        raw.length > _maxRecoveryValueBytes ||
+        utf8.encode(raw).length > _maxRecoveryValueBytes) {
+      return null;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic> || decoded['owner'] != owner) {
+        return null;
+      }
+      final values = decoded['values'];
+      return values is Map<String, dynamic> ? values : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static CheckpointRecoveryCopy _exportRecoveryCopy(
+    Object? raw,
+    String owner,
+    CheckpointRecoverySource source,
+    int slot, {
+    Map<String, dynamic>? corroboratedBy,
+  }) {
+    final values = _checkpointValues(raw, owner);
+    final data = <String, Object?>{};
+    var state = raw == null ||
+            (raw is String &&
+                raw.length < 128 &&
+                raw.startsWith('{"type":"checkpoint_backup_unavailable"'))
+        ? CheckpointRecoveryState.unavailable
+        : CheckpointRecoveryState.unverified;
+    if (values != null) {
+      const exportKeys = {
+        _notebookKey,
+        _pinnedV2Key,
+        _courseworkStateKey,
+        _courseTermPreferencesKey
+      };
+      var skipped = false;
+      for (final key in exportKeys) {
+        final value = values[key];
+        if (value == null) continue;
+        // The account-switch recovery slot can contain a partial transaction.
+        // Its key/header alone cannot prove which account wrote each value.
+        if (value is! String ||
+            (corroboratedBy != null && corroboratedBy[key] != value)) {
+          skipped = true;
+          continue;
+        }
+        try {
+          data[key] = switch (key) {
+            _notebookKey => StudyNotebook.decode(value).toJson(portable: true),
+            _pinnedV2Key => PinnedAssignments.decode(value).toJson(),
+            _courseworkStateKey => LocalCourseworkState.decode(value).toJson(),
+            _ => CourseTermPreferences.decode(value).toJson(),
+          };
+        } on FormatException {
+          skipped = true;
+        }
+      }
+      if (data.isNotEmpty) {
+        state = skipped
+            ? CheckpointRecoveryState.partial
+            : CheckpointRecoveryState.verified;
+      } else if (!skipped) {
+        state = CheckpointRecoveryState.unavailable;
+      }
+    }
+    return (
+      source: source,
+      slot: slot,
+      state: state,
+      fingerprint: data.isEmpty ? null : AccountIdentity.hash(raw! as String),
+      data: data.isEmpty ? null : Map.unmodifiable(data),
+    );
   }
 
   Future<bool> clearCloudCheckpointRecoveryBackup(

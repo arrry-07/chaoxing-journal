@@ -52,7 +52,7 @@ abstract final class PrivacyRedactor {
     caseSensitive: false,
   );
   static final _headerValue = RegExp(
-    r'''(?:Set-Cookie|Cookie|(?:Proxy-)?Authorization)["']?[ \t]*[:=：][ \t]*(?:\n[ \t]*)?[^\n]*(?:\n[ \t]+[^\n]*)*''',
+    r'''(?:Set-Cookie|Cookie|Location|(?:Proxy-)?Authorization)["']?[ \t]*[:=：][ \t]*(?:\n[ \t]*)?[^\n]*(?:\n[ \t]+[^\n]*)*''',
     caseSensitive: false,
   );
   static final _keyValue = RegExp(

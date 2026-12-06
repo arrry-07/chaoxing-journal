@@ -9,6 +9,7 @@ import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../models/assignment.dart';
+import '../models/cloud_sync_state.dart';
 import '../models/assignment_sync_progress.dart';
 import '../models/home_filters.dart';
 import '../models/local_coursework_state.dart';
@@ -18,6 +19,7 @@ import '../models/study_notebook.dart';
 import '../models/sync_report.dart';
 import '../services/assignment_query.dart';
 import '../services/assignment_store.dart';
+import '../services/campus_store.dart';
 import '../services/assignment_web_link.dart';
 import '../services/clawd_companion_controller.dart';
 import '../services/external_link_service.dart';
@@ -36,6 +38,7 @@ import 'widgets/home_manual_actions.dart';
 import 'widgets/home_timeline_list.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_context_menu.dart';
+import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_pixel_buddy.dart';
 import 'widgets/journal_sliver_header.dart';
 
@@ -259,8 +262,10 @@ class _HomeBubbleLayoutInputs {
 }
 
 class AssignmentListScreen extends StatefulWidget {
-  const AssignmentListScreen({super.key, required this.store, this.clock});
+  const AssignmentListScreen(
+      {super.key, required this.store, this.clock, this.campusStore});
   final AssignmentStore store;
+  final CampusStore? campusStore;
   final DateTime Function()? clock;
   @override
   State<AssignmentListScreen> createState() => _AssignmentListScreenState();
@@ -369,6 +374,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             typeFilter: _typeFilter,
             sortOrder: _sortOrder,
             completingManualIds: _completingManualIds,
+            campusStore: widget.campusStore,
           );
 
   void _syncClawdEnvironment({bool notify = true}) {
@@ -1043,7 +1049,25 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     final isPinned = store.isPinned(assignment);
     final pinKey = AssignmentStore.pinKeyOf(assignment);
     final pinIndex = pinnedVisibleKeys.indexOf(pinKey);
+    final epoch = store.accountEpoch;
     final actions = <JournalContextMenuAction>[
+      if (AssignmentRecoveryScope.of(itemContext) == null &&
+          !assignment.isExam &&
+          (assignment.isFormal || assignment.isSupportedClassroomTask) &&
+          !store.isHomeAssignmentPreviewOnly(assignment.id) &&
+          !store.isEffectivelyCompleted(assignment))
+        JournalContextMenuAction(
+          label: '标记为本机已完成',
+          icon: Icons.check_rounded,
+          onSelected: () {
+            if (!mounted ||
+                store.accountEpoch != epoch ||
+                store.isHomeAssignmentPreviewOnly(assignment.id)) {
+              return;
+            }
+            unawaited(_requestLocalComplete(context, assignment));
+          },
+        ),
       if (url != null)
         JournalContextMenuAction(
           label: assignment.isExam ? '在学习通查看' : '在学习通打开',
@@ -1162,8 +1186,14 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     final before = store.syncReport;
     final epoch = store.accountEpoch;
     try {
-      final attempted = await act(action);
-      if (!mounted || !attempted) return;
+      if (widget.campusStore case final campus? when campus.isBound) {
+        unawaited(campus.refreshTimely());
+      }
+      final primary = act(action);
+      unawaited(store.refreshCloudFromHome());
+      final attempted = await primary;
+      if (!mounted || store.accountEpoch != epoch) return;
+      if (!attempted) return;
       final report = store.syncReport;
       if (identical(report, before) ||
           report.phase == SyncPhase.idle ||
@@ -1637,7 +1667,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-      animation: store,
+      animation: Listenable.merge(
+          [store, if (widget.campusStore case final campus?) campus]),
       builder: (context, _) {
         final journal = Journal.of(context);
         final busy = _refreshing ||
@@ -1663,6 +1694,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           typeFilter: _typeFilter,
           sortOrder: _sortOrder,
           completingManualIds: _completingManualIds,
+          campusStore: widget.campusStore,
         );
         final reduceMotion = JournalMotion.isReducedMotion(context);
         _reducedMotion = reduceMotion;
@@ -1727,6 +1759,31 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           });
         }
 
+        final cloud = store.cloudSyncState;
+        final String statusText;
+        if (cloud.enabled && recoveryScope == null && !data.sync.gentle) {
+          final pending = [
+            if (cloud.pendingCount > 0) '${cloud.pendingCount} 条待办待同步',
+            if (store.hasUnconfirmedCloudSettings) '设置待同步',
+          ];
+          final lastResult = cloud.lastResult?.status;
+          final needsAttention = cloud.hasStorageError ||
+              (lastResult != null &&
+                  lastResult != CloudSyncStatus.synced &&
+                  lastResult != CloudSyncStatus.sessionChanged);
+          final cloudText = cloud.isSyncing
+              ? '加密云同步中'
+              : pending.isNotEmpty
+                  ? pending.join(' · ')
+                  : needsAttention
+                      ? '加密云同步待处理'
+                      : cloud.lastSyncedAt == null
+                          ? '加密云同步已开启'
+                          : '加密云同步已就绪';
+          statusText = '${data.statusText} · $cloudText';
+        } else {
+          statusText = data.statusText;
+        }
         final headerBlock = HomeAccountGuardScope(
           currentAccountEpoch: () => store.accountEpoch,
           currentAccount: () => store.account,
@@ -1751,7 +1808,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             speechCoveringListenable: _coversStatusText,
             sync: data.sync,
             syncPhase: store.syncReport.phase,
-            statusText: data.statusText,
+            statusText: statusText,
             syncStage: store.homeSyncProgress?.stage,
             syncBusyWithBuddy: syncBusyWithBuddy,
             showDueSummary: data.showDueSummary,
@@ -1863,6 +1920,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           ),
         );
 
+        final nextClass =
+            recoveryScope == null ? widget.campusStore?.nextClass(now) : null;
         final listView = HomeTimelineList(
           scrollController: _scrollController,
           store: store,
@@ -1870,6 +1929,21 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           recoveryQueryParameter: AssignmentRecoveryScope.queryParameter,
           recoveryQueryValue: recoveryScope?.queryValue,
           headerBlock: headerBlock,
+          campusSlot: nextClass == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: JournalGroupedCard(children: [
+                    JournalGroupTile(
+                        title: '今日下节课 · ${nextClass.$1.title}',
+                        subtitle: [
+                          if (nextClass.$1.room.isNotEmpty) nextClass.$1.room,
+                          '今日还剩 ${nextClass.$3} 节课',
+                        ].join(' · '),
+                        icon: Icons.schedule_rounded,
+                        onTap: () => context.push('/campus/schedule')),
+                  ]),
+                ),
           topPadding: homeTopPadding,
           catalogAssignments: data.catalogAssignments,
           displayAssignments: data.displayAssignments,
@@ -1908,7 +1982,6 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           onToggleTodayPlan: _toggleTodayPlan,
           onTogglePin: _togglePin,
           onOpenContextMenu: _openContextMenu,
-          onRequestLocalComplete: (a) => _requestLocalComplete(context, a),
           onRefresh: () => refresh(syncAction),
           onPullRefresh: canPullRefresh ? () => refresh(syncAction) : null,
         );

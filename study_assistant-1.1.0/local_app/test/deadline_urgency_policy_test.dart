@@ -8,15 +8,18 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
+import 'package:study_assistant_mobile/src/features/widgets/journal_bookmark_ribbon.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:study_assistant_mobile/src/services/deadline_urgency_policy.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -80,6 +83,13 @@ class _TestStore extends AssignmentStore {
   }
 
   void notify() => notifyListeners();
+}
+
+class _TestCampusStore extends CampusStore {
+  _TestCampusStore(this.events);
+
+  @override
+  final List<CampusEntry> events;
 }
 
 Assignment _work(
@@ -673,12 +683,11 @@ void main() {
           palette.urgencySoonBar,
         );
         expect(
-          _barColorInside(
-            tester,
-            const ValueKey('wrap-pinned-soon'),
-            soonBarKey,
+          find.descendant(
+            of: find.byKey(const ValueKey('wrap-pinned-soon')),
+            matching: find.byKey(soonBarKey),
           ),
-          palette.cardEmphasisBar,
+          findsNothing,
         );
         expect(tester.getSize(find.byKey(soonBarKey).first).width, 3.0);
 
@@ -717,12 +726,11 @@ void main() {
           palette.overdueBar,
         );
         expect(
-          _barColorInside(
-            tester,
-            const ValueKey('wrap-pinned-overdue'),
-            overdueBarKey,
+          find.descendant(
+            of: find.byKey(const ValueKey('wrap-pinned-overdue')),
+            matching: find.byKey(overdueBarKey),
           ),
-          palette.cardEmphasisBar,
+          findsNothing,
         );
         for (final hiddenId in [
           'cx:work:1:2:localdone',
@@ -1030,12 +1038,11 @@ void main() {
           palette.urgencySoonBar,
         );
         expect(
-          _barColorInside(
-            tester,
-            const ValueKey('wrap-manual-pinned-soon'),
-            soonManualKey,
+          find.descendant(
+            of: find.byKey(const ValueKey('wrap-manual-pinned-soon')),
+            matching: find.byKey(soonManualKey),
           ),
-          palette.todoGreen,
+          findsNothing,
         );
         expect(tester.getSize(find.byKey(soonManualKey).first).width, 3.0);
         expect(
@@ -1059,12 +1066,11 @@ void main() {
           palette.overdueBar,
         );
         expect(
-          _barColorInside(
-            tester,
-            const ValueKey('wrap-manual-pinned-overdue'),
-            overdueManualKey,
+          find.descendant(
+            of: find.byKey(const ValueKey('wrap-manual-pinned-overdue')),
+            matching: find.byKey(overdueManualKey),
           ),
-          palette.todoGreen,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('manual-urgency-bar-m-done')),
@@ -1145,12 +1151,19 @@ void main() {
         return tester.widget<JournalSliverGroupedCard>(sliver.first).emphasized;
       }
 
-      // Pinned group keeps emphasized: true and uses cardEmphasisBar.
+      // The group paints one continuous spine instead of painting per row.
       expect(sectionEmphasizedFor('置顶任务'), isTrue);
+      final pinnedCard = find
+          .ancestor(
+            of: find.text('置顶任务'),
+            matching: find.byType(JournalSliverGroupedCard),
+          )
+          .first;
+      expect(tester.widget<JournalSliverGroupedCard>(pinnedCard).pinnedSpine,
+          isTrue);
       expect(
-        _barColor(tester,
-            const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned')),
-        JournalPalette.light.cardEmphasisBar,
+        find.byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned')),
+        findsNothing,
       );
 
       // Today non-pinned card no longer carries section-level emphasized: true.
@@ -1281,7 +1294,7 @@ void main() {
     });
 
     testWidgets(
-        'urgency bar insets clear 16dp card corner radius in standard and compact modes',
+        'home urgency bar uses inset geometry in standard and compact modes',
         (tester) async {
       final now = DateTime.utc(2026, 11, 29, 2, 0);
       final stdItem = _work(
@@ -1336,10 +1349,9 @@ void main() {
             const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-std')),
       );
       expect(stdBarRect.width, 3.0);
-      expect(stdBarRect.left - stdCardRect.left, greaterThanOrEqualTo(1.9));
-      expect(stdBarRect.top - stdCardRect.top, greaterThanOrEqualTo(13.5));
-      expect(
-          stdCardRect.bottom - stdBarRect.bottom, greaterThanOrEqualTo(13.5));
+      expect(stdBarRect.left - stdCardRect.left, 2.0);
+      expect(stdBarRect.top - stdCardRect.top, 14.0);
+      expect(stdCardRect.bottom - stdBarRect.bottom, 14.0);
 
       final compactCardRect =
           tester.getRect(find.byKey(const ValueKey('card-compact')));
@@ -1348,12 +1360,49 @@ void main() {
             const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-compact')),
       );
       expect(compactBarRect.width, 3.0);
-      expect(compactBarRect.left - compactCardRect.left,
-          greaterThanOrEqualTo(1.9));
-      expect(
-          compactBarRect.top - compactCardRect.top, greaterThanOrEqualTo(10.5));
-      expect(compactCardRect.bottom - compactBarRect.bottom,
-          greaterThanOrEqualTo(10.5));
+      expect(compactBarRect.left - compactCardRect.left, 2.0);
+      expect(compactBarRect.top - compactCardRect.top, 11.0);
+      expect(compactCardRect.bottom - compactBarRect.bottom, 11.0);
+    });
+
+    testWidgets('campus entries use the same capsule on home and calendar',
+        (tester) async {
+      final now = DateTime.utc(2026, 11, 29, 2);
+      final campus = _TestCampusStore([
+        CampusEntry(
+          id: 'campus-exam',
+          title: '校园考试',
+          startAt: now.add(const Duration(hours: 4)),
+          eventKind: CampusEventKind.exam,
+        ),
+      ]);
+      addTearDown(campus.dispose);
+      final store = _TestStore(clock: () => now);
+      addTearDown(store.dispose);
+      FlutterSecureStorage.setMockInitialValues({});
+      await store.restoreSession();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 1400);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      for (final page in [
+        AssignmentListScreen(
+            store: store, campusStore: campus, clock: () => now),
+        CalendarScreen(store: store, campusStore: campus, clock: () => now),
+      ]) {
+        await tester.pumpWidget(MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: page),
+        ));
+        await tester.pumpAndSettle();
+
+        expect(find.text('校园考试'), findsOneWidget);
+        final ribbon = tester.widget<JournalBookmarkRibbon>(
+          find.byType(JournalBookmarkRibbon),
+        );
+        expect(ribbon.color, JournalPalette.light.examOrange);
+      }
     });
   });
 }

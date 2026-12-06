@@ -1,5 +1,25 @@
 class AppDeepLinks {
   static const scheme = 'studyassistant';
+  static final _campusPayload = RegExp(r'^c:(exam|phy|mooc):([a-f0-9]{32})$');
+
+  static bool isCampusPayload(String? payload) =>
+      payload != null && _campusPayload.hasMatch(payload);
+
+  static String? campusNotificationLocation(
+    String payload, {
+    required bool Function(String payload) contains,
+  }) {
+    final match = _campusPayload.firstMatch(payload);
+    if (match == null) return null;
+    if (!contains(payload)) return '/campus';
+    final page = switch (match[1]) {
+      'exam' => 'exams',
+      'phy' => 'physics-lab',
+      _ => 'mooc',
+    };
+    return Uri(path: '/campus/$page', queryParameters: {'event': match[2]!})
+        .toString();
+  }
 
   static bool isOwnedNotificationUri(Uri uri) =>
       normalizeIncomingLocation(uri) != null &&

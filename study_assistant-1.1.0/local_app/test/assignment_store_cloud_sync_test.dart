@@ -838,6 +838,31 @@ void main() {
     },
   );
 
+  test('foreground edits debounce into one push and pause cancels it',
+      () async {
+    final store = await openStore();
+    await store.enableCloudSyncWithNewKey();
+    await store.refreshCloudFromHome();
+    store.setCloudForegroundActive(true);
+    final initial = server.pushCalls;
+    final pushed = Completer<void>();
+    server.afterPush = (_) => pushed.complete();
+    await save(store, [_entry('first')]);
+    await save(store, [_entry('first'), _entry('second')]);
+    expect(server.pushCalls, initial);
+    expect(store.hasUnsyncedCloudChanges, isTrue);
+    await pushed.future.timeout(const Duration(seconds: 8));
+    await store.syncManualEntriesNow();
+    expect(server.pushCalls, initial + 1);
+    expect(store.hasUnsyncedCloudChanges, isFalse);
+
+    await save(store, [_entry('first'), _entry('second'), _entry('third')]);
+    await store.disableCloudSync();
+    await Future<void>.delayed(const Duration(milliseconds: 4200));
+    expect(server.pushCalls, initial + 1);
+    expect(store.cloudSyncState.pendingCount, 1);
+  });
+
   for (final failure in ['false', 'exception', 'missing plugin']) {
     test(
       'Android first write failure ($failure) prevents any transport call',

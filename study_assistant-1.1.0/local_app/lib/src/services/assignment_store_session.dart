@@ -294,7 +294,12 @@ extension _AssignmentStoreSession on AssignmentStore {
             canCommit: canCommit,
             ownsSession: () => _ownsCloudSession(session, revision),
             recoveryPull: recoveryPull);
-        if (await canCommit()) _lastCloudSettingsStatus = status;
+        if (await canCommit()) {
+          _lastCloudSettingsStatus = status;
+          if (status == CloudSyncStatus.synced) {
+            _cloudSettingsPendingEpoch = null;
+          }
+        }
       }
       return manualResult;
     });
@@ -767,6 +772,7 @@ extension _AssignmentStoreSession on AssignmentStore {
   Future<CloudSyncResult> _disableCloudSync({required bool forgetKey}) {
     final session = _captureSession();
     final revision = ++_cloudRevision;
+    _cancelForegroundCloudRequest();
     _cloudPauseRequested = true;
     final operation = _enqueueCloudOperation(session, revision, () async {
       if (!await _republishCloudStateIfPending()) {
@@ -1066,7 +1072,8 @@ extension _AssignmentStoreSession on AssignmentStore {
               _pendingNativeCleanupAccounts.isNotEmpty;
       if (_privacyCleanupPending) {
         try {
-          await _cancelPrivateNotifications();
+          await _cancelPrivateNotifications(
+              hideCampusDetails: !details && !verifiedHidden);
         } catch (error) {
           _recoveryWarnings.add(_privacyCleanupMessage(error));
         }
@@ -1844,6 +1851,7 @@ extension _AssignmentStoreSession on AssignmentStore {
 
   Future<void> _logout() async {
     final logoutGen = ++_generation;
+    _cancelForegroundCloudRequest();
     _cloudSettingsAccountHash = null;
     _cloudPauseRequested = false;
     _lastCloudResult = null;

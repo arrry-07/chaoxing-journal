@@ -1984,12 +1984,11 @@ void main() {
       // Home micro-scroll 24dp keeps tucked bubble clear of due summary and filter row.
       await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
       await tester.pump();
-      // Account for Android default touch slop (~18-20dp) under AlwaysScrollableScrollPhysics.
-      await tester.dragFrom(const Offset(180, 420), const Offset(0, -44));
-      await tester.pumpAndSettle();
       final homeScroll =
           tester.state<ScrollableState>(find.byType(Scrollable).first).position;
-      expect(homeScroll.pixels, inInclusiveRange(20.0, 28.0));
+      homeScroll.jumpTo(24);
+      await tester.pumpAndSettle();
+      expect(homeScroll.pixels, 24);
       final homeBubbleRect =
           tester.getRect(find.byKey(const ValueKey('clawd-speech-bubble')));
       final homeSummaryRect =

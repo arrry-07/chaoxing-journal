@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "dataflow",
   "meta": {
-    "title": "课业同步、时间信任与双端提醒数据流",
+    "title": "课业、校园服务与提醒数据流",
     "locale": "zh-CN",
     "output": "docs/architecture/sync-reminder.dataflow.html",
     "parentHref": "architecture.html",
@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "216cc8411d7467303cbeb0ae06e10eb9eb4dbf77"
+      "revision": "88e352614b1ca5a75e24f446cd9503b368345191"
     }
   },
   "stages": [
@@ -264,6 +264,76 @@
           "label": "原生通知渠道与投递"
         }
       ]
+    },
+    {
+      "id": "school_sources",
+      "type": "external",
+      "label": "长理校方接口",
+      "sublabel": "统一认证与校园只读查询",
+      "tag": "HTTPS",
+      "stage": 0,
+      "row": 4,
+      "sources": [
+        {
+          "path": "study_assistant-1.1.0/local_app/lib/src/local/campus"
+        }
+      ]
+    },
+    {
+      "id": "campus_state",
+      "type": "backend",
+      "label": "校园账号协调",
+      "sublabel": "代次防迟到与分源提交",
+      "tag": "CampusStore",
+      "stage": 1,
+      "row": 4,
+      "sources": [
+        {
+          "path": "study_assistant-1.1.0/local_app/lib/src/services/campus_store.dart"
+        }
+      ]
+    },
+    {
+      "id": "campus_timeline",
+      "type": "backend",
+      "label": "校园事件投影",
+      "sublabel": "考试 · 实验 · 校内网课",
+      "tag": "北京时间",
+      "stage": 2,
+      "row": 4,
+      "sources": [
+        {
+          "path": "study_assistant-1.1.0/local_app/lib/src/services/home_manual_timeline.dart"
+        }
+      ]
+    },
+    {
+      "id": "campus_schedule",
+      "type": "database",
+      "label": "校园提醒登记",
+      "sublabel": "独立渠道与解绑后补清",
+      "tag": "campus_schedule_v1",
+      "stage": 3,
+      "row": 4,
+      "sources": [
+        {
+          "path": "study_assistant-1.1.0/local_app/lib/src/services/local_notification_schedulers.dart"
+        }
+      ]
+    },
+    {
+      "id": "campus_delivery",
+      "type": "messagebus",
+      "label": "Android 校园提醒",
+      "sublabel": "受控校园通知深链",
+      "tag": "Flutter 排期",
+      "stage": 4,
+      "row": 4,
+      "sources": [
+        {
+          "path": "study_assistant-1.1.0/local_app/lib/src/models/app_deep_links.dart"
+        }
+      ]
     }
   ],
   "flows": [
@@ -344,6 +414,41 @@
       "to": "native_alarm_pub",
       "label": "到期事件与复核",
       "variant": "default"
+    },
+    {
+      "id": "campus_https",
+      "from": "school_sources",
+      "to": "campus_state",
+      "label": "分源响应",
+      "variant": "security"
+    },
+    {
+      "id": "campus_projection",
+      "from": "campus_state",
+      "to": "campus_timeline",
+      "label": "本机校园快照",
+      "variant": "default"
+    },
+    {
+      "id": "campus_reminders",
+      "from": "campus_timeline",
+      "to": "campus_schedule",
+      "label": "可信时间与静音去重",
+      "variant": "default"
+    },
+    {
+      "id": "campus_alarm",
+      "from": "campus_schedule",
+      "to": "campus_delivery",
+      "label": "系统定时提醒",
+      "variant": "default"
+    },
+    {
+      "id": "campus_agenda",
+      "from": "campus_timeline",
+      "to": "home_and_widget",
+      "label": "首页与日历投影",
+      "variant": "dashed"
     }
   ],
   "cards": [

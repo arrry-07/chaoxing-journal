@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/arrry-07/chaoxing-journal)](https://github.com/arrry-07/chaoxing-journal/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-243e34.svg)](LICENSE)
 
-**[下载 Android 安装包：2.1.0+168](https://github.com/arrry-07/chaoxing-journal/releases/download/v2.1.0/chaoxing-journal-2.1.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.1.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
+**[下载 Android 安装包：2.2.0+171](https://github.com/arrry-07/chaoxing-journal/releases/download/v2.2.0/chaoxing-journal-2.2.0.apk)** · [发布说明](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.2.0) · [安装与使用](docs/guides/安装与使用.md) · [反馈问题](https://github.com/arrry-07/chaoxing-journal/issues/new/choose) · [开发与贡献](CONTRIBUTING.md)
 
 这是社区维护的第三方工具，与学习通官方没有隶属关系。作业作答与提交仍需在学习通完成。
 
@@ -36,20 +36,20 @@
 
 ## 下载安装
 
-**当前正式包为 2.1.0（168）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
+**当前正式包为 2.2.0（171）；已安装用户直接覆盖安装，勿先卸载。** 需要 Android 8.0 或以上，支持 ARM64 / x86_64。
 
-1. [下载 chaoxing-journal-2.1.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v2.1.0/chaoxing-journal-2.1.0.apk)。发布说明及校验文件见 [2.1.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.1.0)。
+1. [下载 chaoxing-journal-2.2.0.apk](https://github.com/arrry-07/chaoxing-journal/releases/download/v2.2.0/chaoxing-journal-2.2.0.apk)。发布说明及校验文件见 [2.2.0 发布页](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.2.0)。
 2. 按[安装指南](docs/guides/安装与使用.md#下载安装)核对 SHA-256，在手机上打开 APK 并按系统提示安装。
 3. 使用自己的学习通账号登录并等待自动同步。遇到验证提示时按应用指引处理。
 
 <details>
-<summary>已经安装：如何升级到 2.1.0？</summary>
+<summary>已经安装：如何升级到 2.2.0？</summary>
 
 打开「我的 → 检查更新」，或从上方 GitHub 发布页下载安装包，核对 SHA-256 后直接覆盖安装。当前手动通道提供 `2.1.0+168`，稳定清单仍为 `1.95.0+150`。[更新渠道指南](docs/guides/更新渠道与国内分发.md)
 
 </details>
 
-正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。2.1.0 继续沿用既有包名与体验证书。
+正式包使用 `com.example.studyassistant.journal` 包名，是非 debuggable 的 Release 构建，但证书沿用维护者既有的 Android Debug 体验证书（证书主题仍为 Android Debug）；这不是生产或应用商店签名。**升级直接覆盖安装，勿先卸载**；自行编译的 Debug 包默认使用本机 debug keystore，不能保证与体验包签名相同。支持在“我的 → 加密备份与恢复”导出本机课业备份；不导出登录凭据、签名链接和说明正文。2.2.0 继续沿用既有包名与体验证书。
 
 ## 使用边界
 
@@ -99,6 +99,6 @@ docs/archive/                  历史验收与实施资料
 - 学习通接口查询参考 [DanMo661/xuexitong-cli](https://github.com/DanMo661/xuexitong-cli/commit/74b843ad4a3439a6ee5ba33f6a3288d9be6ed990)，本仓库保留[参考代码与 MIT 许可](references/xuexitong-cli/LICENSE)。
 - 字体使用 [LXGW WenKai Screen](https://github.com/lxgw/LxgwWenKai-Screen)，遵循 [SIL OFL 1.1](study_assistant-1.1.0/local_app/assets/type/OFL-WenKai.txt)，保留[字体来源与校验信息](study_assistant-1.1.0/local_app/assets/type/README.md)。
 - 中文名称排序使用锁定 `lpinyin 2.0.3`，遵循 BSD 2-Clause 许可，声明文本见 [`lpinyin.txt`](study_assistant-1.1.0/local_app/assets/licenses/lpinyin.txt)。
-- 测试专用依赖 `cryptography` 2.9.0 来自 [pub.dev](https://pub.dev/packages/cryptography/versions/2.9.0)，遵循 Apache License 2.0；仅用于在 Flutter 测试进程验证与 Android `BackupCrypto` 兼容的 PBKDF2/AES-GCM 往返，不进入应用运行依赖。
+- 端到端加密云同步与加密备份兼容验证使用锁定 `cryptography` 2.9.0（来自 [pub.dev](https://pub.dev/packages/cryptography/versions/2.9.0)，遵循 Apache License 2.0，声明文本见 [`cryptography.txt`](study_assistant-1.1.0/local_app/assets/licenses/cryptography.txt)），用于待办与课业设置云同步密钥派生/加解密及测试进程中与 Android `BackupCrypto` 的 PBKDF2/AES-GCM 往返校验。
 
 本仓库的 MIT 许可不替代第三方组件各自的许可。Dart 依赖及版本见 [pubspec.yaml](study_assistant-1.1.0/local_app/pubspec.yaml) 与 [pubspec.lock](study_assistant-1.1.0/local_app/pubspec.lock)。

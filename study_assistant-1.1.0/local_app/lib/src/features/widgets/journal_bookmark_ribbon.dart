@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Edge-hugging bookmark accent bar (`Override 2` slim geometry:
-/// `left: 2.0, width: 3.0, borderRadius: 1.5, top/bottom: compact ? 11.0 : 14.0`).
-/// When [color] is `null` (far-future > 14d, unpinned unconfirmed, completed),
-/// renders nothing (`SizedBox.shrink`).
+/// Inset capsule marker shared by home and calendar rows.
 class JournalBookmarkRibbon extends StatelessWidget {
   const JournalBookmarkRibbon({
     super.key,

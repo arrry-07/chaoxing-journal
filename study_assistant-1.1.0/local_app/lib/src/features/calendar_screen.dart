@@ -9,6 +9,8 @@ import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../models/assignment.dart';
+import '../models/app_deep_links.dart';
+import '../models/campus/campus_data.dart';
 import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
 import '../models/study_notebook.dart';
@@ -16,6 +18,7 @@ import '../models/sync_report.dart';
 import '../services/assignment_query.dart';
 import '../services/assignment_store.dart';
 import '../services/calendar_day_workload.dart';
+import '../services/campus_store.dart';
 import '../services/clawd_companion_controller.dart';
 import '../services/interaction_feedback_service.dart';
 import 'assignment_list_screen.dart';
@@ -23,6 +26,7 @@ import 'daily_plan_screen.dart';
 import 'manual_agenda_screen.dart';
 import 'manual_entry_detail_screen.dart';
 import 'widgets/assignment_card.dart';
+import 'widgets/campus_agenda_tile.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
 import 'widgets/journal_buttons.dart';
@@ -34,8 +38,10 @@ import 'widgets/journal_swipe_tile.dart';
 import 'widgets/manual_agenda_entry_row.dart';
 
 class CalendarScreen extends StatefulWidget {
-  const CalendarScreen({super.key, required this.store, this.clock});
+  const CalendarScreen(
+      {super.key, required this.store, this.clock, this.campusStore});
   final AssignmentStore store;
+  final CampusStore? campusStore;
   final DateTime Function()? clock;
   @override
   State<CalendarScreen> createState() => _CalendarScreenState();
@@ -98,13 +104,17 @@ class _CalendarScreenState extends State<CalendarScreen>
     final coursework = store.courseworkState;
     final notebookEntries = store.notebook.entries;
     final nowMinute = now.millisecondsSinceEpoch ~/ 60000;
+    final campus = widget.campusStore;
+    final campusKey =
+        (campus, campus?.campusBindingEpoch, campus?.campusRevision);
     final cached = _calendarDataCache;
     if (cached != null &&
         identical(cached.courseSources, courseSources) &&
         identical(cached.displayIndex, displayIndex) &&
         identical(cached.coursework, coursework) &&
         identical(cached.notebookEntries, notebookEntries) &&
-        cached.nowMinute == nowMinute) {
+        cached.nowMinute == nowMinute &&
+        cached.campusKey == campusKey) {
       return cached;
     }
     final all =
@@ -130,6 +140,16 @@ class _CalendarScreenState extends State<CalendarScreen>
       now: now,
       coursework: coursework,
     );
+    final campusByDay = <DateTime, List<CampusEntry>>{};
+    for (final event in campus?.events ?? const <CampusEntry>[]) {
+      final at = event.alertAt;
+      if (at == null || event.completed) continue;
+      final day = AssignmentQuery.dayKey(at);
+      (campusByDay[day] ??= []).add(event);
+    }
+    for (final rows in campusByDay.values) {
+      rows.sort((a, b) => a.alertAt!.compareTo(b.alertAt!));
+    }
     final noDeadlineCount = all
         .where((a) => AssignmentRecoveryScope.noDeadline.matches(
               a,
@@ -150,6 +170,8 @@ class _CalendarScreenState extends State<CalendarScreen>
       coursework: coursework,
       notebookEntries: notebookEntries,
       nowMinute: nowMinute,
+      campusKey: campusKey,
+      campusByDay: campusByDay,
       all: all,
       assignmentsByDay: assignmentsByDay,
       manualByDay: manualByDay,
@@ -933,7 +955,8 @@ class _CalendarScreenState extends State<CalendarScreen>
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: widget.store,
+        animation: Listenable.merge(
+            [widget.store, if (widget.campusStore case final campus?) campus]),
         builder: (context, _) {
           final journal = Journal.of(context);
           final now = _now;
@@ -944,12 +967,14 @@ class _CalendarScreenState extends State<CalendarScreen>
           final all = aggregated.all;
           final assignmentsByDay = aggregated.assignmentsByDay;
           final manualByDay = aggregated.manualByDay;
+          final campusByDay = aggregated.campusByDay;
           final dayWorkloadCounts = aggregated.dayWorkloadCounts;
           final noDeadlineCount = aggregated.noDeadlineCount;
           final pendingDeadlineCount = aggregated.pendingDeadlineCount;
           final selectedDay = selected;
           final List<Assignment> agenda;
           final List<ManualEntry> manualAgenda;
+          final List<CampusEntry> campusAgenda;
           if (selectedDay == null) {
             final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
             final days = [
@@ -958,9 +983,11 @@ class _CalendarScreenState extends State<CalendarScreen>
             ];
             agenda = [for (final day in days) ...?assignmentsByDay[day]];
             manualAgenda = [for (final day in days) ...?manualByDay[day]];
+            campusAgenda = [for (final day in days) ...?campusByDay[day]];
           } else {
             agenda = assignmentsByDay[selectedDay] ?? const [];
             manualAgenda = manualByDay[selectedDay] ?? const [];
+            campusAgenda = campusByDay[selectedDay] ?? const [];
           }
 
           final textScaler = MediaQuery.textScalerOf(context);
@@ -989,14 +1016,16 @@ class _CalendarScreenState extends State<CalendarScreen>
 
           final controller = _ensureClawdController();
           final showCameo = widget.store.display.showClawdOnSecondaryTabs;
-          final selectedCount = agenda.length + manualAgenda.length;
+          final selectedCount =
+              agenda.length + manualAgenda.length + campusAgenda.length;
           var monthItemCount = selectedCount;
           if (selectedDay != null) {
             monthItemCount = 0;
             for (var d = 1; d <= daysInMonth; d++) {
               final dayKey = DateTime(month.year, month.month, d);
               monthItemCount += (assignmentsByDay[dayKey]?.length ?? 0) +
-                  (manualByDay[dayKey]?.length ?? 0);
+                  (manualByDay[dayKey]?.length ?? 0) +
+                  (campusByDay[dayKey]?.length ?? 0);
             }
           }
           final calendarSnapshot = ClawdPageContextSnapshot(
@@ -1678,7 +1707,7 @@ class _CalendarScreenState extends State<CalendarScreen>
           final agendaFailed =
               widget.store.syncReport.phase == SyncPhase.failed;
           final planDay = PersonalWorkspace.dayKey(now);
-          final totalAgendaItems = agenda.length + manualAgenda.length;
+          final totalAgendaItems = selectedCount;
           Widget buildAgendaItem(BuildContext context, int index) {
             if (index < agenda.length) {
               final a = agenda[index];
@@ -1726,6 +1755,22 @@ class _CalendarScreenState extends State<CalendarScreen>
                   onTap: () =>
                       context.push('/assignments/${Uri.encodeComponent(a.id)}'),
                 ),
+              );
+            }
+            if (index >= agenda.length + manualAgenda.length) {
+              final event =
+                  campusAgenda[index - agenda.length - manualAgenda.length];
+              final target = AppDeepLinks.campusNotificationLocation(
+                  event.deepLinkId!,
+                  contains: (_) => true);
+              return CampusAgendaTile(
+                event: event,
+                now: now,
+                compact: widget.store.display.compact,
+                icon: Icons.event_rounded,
+                subtitle:
+                    '${event.eventKind!.label} · ${DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(event.alertAt!))}',
+                onTap: target == null ? null : () => context.push(target),
               );
             }
             final e = manualAgenda[index - agenda.length];
@@ -2156,13 +2201,14 @@ class _CalendarScreenState extends State<CalendarScreen>
     required bool isToday,
     required List<Assignment> items,
     required List<ManualEntry> manualEntries,
+    required int campusCount,
     required DateTime now,
     required LocalCourseworkState coursework,
     required bool isBusy,
     required int activeCount,
   }) {
     final prefix = '${date.month}月${date.day}日${isToday ? '，今天' : ''}';
-    if (items.isEmpty && manualEntries.isEmpty) {
+    if (items.isEmpty && manualEntries.isEmpty && campusCount == 0) {
       return '$prefix，无安排';
     }
     var overdueHomework = 0;
@@ -2197,6 +2243,7 @@ class _CalendarScreenState extends State<CalendarScreen>
       if (officialExams > 0) '$officialExams项考试或考试通知',
       if (manualExams > 0) '$manualExams项个人考试',
       if (manualTodos > 0) '$manualTodos项个人待办',
+      if (campusCount > 0) '$campusCount项校园安排',
     ];
     if (parts.isEmpty) {
       parts.add('${items.length}项记录');
@@ -2226,26 +2273,47 @@ class _CalendarScreenState extends State<CalendarScreen>
     final manualExams =
         manualEntries.where((e) => e.kind == ManualEntry.kindExam).length;
     final personalCount = manualEntries.length;
+    final campusEntries =
+        _calendarDataCache?.campusByDay[date] ?? const <CampusEntry>[];
+    final campusExamCount = campusEntries.where((event) => event.isExam).length;
+    final campusExperimentCount = campusEntries
+        .where((event) => event.eventKind == CampusEventKind.phy)
+        .length;
+    final campusHomeworkCount =
+        campusEntries.length - campusExamCount - campusExperimentCount;
     final homeworkCount = items.length - exams;
-    final examCount = exams + manualExams;
+    final examCount = exams + manualExams + campusExamCount;
     final todoCount = personalCount - manualExams;
-    final activeCount = dayWorkloadCounts[date] ?? 0;
+    final activeCount = (dayWorkloadCounts[date] ?? 0) +
+        campusEntries
+            .where((event) => !(event.endAt ?? event.alertAt!).isBefore(now))
+            .length;
     final isBusy = CalendarDayWorkload.isBusyCount(activeCount);
     final isSelected = selected == date;
     final isToday = date == today;
 
-    final categoryCounts = <int>[homeworkCount, examCount, todoCount];
+    final categoryCounts = <int>[
+      homeworkCount,
+      examCount,
+      todoCount,
+      campusExperimentCount,
+      campusHomeworkCount,
+    ];
     const categoryKinds = <_CalendarMarkerKind>[
       _CalendarMarkerKind.homework,
       _CalendarMarkerKind.exam,
       _CalendarMarkerKind.todo,
+      _CalendarMarkerKind.todo,
+      _CalendarMarkerKind.homework,
     ];
     final categoryColors = <Color>[
       journal.accent,
       journal.examOrange,
       journal.todoGreen,
+      journal.todoGreen,
+      journal.ochre,
     ];
-    final allocated = <int>[0, 0, 0];
+    final allocated = List<int>.filled(categoryCounts.length, 0);
     var allocatedTotal = 0;
     for (var i = 0; i < categoryCounts.length && allocatedTotal < 3; i++) {
       if (categoryCounts[i] > 0) {
@@ -2269,7 +2337,7 @@ class _CalendarScreenState extends State<CalendarScreen>
         for (var j = 0; j < allocated[i]; j++)
           (color: categoryColors[i], kind: categoryKinds[i]),
     ];
-    final totalEvents = homeworkCount + examCount + todoCount;
+    final totalEvents = categoryCounts.fold<int>(0, (total, n) => total + n);
     final hasMoreDots = totalEvents > 3;
 
     void handleSelect() {
@@ -2306,6 +2374,7 @@ class _CalendarScreenState extends State<CalendarScreen>
         isToday: isToday,
         items: items,
         manualEntries: manualEntries,
+        campusCount: campusEntries.length,
         now: now,
         coursework: coursework,
         isBusy: isBusy,
@@ -2592,6 +2661,8 @@ class _CalendarDataCache {
     required this.coursework,
     required this.notebookEntries,
     required this.nowMinute,
+    required this.campusKey,
+    required this.campusByDay,
     required this.all,
     required this.assignmentsByDay,
     required this.manualByDay,
@@ -2605,6 +2676,8 @@ class _CalendarDataCache {
   final LocalCourseworkState coursework;
   final List<ManualEntry> notebookEntries;
   final int nowMinute;
+  final Object campusKey;
+  final Map<DateTime, List<CampusEntry>> campusByDay;
   final List<Assignment> all;
   final Map<DateTime, List<Assignment>> assignmentsByDay;
   final Map<DateTime, List<ManualEntry>> manualByDay;

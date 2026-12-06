@@ -90,7 +90,15 @@ void main() {
     addTearDown(store.dispose);
     await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
     final button = find.text('已核对，清除检查点备份');
-    await tester.ensureVisible(button);
+    await tester.scrollUntilVisible(
+      button.hitTestable(),
+      150,
+      scrollable: find
+          .descendant(
+              of: find.byType(ListView), matching: find.byType(Scrollable))
+          .first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(store.checkpointClearCalls, 0);
@@ -144,7 +152,7 @@ void main() {
     // Same-account background cloud sync notifications re-render immediately.
     store.set(_threePending);
     await tester.pump();
-    expect(find.textContaining('待同步 3 条'), findsOneWidget);
+    expect(find.textContaining('3 条待办待同步'), findsOneWidget);
   });
 
   testWidgets('damaged outbox points to the existing reset action',
@@ -553,7 +561,7 @@ void main() {
       ..nextDeleteConflicts = 1;
     await tester.tap(find.text('立即同步'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('待同步 3 条'), findsOneWidget);
+    expect(find.textContaining('3 条待办待同步'), findsOneWidget);
     expect(find.textContaining('2 条编辑冲突已另存为「冲突副本」待办'), findsOneWidget);
     expect(find.textContaining('1 条本机删除的待办因云端有较新版本而保留'), findsOneWidget);
     expect(find.textContaining('上次同步：2026-12-01 10:30'), findsOneWidget);
@@ -644,7 +652,7 @@ void main() {
     expect(find.text('已同步'), findsOneWidget);
     store.set(_threePending);
     await tester.pump();
-    expect(find.text('待同步 3 条'), findsOneWidget);
+    expect(find.text('3 条待办待同步'), findsOneWidget);
     await tester.tap(find.text('待办云同步'));
     await tester.pumpAndSettle();
     expect(find.text('云同步路由目标'), findsOneWidget);

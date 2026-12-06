@@ -1,161 +1,124 @@
 # 持续迭代与验证范围
 
-本规则适用于长期维护中的开发、验收和正式发布。目标是让每项检查覆盖明确风险，并让有效证据跨步骤保留；开发中定向测试通过不等于正式包可以发布。
+本规则约束开发、验收与正式发布门禁，目标是以明确检查覆盖明确风险、让有效证据跨节点复用；开发中定向测试通过不等于正式包可发布。
 
 ## 先确定本次终点
 
-- **风险分档**统一读取全局 `staged-release-gate`（`C:/Users/Administrator/.gemini/config/skills/staged-release-gate/SKILL.md`）。文件数用于估算工作量。少文件涉及账号、存储、同步、时间、签名或跨模块契约时，按实际风险安排失败路径、调用方回归与独立审查。文案及低耦合机械改动可同窗完成，核对全部预期文件与终版 Diff。
-- **Stage 1 开发与验收**在 `dev` 开展，按[集成验收流程](#集成验收与正式发布)确定本轮终点，验证改动并记录证据。涉及视觉设计时按全局模型路由选择审图者，首个代表性页面可运行即做 [MuMu 早预览](../guides/开发与贡献.md#mumu-自测包)。代码契约审查独立判断行为与回归。**门 1（「开工」定稿）同步约定默认顺延边界**：P0 阻断、本轮承诺未达成的 P1 及本轮新引入的无争议 P1 回归当场必修；非本轮引入的既有历史问题及审查指出的 P2 低概率边缘/体验项默认记入 `DEV_STATE.md` 与 `docs/待处理体验反馈.md` 顺延下一轮，不擅自返工、不阻塞当前收口或集成 PR 准备；维护者已看过实机预览后的体验调整、本轮新引入且有交互取舍争议的 P1 或维护者明确点名项才停下等勾选。每累积 1–3 个 `dev` 修订版或完成一个稳定阶段，可推进已授权的日常集成。
-- **减少真机/模拟器反复刷接口**：涉及学习通请求跳过、归档、降级或解析边界的改动，先在本地用离线合成夹具把所有边界跑绿，最后在 MuMu 上集中做 1 次真实账号端到端刷新验证，避免高频刷接口反复触发 `9010` 验证码。
-- **性能目标前置实测**：凡包含明确耗时、帧率或体积指标的需求（如快速刷新目标时长），在首个可运行的预览测对应指标：耗时看关键阶段分布，帧率看帧时间，体积量目标 APK 字节数。超出目标时定位对应原因。
-- 沿用现有包名与签名。公开 GitHub Release 会依次触发 Gitee 小索引更新和本版 APK 自动镜像。要求仅发 GitHub 时须先披露此联动；若明确禁止写入 Gitee，应在公开前解决冲突。独立手动写索引、推进 stable 或上传镜像 APK 须核对对应授权。仓库可见性、签名迁移、渠道策略调整和凭据或用户数据外传另行授权。
-- 用一句话说明改动影响和准备运行的检查。范围明确时直接执行；只有新增耗时检查或扩大范围才补充理由，不为每条命令写计划。
-- 同一交付范围使用一份简短清单，沿用当前任务记录或验收记录，不为每个 Git 节点、新消息或压缩重新建清单。
+- **风险分档与默认顺延**：统一遵循全局 `staged-release-gate`；少文件若触及账号、存储、同步、时间、签名或跨模块契约仍按 L2 高风险处理。门 1 定稿的默认顺延项（既有历史问题与 P2 低概率边缘/体验项）记入 [DEV_STATE.md](DEV_STATE.md) 与[反馈台账](../待处理体验反馈.md)，不擅自返工、不阻塞收口；视觉改动在首个可运行代表页做 [MuMu 早预览](../guides/开发与贡献.md#mumu-自测包)。
+- **防高频刷接口触发 `9010`**：涉及学习通请求跳过、归档、降级或解析边界时，先用离线合成夹具把所有边界跑绿，最后在 MuMu 集中做 **1 次**真实账号端到端刷新验证。
+- **性能目标前置实测**：含明确耗时、帧率或体积指标的需求，在首个可运行预览即实测（关键阶段耗时、帧时间、目标 APK 字节数），超标立即定位原因。
+- **包名、签名与 Gitee 联动边界**：沿用现有包名与体验签名。公开 GitHub Release 会自动触发 Gitee 小索引更新与本版 APK 镜像；若当次要求仅发 GitHub 须先披露此联动，明确禁写 Gitee 时须在公开前解决冲突。独立手动写索引、`--promote-stable` 推进稳定通道、上传镜像、变更仓库可见性/签名/渠道策略或外传凭据、用户数据均须另行授权。
+- **单清单推进**：范围明确直接执行，只在新增耗时检查或扩大范围时说明依据；同一交付范围沿用一份任务/验收记录，不随新消息、压缩或 Git 节点重复建清单。
 
 <a id="local-checks"></a>
 
 ## 开发阶段按影响选检查（本地快检）
 
-- **纯文档、静态文案**：核对最终差异与受影响的链接。应用文案检查实际显示场景及受影响的文案断言、格式或资源校验。涉及布局或视觉设计时走代表页 MuMu 预览。流程文档要核对现行入口、命令和边界场景。
-- **局部业务改动**：在 `local_app` 按范围做格式和静态分析，并用 `flutter test --no-pub --timeout 30s test/<相关用例>.dart` 覆盖改动行为。中文路径下用 `dart analyze <涉及的文件或目录>`。需要统一编排、仓库脚本回归或进程树超时时，用 `python scripts/verify_local_gate.py --tests <相关测试>`。这个入口包含 `lib`、`test` 和含 Dart 文件的 `tool` 静态分析，以及仓库脚本测试。
-- **统一门禁的检查范围**：本地格式检查覆盖 `origin/main` 与当前 HEAD 的合并基线以来的改动、最近提交和本地改动；不同目标用 `--format-base <ref>` 指定。CI 的 PR 检查用合并提交的第一父提交，`main` 推送用事件的推送前提交。脚本默认单测超时 30s（`--test-case-timeout`），进程树超时定向 300s、全量 900s（`--flutter-timeout`），卡死时终止子进程并报告最后的用例；Windows 全量测试默认自带 `--concurrency 2`（可用 `--concurrency` 覆盖），所有 Python 子步自动以 UTF-8 执行。
-
-触及主题、全局路由转场、公共组件、共享 Store 契约、更新或提醒策略时，须在 Stage 1 收口前对最终源码重跑本地全量门禁。审查或设备验收后的局部补丁须重跑受影响的测试、必要的设备场景；涉及上述共享契约或影响范围未明时补跑全量。日常集成 PR 和正式冻结 PR 前同样核对各自最终输入的全量结果，正式冻结额外启用 `--release`。三时区套件及完整 Android 矩阵仍由 PR、`main` 与 Tag CI 检查。
+- **纯文档 / 静态文案**：核对最终 Diff、受影响链接与命令/边界一致性；应用文案核查实际显示场景与断言。
+- **局部业务改动**：在 `local_app` 按范围格式与分析，运行 `flutter test --no-pub --timeout 30s test/<相关用例>.dart`（中文路径下用 `dart analyze <目标>`，勿裸跑 `flutter analyze`）。需统一编排、Python 脚本测试或进程树超时时，跑 `python scripts/verify_local_gate.py --tests <相关测试>`（含格式、静态分析、安全、文档新鲜度与自动发现的 `scripts/test_*.py`；默认单测 30s、外层定向 300s / 全量 900s，Windows 全量默认 `--concurrency 2`，全步 UTF-8）。
+- **共享契约与集成前重跑全量**：触及主题、全局路由、公共组件、共享 Store、更新或提醒策略，或影响范围未明时，Stage 1 收口前须对最终源码重跑全量 UTC 门禁。日常集成 PR 与正式冻结 PR 前同样核对各自最终输入的全量 UTC 结果（有效证据可复用，正式冻结加 `--release`）。三时区套件与完整 Android 矩阵由 PR、`main` 与 Tag CI 承接。
 
 <a id="pwsh-utc-gate"></a>
 
 ### PowerShell UTC 门禁
 
-在仓库根目录，用 PowerShell 7 设置子进程继承的 UTC 环境变量后运行检查。日常集成与全量开发验收运行以下两行。
+在仓库根目录用独立 PowerShell 7 进程执行（结束后退出以免污染后续 `$env:TZ`；任一步非零即停）：
 
 ```powershell
 $env:TZ = 'UTC'
 python scripts/verify_local_gate.py --mode full
 ```
 
-正式冻结 PR 检查使用：
+正式冻结 PR 检查：
 
 ```powershell
 $env:TZ = 'UTC'
 python scripts/verify_local_gate.py --mode full --release
 ```
 
-优先在独立的 `pwsh` 进程中执行，结束后退出该进程。同一终端后续启动的命令会沿用该环境变量。任一命令非零退出即停止对应门禁。
+- **Android/Kotlin 本地缓存快检**：涉及 `android/`、Kotlin、Manifest 或通知/后台桥接改动，Stage 1 与返工推送前统一执行 `python scripts/run_android_tests.py --local-fast`（自动增量同步至持久化 ASCII 缓存目录、离线 `flutter pub get` 后重写转义 `android/local.properties` 根除 `[PropertyEscape]`，一次跑通 `:app:testDebugUnitTest`、`:app:compileDebugAndroidTestKotlin`、`:app:lintDebug`；支持 `--clean-cache` 与 `--gradle-tasks`）。
+- **旧通知点击兼容（30 天退役计时红线）**：正式版自 `1.6.72+54` 起由 `ReminderClickActivity` 接新通知，但旧通知仍可能指向 `ReminderClickReceiver`。从**稳定通道**晋升至 `1.99.0` 或更高版本起，至少再发布 **2 个正式版且满 30 天**后，方可先原样迁移三个 Intent 常量到 Activity/Router 并更新调用方，再删除 Receiver、Manifest 声明与测试。[ADR-0006](../adr/0006-reminder-click-receiver-retirement.md)
 
-- **Android/Kotlin 本地一键缓存快检**：凡涉及 `android/`、Kotlin、Manifest 或通知渠道/后台桥接改动，Stage 1 与返工推送前统一执行 `python scripts/run_android_tests.py --local-fast`。脚本自动增量同步 `local_app` 至持久化 ASCII 缓存目录（复用 Gradle/构建缓存，免除重复 5 分钟冷构建）、按需离线 `flutter pub get` 并在其后重写转义 `android/local.properties`（根除 `[PropertyEscape]` 报错），一次性跑通 `:app:testDebugUnitTest`、`:app:compileDebugAndroidTestKotlin` 与 `:app:lintDebug`（可用 `--clean-cache` 重建缓存或 `--gradle-tasks` 指定子集），把 `androidTest` 编译漂移与 Lint 拦截在 Stage 1。
-- **旧通知点击兼容**。正式版自 `1.6.72+54` 起由 `ReminderClickActivity` 接收新通知点击。旧通知仍可能指向 `ReminderClickReceiver`。从稳定通道晋升至 `1.99.0` 或更高版本起，至少再发布两个正式版且满 30 天后，先原样迁移三个 Intent 常量到 Activity 或 Router 并更新调用方，再删除 Receiver、Manifest 声明和相应测试。仅从稳定通道晋升开始计时。[ADR-0006](../adr/0006-reminder-click-receiver-retirement.md)
-
-下面是定向回归起点，不是按文件后缀判断风险的固定套餐。涉及公共状态、跨模块依赖或影响范围不明时扩大定向回归，并说明依据。
+定向回归起点（涉及共享状态、跨模块依赖或影响不明时主动扩大）：
 
 | 改动 | 开发时先验证 | 扩大范围的信号 |
 | --- | --- | --- |
-| 文档、说明、工作约定 | 最终差异、相关链接；流程规则另检查场景和矛盾 | 命令、权限、发布顺序或 CI 行为变化不能只查拼写 |
-| 局部 UI、日期标题和卡片 | 相关组件、排序不变、语义及受影响的窄屏/大字场景 | 共享控件、导航、筛选/排序逻辑变化扩大调用方回归 |
-| 登录、同步、持久化、共享 Store | 原问题及失败边界。按影响检查取消/注销、旧数据保留、并发提交 | 账号代次、数据库、共享状态及解析变化需要集成回归，不能以代码少为由按低风险处理 |
-| 截止时间、状态、提醒 | 分类边界、未知状态、相关日历/统计/提醒调用方 | 时间规则或时区处理变化补上海/洛杉矶等跨时区证据 |
-| Android 原生、后台、Manifest/依赖 | `python scripts/run_android_tests.py --local-fast`（JVM 单测 + `androidTest` 编译 + Lint）及实际平台场景 | API 兼容、迁移、系统行为、依赖/工具链变化扩大真机/模拟器原生验证 |
-| 更新源、清单、分发脚本或工作流 | 受影响的 Dart/Python/PowerShell/工作流契约与异常回退 | 版本身份、校验或安装边界变化补产物与更新路径验证 |
+| 文档、说明、工作约定 | 最终 Diff、链接、命令与边界一致性 | 命令、权限、发布顺序或 CI 变化不止查拼写 |
+| 局部 UI、日期标题和卡片 | 相关组件、排序不变、语义及受影响的窄屏/大字场景 | 共享控件、导航、筛选/排序变化扩大调用方回归 |
+| 登录、同步、持久化、共享 Store | 原问题与失败边界（取消/注销、旧数据保留、并发提交） | 账号代次、数据库、共享状态或解析变化须做集成回归 |
+| 截止时间、状态、提醒 | 分类边界、未知状态与日历/统计/提醒调用方 | 时间/时区处理变化补上海/洛杉矶跨时区证据 |
+| Android 原生、后台、Manifest/依赖 | `python scripts/run_android_tests.py --local-fast` 及平台场景 | API 兼容、迁移、系统行为或工具链变化扩大设备原生验证 |
+| 更新源、清单、分发脚本或工作流 | 受影响的 Dart/Python/PowerShell/工作流契约与回退 | 版本身份、校验或安装边界变化补产物与更新路径验证 |
 
-- 缺陷修复保留能复现原问题的行为回归，按功能模块就地维护契约测试，禁止按版本新建快照测试文件。高风险并发、回滚与安全修复移除目标防线后必须真实报红。保留有效旧回归，验证 Kotlin 行为时运行本地原生检查和正式发布 CI 矩阵，源码文本匹配不能代替编译或行为验证。
-- 定向检查通过、当前需求已覆盖且无新风险时结束开发阶段的测试扩展。最终集成和发布仍按下面的范围执行。
+- 缺陷修复保留能复现原问题的行为回归（移除防线须真实报红），按功能模块就地维护测试；架构分层与禁止按版本新建快照测试由 `architecture_guard_test.dart` 机检，UI 规范由 `ui_design_system_guard_test.dart` 机检。Kotlin 行为须跑真实原生编译与单测，禁止以源码文本匹配替代。
 
 <a id="docs-acceptance"></a>
 
 ## 文档验收门禁
 
-1. **日常收口确定影响面**。从最终差异的用户行为、数据边界、命令、权限和发布阶段定位受影响文档，按[文档事实源](../README.md#ssot)同步。随现有任务记录写明更新处，或列出核对后仍准确的文件和依据。无文档影响时记录原因。纯文字小修按本地快检执行。
-2. **全量整理逐份对账**。从 `git ls-files -- '*.md'` 和 Git 跟踪的其他说明、许可或证据文件建立清单，固定基线。逐份核对现行文档说明的行为、规则和入口。归档、专题历史取证和只读上游摘取按明确入口核对分类、仓内链接和历史标签，保留原版本的事实和结论。架构生成图件按其导航与基线核对。
-3. **留一份可复核记录**。沿用任务或验收记录，每份现行文档记录路径、结论和真源，结论为「已更新」「核对后仍准确」或「缺证待补」。涉及当前行为查实际源码和测试，涉及发布及运行状态查 Git、CI、渠道回执或相应设备原证。比较记录与跟踪清单，保证现行文档没有漏项。既有产品缺证标清适用版本、场景和待办，保留在现有台账。
-4. **核对机器门禁和独立审查**。全量整理运行 `python scripts/check_docs_freshness.py`、仓库安全检查及 `git diff --check`。版本、分发或验证说明受影响时，补对应的元数据和契约检查。全量整理或涉及核心行为边界、发布授权和门禁规则的实质修改，安排一次独立只读审查，已有同范围审查时合并执行。维护者点名模型时按点名配置派发。审查以基线、最终候选 SHA、覆盖记录与直接真源为输入，全量整理还须反查未修改的现行文档。返工重验受影响项，再对新候选 SHA 增量复审。
-5. **放行条件**。现行文档遗漏、关键事实缺证、已核实的现行口径冲突、必需检查失败或适用的独立审查缺少最终候选 PASS 时，停在本地。产品已知缺证如实注明后按原验收边界处理。此项与 PR、合并和正式发布的授权分别核对。
+1. **日常收口**：按最终 Diff 的用户行为、数据边界、命令、权限与发布阶段，对照[文档事实源](../README.md#ssot)同步受影响文档，在任务记录写明更新项或核对准确依据。
+2. **全量整理**：以 `git ls-files -- '*.md'` 及其他跟踪说明/许可建立基线清单，逐份核对现行文档；归档与只读上游摘取仅核分类、链接与历史标签，保留原版本事实。
+3. **可复核记录**：每份现行文档标注「已更新 / 核对后仍准确 / 缺证待补」及真源（源码/测试/Git/CI/回执/设备原证），确保跟踪清单无漏项。
+4. **机检与审查**：运行 `python scripts/check_docs_freshness.py`、`python scripts/check_repo_safety.py --worktree` 与 `git diff --check`；涉及版本/分发时补对应契约检查。全量整理或实质修改核心边界/发布授权/门禁规则时，安排 1 次独立只读审查（有同范围审查则合并），返工后对新候选 SHA 增量复审。
+5. **放行条件**：现行文档遗漏、关键事实缺证、口径冲突、机检失败或缺少适用独立审查 PASS 时停在本地（产品已知缺证按台账如实注明）。
 
 <a id="dev-日常推送门禁"></a>
 
 ### dev 日常推送门禁
 
-在本地 `dev` 完成改动、通过适用检查并提交后，按下方门禁直接轻量推送，无需另行请示。记录本次验收对应的提交 SHA。
+在 `dev` 完成改动、通过适用检查并提交后直接轻量推送（无需重复请示）：
 
-0. **状态与文档按阶段收口同步**：推送前核对适用的[文档验收门禁](#docs-acceptance)。在阶段收口或中断交接时更新一次 [dev 本地状态](DEV_STATE.md)（已完成改动、基线或当前状态、下一步待办，只留最近 5 条），里程碑/自测打包/发版收口时同步更新 `PROJECT_STATE.md`。同阶段中间提交沿用本轮记录。只读调查在结束时留下结论与下一步。
-
-   - 同一阶段的规则更新、验收补记与收尾文档先在本地积累，随下一次阶段推送一起提交。PR 已在跑 CI 时，非紧急文档等到下一次计划中的推送。会改变当前合并、发布或安全判断的更正及时推送，并核对新 HEAD 的必需 CI。
-
-1. **范围与安全检查**：推送前核对 `git status` 与本次提交 Diff，严禁将凭据、Cookie、账号响应、敏感日志、`docs/feedback/`、`scripts/demo-video/`、个人材料或 `.apk` 等大体积二进制产物纳入提交。
-2. **分支与发版边界**。先用 `git symbolic-ref --quiet HEAD` 确认当前分支为 `refs/heads/dev`，用 `git rev-parse HEAD` 核对完整 SHA 与本轮已验提交相同。两项均符合才运行固定命令 `git push origin HEAD:refs/heads/dev` 普通推送。固定来源可避免空变量变成分支删除请求。本仓库的 pre-push 钩子保护所有推送目标的 dev 分支。使用 origin、其他别名或直接指定 URL 时都会拦截删除 dev，其他分支仍可正常清理。成功后运行 `git ls-remote --exit-code origin refs/heads/dev`，逐字核对远端分支名和已验 SHA。命令失败或 SHA 有差异即停止交付，核对差异后重验受影响项。日常集成和正式发布的授权见[两阶段门禁](#集成验收与正式发布)。
-3. **回复末尾固定附带两行**：
-   - 最新 `origin/dev` 提交号（完整 SHA 与简短信息）
-   - GitHub 对比链接：`https://github.com/arrry-07/chaoxing-journal/compare/main...dev`（以及本次核心修改文件的 `dev` 分支直达链接）
+0. **按阶段同步状态**：核对[文档验收门禁](#docs-acceptance)；阶段收口或中断交接更新 [DEV_STATE.md](DEV_STATE.md)（≤5 条），里程碑/打包/发版同步 `PROJECT_STATE.md`。同阶段规则更新与验收补记集中推送；PR 在跑 CI 时非紧急文档等下次推送（影响合并/发布/安全判断的更正及时推并核新 HEAD CI）。
+1. **安全检查**：核对 `git status` 与提交 Diff，由 `scripts/check_repo_safety.py` 与 `.githooks/` 底层拦截凭据、Cookie、账号响应、敏感日志、`docs/feedback/`、`scripts/demo-video/`、`docs/Gemini的迭代优化方案/` 与 `.apk`。
+2. **分支与 SHA 核对**：确认 `git symbolic-ref --quiet HEAD` 为 `refs/heads/dev` 且 `git rev-parse HEAD` 与已验提交一致后，执行 `git push origin HEAD:refs/heads/dev`（`.githooks/pre-push` 拦截删除任意远端目标的 `dev`），再运行 `git ls-remote --exit-code origin refs/heads/dev` 逐字回读远端 SHA；不一致即停并复验。
+3. **回复末尾固定两行**：最新 `origin/dev` 完整 SHA 与简短信息；`https://github.com/arrry-07/chaoxing-journal/compare/main...dev` 及核心修改文件的 `dev` 直达链接。
 
 <a id="版本号与迭代分级规则"></a>
 
 ## 版本号与迭代分级规则
 
-- **格式规范**：所有正式版与 `dev` 自测包统一采用标准无前导零三段非负整数 `X.Y.Z+build`（Git Tag `vX.Y.Z`，禁止前导零及 `.01–.09`，不再使用 `-dev.N` 后缀；历史 `v1.8.01–v1.8.09` 仅由 `scripts/gitee_release_sync.py` 保留既有 Tag 兼容）。Android `versionCode`（`+build`）在新修订、Stage 1 最终候选与正式发布时递增。仅同一 dev 修订内、仅本地 MuMu 原签名覆盖的中间预览可同号，按 [MuMu 自测规则](../guides/开发与贡献.md#mumu-自测包)绑定实际构建输入和 APK SHA-256。正式版构建号必须高于此前全部正式版与 `dev` 测试包。
+- **格式与机检**：正式版与 `dev` 包统一使用无前导零三段整数 `X.Y.Z+build`（Tag `vX.Y.Z`，禁 `-dev.N`，`Y <= 99`；历史 `v1.8.01–v1.8.09` 仅由 `gitee_release_sync.py` 兼容）。格式、`AppVersion` 与正式文档一致性由 `check_release_metadata.py` 机检；`docs/plans/` 与 `handoffs/` 命名及 `dev` 态禁提前冠名未授权 `Z==0` 正式版号由 `check_docs_freshness.py` 机检。
+- **构建号与同修订预览**：新修订、Stage 1 终版候选与正式发布递增 `+build`（正式版高于此前全部正式与 `dev` 包）；同一 `dev` 修订内仅本地 MuMu 原签名覆盖的中间预览可同号，按 [MuMu 自测包](../guides/开发与贡献.md#mumu-自测包)绑定构建输入与 APK SHA-256。纯文档、调研、方案、重复跑测或跨提交不构成升版理由。
 
-| 递增位 | 适用场景与阶段 | 示例 | 同步范围与 Gitee 清单联动 |
+| 递增位 | 适用阶段 | 示例 | 同步范围与清单联动 |
 | --- | --- | --- | --- |
-| **修订号 `Z`**（`X.Y.Z → X.Y.(Z+1)`） | **`dev` 阶段自测与日常集成 PR**：较大阶段完成准备打 MuMu 自测包时升 `Z` 和构建号；每累积 1–3 个修订版可开日常集成 PR 合入 `main` 跑全量 CI | `1.92.0+132 → 1.92.1+133 → 1.92.2+134` | 版本字段同步 `pubspec.yaml` 与 `AppVersion`，验收结果写入 dev 状态；`README.md`/`CHANGELOG.md`/安装指南与 Gitee 清单维持当前正式版不变（仅在 Stage 2 更新）。CI 与本地默认传入 `--allow-dev` 仅对未标记的 `Z > 0` 预览包豁免正式文档；`Z == 0` 与含正式冻结标记的候选均强制核对；Tag CI 一律严格运行 `--tag`。 |
-| **次版本号 `Y`**（由 `1.8.x` 跃迁至 `1.90.0`，此后每次正式版 `Y+1` 并归零 `Z`，**上限 `99`**） | **维护者明确授权正式发布后（Stage 2）**：下一正式版自 `1.90.0` 起步，此后升 `Y+1` 并归零 `Z`，在 `dev` 冻结后合入 `main` | `1.8.28 → 1.90.0 → 1.91.0 … → 1.99.0` | 冻结全套正式文档，自动更新 `update-manual.json`；仅大更新或紧急热修显式开启 `--promote-stable` 推进 `update-stable.json` |
-| **主版本号 `X`**（`X.99.* → (X+1).0.0` 或重大跃迁） | **进位或跨代版本**：当 `Y` 已达 `99` 后下一次正式发版进位升 `X` 归零 `Y/Z`，或发生跨代重构/不兼容跃迁 | `1.99.0 → 2.0.0` | 冻结全套正式文档，自动更新 `update-manual.json`，大更新时显式开启 `--promote-stable` 推进 `update-stable.json` |
-
-- **当前切换起点与命名防误解边界**：自 `1.8.26+120` 之后启用本规则；日常集成和 MuMu 自测使用 `Z > 0` 的 dev 修订，新修订递增；同一修订的本地中间预览沿用本节同号规则（`X.Y.Z+build`，严禁在正式发布前改用 `Z == 0` 的下一正式版号）。**在收到维护者明确正式发版指令前，`dev` 分支内的计划文件名、标题、交接、提交说明与进度描述一律使用当前/本轮 `dev` 修订号（如 `1.92.1`、`1.92.2`），严禁提前命名为下一正式版号（如 `1.93.0`）**，避免 AI 误以为已进入正式发版；仅在维护者明确下达正式发版指令进入 Stage 2 时，才将版本冻结并切换为下一正式版号（`Y+1` 归零 `Z`，构建号高于已用测试包），发布后下一轮 `dev` 自测包从该正式版第三位 `+1` 起步。纯文档变更、只读调研、方案编写、重复跑测或跨提交均不构成升版理由。
+| **修订号 `Z`**（`Z+1`） | `dev` 自测与日常集成 PR（每 1–3 个修订可开集成 PR 跑全量 CI） | `2.1.0+168 → 2.1.1+170` | 仅同步 `pubspec.yaml`、`AppVersion` 与 `DEV_STATE.md`；正式文档与 Gitee 清单维持当前正式版不变；CI 传 `--allow-dev` 豁免未标记的 `Z>0` |
+| **次版本号 `Y`**（`Y+1` 且 `Z=0`，上限 `99`） | Stage 2 正式发布（须维护者明确指令） | `2.1.1 → 2.2.0` | 冻结全套正式文档（`CHANGELOG`/`README`/安装指南），自动推进 `update-manual.json`；`update-stable.json` 仅显式 `--promote-stable` 推进 |
+| **主版本号 `X`**（`Y=99` 进位或跨代跃迁） | Stage 2 跨代正式发布 | `1.99.0 → 2.0.0` | 同上 |
 
 ## 集成验收与正式发布
 
-- 进入本轮最终集成验收时，重新读取需求、最终差异、调用方、测试和验收标准，并在集成输入上新跑必要的核心检查。代理报告、历史摘要和总测试数不能代替证据。
-- 正式发布保留完整验收矩阵，包括全量 Flutter、分析、格式、元数据、时区和原生检查，以及 CI 和分发规则要求的检查。PR 前执行[本地 UTC 门禁](#pwsh-utc-gate)。三时区核心套件与 Gradle JVM、仪器测试编译、Lint 由 PR、`main` 和 Tag CI 承接。分发脚本变化运行对应检查。
-- 先检查最终输入已有的原始日志和对应 CI：已覆盖且仍有效的检查不再手工复制一轮。本机与 CI 的平台/工具差异须明确；Linux 结果不能冒称 Windows 专项行为已验证。
-- 必需 PR、`main` 与 Tag CI 各自核对最终提交。`flutter-checks.yml` 响应目标为 `main` 的 PR、推送 `main`、正式版本 Tag 与手动运行。日常 `dev` 推送不触发该工作流。
-- `main` PR 与 `main` 推送的差异仅含 `docs/`、`.agents/` 或允许的根目录文件时，`Analyze, test and build Android` 走文档快检。快检包括版本元数据、变更 Dart 格式、仓库安全、Python 编译和单测、Android 矩阵清单与文档新鲜度。范围判定失败、包含其他路径、正式 Tag 及手动运行均走全量。具体白名单和基线取法见 [CI 定义](../../.github/workflows/flutter-checks.yml)。
-- 非 Tag 运行使用 `python study_assistant-1.1.0/local_app/tool/check_release_metadata.py --allow-dev`，仅对未标记的 `Z > 0` 预览包豁免正式文档校验。Tag CI 使用 `--tag <tag>` 并校验检出的 `HEAD` 对应远端 Tag。需要核验既有 Tag 而其工作流本身有缺陷时，按[发布手册的 2.0.0 复验案例](../../.agents/skills/release-chaoxing-journal/references/release-runbook.md#lessons-from-v200)记录修复工作流与实际测试提交。
-- 版本在正式发布前统一冻结，按[版本号与迭代分级规则](#版本号与迭代分级规则)确定目标版本，日常小步集成进 `main` 不触发正式发布；测试每跑一轮、补一份文档或跨一个 Git 节点都不构成升版理由。
-- 正式 APK 必须对应最终 main 的干净构建输入、锁定依赖、正常入口和原签名。打包后统一运行 `python scripts/verify_apk_and_report.py <apk> --expected-version <X.Y.Z+CODE>` 一次性核验大小、SHA-256、包名/版本/SDK、非 debuggable、双 ABI、16 KiB 对齐、ZIP CRC 与 v2 原证书指纹并生成标准 Markdown 验收段落（可附 `--write-sha256sums` 同步生成 `SHA256SUMS.txt`）。随后完成 MuMu 同签名覆盖、数据保留和实际改动验收，以及 GitHub 草稿认证下载与公开匿名下载验证。每次 GitHub 公开后分别记录 Gitee 公网索引和 APK 镜像结果，核对本版 APK 匿名完整回下载的字节数及 SHA-256 与正式包一致，可复用该次工作流的对应证据。缺证或失败时标明具体步骤，GitHub 发布结果单列。CI 的 Debug APK 不能替代正式 Release APK。
-- 优先从最终 main 构建一次正式包；确需合并前候选来暴露风险时才增加候选。候选只有在全部构建输入（含版本、签名配置、参数和任何提交号派生元数据）与最终 main 一致、原始记录完整且文件哈希未变时才能绑定为最终包；否则从最终 main 重建。候选与最终证据分清，不追逐可复现哈希，也不复用旧版本 APK 冒充新正式包。
-- 构建目录、签名配置、验收证据落盘和临时工作树清理见[工作树与构建产物管理](../guides/开发与贡献.md#工作树与构建产物管理)。
-- PR 前检查需求/差异/暂存范围/相关证据；合并前核对最新 head、必需 CI、审查和授权；Tag/上传/公开前核对对应源码、产物、远端对象和阻断项。每道关卡核对当前对象，不重新启动整套验收。
-- **两阶段推进顺序**
-  - **Stage 1（开发、验收与日常集成）**。普通开发默认停在已验证并推送的 `dev`，留下终版差异、审查结论和证据。正式下载文档指向当前正式版。
-    1. **做到发布前**。执行任务要求「做到发布前」时，授权包含创建或续用 `dev → main` 的日常集成 PR，以及跟进 CI 和审查。对待集成输入执行[本地 UTC 全量门禁](#pwsh-utc-gate)，通过 PR 前检查并推送后，创建或续用 PR。
-    2. **PR 可合并**。GitHub [规则集](https://github.com/arrry-07/chaoxing-journal/rules/28336562)要求 `main` 经 PR 且 `Analyze, test and build Android` 通过（零绕过）。跟进最新 PR HEAD 的全部必需 CI 和适用审查，排查失败、按需修复并核对新 HEAD 的结果；面向 `main` 的 PR 不得使用 `[skip ci]`（会跳过必需检查导致永久阻断），发版后收口文档亦不直推 `main`，改走正常 PR 或合入下一日常集成 PR。汇报 PR 链接、HEAD、CI、审查结论及剩余阻断。
-    3. **合入 `main`**。获合并授权后，核对最新 HEAD 的合并门禁，执行合并并验证 `main` CI `success`。正式版本冻结、Tag、Release 与线上更新索引进入 Stage 2 后处理。
-  - **Stage 2（正式发布）**。仅在维护者明确下达正式发版指令、Stage 1 适用门禁通过后进入（直进单次冻结 PR 时，Stage 1 的合入 `main` 步骤并入本次冻结 PR）。业务源码与测试保持只读，仅允许冻结版本元数据及维护发布文档。发现代码或测试缺陷即停止发布，回 `dev` 修复、重审，并在最终输入上重跑适用检查。
-    1. **发布前一次性预检与直进冻结**：先核对远端 Tag/Release/设备构建号占用、确认本机 `GITEE_TOKEN` 可达（绝不回显）与官网备用同步授权；当 `origin/main` 已是已审 `dev` 的祖先（`git merge-base --is-ancestor origin/main dev`）时，**直接在当前 `dev` 上执行冻结并只开一轮 `dev → main` 冻结集成 PR**（对比 `<已审dev_SHA>..HEAD` 仅含版本字段与正式发布文档即可复用原审查记录，免除先合并一次再立刻开第二轮冻结 PR）。操作步骤：在 `dev` 新增目标版本的 `CHANGELOG.md` 条目，再运行 `python scripts/freeze_release.py --apply --mode formal --version <X.Y.Z+build>`（默认探测上一正式版，也可用 `--previous` 指定）。正式冻结将当前版本和构建号写入 `pubspec.yaml` 的 `# formal-release:` 标记，紧急热修同样适用；下一次用 `--apply --mode dev` 升预览版时自动移除标记。用[正式冻结 UTC 门禁](#pwsh-utc-gate)核对版本、正式文档与全量检查。紧急 Hotfix 从最新正式版 Tag 起步，发布后将修复同步到 `main` 与 `dev`。
-    2. **隔离双端与会话锁卫生**：双端云同步与双端断网（飞行模式/关 WLAN）固定使用成对宿主机管道独立受控的 Android SDK 隔离模拟器（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性/初装/重置测试可用单台隔离模拟器（如 `cx-journal-iso35`），严禁对依赖 TCP 桥接的 MuMu 实例切飞行模式或关 WLAN。冻结 PR 经审查及 CI 后合入 `main`；在最终 `main` CI 运行期间可预先试开保数据设备检查会话锁与华为锁屏解锁，构建原签名双 ABI 正式包并完成 MuMu/华为保数据验收后，对保数据设备调用 `device_close(shutdown=false)` 释放 T3 会话锁（临时隔离 AVD 完事 `shutdown=true`）。
-    3. **Tag 并发与单次超时即切备用通道**：推 Tag 触发严格 Tag CI。等待期间可上传 Draft Release 资产并验证认证下载，Tag CI 成功后才可公开 GitHub Release 并设为 `latest`。公开后验证 GitHub 匿名下载：Gitee Step A 秒级发布 GitHub 保底索引，Step B 自动镜像只做 **1 次有界上传尝试（`--upload-retries 0 --upload-timeout 240` + 低速熔断）**；一旦首次跨境上传超时或停滞，核对远端附件状态后**立即切换本机 `--mode latest --local-apk <已验正式包> --upload-missing`**（已内置 `-c credential.helper=` 与 `GCM_INTERACTIVE=never` 绕过 Windows GCM 阻塞）或补传后触发一次 `workflow_dispatch(mode=latest)`，禁止等同一慢速路径连续多轮长超时重试。`SITE_DISPATCH_TOKEN` 跳过时，在已有授权下直接触发官网仓库备用工作流并读回 `release.json`。已有 PR 优先续用，外部写入后读回真实对象。
-
-- 正式冻结时在 `dev` 将目标版本设为下一正式版（自 `1.8.x` 跃迁为 `1.90.0+build`，此后按 `X.(Y+1).0+build` 递增，`Y` 已满 `99` 时设为 `(X+1).0.0+build`），同步 `pubspec.yaml`、`AppVersion`、`CHANGELOG.md`、`README.md` 与安装指南，构建号高于此前全部测试包。正式版发布后，下一轮 `dev` 自测包从该正式版的第三位 `+1`（如 `1.90.1+build`）起递增。
-- PR、合并及 Tag／上传／公开前分别给出检查结论和证据位置。正式关闭时更新工程状态、反馈与验收证据，并按[发布收口与归档](../README.md#发布收口与归档)滚动维护。验证规则仅在门禁变化时更新。
-
-- **发布后自动复盘（长期授权，无需提醒）**。每次正式发布并核验完成后，自动产出 `YYYY-MM-DD-vX.Y.Z-发布复盘与防再犯清单.md` 到 `docs/reviews/`，记录有证据的问题、根因、规则修复和下次发布前必查项，从状态页与发布技能链接，随本次收口文档走正常 `dev → main` PR。可复用门禁写回发布技能引用文件（模式见 runbook 的 `Lessons from v1.97.0`），不按版本复制清单，不动无关规则。复盘改动的每个文件及内容必须在最终回复逐项列出，供维护者否决不需要的修改；用户偏好、授权范围和模型路由规则只在维护者明确要求时才改。范例：[v1.97.0 复盘](../archive/reviews/2026-12-01-v1.97.0-发布复盘与防再犯清单.md)。
+- **重验原则与 CI 范围**：最终集成验收须在集成输入上核对真实需求、Diff、调用方与原始日志，不以代理摘要或总测试数替代。`flutter-checks.yml` 响应目标为 `main` 的 PR、`push main`、正式 Tag 与手动运行（日常 `dev` 不触发）；仅含 `docs/`、`.agents/` 与白名单根文件时自动走文档快检，其余路径、Tag 及手动运行均走全量（具体白名单见 [CI 定义](../../.github/workflows/flutter-checks.yml)）。非 Tag 运行 `--allow-dev`，Tag CI 严格运行 `--tag <tag>`；既有 Tag 工作流缺陷复验按[发布手册 v2.0.0 案例](../../.agents/skills/release-chaoxing-journal/references/release-runbook.md#lessons-from-v200)记录。
+- **产物与绑定**：正式 APK 须来自最终 `main` 的干净构建输入、锁定依赖、正常入口与原签名，打完后运行 `python scripts/verify_apk_and_report.py <apk> --expected-version <X.Y.Z+CODE>`（可附 `--write-sha256sums`）一次性校验包身份/双 ABI/16 KiB 对齐/CRC/v2 签名/SHA-256。候选包仅在全部构建输入（含版本、签名配置、参数与提交派生元数据）与最终 `main` 一致且哈希未变时可绑定，否则重建；CI Debug APK 不能替代正式 Release APK。构建目录与清理见[工作树与构建产物管理](../guides/开发与贡献.md#工作树与构建产物管理)。
+- **两阶段门禁**（完整逐步骤手册见[发版技能](../../.agents/skills/release-chaoxing-journal/SKILL.md)、[发布手册](../../.agents/skills/release-chaoxing-journal/references/release-runbook.md)与[Gitee 分发细则](../../.agents/skills/release-chaoxing-journal/references/gitee-distribution.md)）：
+  - **Stage 1（开发、验收与日常集成）**：日常停在已验证的 `dev`。「做到发布前」须对最终输入核对[本地 UTC 全量门禁](#pwsh-utc-gate)（有效证据可复用），再创建/续用 `dev → main` PR 并跟进 CI 与审查。GitHub [规则集](https://github.com/arrry-07/chaoxing-journal/rules/28336562)对 `main` 强制 PR + `Analyze, test and build Android` 零绕过：**严禁对 `main` PR 使用 `[skip ci]`，发版收口文档亦严禁直推 `main`**。获合并授权并验绿 `main` CI 后，冻结与发布归 Stage 2。
+  - **Stage 2（正式发布，须维护者明确指令）**：业务源码与测试严格只读，发现缺陷即退回 `dev` 修复重审。
+    1. **预检与单次冻结 PR**：一次性核对远端 Tag/Release/设备构建号、`GITEE_TOKEN` 可达（绝不回显）与官网备用同步授权；当 `origin/main` 已是已审 `dev` 祖先时，直接在 `dev` 补 `CHANGELOG.md` 并跑 `python scripts/freeze_release.py --apply --mode formal --version <X.Y.Z+build>`（写入 `# formal-release:` 标记；后续 `--mode dev` 自动移除），只开一轮冻结 PR（对比 `<已审dev_SHA>..HEAD` 仅改版本与发布文档可复用原审查）并过[正式冻结 UTC 门禁](#pwsh-utc-gate)。Hotfix 从最新正式 Tag 起步并回流 `main` 与 `dev`。
+    2. **隔离双端与设备锁**：双端同步与断网（飞行模式/关 WLAN）固定用成对隔离 AVD（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性测试用单台隔离 AVD，**严禁对依赖 TCP 桥接的 MuMu 断网**。在 `main` CI 期间可预开保数据设备检查锁与华为锁屏，打双 ABI 正式包并完成保数据覆盖验收后，对保数据设备调 `device_close(shutdown=false)` 释放锁（临时隔离 AVD 用 `shutdown=true`）。
+    3. **Tag 并发与 Gitee 单次熔断切备用**：推不可变 Tag 触发严格 Tag CI，同时可建 Draft Release 传资产并验证认证回下载；Tag CI 全绿后方可公开并设 `latest`。公开后验证 GitHub 匿名下载：Gitee Step A 秒级发保底索引，Step B 仅做 **1 次有界上传（`--upload-retries 0 --upload-timeout 240` + 低速熔断）**；首次跨境上传超时/停滞即核对远端附件后**立即切本机 `--mode latest --local-apk <已验正式包> --upload-missing`**（已内置 `-c credential.helper=` 与 `GCM_INTERACTIVE=never` 避开 Windows GCM 阻塞）或网页补传 + `workflow_dispatch(mode=latest)`，禁止多轮长超时干等。`SITE_DISPATCH_TOKEN` 跳过时按授权触发官网备用工作流并回读 `release.json`。外部写入后必读回真实对象。
+- **发布后自动复盘（长期授权，无需提醒）**：每次正式发布并核验完自动在 `docs/reviews/` 产出 `YYYY-MM-DD-vX.Y.Z-发布复盘与防再犯清单.md`（从状态页与发布手册链接），仅将可复用门禁写回 `release-runbook.md`（范例见 `Lessons from v2.1.0`），随收口文档走正常 `dev → main` PR，并在最终回复逐项列出复盘改动供维护者否决；用户偏好、授权边界与模型路由未经明确要求绝不修改。收口归档按[发布收口与归档](../README.md#发布收口与归档)执行。
 
 ## 协作与发布审读
 
-- **审查派工前核对权限**。用当前运行端的能力信息或同一环境已有的只读证据，核对目标工作区、候选提交及必要日志或截图可达。派单给具备只读 Git 和文件能力的执行方，审查开头先读候选差异和必要证据。发现权限或工具缺口时，先补齐访问或按故障改派规则换到可读的执行方。
-- 只在独立勘察、互不重叠的实现或冻结差异的审查有收益时并行。先标明文件归属、依赖、共享接口、可写范围和验证要求。同一文件、构建缓存、输出目录与共享设备由一方负责；汇总方负责复核结果、更新状态及执行 Git 与发布操作。每方回报改动、证据、失败与缺证，适用的子代理同样遵循上下文读取矩阵。写改与审查禁子代理套娃，零文件交集并行由顶层总控扁平派发（仅跨 10+ 文件复杂执行任务可显式放行只读勘察孙代理）。
-- **审查记录**。在现有任务或验收记录保留一份，记风险档、基线、候选 HEAD、审查员、结论、阻断项和必需证据缺口。手动审 PR、`/goal` 和 worktree 合流覆盖同范围、同候选时共用此记录。初审看基线到候选 HEAD，候选含未提交改动时同时记录对应的暂存区和工作区差异及新增文件。复审带上一轮 HEAD、返工增量和未核销问题，聚焦 P0/P1 与直接调用方。分窗、委派、返工与模型选型按全局 `staged-release-gate`。
-- **审查提示词保持四要素留白**：给强推理审查/复审模型的提示词只写目标、事实源（Diff 锚点与真源文件）、硬红线（只读、禁止归档扫库、禁止再派子代理）与输出标准，不罗列死板检查清单、不附上游主观解释。
-- 正式 Release 流程在 PR 创建或更新后，若独立审查已覆盖最终源码 HEAD 且后续仅冻结版本/发布文档，即可视为完成发布前审读，不再强制重复发版后审读；仅在打包参数/文档有实质偏差或维护者明确要求时，按需委派一次只读审读并记录。
-- 若本版执行了发布审读，在交付中单列「发布审读」，写明对象与 HEAD、是否阻断、本版发现、未验证项及下一轮优先级；未单独补审时可简注「沿用 PR 终版 HEAD 审查结论」。
+- **派工前核权限与防套娃**：派独立审查前先确认执行方具备只读 Git/文件及必要日志截图访问权。仅在独立勘察、零交集并行实现或冻结差异审查有收益时并行，先划定文件/缓存/设备归属；写改与审查禁子代理套娃（仅跨 10+ 文件复杂执行可放行只读勘察孙代理）。
+- **审查记录与四要素留白**：同范围同候选共用一份记录（风险档、基线、候选 HEAD、审查员、结论、阻断项、证据缺口；复审聚焦 P0/P1 与直接调用方）。给强推理审查模型的提示词只给四要素：目标、事实源（Diff 锚点与真源）、硬红线（只读/禁扫归档/禁再派）、输出标准，不塞死板清单或上游主观解释。
+- **发布审读复用**：独立审查已覆盖最终源码 HEAD 且后续仅冻结版本/发布文档时，默认沿用 PR 终审结论，无需重复发版后审读；仅打包参数/文档实质偏离或维护者点名时补审并单列「发布审读」。
 
 ## 按每项检查的输入决定复用
 
 | 证据 | 必须核对的输入或对象 |
 | --- | --- |
-| 测试、静态分析 | 实际读取的源码、调用依赖、测试/夹具、资源、依赖锁、命令和工具环境；依赖基线/暂存区的命令还需核对 Git 范围 |
-| 构建 | 全部构建源码、资源、版本、锁文件、构建参数/环境和签名身份；输出文件存在且哈希一致 |
-| 安装与实际运行 | 测试的 APK 哈希、设备/API、应用数据/权限状态和场景；状态变化时补验相关场景 |
-| CI、Tag、Release、Gitee 索引与 APK 镜像 | 当前提交、Tag 指向、远端对象与状态；本地缓存不能证明远端当前可用 |
+| 测试、静态分析 | 实际读取的源码、依赖、测试/夹具、资源、锁文件、命令与工具环境（Git 敏感命令另核 Git 范围） |
+| 构建 | 全部构建源码、资源、版本、锁文件、构建参数/环境、签名身份与现存输出哈希 |
+| 安装与设备运行 | 精确 APK 哈希、设备/API、数据/权限状态与测试场景 |
+| CI、Tag、Release、Gitee 索引与镜像 | 当前提交、Tag 指向与实时远端状态（本地缓存不能代替远端回读） |
 
-- 提交号用于定位证据。只改无关文档或合并提交时，核对原日志与实际检查输入，记下复用依据。
-- **PG16 契约按套件复用**。逐套核对实际执行的测试入口、启动脚本与参数、迁移及应用顺序、前置 SQL 和所有读取的夹具。两棵 Git tree（`supabase/migrations/`、`supabase/tests/`）只覆盖部分输入。例如[反馈套件](../../supabase/tests/feedback_reports_test.mjs)还读取 `study_assistant-1.1.0/local_app/test/fixtures/` 下的 `feedback_text_cases.json`、`recovery_code_cases.json`、`sync_diagnostics_w8.json`、`sync_diagnostics_verification_enums.json`。对照原日志记录实际输入的内容哈希（含未提交内容）、PG16 小版本、扩展、数据库初态和角色、Node 与实际加载的 `pg` 依赖版本，以及影响行为的环境开关（如 `FB017_TEST_WITHOUT_LOCK`）。任一变化或缺证，重跑受影响套件；例如仅反馈夹具变化时重跑反馈套件，已证明输入与环境一致的云同步套件可复用。共享迁移或环境影响范围无法划清时，重跑所有相关套件。
-- 只在成功、原始日志完整、检查范围与输入可证实的情况下复用；日志缺失、执行期间输入变化、失败、超时和未覆盖项不能算通过。不清楚依赖影响时保守扩大检查，不猜测可复用。
-- 现有缓存脚本按它实际实现的范围判定；本规则不改变缓存键，也不允许伪造指纹。缓存未命中时可以新跑，或另行明确说明经人工核对的旧日志复用，不能谎称工具命中缓存。
-- 记录区分“本轮新跑”“核对后复用”“失败”“未验证/跳过”。同一范围后续节点不再以“进入最终验收”为名重复新跑；新增集成改动、失败或有效性疑问时才补验。
+- **按输入复用、保守扩大**：仅在成功、原始日志完整且输入可证实时复用，区分「本轮新跑 / 核对后复用 / 失败 / 未验证或跳过」；绝不伪造缓存指纹或谎称命中工具缓存，依赖不明时保守重跑。
+- **PG16 契约按套件复用**：逐套核对入口、迁移顺序、前置 SQL、PG16 小版本/扩展/角色、Node 与 `pg` 版本、环境开关（如 `FB017_TEST_WITHOUT_LOCK`）及跨目录夹具（如[反馈套件](../../supabase/tests/feedback_reports_test.mjs)读取 `study_assistant-1.1.0/local_app/test/fixtures/` 下的 `feedback_text_cases.json`、`recovery_code_cases.json`、`sync_diagnostics_w8.json`、`sync_diagnostics_verification_enums.json`）；仅重跑输入变化套件，无法划清时全跑相关套件。
 
 ### L9 数据库函数指纹预检
 
-按待核对的迁移阶段在隔离库建立可信参考，双方用同一份[采集 SQL](../../scripts/l9_catalog.sql)、固定的 `search_path = pg_catalog, public` 和客户端 UTF-8 编码，在只读事务中各导出一份 JSON。该查询只读系统目录，对函数完整定义和正文分别把 CRLF 转为 LF 后计算 MD5，保留单独的 CR、空白和其余内容。快照会记录会话实际的 `search_path`。对比前逐份核对固定值，路径不同或旧快照缺字段时须重新采集。每行保留签名、原文是否含 CRLF，以及 anon、authenticated、service_role、PUBLIC 四项 EXECUTE 权限。
-
-以下示例在仓库根目录运行。将 `$referencePort`、`$candidatePort` 设为两个本机隔离 PG 集群的端口，两边样例数据库均名为 `feedback_test`。将 `$evidenceDir` 设为本轮新建的空证据目录。在线取证另按 L9 授权执行。
+双方在隔离库用同一份[采集 SQL](../../scripts/l9_catalog.sql)、`search_path = pg_catalog, public` 与 UTF-8 在只读事务导出 JSON（对函数完整定义与正文将 CRLF 转 LF 后算 MD5，保留签名、CRLF 标记及 `anon/authenticated/service_role/PUBLIC` 四项 EXECUTE 权限；路径不符或旧快照缺字段须重采）。在仓库根目录运行（设好 `$referencePort`、`$candidatePort` 与空目录 `$evidenceDir`；在线取证另按 L9 授权）：
 
 ```powershell
 $env:PGCLIENTENCODING = 'UTF8'
@@ -169,15 +132,12 @@ node scripts/compare_l9_catalog.mjs "$evidenceDir/reference.json" "$evidenceDir/
 if ($LASTEXITCODE -ne 0) { throw 'L9 预检未通过' }
 ```
 
-[离线对比入口](../../scripts/compare_l9_catalog.mjs)核对每个签名、两种指纹及四项权限，也检查 L9 范围内的 CHECK 约束、扩展位置、迁移账本和 `recent_hashes` 列。差异或无效快照返回非零。旧快照只有原始摘要时须重新采集，不能在 MD5 字符串上补做换行处理。合成回归使用独立的全新回环 PG16 集群，创建空库 `l9_catalog_test`，将其端口设为 `L9_TEST_PGPORT`，确保 `psql` 在 PATH 中，然后运行 `node --test supabase/tests/l9_catalog_test.mjs`。
+[离线对比入口](../../scripts/compare_l9_catalog.mjs)同时校验 CHECK 约束、扩展位置、迁移账本与 `recent_hashes` 列。合成回归在独立回环 PG16 建空库 `l9_catalog_test`，设 `L9_TEST_PGPORT` 后运行 `node --test supabase/tests/l9_catalog_test.mjs`。
 
 ## 停止条件与长期维护
 
-- 本版修复承诺、必需验证、CI、数据安全、签名和升级兼容出现失败或缺证时，停止对应的发布动作。范围外的已知缺陷、既有历史问题、审查指出的 P2 低概率边缘/体验项、缺少自然样本或可选验证不足，按门 1 约定默认记为下一轮待办（入 `DEV_STATE.md` 与 `docs/待处理体验反馈.md`）并顺延，不擅自返工或阻塞当前版本发布；维护者已看过实机预览后的体验调整、本轮新引入且有取舍争议的 P1 或维护者点名项停下等勾选。
-- 遗留问题逐条记录用户可见影响、当前证据或缺口、顺延原因及下一项取证或修复动作。发布说明、项目状态与对用户的交付回复都要披露，续接任务登记到已有[反馈清单](../待处理体验反馈.md)或路线图。合成、故障注入、自然观察分别标注；已发布的版本仍保留适用的未验证结论。
-- 环境/网络失败后保留错误并检查状态，再选择有依据的重试、替代验证或报告阻断。反复尝试没有新证据就换方法；尝试次数不是产品门禁，也不是直接跳过检查的许可。外部写入超时先查对象，避免重复发布。
-- 必需检查失败或缺证阻止其对应步骤，发布前门禁与发布后渠道核验不能混用；Gitee 索引或镜像核验失败只阻断双渠道完成声明，按项目约定重跑和披露。可选/不适用检查写明理由。MuMu 足以完成约定普通验收；真机、Doze、TalkBack 等缺口按当前范围和风险披露，不能机械阻塞所有版本，也不能把历史接受自动继承为本版已验证。
-- 每次新增测试都应覆盖真实行为或失败边界；慢测、重复测试和环境脆弱项在实际反复拖慢时聚焦处理，不凭空新增“测试治理”工程，也不通过扩大 skip 或削弱断言提速。
-- 阶段收口在 [DEV_STATE.md](DEV_STATE.md#工作流成效观察) 记录真实任务成效，复用现有 Git、CI 和会话证据。历史记录保留日期与适用范围。项目验证要求维护在本页，硬门禁以现有 CI 和发布规则为准。
+- **必停与顺延**：本版承诺、必需验证、CI、数据安全、签名或升级兼容失败/缺证时立即停止对应发布动作；范围外历史问题、P2 低概率边缘项与缺自然样本按门 1 约定入 `DEV_STATE.md` 与[反馈台账](../待处理体验反馈.md)顺延并如实披露（合成/故障注入/自然观察分标）。
+- **外部失败先查状态**：环境/网络故障保留错误并核查远端对象后再决定重试或换法，防止重复发布；重试次数不是跳过门禁的理由。Gitee 同步失败仅阻断双渠道完成声明，不覆盖已验 GitHub 发布结果。MuMu 足以满足常规验收，真机/Doze 等缺口按范围披露（不做 TalkBack）。
+- **测试质量与成效记录**：新增测试须覆盖真实行为或失败边界，绝不靠扩大 skip 或削弱断言提速。阶段收口在 [DEV_STATE.md](DEV_STATE.md#工作流成效观察) 补记真实成效样本。
 
-具体命令见[开发与贡献](../guides/开发与贡献.md)，历史发布结果见[验收记录入口](../验收.md)。日常阶段按根 [AGENTS.md](../../AGENTS.md) 的 dev 流程推进。正式发布以维护者当次明确指令为准。
+具体命令见[开发与贡献](../guides/开发与贡献.md)，历史结果见[验收导航](../验收.md)，日常 `dev` 推进见 [AGENTS.md](../../AGENTS.md)。正式发布以维护者当次明确指令为准。

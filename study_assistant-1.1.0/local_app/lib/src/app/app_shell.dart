@@ -116,7 +116,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _syncClawdEnvironment(notify: false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.assignmentStore.runDueAutoSync();
+      if (!mounted) return;
+      widget.assignmentStore.setCloudForegroundActive(_appResumed);
+      unawaited(widget.assignmentStore.runDueAutoSync());
     });
   }
 
@@ -147,6 +149,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _clawdController.onBubbleTapExtension = widget.onClawdBubbleTap;
     }
     if (oldWidget.assignmentStore != widget.assignmentStore) {
+      oldWidget.assignmentStore.setCloudForegroundActive(false);
+      widget.assignmentStore.setCloudForegroundActive(_appResumed);
       oldWidget.assignmentStore.removeListener(_handleStoreIdentityChange);
       _lastAccountEpoch = widget.assignmentStore.accountEpoch;
       _lastAccountHash = widget.assignmentStore.accountHash;
@@ -181,6 +185,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _returnTimer?.cancel();
+    widget.assignmentStore.setCloudForegroundActive(false);
     _exitArmTimer?.cancel();
     widget.assignmentStore.removeListener(_handleStoreIdentityChange);
     widget.overlayResetListenable?.removeListener(_handleOverlayReset);
@@ -342,6 +347,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final nextResumed = state == AppLifecycleState.resumed;
+    widget.assignmentStore.setCloudForegroundActive(nextResumed);
     if (_appResumed != nextResumed) {
       _appResumed = nextResumed;
       _syncClawdEnvironment();
