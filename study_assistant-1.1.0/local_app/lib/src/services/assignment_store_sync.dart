@@ -12,6 +12,8 @@ class _SyncRequest {
     required this.skipTaskEngineProbe,
     required this.verificationResume,
     required this.initialAllTerms,
+    this.bypassDaytimeWindow = false,
+    this.attemptAt,
   });
 
   final bool forceDetailRevalidation;
@@ -22,6 +24,8 @@ class _SyncRequest {
   final bool manual;
   final bool verificationResume;
   final bool initialAllTerms;
+  final bool bypassDaytimeWindow;
+  final DateTime? attemptAt;
 
   bool canServe(_SyncRequest request) =>
       forceDetailRevalidation == request.forceDetailRevalidation &&
@@ -29,6 +33,7 @@ class _SyncRequest {
       skipTaskEngineProbe == request.skipTaskEngineProbe &&
       verificationResume == request.verificationResume &&
       initialAllTerms == request.initialAllTerms &&
+      bypassDaytimeWindow == request.bypassDaytimeWindow &&
       setEquals(targetedCourseKeys, request.targetedCourseKeys);
 }
 
@@ -623,6 +628,8 @@ extension _AssignmentStoreSync on AssignmentStore {
     SyncTimingRecorder? loginTiming,
     bool verificationResume = false,
     bool initialAllTerms = false,
+    bool bypassDaytimeWindow = false,
+    DateTime? attemptAt,
   }) async {
     await _syncForTrigger(
       trigger,
@@ -633,6 +640,8 @@ extension _AssignmentStoreSync on AssignmentStore {
       loginTiming: loginTiming,
       verificationResume: verificationResume,
       initialAllTerms: initialAllTerms,
+      bypassDaytimeWindow: bypassDaytimeWindow,
+      attemptAt: attemptAt,
     );
   }
 
@@ -645,6 +654,8 @@ extension _AssignmentStoreSync on AssignmentStore {
     SyncTimingRecorder? loginTiming,
     bool verificationResume = false,
     bool initialAllTerms = false,
+    bool bypassDaytimeWindow = false,
+    DateTime? attemptAt,
   }) {
     if (!_authenticated || _disposed) return Future.value();
     final request = _SyncRequest(
@@ -658,6 +669,8 @@ extension _AssignmentStoreSync on AssignmentStore {
       skipTaskEngineProbe: skipTaskEngineProbe,
       verificationResume: verificationResume,
       initialAllTerms: initialAllTerms,
+      bypassDaytimeWindow: bypassDaytimeWindow,
+      attemptAt: attemptAt,
     );
     final existing = _syncInFlight;
     if (existing != null) {
@@ -690,6 +703,8 @@ extension _AssignmentStoreSync on AssignmentStore {
           loginTiming: loginTiming,
           verificationResume: verificationResume,
           initialAllTerms: request.initialAllTerms,
+          bypassDaytimeWindow: request.bypassDaytimeWindow,
+          attemptAt: request.attemptAt,
         );
       }
 
@@ -797,6 +812,10 @@ extension _AssignmentStoreSync on AssignmentStore {
             if (!await _reloadPersistedSyncReport(session)) return;
             if (!_isSessionCurrent(session)) return;
             await _reloadJournal();
+            if (_isSessionCurrent(session)) {
+              _pendingVersionUpgradeRefresh = false;
+              await _markCurrentAppVersionLaunched();
+            }
           });
           return null;
         }
@@ -806,6 +825,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       }
       if (trigger != BackgroundSyncTrigger.manual &&
           !request.verificationResume &&
+          !request.bypassDaytimeWindow &&
           !DaytimeCheckPolicy.isInWindow(_clock())) {
         return BackgroundCheckResult.outsideWindowSkipReason;
       }
@@ -868,6 +888,15 @@ extension _AssignmentStoreSync on AssignmentStore {
       }, automaticSync: trigger != BackgroundSyncTrigger.manual);
       if (_isSessionCurrent(session) &&
           SyncTimingRecorder.current?.reportStarted == true) {
+        final blockedByAuthOrVerify = syncReport.issues.any(
+          (issue) =>
+              issue.kind == SyncIssueKind.authExpired ||
+              issue.kind == SyncIssueKind.verificationRequired,
+        );
+        if (syncReport.phase != SyncPhase.cancelled && !blockedByAuthOrVerify) {
+          _pendingVersionUpgradeRefresh = false;
+          await _markCurrentAppVersionLaunched();
+        }
         _verificationRetry = syncReport.issues.any(
                 (issue) => issue.kind == SyncIssueKind.verificationRequired)
             ? (
@@ -1092,34 +1121,115 @@ extension _AssignmentStoreSync on AssignmentStore {
     return true;
   }
 
+  Future<void> _syncLaunchVersionMarker() async {
+    if (!_authenticated || _disposed) {
+      _pendingVersionUpgradeRefresh = false;
+      return;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored =
+          prefs.getInt(AssignmentStore._lastLaunchedAppVersionCodeKey);
+      if (stored != null && stored < _appVersionCode) {
+        _pendingVersionUpgradeRefresh = true;
+      } else if (stored == null) {
+        final hasPriorData = prefs.containsKey('sync_report_v1') ||
+            _assignments.isNotEmpty ||
+            lastSyncAt != null;
+        if (hasPriorData) {
+          _pendingVersionUpgradeRefresh = true;
+        } else {
+          _pendingVersionUpgradeRefresh = false;
+          await prefs.setInt(
+            AssignmentStore._lastLaunchedAppVersionCodeKey,
+            _appVersionCode,
+          );
+        }
+      } else {
+        _pendingVersionUpgradeRefresh = false;
+      }
+    } catch (error) {
+      debugPrint('[AssignmentStore] syncLaunchVersionMarker: '
+          '${error.runtimeType}');
+    }
+  }
+
+  Future<void> _markCurrentAppVersionLaunched() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(
+        AssignmentStore._lastLaunchedAppVersionCodeKey,
+        _appVersionCode,
+      );
+    } catch (error) {
+      debugPrint('[AssignmentStore] markCurrentAppVersionLaunched: '
+          '${error.runtimeType}');
+    }
+  }
+
   Future<bool> _runDueAutoSync({DateTime? now}) async {
     if (!_authenticated || _loading || _autoSyncRunning || _disposed) {
       return false;
     }
     await this.reconcileExternalSyncState();
-    if (!_authenticated ||
-        !_backgroundCheckSettings.enabled ||
-        _loading ||
-        _autoSyncRunning ||
-        _disposed) {
+    if (!_authenticated || _loading || _autoSyncRunning || _disposed) {
       return false;
     }
+    final session = _captureSession();
     final currentNow = now ?? _clock();
-    if (!DaytimeCheckPolicy.isDue(
-          localNow: currentNow,
-          lastAttemptAt: _latestAttemptAt,
-          intervalMinutes: _backgroundCheckSettings.intervalMinutes,
-        ) ||
-        (_serverBackoffUntil?.isAfter(currentNow) ?? false)) {
+    if (_serverBackoffUntil?.isAfter(currentNow) ?? false) {
       return false;
     }
 
-    _lastSyncAttemptAt = currentNow;
+    final blockedByAuthOrVerify = syncReport.issues.any(
+      (i) =>
+          i.kind == SyncIssueKind.authExpired ||
+          i.kind == SyncIssueKind.verificationRequired,
+    );
+
+    final versionUpgradeTrigger =
+        _pendingVersionUpgradeRefresh && !blockedByAuthOrVerify;
+
+    final hasCache = _assignments.isNotEmpty ||
+        _courses.isNotEmpty ||
+        lastSyncAt != null ||
+        syncReport.lastDataSuccessAt != null;
+    final pureNetworkFailure = syncReport.phase == SyncPhase.failed &&
+        hasCache &&
+        syncReport.issues.isNotEmpty &&
+        syncReport.issues.every(
+          (i) =>
+              i.kind == SyncIssueKind.network &&
+              i.message != SyncReport.interruptedSyncMessage,
+        );
+    final lastAttempt = _latestAttemptAt;
+    final pureNetworkRetryDue = pureNetworkFailure &&
+        (lastAttempt == null ||
+            (!currentNow.difference(lastAttempt).isNegative &&
+                currentNow.difference(lastAttempt) >=
+                    AssignmentStore._networkRetryCooldown));
+
+    final scheduleDue = _backgroundCheckSettings.enabled &&
+        DaytimeCheckPolicy.isDue(
+          localNow: currentNow,
+          lastAttemptAt: _latestAttemptAt,
+          intervalMinutes: _backgroundCheckSettings.intervalMinutes,
+        );
+
+    if (!versionUpgradeTrigger && !pureNetworkRetryDue && !scheduleDue) {
+      return false;
+    }
+
     _autoSyncRunning = true;
     try {
-      await this.syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
+      final skipReason = await _syncForTrigger(
+        BackgroundSyncTrigger.foregroundDue,
+        bypassDaytimeWindow: versionUpgradeTrigger || pureNetworkRetryDue,
+        attemptAt: currentNow,
+      );
+      if (!_isSessionCurrent(session)) return false;
       await _reconcileBackgroundControls(now: currentNow);
-      return _error == null;
+      return skipReason == null && _error == null;
     } finally {
       _autoSyncRunning = false;
     }
@@ -1284,16 +1394,19 @@ extension _AssignmentStoreSync on AssignmentStore {
     final generation = syncSession.generation;
     final syncAccount = syncSession.account;
     _activeSyncSession = syncSession;
-    final startedAt = _autoSyncRunning && _lastSyncAttemptAt != null
-        ? _lastSyncAttemptAt!
-        : _clock();
+    final startedAt = request.attemptAt ??
+        (_autoSyncRunning && _lastSyncAttemptAt != null
+            ? _lastSyncAttemptAt!
+            : _clock());
     final automatic = trigger != BackgroundSyncTrigger.manual;
-    final enforceWindow = automatic && !request.verificationResume;
-    if (enforceWindow && !DaytimeCheckPolicy.isInWindow(startedAt)) {
+    final enforceWindow = automatic &&
+        !request.verificationResume &&
+        !request.bypassDaytimeWindow;
+    if (enforceWindow && !DaytimeCheckPolicy.isInWindow(_clock())) {
       _syncSkipReason = BackgroundCheckResult.outsideWindowSkipReason;
       _syncSkipReasonOperation = operation;
       _syncSkipReasonGeneration = generation;
-      await _reconcileBackgroundControls(now: startedAt);
+      await _reconcileBackgroundControls(now: _clock());
       return;
     }
     // A user returning from verification may retry the interrupted scope

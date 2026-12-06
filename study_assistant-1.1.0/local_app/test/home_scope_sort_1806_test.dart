@@ -11,6 +11,7 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_action_bar.dart';
+import 'package:study_assistant_mobile/src/features/widgets/home_list_sections.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/home_filters.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
@@ -1222,9 +1223,12 @@ void main() {
         expect(statusRect.right, lessThanOrEqualTo(summaryRect.left));
         if (scale == 1.0) {
           final actionBarRect = tester.getRect(find.byType(HomeActionBar));
-          expect((summaryRect.right - actionBarRect.right).abs(),
+          final statusStripRect =
+              tester.getRect(find.byType(HomeSyncStatusRow));
+          expect((statusStripRect.right - actionBarRect.right).abs(),
               lessThanOrEqualTo(4.0),
-              reason: 'due summary aligns with the trailing action bar edge');
+              reason:
+                  'status summary strip aligns with the trailing action bar edge');
         }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());

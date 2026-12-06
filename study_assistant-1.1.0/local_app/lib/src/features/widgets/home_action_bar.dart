@@ -195,7 +195,7 @@ class HomeActionBar extends StatelessWidget {
               child: Material(
                 type: MaterialType.transparency,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: JournalRadius.mdBorder,
                   onTap: onOpenFilters,
                   enableFeedback: false,
                   child: ConstrainedBox(
@@ -208,10 +208,10 @@ class HomeActionBar extends StatelessWidget {
                       widthFactor: fullWidth ? null : 1,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 11, vertical: 6.5),
+                            horizontal: 11, vertical: 7),
                         decoration: BoxDecoration(
                           color: filtersActive ? journal.sage : journal.sheet,
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: JournalRadius.mdBorder,
                           border: Border.all(
                             color: filtersActive
                                 ? journal.sageBorder
@@ -269,7 +269,7 @@ class HomeActionBar extends StatelessWidget {
                   child: Material(
                     type: MaterialType.transparency,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: JournalRadius.mdBorder,
                       onTap: onTap,
                       enableFeedback: false,
                       child: ConstrainedBox(
@@ -281,10 +281,10 @@ class HomeActionBar extends StatelessWidget {
                           widthFactor: 1,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 11, vertical: 6.5),
+                                horizontal: 11, vertical: 7),
                             decoration: BoxDecoration(
                               color: journal.sheet,
-                              borderRadius: BorderRadius.circular(20),
+                              borderRadius: JournalRadius.mdBorder,
                               border: Border.all(
                                 color: journal.cardBorder,
                                 width: 0.8,

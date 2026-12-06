@@ -397,7 +397,7 @@ void main() {
   });
 
   testWidgets(
-      'home header 4 action buttons keep 48dp width and never collide icon with label at 2.0x text scale',
+      'home header 3 icon action buttons keep 48dp touch targets and place sound toggle in more menu',
       (tester) async {
     tester.view.physicalSize = const Size(390, 900);
     tester.view.devicePixelRatio = 1;
@@ -425,17 +425,13 @@ void main() {
           Icons.sync_rounded,
         ),
         (
-          '音效',
-          find.byKey(const ValueKey('home-sound-toggle')),
-          Icons.volume_up_rounded,
-        ),
-        (
           '更多',
           find.byKey(const ValueKey('home-more-menu')),
           Icons.more_horiz_rounded,
         ),
       ];
 
+      expect(find.byKey(const ValueKey('home-sound-toggle')), findsNothing);
       for (final (label, finder, iconData) in actionSpecs) {
         expect(finder, findsOneWidget, reason: '$label @ $scale');
         final size = tester.getSize(finder);
@@ -443,20 +439,15 @@ void main() {
             reason: '$label width @ $scale');
         expect(size.height, greaterThanOrEqualTo(48.0),
             reason: '$label height @ $scale');
-
-        final iconRect = tester.getRect(find.byIcon(iconData));
-        final labelRect = tester.getRect(find.text(label));
-        expect(
-          labelRect.top,
-          greaterThanOrEqualTo(iconRect.bottom + 2.0),
-          reason: '$label icon/label gap @ $scale',
-        );
+        expect(find.byIcon(iconData), findsOneWidget,
+            reason: '$label icon @ $scale');
       }
     }
 
     await tester.tap(find.byKey(const ValueKey('home-more-menu')));
     await tester.pumpAndSettle();
     expect(find.text('每日计划'), findsOneWidget);
+    expect(find.text('交互音效：已开启'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

@@ -603,32 +603,17 @@ void main() {
     expect(
         find.byKey(const ValueKey('home-sliver-agenda-entry')), findsOneWidget);
     expect(
-        find.byKey(const ValueKey('home-sliver-sound-toggle')), findsOneWidget);
+        find.byKey(const ValueKey('home-sliver-sound-toggle')), findsNothing);
     expect(find.byKey(const ValueKey('home-sliver-more-menu')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-sliver-agenda-entry')),
-        matching: find.text('待办'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-sliver-sound-toggle')),
-        matching: find.text('音效'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-sliver-more-menu')),
-        matching: find.text('更多'),
-      ),
-      findsOneWidget,
-    );
     expect(
       tester
           .getSize(find.byKey(const ValueKey('home-sliver-agenda-entry')))
+          .height,
+      greaterThanOrEqualTo(48.0),
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('home-sliver-more-menu')))
           .height,
       greaterThanOrEqualTo(48.0),
     );

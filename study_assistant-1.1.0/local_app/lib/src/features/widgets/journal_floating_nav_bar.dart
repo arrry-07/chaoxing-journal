@@ -80,9 +80,10 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final tabs = JournalNavTab.values;
-    final indicatorColor =
-        journal.isDark ? journal.accent.withValues(alpha: 0.20) : journal.sage;
-    final activeForeground = journal.isDark ? journal.accent : journal.ink;
+    final indicatorColor = journal.isDark
+        ? journal.parchment
+        : Color.lerp(journal.parchment, journal.sage, 0.35)!;
+    final activeForeground = journal.ink;
 
     return RepaintBoundary(
       child: DecoratedBox(
@@ -140,7 +141,7 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                             ),
                           )
                         : null,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: const EdgeInsets.all(5),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final slotWidth = constraints.maxWidth / tabs.length;
@@ -148,15 +149,12 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                           constraints: BoxConstraints(
                             minWidth: slotWidth,
                             maxWidth: slotWidth,
-                            minHeight: 48,
+                            minHeight: 50,
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: indicatorColor,
-                                borderRadius: JournalRadius.xlBorder,
-                              ),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: indicatorColor,
+                              borderRadius: JournalRadius.fullBorder,
                             ),
                           ),
                         );
@@ -169,7 +167,7 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                                 child: AnimatedBuilder(
                                   animation: _slideController,
                                   child: SizedBox(
-                                    height: 48,
+                                    height: 50,
                                     width: slotWidth,
                                     child: indicatorPill,
                                   ),

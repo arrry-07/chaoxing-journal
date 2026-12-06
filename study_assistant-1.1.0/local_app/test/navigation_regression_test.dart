@@ -95,10 +95,10 @@ void main() {
 
     Color? homeHeadingColor() =>
         tester.widget<Text>(find.text('课业手记')).style?.color;
-    // Override 1: home top bar exposes sound toggle instead of theme toggle.
     expect(find.byKey(const ValueKey('home-theme-toggle')), findsNothing);
-    final soundToggle = find.byKey(const ValueKey('home-sound-toggle'));
-    expect(soundToggle, findsOneWidget);
+    expect(find.byKey(const ValueKey('home-sound-toggle')), findsNothing);
+    final moreMenu = find.byKey(const ValueKey('home-more-menu'));
+    expect(moreMenu, findsOneWidget);
 
     await store
         .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.dark));
@@ -108,7 +108,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle();
     expect(homeHeadingColor(), JournalPalette.dark.ink);
-    expect(Theme.of(tester.element(soundToggle)).scaffoldBackgroundColor,
+    expect(Theme.of(tester.element(moreMenu)).scaffoldBackgroundColor,
         JournalPalette.dark.paper);
     await store
         .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.light));

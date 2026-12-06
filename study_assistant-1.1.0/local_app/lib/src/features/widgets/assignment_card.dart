@@ -503,7 +503,7 @@ class AssignmentCard extends StatelessWidget {
           : Icon(
               opening ? Icons.hourglass_top_rounded : Icons.open_in_new_rounded,
               size: 18,
-              color: enabled ? journal.accent : journal.subtle,
+              color: enabled ? journal.subtle : journal.ruleStrong,
             );
 
       if (largeText) {
@@ -568,8 +568,8 @@ class AssignmentCard extends StatelessWidget {
               dimension: 32,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: enabled ? journal.sage : journal.parchment,
-                  shape: BoxShape.circle,
+                  color: enabled ? Colors.transparent : journal.parchment,
+                  borderRadius: JournalRadius.smBorder,
                 ),
                 child: Center(child: iconWidget),
               ),

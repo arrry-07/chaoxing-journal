@@ -363,6 +363,8 @@ class SyncReport {
         'issues': issues.map((i) => i.toJson()).toList(),
         'sourceResults': sourceResults.map((s) => s.toJson()).toList(),
       };
+  static const interruptedSyncMessage = '上次同步未完成，请重新读取作业';
+
   factory SyncReport.fromJson(Map<String, dynamic> json) {
     final phase = SyncPhase.values.byName(json['phase'] as String);
     final interrupted = phase == SyncPhase.running;
@@ -372,7 +374,7 @@ class SyncReport {
         .map((s) => SyncSourceResult.fromJson(s as Map<String, dynamic>))
         .toList();
     final issues = interrupted
-        ? const [SyncIssue(SyncIssueKind.network, '上次同步未完成，请重新读取作业')]
+        ? const [SyncIssue(SyncIssueKind.network, interruptedSyncMessage)]
         : (json['issues'] as List? ?? [])
             .map((i) => SyncIssue.fromJson(i as Map<String, dynamic>))
             .toList();

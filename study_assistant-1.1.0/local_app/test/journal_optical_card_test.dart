@@ -77,9 +77,9 @@ void main() {
       const palette = JournalPalette.light;
       expect(palette.ambientPrimaryGlow, const Color(0x00C53F2B));
       expect(palette.ambientWarmGlow, const Color(0x0AE09A6B));
-      expect(palette.cardShadowContact, const Color(0x1C544331));
-      expect(palette.cardShadowAmbient, const Color(0x0F2C2218));
-      expect(palette.cardTopHighlight, const Color(0xB8FFFFFF));
+      expect(palette.cardShadowContact, const Color(0x0C3A2B1C));
+      expect(palette.cardShadowAmbient, const Color(0x0B2C2218));
+      expect(palette.cardTopHighlight, const Color(0x88FFFFFF));
       expect(palette.cardEmphasisTintStart, const Color(0x12C53F2B));
       expect(palette.cardEmphasisTintEnd, const Color(0x00C53F2B));
       expect(palette.cardEmphasisBar, const Color(0xFFB86F24));
@@ -95,16 +95,16 @@ void main() {
       const palette = JournalPalette.dark;
       expect(palette.ambientPrimaryGlow, const Color(0x00E56B55));
       expect(palette.ambientWarmGlow, const Color(0x0AE09A6B));
-      expect(palette.cardShadowContact, const Color(0x5C000000));
-      expect(palette.cardShadowAmbient, const Color(0x6B000000));
-      expect(palette.cardTopHighlight, const Color(0x14FFF6E8));
+      expect(palette.cardShadowContact, const Color(0x2E000000));
+      expect(palette.cardShadowAmbient, const Color(0x42000000));
+      expect(palette.cardTopHighlight, const Color(0x12FFF6E8));
       expect(palette.cardEmphasisTintStart, const Color(0x1CE56B55));
       expect(palette.cardEmphasisTintEnd, const Color(0x00E56B55));
       expect(palette.cardEmphasisBar, const Color(0xFFE6AC62));
       expect(palette.cardEmphasisBarGlow, const Color(0x00E6AC62));
       expect(palette.urgencySoonBar, const Color(0xFFE56B55));
       expect(palette.urgencyUpcomingBar, const Color(0xFFA69783));
-      expect(palette.cardBorder, const Color(0xFF3A3731));
+      expect(palette.cardBorder, const Color(0xFF34312C));
       expect(palette.sageBorder, const Color(0xFF6B3D32));
     });
 
@@ -322,13 +322,13 @@ void main() {
         expect(shadows, hasLength(2), reason: '$key needs contact + ambient');
         final contact = shadows![0];
         expect(contact.color, palette.cardShadowContact);
-        expect(contact.blurRadius, 0);
+        expect(contact.blurRadius, 4);
         expect(contact.spreadRadius, 0);
-        expect(contact.offset, const Offset(0, 2));
+        expect(contact.offset, const Offset(0, 1));
         final ambient = shadows[1];
         expect(ambient.color, palette.cardShadowAmbient);
-        expect(ambient.blurRadius, 16);
-        expect(ambient.spreadRadius, -4);
+        expect(ambient.blurRadius, 18);
+        expect(ambient.spreadRadius, -6);
         expect(ambient.offset, const Offset(0, 6));
 
         final paint = _cardPaint(tester, key);

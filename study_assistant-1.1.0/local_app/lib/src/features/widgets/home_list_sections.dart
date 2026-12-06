@@ -478,8 +478,8 @@ Widget _buildHomeHeaderActionButton(
       key: key,
       enableFeedback: enableFeedback,
       tooltip: tooltip,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-      iconSize: 21,
+      padding: EdgeInsets.zero,
+      iconSize: 20,
       constraints: const BoxConstraints(
         minWidth: 48,
         minHeight: 48,
@@ -487,34 +487,29 @@ Widget _buildHomeHeaderActionButton(
       style: IconButton.styleFrom(
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        padding: EdgeInsets.zero,
         highlightColor: journal.stateLayerPressed,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+        shape: const RoundedRectangleBorder(
+          borderRadius: JournalRadius.smBorder,
         ),
       ),
       onPressed: onTap,
-      icon: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          icon,
-          const SizedBox(height: 3),
-          ExcludeSemantics(
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.35,
-              child: Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                style: journal.navLabel.copyWith(
-                  height: 1.0,
-                  color: onTap == null ? journal.subtle : journal.muted,
-                ),
-              ),
-            ),
+      icon: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: journal.sheet,
+          borderRadius: JournalRadius.smBorder,
+          border: Border.all(color: journal.cardBorder, width: 0.8),
+        ),
+        alignment: Alignment.center,
+        child: IconTheme(
+          data: IconThemeData(
+            size: 19,
+            color: onTap == null ? journal.subtle : journal.ink,
           ),
-        ],
+          child: icon,
+        ),
       ),
     );
 
@@ -588,7 +583,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
           onTap: onOpenAgenda,
           icon: const Icon(Icons.checklist_rounded),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 2),
       ],
       buildAction(
         label: '刷新',
@@ -598,9 +593,9 @@ class HomeTitleHeaderRow extends StatelessWidget {
         icon: busy
             ? reduceMotion
                 ? Icon(Icons.hourglass_top_rounded,
-                    size: 19, color: journal.ink)
+                    size: 18, color: journal.ink)
                 : SizedBox.square(
-                    dimension: 19,
+                    dimension: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       color: journal.ink,
@@ -608,21 +603,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
                   )
             : const Icon(Icons.sync_rounded),
       ),
-      if (!recoveryActive) ...[
-        const SizedBox(width: 4),
-        buildAction(
-          key: const ValueKey('home-sound-toggle'),
-          label: '音效',
-          tooltip: soundEnabled ? '交互音效已开启，轻触静音' : '交互音效已静音，轻触开启',
-          enableFeedback: false,
-          icon: Icon(
-            soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-            color: soundEnabled ? journal.ink : journal.muted,
-          ),
-          onTap: onToggleSound,
-        ),
-      ],
-      const SizedBox(width: 4),
+      const SizedBox(width: 2),
       Builder(
         builder: (moreContext) => buildAction(
           key: const ValueKey('home-more-menu'),
@@ -806,7 +787,7 @@ class HomeSyncStatusRow extends StatelessWidget {
             dueSummary.dueToday == 0 &&
             dueSummary.dueIn3Days == 0;
         final summaryForeground = nearDueActive
-            ? journal.onPrimaryFill
+            ? journal.accent
             : quietSummary
                 ? journal.todoGreen
                 : journal.accent;
@@ -814,13 +795,17 @@ class HomeSyncStatusRow extends StatelessWidget {
           color: summaryForeground,
           fontWeight: FontWeight.w600,
         );
-        const summaryPadding = 8.0;
+        const summaryPadding = 9.0;
         const summaryBorder = 0.8;
         const quietDotSize = 6.0;
         const quietDotGap = 5.0;
         const filterIconSize = 13.0;
         const filterIconGap = 4.0;
         final showSummaryFilterIcon = nearDueActive || !quietSummary;
+        final availableInnerWidth = (constraints.maxWidth - 20.0).clamp(
+          0.0,
+          double.infinity,
+        );
         final leftWidth = 14.5 +
             5.0 +
             measureWidth(effectiveStatusText, journal.metadata) +
@@ -836,7 +821,7 @@ class HomeSyncStatusRow extends StatelessWidget {
                 .clamp(48.0, double.infinity)
             : 0.0;
         final fitsSingleRow = !showDueSummary ||
-            (leftWidth + rightWidth + 6.0 <= constraints.maxWidth);
+            (leftWidth + rightWidth + 6.0 <= availableInnerWidth);
 
         Widget buildStatusContent({
           required Widget leading,
@@ -949,17 +934,17 @@ class HomeSyncStatusRow extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: nearDueActive
-                                  ? journal.primaryFill
+                                  ? journal.sage
                                   : quietSummary
                                       ? journal.todoGreenBg
-                                      : journal.sage,
-                              borderRadius: BorderRadius.circular(16),
+                                      : journal.parchment,
+                              borderRadius: JournalRadius.fullBorder,
                               border: Border.all(
                                 color: nearDueActive
-                                    ? journal.primaryFill
+                                    ? journal.sageBorder
                                     : quietSummary
-                                        ? journal.controlBorder
-                                        : journal.sageBorder,
+                                        ? journal.todoGreenBorder
+                                        : journal.rule,
                                 width: summaryBorder,
                               ),
                             ),
@@ -1025,26 +1010,43 @@ class HomeSyncStatusRow extends StatelessWidget {
                 ? summaryControl
                 : KeyedSubtree(key: summaryKey, child: summaryControl);
 
-        if (fitsSingleRow) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(fit: FlexFit.loose, child: wrappedStatusControl),
-              if (wrappedSummaryControl != null) ...[
-                const SizedBox(width: 6),
-                wrappedSummaryControl,
-              ],
-            ],
-          );
+        final innerContent = fitsSingleRow
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(fit: FlexFit.loose, child: wrappedStatusControl),
+                  if (wrappedSummaryControl != null) ...[
+                    const SizedBox(width: 6),
+                    wrappedSummaryControl,
+                  ],
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  wrappedStatusControl,
+                  if (wrappedSummaryControl != null) wrappedSummaryControl,
+                ],
+              );
+
+        if (!showDueSummary) {
+          return innerContent;
         }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            wrappedStatusControl,
-            if (wrappedSummaryControl != null) wrappedSummaryControl,
-          ],
+        return Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: journal.sheet,
+              borderRadius: JournalRadius.mdBorder,
+              border: Border.all(color: journal.cardBorder, width: 0.8),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+              child: innerContent,
+            ),
+          ),
         );
       }),
     );
@@ -1235,7 +1237,7 @@ List<Widget> buildHomeSliverActions(
         onTap: onOpenAgenda,
         icon: const Icon(Icons.checklist_rounded),
       ),
-      const SizedBox(width: 4),
+      const SizedBox(width: 2),
     ],
     _buildHomeHeaderActionButton(
       journal,
@@ -1245,9 +1247,9 @@ List<Widget> buildHomeSliverActions(
       onTap: busy ? null : onRefresh,
       icon: busy
           ? reduceMotion
-              ? Icon(Icons.hourglass_top_rounded, size: 19, color: journal.ink)
+              ? Icon(Icons.hourglass_top_rounded, size: 18, color: journal.ink)
               : SizedBox.square(
-                  dimension: 19,
+                  dimension: 18,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
                     color: journal.ink,
@@ -1255,22 +1257,7 @@ List<Widget> buildHomeSliverActions(
                 )
           : const Icon(Icons.sync_rounded),
     ),
-    if (!recoveryActive) ...[
-      const SizedBox(width: 4),
-      _buildHomeHeaderActionButton(
-        journal,
-        key: const ValueKey('home-sliver-sound-toggle'),
-        label: '音效',
-        enableFeedback: false,
-        tooltip: soundEnabled ? '交互音效已开启，轻触静音' : '交互音效已静音，轻触开启',
-        onTap: onToggleSound,
-        icon: Icon(
-          soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-          color: soundEnabled ? journal.ink : journal.muted,
-        ),
-      ),
-    ],
-    const SizedBox(width: 4),
+    const SizedBox(width: 2),
     Builder(
       builder: (moreContext) => _buildHomeHeaderActionButton(
         journal,

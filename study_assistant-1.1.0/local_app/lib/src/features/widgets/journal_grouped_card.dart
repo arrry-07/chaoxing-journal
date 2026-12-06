@@ -12,13 +12,13 @@ abstract final class JournalCardChrome {
   static List<BoxShadow> shadows(JournalPalette journal) => [
         BoxShadow(
           color: journal.cardShadowContact,
-          blurRadius: 0,
-          offset: const Offset(0, 2),
+          blurRadius: 4,
+          offset: const Offset(0, 1),
         ),
         BoxShadow(
           color: journal.cardShadowAmbient,
-          blurRadius: 16,
-          spreadRadius: -4,
+          blurRadius: 18,
+          spreadRadius: -6,
           offset: const Offset(0, 6),
         ),
       ];
@@ -414,6 +414,98 @@ class JournalGroupTile extends StatelessWidget {
                 color: journal.muted,
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Unified external section label placed above a [JournalGroupedCard] to
+/// establish consistent framing without heavy shaded card header bars.
+class JournalSectionLabel extends StatelessWidget {
+  const JournalSectionLabel({
+    super.key,
+    required this.title,
+    this.trailing,
+    this.topPadding = 16.0,
+    this.bottomPadding = 6.0,
+  });
+
+  final String title;
+  final Widget? trailing;
+  final double topPadding;
+  final double bottomPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(4, topPadding, 4, bottomPadding),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: journal.caption.copyWith(
+                  color: journal.subtle,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            if (trailing != null) trailing!,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Soft tonal callout strip for contextual privacy/status disclosures so
+/// explanatory prose stays anchored rather than floating bare on the canvas.
+class JournalCalloutBanner extends StatelessWidget {
+  const JournalCalloutBanner({
+    super.key,
+    required this.icon,
+    required this.message,
+    this.toneColor,
+    this.backgroundColor,
+  });
+
+  final IconData icon;
+  final String message;
+  final Color? toneColor;
+  final Color? backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final journal = Journal.of(context);
+    final fg = toneColor ?? journal.muted;
+    final bg = backgroundColor ?? journal.parchment;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: JournalRadius.mdBorder,
+        border: Border.all(color: journal.rule, width: 0.7),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1.5),
+              child: Icon(icon, size: 16, color: fg),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: journal.metadata.copyWith(color: fg),
+              ),
+            ),
           ],
         ),
       ),

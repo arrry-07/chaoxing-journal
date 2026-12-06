@@ -963,6 +963,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       _recoveryWarnings.add('个人资料暂时无法恢复，不影响重新登录和读取作业');
     }
     await _reconcileBackgroundControls();
+    await _syncLaunchVersionMarker();
     final legacyAssignmentVerified =
         await _maybeMigrateLegacyAssignmentSchedules();
     await _maybeMigrateLegacyManualSchedules(
@@ -1017,6 +1018,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _lastSyncAt = null;
     _lastSyncAttemptAt = null;
     _serverBackoffUntil = null;
+    _pendingVersionUpgradeRefresh = false;
     syncReport = const SyncReport();
     _invalidateHomeDisplayIndex();
   }
@@ -1701,6 +1703,8 @@ extension _AssignmentStoreSession on AssignmentStore {
         _chaoxingAvatarUrl = result.avatarUrl;
         _agreementAccepted = true;
         _authenticated = true;
+        _pendingVersionUpgradeRefresh = false;
+        await _markCurrentAppVersionLaunched();
         syncPlan = AssignmentSessionCoordinator.planPostLoginSync(
           changesLocalAccount: transition.changesLocalAccount,
           hasLocalAssignments:
