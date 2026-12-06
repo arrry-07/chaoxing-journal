@@ -517,7 +517,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
     final scoped = snap.authenticated ? courseAssignments : <Assignment>[];
     if (_privacyCleanupPending) {
       try {
-        await _cancelPrivateNotifications();
+        await _cancelPrivateNotifications(
+          hideCampusDetails: !notificationService.showDetails,
+        );
       } catch (error) {
         _warningBuckets.addBucketWarning(
           ReminderWarningBucket.privacy,

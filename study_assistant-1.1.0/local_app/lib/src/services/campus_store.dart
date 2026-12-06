@@ -475,9 +475,26 @@ class CampusStore extends ChangeNotifier {
   }
 
   Future<List<CampusCardOption>> buildings(CampusCardSite site) =>
-      _electricity.buildings(site);
+      _withGatewayRetry(() => _electricity.buildings(site));
   Future<List<CampusCardOption>> rooms(CampusCardSite site, String building) =>
-      _electricity.rooms(site, building);
+      _withGatewayRetry(() => _electricity.rooms(site, building));
+
+  Future<T> _withGatewayRetry<T>(Future<T> Function() action) async {
+    if (!isBound) {
+      throw const CampusAuthException(CampusAuthIssue.expired);
+    }
+    final epoch = _epoch;
+    try {
+      return await action();
+    } on CampusAuthException catch (error) {
+      if (error.issue != CampusAuthIssue.expired || !_owns(epoch)) rethrow;
+      await _renewGateway();
+      if (!_owns(epoch)) {
+        throw const CampusAuthException(CampusAuthIssue.expired);
+      }
+      return await action();
+    }
+  }
 
   Future<void> setShowSchedule(bool value) => _serialize(() async {
         if (!isBound || value == _showSchedule) return;

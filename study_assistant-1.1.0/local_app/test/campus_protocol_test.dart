@@ -138,6 +138,26 @@ void main() {
             'const unrelated="Basic Zml4dHVyZQ=="; const endpoint="/berserker-auth/oauth/token";'
             ' const headers={Authorization:"Basic Zml4dHVyZS1jbGllbnQ="};'),
         'Basic Zml4dHVyZS1jbGllbnQ=');
+    expect(
+        CampusCardApi.readChargeAuthorization(
+            '"pay"===Uo?(e.headers.Authorization="Basic Zml4dHVyZS1jaGFyZ2U=",'
+            'e.headers["synjones-auth"]="bearer "+s,"getThirdData"!==t[t.length-1]'
+            '||(e.headers["Content-Type"]="application/x-www-form-urlencoded"))'
+            ':"attendance"===Uo?(e.headers.Authorization="Basic dW5yZWxhdGVkLWF1dGg=")'
+            ':"mobile-app"===Uo?(e.headers.Authorization="Basic Zml4dHVyZS1jaGFyZ2U=",'
+            'e.headers.Authorization="Basic dW5yZWxhdGVkLWF1dGg=")'),
+        'Basic Zml4dHVyZS1jaGFyZ2U=');
+    expect(
+        () => CampusCardApi.readChargeAuthorization(
+            '"attendance"===Uo?(e.headers.Authorization="Basic dW5yZWxhdGVkLWF1dGg=")'),
+        throwsA(isA<CampusRequestException>().having(
+            (e) => e.code, 'code', CampusRequestFailure.configuration)));
+    expect(
+        () => CampusCardApi.readChargeAuthorization(
+            '"pay"===Uo?(e.headers.Authorization="Basic Zml4dHVyZTE=",'
+            'e.headers.Authorization="Basic Zml4dHVyZTI=","getThirdData")'),
+        throwsA(isA<CampusRequestException>()
+            .having((e) => e.code, 'code', CampusRequestFailure.malformed)));
     expect(() => CampusCardApi.readElectricity(fixture('NaN')),
         throwsA(isA<CampusRequestException>()));
   });

@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
 import 'package:study_assistant_mobile/src/features/campus_screen.dart';
+import 'package:study_assistant_mobile/src/local/campus/campus_auth.dart';
 import 'package:study_assistant_mobile/src/local/campus/campus_credential_store.dart';
+import 'package:study_assistant_mobile/src/local/campus/campus_http.dart';
 import 'package:study_assistant_mobile/src/models/account_identity.dart';
 import 'package:study_assistant_mobile/src/models/app_deep_links.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
@@ -28,6 +32,20 @@ class _Credentials extends CampusCredentialStore {
   Future<CampusCredentials?> read() async => value;
   @override
   Future<void> clear() async => value = null;
+}
+
+class _RoutingHttpAdapter implements HttpClientAdapter {
+  _RoutingHttpAdapter(this.reply);
+  final ResponseBody Function(RequestOptions) reply;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+      Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    return reply(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 void main() {
@@ -210,6 +228,98 @@ void main() {
     expect(restarted.campusBindingEpoch, 5);
     expect(credentials.value, isNull);
     expect(restarted.events, isEmpty);
+  });
+
+  test('cold-start dormitory building lookup renews CAS once before retrying',
+      () async {
+    final credentials = _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'));
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
+    });
+    var authed = false;
+    var casLoginAttempts = 0;
+    final accessHeader = 'Basic ${base64Encode(utf8.encode('fixture-oauth'))}';
+    final chargeHeader =
+        'Basic ${base64Encode(utf8.encode('fixture-electricity'))}';
+    final adapter = _RoutingHttpAdapter((request) {
+      if (request.uri.host == CampusHttp.authHost &&
+          request.uri.path == '/authserver/login') {
+        if (request.uri.queryParameters['service'] == 'card' && !authed) {
+          return ResponseBody.fromString('<html>login required</html>', 200);
+        }
+        casLoginAttempts++;
+        authed = true;
+        return ResponseBody.fromString('', 302, headers: {
+          'location': ['https://vpn.csust.edu.cn/enclient/#accessToken=fresh'],
+        });
+      }
+      if (request.uri.host == CampusHttp.vpnHost) {
+        if (request.uri.path == '/enclient/api/users/info') {
+          return ResponseBody.fromString('{"code":0}', 200);
+        }
+        if (request.uri.path ==
+            '/enclient/api/users/admin/custom/page/login/sso/cas') {
+          return ResponseBody.fromString('', 302, headers: {
+            'location': [CampusVpnSite.hall.uri('/index.html').toString()],
+          });
+        }
+        return ResponseBody.fromString('ok', 200);
+      }
+      switch (request.uri.path) {
+        case '/charge-app/':
+          return ResponseBody.fromString(
+              '<script src="./static/js/app.1c82.js"></script>', 200);
+        case '/charge-app/static/js/app.1c82.js':
+          return ResponseBody.fromString(
+              '"pay"===Uo?(e.headers.Authorization="$chargeHeader","getThirdData")',
+              200);
+        case '/plat/':
+          if (request.uri.queryParameters.containsKey('ticket')) {
+            return ResponseBody.fromString('ok', 200);
+          }
+          return ResponseBody.fromString(
+              '<script src="/plat/js/app.c311.js"></script>', 200);
+        case '/plat/js/app.c311.js':
+          return ResponseBody.fromString(
+              '"/berserker-auth/oauth/token" Authorization:"$accessHeader"',
+              200);
+        case '/berserker-auth/cas/login/wisedu':
+          if (!authed) {
+            return ResponseBody.fromString('', 302, headers: {
+              'location': [
+                'https://authserver.csust.edu.cn/authserver/login?service=card'
+              ],
+            });
+          }
+          return ResponseBody.fromString('', 302, headers: {
+            'location': ['/plat/?ticket=ST-fixture'],
+          });
+        case '/berserker-auth/oauth/token':
+          return ResponseBody.fromString('{"access_token":"card-tok"}', 200);
+        case '/charge/feeitem/getThirdData':
+          return ResponseBody.fromString(
+              '{"code":200,"map":{"data":[{"name":"云塘测试楼","value":"b1"}]}}',
+              200);
+      }
+      throw StateError('unexpected request: ${request.uri}');
+    });
+    final store = CampusStore(
+      credentials: credentials,
+      createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
+    );
+    addTearDown(store.dispose);
+    await store.restore();
+    expect(await store.buildings(CampusCardSite.yuntang),
+        [(id: 'b1', label: '云塘测试楼')]);
+    expect(casLoginAttempts, 1);
+
+    await store.unbind();
+    await expectLater(
+      store.buildings(CampusCardSite.yuntang),
+      throwsA(isA<CampusAuthException>()
+          .having((e) => e.issue, 'issue', CampusAuthIssue.expired)),
+    );
   });
 
   testWidgets('unbound campus routes offer binding in narrow large text',

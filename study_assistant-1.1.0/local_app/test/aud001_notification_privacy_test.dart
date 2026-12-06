@@ -86,6 +86,9 @@ class _RecordingNotifications extends LocalNotificationService {
   }
 
   @override
+  Future<void> recoverPendingSchedules() async {}
+
+  @override
   Future<void> rescheduleAssignments(
     List<Assignment> assignments, {
     List<int>? offsetsMinutes,
@@ -575,6 +578,37 @@ void main() {
       store.activeDeadlineChannelId,
       LocalNotificationService.assignmentV3Channel,
     );
+  });
+
+  test(
+      'pending privacy cleanup retry also clears campus details when details are hidden',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'notification_details_v1': false,
+      'notification_privacy_cleanup_pending_v1': true,
+    });
+    final recorder = _RecordingNotifications()..failCleanup = true;
+    var campusCleanups = 0;
+    final store = AssignmentStore(
+      sessionStore: _Session(),
+      notificationService: recorder,
+      cancelCampusDetails: () async {
+        campusCleanups++;
+      },
+      widgetSnapshotService: _Widget(),
+      chaoxingClient: _LoginClient(),
+    );
+    addTearDown(store.dispose);
+
+    await store.restoreSession();
+    expect(store.notificationPrivacyPending, isTrue);
+    expect(campusCleanups, greaterThanOrEqualTo(1));
+
+    campusCleanups = 0;
+    recorder.failCleanup = false;
+    await store.retryReminderRecovery();
+    expect(store.notificationPrivacyPending, isFalse);
+    expect(campusCleanups, 1);
   });
 }
 

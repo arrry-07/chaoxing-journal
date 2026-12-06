@@ -53,7 +53,7 @@ class OpenSourceScreen extends StatelessWidget {
                   'assets/licenses/CSUSTPlanet.txt'),
               _licenseTile(context, 'fast_gbk', '校内网课文本解码 · BSD 3-Clause 许可证',
                   'assets/licenses/fast_gbk.txt'),
-              _licenseTile(context, 'html', '校园页面结构解析 · BSD 3-Clause 许可证',
+              _licenseTile(context, 'html', '校园页面结构解析 · MIT 许可证',
                   'assets/licenses/html.txt'),
             ],
           ),

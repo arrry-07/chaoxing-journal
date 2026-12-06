@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:html/parser.dart' as html;
 
 import '../../models/account_identity.dart';
@@ -14,8 +16,13 @@ class CampusCardApi {
   String? _token;
   static const _tokenPath = '/berserker-auth/oauth/token';
   static const _chargePath = '/charge/feeitem/getThirdData';
-  String? _clientScript;
-  Future<String>? _clientScriptFlight;
+  static const _platPath = '/plat/';
+  static const _chargeAppPath = '/charge-app/';
+  static final _platScriptPath = RegExp(r'^/plat/js/app\.[a-f0-9]+\.js$');
+  static final _chargeScriptPath =
+      RegExp(r'^/charge-app/static/js/app\.[a-f0-9]+\.js$');
+  final _scripts = <String, String>{};
+  final _scriptFlights = <String, Future<String>>{};
 
   Future<List<CampusCardOption>> buildings(CampusCardSite site) async =>
       _options(await _query(site, 'select', '1'));
@@ -87,8 +94,9 @@ class CampusCardApi {
     String? building,
     String? room,
   }) async {
-    final source = await _publicClientScript();
-    final authorization = _readAuthorization(source, _chargePath);
+    final authorization = readChargeAuthorization(
+      await _publicScript(_chargeAppPath, _chargeScriptPath),
+    );
     for (var attempt = 0; attempt < 2; attempt++) {
       final token = _token ??= await _getToken();
       final page = await http.request(
@@ -106,7 +114,10 @@ class CampusCardApi {
       _checkHost(page);
       if (page.status != 401 && page.status != 403) {
         final json = campusJson(page);
-        if (!const {'400', '401', '403'}.contains(json['code']?.toString())) {
+        final code = json['code']?.toString();
+        final missingUser = code == '500' &&
+            '${json['msg'] ?? ''}${json['message'] ?? ''}'.contains('未获取到用户信息');
+        if (!const {'400', '401', '403'}.contains(code) && !missingUser) {
           return json;
         }
       }
@@ -116,7 +127,9 @@ class CampusCardApi {
   }
 
   Future<String> _getToken() async {
-    final authorization = readClientAuthorization(await _publicClientScript());
+    final authorization = readClientAuthorization(
+      await _publicScript(_platPath, _platScriptPath),
+    );
     final callback =
         Uri.https(CampusHttp.cardHost, '/plat/', {'name': 'loginTransit'});
     final login = await http.request(Uri.https(
@@ -166,31 +179,38 @@ class CampusCardApi {
     }
   }
 
-  Future<String> _publicClientScript() async {
-    if (_clientScript case final cached?) return cached;
-    final flight = _clientScriptFlight ??= _readPublicClientScript();
+  Future<String> _publicScript(String entryPath, RegExp scriptPath) async {
+    if (_scripts[entryPath] case final cached?) return cached;
+    final flight = _scriptFlights.putIfAbsent(
+      entryPath,
+      () => _readPublicScript(entryPath, scriptPath),
+    );
     try {
-      return _clientScript = await flight;
+      return _scripts[entryPath] = await flight;
     } finally {
-      if (identical(flight, _clientScriptFlight)) _clientScriptFlight = null;
+      if (identical(flight, _scriptFlights[entryPath])) {
+        unawaited(_scriptFlights.remove(entryPath));
+      }
     }
   }
 
-  Future<String> _readPublicClientScript() async {
-    // The official campus-card site publishes its web client's OAuth metadata.
-    // Read the literal without executing the site's JavaScript.
-    final home = await http.request(Uri.https(CampusHttp.cardHost, '/plat/'));
+  Future<String> _readPublicScript(String entryPath, RegExp scriptPath) async {
+    // The official campus-card web apps (/plat/ and /charge-app/) publish their
+    // public client OAuth headers in fingerprinted bundles. Read the literal
+    // without executing any site JavaScript.
+    final home = await http.request(Uri.https(CampusHttp.cardHost, entryPath));
     _checkHost(home);
     final scripts =
         html.parse(campusText(home)).querySelectorAll('script[src]');
-    final fingerprintedPath = RegExp(r'^/plat/js/app\.[a-f0-9]+\.js$');
     for (final element in scripts) {
-      final target = home.uri.resolve(element.attributes['src']!);
+      final src = element.attributes['src'];
+      if (src == null || src.isEmpty) continue;
+      final target = home.uri.resolve(src);
       if (target.host != CampusHttp.cardHost ||
           !CampusHttp.isAllowed(target) ||
           target.hasQuery ||
           target.hasFragment ||
-          !fingerprintedPath.hasMatch(target.path)) {
+          !scriptPath.hasMatch(target.path)) {
         continue;
       }
       final script = await http.request(target);
@@ -200,8 +220,70 @@ class CampusCardApi {
     throw const CampusRequestException(CampusRequestFailure.configuration);
   }
 
+  static final _authorizationLiteral = RegExp(
+    r'''(?:headers\.(?:Authorization|authorization)|headers\[["'][Aa]uthorization["']\]|[Aa]uthorization["']?)\s*[:=]\s*["'](Basic [A-Za-z0-9+/]{8,160}={0,2})["']''',
+  );
+
   static String readClientAuthorization(String source) =>
       _readAuthorization(source, _tokenPath);
+
+  static String readChargeAuthorization(String source) {
+    final payStart = RegExp(
+      r'''(?:["']pay["']\s*===\s*[A-Za-z_$][\w$]*|[A-Za-z_$][\w$]*\s*===\s*["']pay["'])\s*\?\s*\(''',
+    );
+    final branches = <String>[];
+    for (final match in payStart.allMatches(source)) {
+      final branch = _balancedParenthesized(source, match.end - 1);
+      if (branch != null && branch.contains('getThirdData')) {
+        branches.add(branch);
+      }
+    }
+    if (branches.isEmpty) {
+      throw const CampusRequestException(CampusRequestFailure.configuration);
+    }
+    final values = {
+      for (final branch in branches)
+        for (final match in _authorizationLiteral.allMatches(branch)) match[1]!,
+    };
+    if (values.length != 1) throw _malformed;
+    return values.single;
+  }
+
+  static String? _balancedParenthesized(String source, int openIndex) {
+    if (openIndex < 0 ||
+        openIndex >= source.length ||
+        source.codeUnitAt(openIndex) != 0x28 /* ( */) {
+      return null;
+    }
+    final limit = (openIndex + 1200).clamp(0, source.length);
+    var depth = 0;
+    int? quote;
+    var escaped = false;
+    for (var i = openIndex; i < limit; i++) {
+      final code = source.codeUnitAt(i);
+      if (quote != null) {
+        if (escaped) {
+          escaped = false;
+        } else if (code == 0x5c /* \ */) {
+          escaped = true;
+        } else if (code == quote) {
+          quote = null;
+        }
+        continue;
+      }
+      if (code == 0x22 /* " */ || code == 0x27 /* ' */) {
+        quote = code;
+      } else if (code == 0x28 /* ( */) {
+        depth++;
+      } else if (code == 0x29 /* ) */) {
+        depth--;
+        if (depth == 0) {
+          return source.substring(openIndex + 1, i);
+        }
+      }
+    }
+    return null;
+  }
 
   static String _readAuthorization(String source, String path) {
     final endpoint = source.indexOf(path);
@@ -220,8 +302,7 @@ class CampusCardApi {
           ? (endpoint + otherEndpoint) ~/ 2
           : upper,
     );
-    final values = RegExp(
-            r'''[Aa]uthorization["']?\s*:\s*["'](Basic [A-Za-z0-9+/]{8,160}={0,2})["']''')
+    final values = _authorizationLiteral
         .allMatches(bounds)
         .map((value) => value[1]!)
         .toSet();

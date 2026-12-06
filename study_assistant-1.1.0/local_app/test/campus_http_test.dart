@@ -103,6 +103,8 @@ void main() {
     final accessHeader = 'Basic ${base64Encode(utf8.encode('fixture-oauth'))}';
     final chargeHeader =
         'Basic ${base64Encode(utf8.encode('fixture-electricity'))}';
+    final unrelatedHeader =
+        'Basic ${base64Encode(utf8.encode('fixture-attendance'))}';
     var tokenRequests = 0;
     var chargeRequests = 0;
     final adapter = _RoutingAdapter((request) {
@@ -115,9 +117,20 @@ void main() {
               '<script src="/plat/js/app.a123.js"></script>', 200);
         case '/plat/js/app.a123.js':
           return ResponseBody.fromString(
-            'authorization:"$accessHeader" '
-            '/berserker-auth/oauth/token ${' ' * 1600}'
-            'authorization:"$chargeHeader" /charge/feeitem/getThirdData',
+            'url:e.\$configs.base+"/berserker-auth/oauth/token",'
+            'headers:{Authorization:"$accessHeader"}',
+            200,
+          );
+        case '/charge-app/':
+          return ResponseBody.fromString(
+              '<script src="./static/js/app.1c8252c4.js"></script>', 200);
+        case '/charge-app/static/js/app.1c8252c4.js':
+          return ResponseBody.fromString(
+            '"pay"===Uo?(e.headers.Authorization="$chargeHeader",'
+            'e.headers["synjones-auth"]="bearer "+se.state.token,'
+            '"getThirdData"!==t[t.length-1]||(e.headers["Content-Type"]='
+            '"application/x-www-form-urlencoded")):"attendance"===Uo?('
+            'e.headers.Authorization="$unrelatedHeader")',
             200,
           );
         case '/berserker-auth/cas/login/wisedu':
@@ -146,6 +159,55 @@ void main() {
     expect(await card.buildings(CampusCardSite.yuntang),
         [(id: 'a', label: '合成楼栋')]);
     expect(tokenRequests, 2);
+    expect(chargeRequests, 2);
+  });
+
+  test('campus card treats 500 missing-user reply as an expired token once',
+      () async {
+    final accessHeader = 'Basic ${base64Encode(utf8.encode('fixture-oauth'))}';
+    final chargeHeader =
+        'Basic ${base64Encode(utf8.encode('fixture-electricity'))}';
+    var chargeRequests = 0;
+    final adapter = _RoutingAdapter((request) {
+      switch (request.uri.path) {
+        case '/plat/':
+          if (request.uri.queryParameters.containsKey('ticket')) {
+            return _reply(200);
+          }
+          return ResponseBody.fromString(
+              '<script src="/plat/js/app.a123.js"></script>', 200);
+        case '/plat/js/app.a123.js':
+          return ResponseBody.fromString(
+            '"/berserker-auth/oauth/token" Authorization:"$accessHeader"',
+            200,
+          );
+        case '/charge-app/':
+          return ResponseBody.fromString(
+              '<script src="./static/js/app.99ff.js"></script>', 200);
+        case '/charge-app/static/js/app.99ff.js':
+          return ResponseBody.fromString(
+            '"pay"===Uo?(e.headers.Authorization="$chargeHeader",'
+            '"getThirdData"!==t[t.length-1])',
+            200,
+          );
+        case '/berserker-auth/cas/login/wisedu':
+          return _reply(302, location: '/plat/?ticket=ST-fixture');
+        case '/berserker-auth/oauth/token':
+          return ResponseBody.fromString('{"access_token":"fresh-tok"}', 200);
+        case '/charge/feeitem/getThirdData':
+          chargeRequests++;
+          return ResponseBody.fromString(
+              chargeRequests == 1
+                  ? '{"msg":"未获取到用户信息","code":500}'
+                  : '{"code":200,"map":{"data":[{"name":"合成房间","value":"r1"}]}}',
+              200);
+      }
+      throw StateError('unexpected fixture endpoint');
+    });
+    final card =
+        CampusCardApi(CampusHttp(dio: Dio()..httpClientAdapter = adapter));
+    expect(await card.rooms(CampusCardSite.yuntang, 'b1'),
+        [(id: 'r1', label: '合成房间')]);
     expect(chargeRequests, 2);
   });
 
