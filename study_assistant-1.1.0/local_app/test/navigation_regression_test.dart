@@ -95,10 +95,11 @@ void main() {
 
     Color? homeHeadingColor() =>
         tester.widget<Text>(find.text('课业手记')).style?.color;
+    // Override 1: home top bar exposes sound toggle instead of theme toggle.
     expect(find.byKey(const ValueKey('home-theme-toggle')), findsNothing);
-    expect(find.byKey(const ValueKey('home-sound-toggle')), findsNothing);
-    final moreMenu = find.byKey(const ValueKey('home-more-menu'));
-    expect(moreMenu, findsOneWidget);
+    final soundToggle = find.byKey(const ValueKey('home-sound-toggle'));
+    expect(soundToggle, findsOneWidget);
+    expect(Journal.of(tester.element(soundToggle)).primaryFill, Journal.slate);
 
     await store
         .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.dark));
@@ -108,8 +109,10 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle();
     expect(homeHeadingColor(), JournalPalette.dark.ink);
-    expect(Theme.of(tester.element(moreMenu)).scaffoldBackgroundColor,
+    expect(Theme.of(tester.element(soundToggle)).scaffoldBackgroundColor,
         JournalPalette.dark.paper);
+    expect(Journal.of(tester.element(soundToggle)).primaryFill,
+        const Color(0xFFE56B55));
     await store
         .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.light));
     await tester.pumpAndSettle();
@@ -138,6 +141,11 @@ void main() {
         DisplayPreferences.decode(prefs.getString('display_preferences_v1'))
             .themeMode,
         JournalThemeMode.dark);
+
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(Journal.of(tester.element(find.text('检查更新'))).primaryFill,
+        JournalPalette.dark.primaryFill);
   });
 
   for (final location in ['/courses', '/records', '/help']) {

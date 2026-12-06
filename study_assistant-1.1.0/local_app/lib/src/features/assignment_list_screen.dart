@@ -1026,13 +1026,6 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             if (mounted) context.push('/sync');
           },
         ),
-        JournalContextMenuAction(
-          label: store.display.soundEnabled ? '交互音效：已开启' : '交互音效：已静音',
-          icon: store.display.soundEnabled
-              ? Icons.volume_up_rounded
-              : Icons.volume_off_rounded,
-          onSelected: () => _toggleSound(context),
-        ),
       ],
     );
   }
@@ -1940,100 +1933,16 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
               ? null
               : Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: JournalGroupedCard(
-                    backgroundColor: journal.parchment,
-                    elevated: false,
-                    children: [
-                      Builder(builder: (context) {
-                        final at = AssignmentQuery.beijing(nextClass.$2);
-                        final clock =
-                            '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-                        final detail = [
+                  child: JournalGroupedCard(children: [
+                    JournalGroupTile(
+                        title: '今日下节课 · ${nextClass.$1.title}',
+                        subtitle: [
                           if (nextClass.$1.room.isNotEmpty) nextClass.$1.room,
                           '今日还剩 ${nextClass.$3} 节课',
-                        ].join(' · ');
-                        return Material(
-                          type: MaterialType.transparency,
-                          child: InkWell(
-                            onTap: () => context.push('/campus/schedule'),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: journal.sheet,
-                                      borderRadius: JournalRadius.smBorder,
-                                      border: Border.all(
-                                        color: journal.cardBorder,
-                                        width: 0.8,
-                                      ),
-                                    ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          clock,
-                                          style: journal.timeRail.copyWith(
-                                            color: journal.ink,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 1),
-                                        Text(
-                                          '下节课',
-                                          style: journal.micro.copyWith(
-                                            color: journal.subtle,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          nextClass.$1.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: journal.entryTitle.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          detail,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: journal.metadata,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 20,
-                                    color: journal.muted,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
+                        ].join(' · '),
+                        icon: Icons.schedule_rounded,
+                        onTap: () => context.push('/campus/schedule')),
+                  ]),
                 ),
           topPadding: homeTopPadding,
           catalogAssignments: data.catalogAssignments,

@@ -12,13 +12,13 @@ abstract final class JournalCardChrome {
   static List<BoxShadow> shadows(JournalPalette journal) => [
         BoxShadow(
           color: journal.cardShadowContact,
-          blurRadius: 4,
-          offset: const Offset(0, 1),
+          blurRadius: journal.isHomeStyle ? 0 : 4,
+          offset: journal.isHomeStyle ? const Offset(0, 2) : const Offset(0, 1),
         ),
         BoxShadow(
           color: journal.cardShadowAmbient,
-          blurRadius: 18,
-          spreadRadius: -6,
+          blurRadius: journal.isHomeStyle ? 16 : 18,
+          spreadRadius: journal.isHomeStyle ? -4 : -6,
           offset: const Offset(0, 6),
         ),
       ];

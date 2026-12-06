@@ -9,22 +9,45 @@ class StudyAssistantTheme {
   static final light = forFont(FontChoice.wenkai, Brightness.light);
   static final dark = forFont(FontChoice.wenkai, Brightness.dark);
 
-  static final _byFont = <(FontChoice, Brightness), ThemeData>{};
+  static final _byFont = <(FontChoice, Brightness, bool), ThemeData>{};
 
   /// Builds (and caches) the theme for one font choice. The palette is the
   /// single source of the family, so every role style, Material text theme
   /// and component style follows it together.
-  static ThemeData forFont(FontChoice choice, Brightness brightness) =>
-      _byFont.putIfAbsent(
-        (choice, brightness),
-        () => _build(
-          (brightness == Brightness.dark
-                  ? JournalPalette.dark
-                  : JournalPalette.light)
-              .copyWith(fontChoice: choice),
-          brightness,
-        ),
-      );
+  static ThemeData forFont(FontChoice choice, Brightness brightness,
+      {bool home = false}) {
+    return _byFont.putIfAbsent((choice, brightness, home), () {
+      final palette = brightness == Brightness.dark
+          ? JournalPalette.dark
+          : JournalPalette.light;
+      final journal =
+          (home ? _homePalette(palette) : palette).copyWith(fontChoice: choice);
+      return _build(journal, brightness);
+    });
+  }
+
+  /// The home tab retains the paper, ink and vermilion accents of 2.3.0.
+  static JournalPalette _homePalette(JournalPalette palette) => palette.isDark
+      ? palette.copyWith(
+          isHomeStyle: true,
+          primaryFill: const Color(0xFFE56B55),
+          accentPressed: const Color(0xFFD35A45),
+          cardBorder: const Color(0xFF3A3731),
+          cardShadowContact: const Color(0x5C000000),
+          cardShadowAmbient: const Color(0x6B000000),
+          cardTopHighlight: const Color(0x14FFF6E8),
+        )
+      : palette.copyWith(
+          isHomeStyle: true,
+          primaryFill: Journal.slate,
+          accentPressed: const Color(0xFFA33221),
+          rule: Journal.rule,
+          cardBorder: const Color(0xFFD4CABD),
+          divider: Journal.divider,
+          cardShadowContact: const Color(0x1C544331),
+          cardShadowAmbient: const Color(0x0F2C2218),
+          cardTopHighlight: const Color(0xB8FFFFFF),
+        );
 
   static ThemeData _build(JournalPalette journal, Brightness brightness) {
     final family = journal.fontFamily;

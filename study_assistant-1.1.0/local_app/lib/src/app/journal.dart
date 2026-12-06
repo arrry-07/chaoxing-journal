@@ -319,6 +319,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   const JournalPalette({
     required this.isDark,
     this.fontChoice = FontChoice.wenkai,
+    this.isHomeStyle = false,
     required this.paper,
     required this.sheet,
     required this.sheetElevated,
@@ -391,6 +392,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   /// Drives every [TextStyle] this palette hands out. Defaults to WenKai so
   /// the const light/dark instances keep the shipped look.
   final FontChoice fontChoice;
+  final bool isHomeStyle;
 
   static const light = JournalPalette(
     isDark: false,
@@ -695,6 +697,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   JournalPalette copyWith({
     bool? isDark,
     FontChoice? fontChoice,
+    bool? isHomeStyle,
     Color? paper,
     Color? sheet,
     Color? sheetElevated,
@@ -766,6 +769,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       JournalPalette(
         isDark: isDark ?? this.isDark,
         fontChoice: fontChoice ?? this.fontChoice,
+        isHomeStyle: isHomeStyle ?? this.isHomeStyle,
         paper: paper ?? this.paper,
         sheet: sheet ?? this.sheet,
         sheetElevated: sheetElevated ?? this.sheetElevated,
@@ -846,6 +850,7 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       isDark: t < 0.5 ? isDark : other.isDark,
       // Family is discrete: never settle mid-transition on a third state.
       fontChoice: t < 0.5 ? fontChoice : other.fontChoice,
+      isHomeStyle: t < 0.5 ? isHomeStyle : other.isHomeStyle,
       paper: Color.lerp(paper, other.paper, t)!,
       sheet: Color.lerp(sheet, other.sheet, t)!,
       sheetElevated: Color.lerp(sheetElevated, other.sheetElevated, t)!,

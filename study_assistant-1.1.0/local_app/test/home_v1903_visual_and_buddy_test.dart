@@ -327,11 +327,12 @@ void main() {
       final duePill = tester.widget<Container>(
         find.descendant(of: dueSummary, matching: find.byType(Container)).first,
       );
-      expect((duePill.decoration! as BoxDecoration).color, palette.parchment);
+      expect((duePill.decoration! as BoxDecoration).color, palette.sage);
 
-      // Top 3 action buttons & status/summary stay outside grouped cards.
+      // Top 4 action buttons & status/summary stay unframed.
       for (final key in const [
         ValueKey('home-agenda-entry'),
+        ValueKey('home-sound-toggle'),
         ValueKey('home-more-menu'),
         ValueKey('home-sync-status'),
         ValueKey('home-due-summary'),
