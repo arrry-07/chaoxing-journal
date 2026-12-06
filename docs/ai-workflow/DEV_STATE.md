@@ -3,6 +3,12 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-05 · 活跃文档、规则与本地 Skill 瘦身及新鲜度门禁加固
+
+- 已完成改动。移走 9 项零引用幽灵 Skill/Agent（6 套双份 `conductor-*`、`agency-*`、`verifier.md`）与 3 项过期未跟踪残留至系统回收站，精简 `AGENTS.md`、`VALIDATION.md`、`skill-routing.md`、`DEV_STATE.md`、`docs/README.md` 与 Opt-A/Opt-B 活跃文档，修正 `README.md:102` `cryptography` 事实偏差，并在 `scripts/check_docs_freshness.py` 补齐 M1–M5 机检门禁与 11 项回归单测。
+- 当前提交与状态。Carbon 首审 `PASS`（3 项 P2 已加固）；Astra 跨厂商首审拦下 2 项 P1（外传用户数据授权、日常集成 PR 全量 UTC）与 5 项 P2（含 `skill-routing.md` `trigger: always_on` 与门禁边界），返工增量复审清零全部 P0/P1 并收口剩余 3 处 P2 边界，4 项必跑门禁与全套 Python 测试全绿。
+- 下一步。继续按下方 v2.1.1 条目推进宿舍电量来源核实与校园真号首登验证。
+
 ## 2026-12-05 · v2.1.1 首页、云同步与长理校园服务
 
 - 已完成改动。首页和日历普通卡片（含校园混排）恢复 v2.1.0 内嵌圆头竖条，首页置顶保留全高包边与暖光晕。Carbon 首审发现通知隐私、网关续期、周次及校园解析和页面缺口，返工已补相关离线回归。

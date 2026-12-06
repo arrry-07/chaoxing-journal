@@ -35,7 +35,7 @@ CANONICAL_IDENTITY = rf"{CANONICAL_VERSION}\+[1-9]\d*"
 DATED_DOC_NAME = re.compile(
     rf"^\d{{4}}-\d{{2}}-\d{{2}}-v({CANONICAL_VERSION})-.+(?i:\.md)$"
 )
-NESTED_VERSION_RE = re.compile(rf"(?:^|-)v({CANONICAL_VERSION})(?:-|\.)")
+NESTED_VERSION_RE = re.compile(rf"(?:^|[^A-Za-z0-9])v({CANONICAL_VERSION})(?=$|[^0-9])")
 FENCE = re.compile(r"^ {0,3}(\x60{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$")
 H2_HEADING = re.compile(r"^ {0,3}##\s+(.+?)\s*#*\s*$")
@@ -103,7 +103,9 @@ def read_formal_release_marker(root):
     pubspec_text = read_required_text(root, PUBSPEC)
     if pubspec_text is None:
         return None, False
-    version_match = re.search(rf"^version:\s+({CANONICAL_IDENTITY})\r?$", pubspec_text, re.M)
+    version_match = re.search(
+        rf"^version:[ \t]+({CANONICAL_IDENTITY})[ \t]*\r?$", pubspec_text, re.M
+    )
     pubspec_ver = version_match[1] if version_match else None
     marks = [
         mark.strip()
@@ -345,11 +347,15 @@ def check_workflow_docs(root, files, published, recent_formal, formal_marker):
                     f"versions ({', '.join(sorted(allowed_review_versions))})"
                 )
                 reviews_valid = False
-        reviews_ok = reviews_valid and len(review_versions) <= MAX_REVIEW_VERSIONS
+        published_review_versions = (
+            review_versions - {formal_target} if formal_target else review_versions
+        )
+        reviews_ok = reviews_valid and len(published_review_versions) <= MAX_REVIEW_VERSIONS
         ok &= reviews_ok
         print(
             f"[{'PASS' if reviews_ok else 'FAIL'}] Active docs/reviews/ formal versions: "
-            f"{len(review_versions)} {'<=' if len(review_versions) <= MAX_REVIEW_VERSIONS else '>'} "
+            f"{len(published_review_versions)} "
+            f"{'<=' if len(published_review_versions) <= MAX_REVIEW_VERSIONS else '>'} "
             f"{MAX_REVIEW_VERSIONS} ({', '.join(sorted(review_versions)) or 'none'})"
         )
     return ok

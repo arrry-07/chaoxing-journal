@@ -141,8 +141,8 @@ class DocsFreshnessTest(unittest.TestCase):
         self.write(PUBSPEC, "version: 1.99.1+164\n# formal-release: 2.0.0+166\n")
         self.assertIn("must match pubspec version", self.check(1))
 
-        # Stage 2 formal freeze with matching marker authorizes the frozen Z==0 version.
-        self.write(PUBSPEC, "version: 2.0.0+166\n# formal-release: 2.0.0+166\n")
+        # Stage 2 formal freeze with matching marker (including trailing spaces on version:) authorizes Z==0.
+        self.write(PUBSPEC, "version: 2.0.0+166  \n# formal-release: 2.0.0+166\n")
         self.write("CHANGELOG.md", "## 2.0.0（166） — 下一版\n" + FORMAL)
         self.check(0)
 
@@ -179,12 +179,22 @@ class DocsFreshnessTest(unittest.TestCase):
         self.assertIn("2 > 1", self.check(1))
         self.git("rm", "-q", "--cached", "--", h2)
 
-        # Exact latest two formal versions (1.99.0 & 1.98.0) pass; third or wrong versions fail.
+        # Exact latest two formal versions (1.99.0 & 1.98.0) pass; Stage 2 frozen target does not consume the 2-published quota.
         for ver in ("1.98.0", "1.99.0"):
             path = f"docs/reviews/2026-12-01-v{ver}-验收.md"
             self.write(path, f"# {ver}\n")
             self.git("add", "--", path)
         self.check(0)
+
+        self.write(PUBSPEC, "version: 2.0.0+166\n# formal-release: 2.0.0+166\n")
+        self.write("CHANGELOG.md", "## 2.0.0（166） — 下一版\n" + FORMAL + "## 1.98.0（161） — 上一版\n")
+        frozen_review = "docs/reviews/2026-12-05-v2.0.0-冻结验收.md"
+        self.write(frozen_review, "# 2.0.0\n")
+        self.git("add", "--", frozen_review)
+        self.check(0)
+        self.git("rm", "-q", "--cached", "--", frozen_review)
+        self.write(PUBSPEC, "version: 1.99.1+164\n")
+        self.write("CHANGELOG.md", FORMAL + "## 1.98.0（161） — 上一版\n")
 
         third = "docs/reviews/2026-12-01-v1.97.0-验收.md"
         self.write(third, "# 1.97.0\n")
@@ -200,16 +210,20 @@ class DocsFreshnessTest(unittest.TestCase):
         self.assertIn("outside recent formal versions", self.check(1))
         self.git("rm", "-q", "--cached", "--", wrong_ver)
 
-        # Nested versioned review doc outside recent two also fails, while unversioned note passes.
+        # Nested versioned review docs (including underscore-delimited) are validated; unversioned notes pass.
         nested_note = "docs/reviews/evidence/notes.md"
         self.write(nested_note, "# notes\n")
         self.git("add", "--", nested_note)
         self.check(0)
-        nested_old = "docs/reviews/evidence/2026-11-30-v1.97.0-嵌套旧验收.md"
-        self.write(nested_old, "# old nested\n")
-        self.git("add", "--", nested_old)
-        self.assertIn("outside recent formal versions", self.check(1))
-        self.git("rm", "-q", "--cached", "--", nested_old)
+        for bad_nested, expected_msg in (
+            ("docs/reviews/evidence/2026-11-30-v1.97.0-嵌套旧验收.md", "outside recent formal versions"),
+            ("docs/reviews/evidence/test_v1.97.0.md", "outside recent formal versions"),
+            ("docs/reviews/evidence/test_v2.100.0.md", "exceeds 99"),
+        ):
+            self.write(bad_nested, "# bad nested\n")
+            self.git("add", "--", bad_nested)
+            self.assertIn(expected_msg, self.check(1))
+            self.git("rm", "-q", "--cached", "--", bad_nested)
 
         bad_review = "docs/reviews/2026-12-01-1.99.0-缺前缀v.MD"
         self.write(bad_review, "# bad review\n")
