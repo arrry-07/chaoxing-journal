@@ -70,10 +70,12 @@ class CampusCardApi {
       if (item is! Map || item['name'] is! String || item['value'] is! String) {
         throw _malformed;
       }
-      final id = item['value'] as String;
+      final id = (item['value'] as String).trim();
       final label = (item['name'] as String).trim();
       if (label.isEmpty ||
-          !RegExp(r'^[A-Za-z0-9_-]{1,36}$').hasMatch(id) ||
+          id.isEmpty ||
+          id.length > 128 ||
+          RegExp(r'[\x00-\x1F\x7F]').hasMatch(id) ||
           !seen.add(id)) {
         throw _malformed;
       }
@@ -132,13 +134,20 @@ class CampusCardApi {
     );
     final callback =
         Uri.https(CampusHttp.cardHost, '/plat/', {'name': 'loginTransit'});
-    final login = await http.request(Uri.https(
-        CampusHttp.cardHost,
+    final login = await http.request(CampusVpnSite.card.uri(
         '/berserker-auth/cas/login/wisedu',
         {'targetUrl': callback.toString()}));
-    _checkHost(login);
+    final onVpnCard = login.uri.host == CampusHttp.vpnHost &&
+        login.uri.path.startsWith('${CampusVpnSite.card.root}/');
+    final onDirectCard = login.uri.host == CampusHttp.cardHost;
+    if (!onVpnCard && !onDirectCard) {
+      throw const CampusAuthException(CampusAuthIssue.expired);
+    }
+    final onPlat = onVpnCard
+        ? login.uri.path.startsWith('${CampusVpnSite.card.root}/plat/')
+        : login.uri.path.startsWith('/plat/');
     final encoded = login.uri.queryParameters['ticket'];
-    if (!login.uri.path.startsWith('/plat/') ||
+    if (!onPlat ||
         encoded == null ||
         encoded.isEmpty ||
         encoded.length > 4096) {

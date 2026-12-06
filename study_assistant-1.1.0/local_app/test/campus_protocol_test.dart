@@ -103,6 +103,73 @@ void main() {
     }
   });
 
+  test(
+      'MOOC treats omitted hwtList on empty pageInfo as empty and rejects positive total without list',
+      () {
+    expect(
+      CampusMoocApi.readAssignments({
+        'datas': {
+          'pageInfo': {'totalCount': 0},
+          'courseId': '72839',
+        },
+      }, '72839', '空作业课'),
+      isEmpty,
+    );
+    expect(
+      CampusMoocApi.readAssignments({
+        'datas': {
+          'pageInfo': <String, dynamic>{},
+          'courseId': '72839',
+        },
+      }, '72839', '空作业课'),
+      isEmpty,
+    );
+    for (final malformed in [
+      {
+        'datas': {
+          'pageInfo': {'totalCount': 3},
+          'courseId': '72839',
+        },
+      },
+      {
+        'datas': {
+          'hwtList': null,
+          'pageInfo': {'totalCount': 3},
+          'courseId': '72839',
+        },
+      },
+      {
+        'datas': {
+          'pageInfo': {'totalCount': -1},
+          'courseId': '72839',
+        },
+      },
+      {
+        'datas': {
+          'pageInfo': {'totalCount': 'invalid'},
+          'courseId': '72839',
+        },
+      },
+      {
+        'datas': {
+          'pageInfo': {'totalCount': null},
+          'courseId': '72839',
+        },
+      },
+      {
+        'datas': {
+          'pageInfo': {'totalCount': ''},
+          'courseId': '72839',
+        },
+      },
+    ]) {
+      expect(
+        () => CampusMoocApi.readAssignments(malformed, '72839', '异常课'),
+        throwsA(isA<CampusRequestException>()),
+      );
+    }
+  });
+
   test('experiment sections keep their schedule, grade and readonly choices',
       () {
     final data = CampusPhysicsApi.makeDataset([

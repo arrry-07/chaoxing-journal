@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:html/dom.dart';
+import 'package:html/parser.dart' as html_parser;
 
 import 'campus_http.dart';
 import 'campus_markup.dart';
@@ -50,55 +51,90 @@ Future<(A, B)> campusWaitBoth<A, B>(Future<A> first, Future<B> second) async {
 
 class CampusLoginChallenge {
   const CampusLoginChallenge._(
-      this.studentId, this.captcha, this._fields, this._salt);
+      this.studentId, this.captcha, this._postUri, this._fields, this._salt);
   final String studentId;
   final Uint8List? captcha;
+  final Uri _postUri;
   final Map<String, String> _fields;
   final String _salt;
 }
 
 class CampusAuth {
-  const CampusAuth(this.http);
+  const CampusAuth(this.http, {Random? random}) : _random = random;
 
   final CampusHttp http;
-  static final _gatewayCallback =
-      Uri.https(CampusHttp.vpnHost, '/enclient/api/users/auth/cas/callback');
-  static final _login = Uri.https(CampusHttp.authHost, '/authserver/login',
-      {'service': _gatewayCallback.toString()});
+  final Random? _random;
+  static final _ssoEntry = Uri.https(
+    CampusHttp.vpnHost,
+    '/enclient/api/users/admin/custom/page/login/sso/cas',
+  );
+  static const _aesChars = 'ABCDEFGHJKMNPQRSTWXYZabcdefhijkmnprstwxyz2345678';
+
+  static bool _isProxiedAuth(Uri uri) =>
+      uri.host == CampusHttp.vpnHost &&
+      uri.path.startsWith('${CampusVpnSite.auth.root}/');
+
+  static bool isLoginEndpoint(Uri uri) =>
+      (uri.host == CampusHttp.authHost && uri.path == '/authserver/login') ||
+      (uri.host == CampusHttp.vpnHost &&
+          uri.path == '${CampusVpnSite.auth.root}/authserver/login');
+
+  static Uri _authEndpoint(Uri pageUri, String path,
+          [Map<String, String>? query]) =>
+      _isProxiedAuth(pageUri)
+          ? CampusVpnSite.auth.uri(path, query)
+          : Uri.https(CampusHttp.authHost, path, query);
 
   Future<CampusLoginChallenge?> begin(String studentId) async {
-    final page = await _continue(await http.request(_login));
+    final page = await _continue(await http.request(_ssoEntry));
     if (await _acceptLogin(page)) return null;
+    final onAuthHost =
+        page.uri.host == CampusHttp.authHost || _isProxiedAuth(page.uri);
+    if (!onAuthHost) {
+      throw const CampusAuthException(CampusAuthIssue.expired);
+    }
     final document = campusDocument(page);
     _checkProfile(page, document);
-    final form = document
-        .querySelectorAll('form')
-        .where((element) =>
-            element.querySelector('input[name="execution"]') != null)
-        .firstOrNull;
+    if (!isLoginEndpoint(page.uri)) {
+      throw const CampusRequestException(CampusRequestFailure.unsafeAddress);
+    }
+    final form = document.querySelector('form#pwdFromId') ??
+        document
+            .querySelectorAll('form')
+            .where((element) =>
+                element.querySelector('input[name="execution"]') != null)
+            .firstOrNull;
     final execution =
         form?.querySelector('input[name="execution"]')?.attributes['value'];
     final salt = document
         .querySelector('input#pwdEncryptSalt, input[name="pwdEncryptSalt"]')
-        ?.attributes['value'];
+        ?.attributes['value']
+        ?.trim();
     if (execution == null ||
         execution.isEmpty ||
         salt == null ||
         utf8.encode(salt).length < 16) {
       throw const CampusRequestException(CampusRequestFailure.malformed);
     }
-    final captchaReply = await http.request(Uri.https(CampusHttp.authHost,
-        '/authserver/checkNeedCaptcha.htl', {'username': studentId}));
+    final captchaReply = await http.request(_authEndpoint(
+      page.uri,
+      '/authserver/checkNeedCaptcha.htl',
+      {
+        'username': studentId,
+        '_': DateTime.now().millisecondsSinceEpoch.toString(),
+      },
+    ));
     final check = campusJson(captchaReply)['isNeed'];
     if (check is! bool) {
       throw const CampusRequestException(CampusRequestFailure.malformed);
     }
     final Uint8List? captcha;
     if (check) {
-      final image = await http.request(Uri.https(
-          CampusHttp.authHost,
-          '/authserver/getCaptcha.htl',
-          {'_': DateTime.now().millisecondsSinceEpoch.toString()}));
+      final image = await http.request(_authEndpoint(
+        page.uri,
+        '/authserver/getCaptcha.htl',
+        {'_': DateTime.now().millisecondsSinceEpoch.toString()},
+      ));
       if (image.status != 200 ||
           image.bytes.isEmpty ||
           image.bytes.length > 512 * 1024) {
@@ -111,6 +147,7 @@ class CampusAuth {
     return CampusLoginChallenge._(
         studentId,
         captcha,
+        page.uri,
         {
           'execution': execution,
           '_eventId': 'submit',
@@ -127,17 +164,16 @@ class CampusAuth {
     if (challenge.captcha != null && captcha.trim().isEmpty) {
       throw const CampusAuthException(CampusAuthIssue.captcha);
     }
-    final page = await _continue(await http.request(_login, form: {
+    final page = await _continue(await http.request(challenge._postUri, form: {
       ...challenge._fields,
       'username': challenge.studentId,
-      'password': await _encrypt(password, challenge._salt),
+      'password': await _encrypt(password, challenge._salt, _random),
       'captcha': captcha.trim(),
     }));
     if (await _acceptLogin(page)) return;
-    if (page.uri.host == CampusHttp.authHost && page.status == 401) {
-      throw const CampusAuthException(CampusAuthIssue.credentials);
-    }
-    final document = campusDocument(page);
+    final document = page.status == 200
+        ? campusDocument(page)
+        : html_parser.parse(utf8.decode(page.bytes, allowMalformed: true));
     _checkProfile(page, document);
     final failure =
         document.querySelector('#showErrorTip, #msg')?.text.trim() ?? '';
@@ -146,7 +182,8 @@ class CampusAuth {
     }
     if (failure.contains('密码') ||
         failure.contains('用户名') ||
-        failure.contains('账号')) {
+        failure.contains('账号') ||
+        (isLoginEndpoint(page.uri) && page.status == 401)) {
       throw const CampusAuthException(CampusAuthIssue.credentials);
     }
     throw const CampusRequestException(CampusRequestFailure.malformed);
@@ -157,7 +194,6 @@ class CampusAuth {
       http.acceptGatewaySession(page);
       final state = await CampusGateway(http).probe();
       if (state == CampusGatewayStatus.active) {
-        await _openProxySession();
         return true;
       }
       if (state == CampusGatewayStatus.expired) {
@@ -173,29 +209,16 @@ class CampusAuth {
         await CampusGateway(http).probe() != CampusGatewayStatus.active) {
       return false;
     }
-    await _openProxySession();
     return true;
-  }
-
-  Future<void> _openProxySession() async {
-    final result = await _continue(await http.request(Uri.https(
-      CampusHttp.vpnHost,
-      '/enclient/api/users/admin/custom/page/login/sso/cas',
-    )));
-    if (result.status != 200 ||
-        result.uri.host != CampusHttp.vpnHost ||
-        !result.uri.path.startsWith('${CampusVpnSite.hall.root}/')) {
-      throw const CampusAuthException(CampusAuthIssue.expired);
-    }
   }
 
   Future<CampusHttpPage> _continue(CampusHttpPage initial) async {
     var page = initial;
     for (var attempt = 0; attempt < 3; attempt++) {
-      final proxied = page.uri.host == CampusHttp.vpnHost &&
-          page.uri.path.startsWith('${CampusVpnSite.auth.root}/');
+      final proxied = _isProxiedAuth(page.uri);
       if ((page.uri.host != CampusHttp.authHost && !proxied) ||
-          page.gatewayAccessToken != null) {
+          page.gatewayAccessToken != null ||
+          page.status != 200) {
         return page;
       }
       final document = campusDocument(page);
@@ -237,15 +260,19 @@ class CampusAuth {
     }
   }
 
-  static Future<String> _encrypt(String password, String salt) async {
-    final random = Random.secure();
-    // CAS ignores the first four blocks. They carry random padding per login.
-    final padding = List.generate(64, (_) => 48 + random.nextInt(10));
+  static Future<String> _encrypt(
+      String password, String salt, Random? randomSource) async {
+    final random = randomSource ?? Random.secure();
+    List<int> randomAscii(int length) => List.generate(
+        length, (_) => _aesChars.codeUnitAt(random.nextInt(_aesChars.length)));
+    // Matches CSUST CAS encrypt.js: 64-char ASCII prefix + 16-char ASCII IV.
+    final padding = randomAscii(64);
+    final iv = randomAscii(16);
     final cipher = AesCbc.with128bits(macAlgorithm: MacAlgorithm.empty);
     final encrypted = await cipher.encrypt(
       [...padding, ...utf8.encode(password)],
-      secretKey: SecretKey(utf8.encode(salt).take(16).toList()),
-      nonce: cipher.newNonce(),
+      secretKey: SecretKey(utf8.encode(salt.trim()).take(16).toList()),
+      nonce: iv,
     );
     return base64Encode(encrypted.cipherText);
   }
@@ -263,8 +290,7 @@ class CampusGateway {
       final page = await http.request(uri);
       if (page.status == 401 ||
           page.status == 403 ||
-          (page.uri.host == CampusHttp.authHost &&
-              page.uri.path == '/authserver/login') ||
+          CampusAuth.isLoginEndpoint(page.uri) ||
           (page.uri.host == CampusHttp.vpnHost &&
               (page.uri.path == '/enclient' ||
                   page.uri.path == '/enclient/'))) {

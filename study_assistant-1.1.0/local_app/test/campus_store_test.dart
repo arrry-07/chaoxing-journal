@@ -36,12 +36,12 @@ class _Credentials extends CampusCredentialStore {
 
 class _RoutingHttpAdapter implements HttpClientAdapter {
   _RoutingHttpAdapter(this.reply);
-  final ResponseBody Function(RequestOptions) reply;
+  final FutureOr<ResponseBody> Function(RequestOptions) reply;
 
   @override
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
-    return reply(options);
+    return await reply(options);
   }
 
   @override
@@ -243,26 +243,35 @@ void main() {
     final chargeHeader =
         'Basic ${base64Encode(utf8.encode('fixture-electricity'))}';
     final adapter = _RoutingHttpAdapter((request) {
-      if (request.uri.host == CampusHttp.authHost &&
-          request.uri.path == '/authserver/login') {
-        if (request.uri.queryParameters['service'] == 'card' && !authed) {
-          return ResponseBody.fromString('<html>login required</html>', 200);
-        }
-        casLoginAttempts++;
-        authed = true;
-        return ResponseBody.fromString('', 302, headers: {
-          'location': ['https://vpn.csust.edu.cn/enclient/#accessToken=fresh'],
-        });
-      }
       if (request.uri.host == CampusHttp.vpnHost) {
         if (request.uri.path == '/enclient/api/users/info') {
           return ResponseBody.fromString('{"code":0}', 200);
         }
         if (request.uri.path ==
             '/enclient/api/users/admin/custom/page/login/sso/cas') {
+          casLoginAttempts++;
+          authed = true;
           return ResponseBody.fromString('', 302, headers: {
-            'location': [CampusVpnSite.hall.uri('/index.html').toString()],
+            'location': [
+              'https://vpn.csust.edu.cn/enclient/#accessToken=fresh'
+            ],
           });
+        }
+        if (request.uri.path ==
+            '${CampusVpnSite.card.root}/berserker-auth/cas/login/wisedu') {
+          if (!authed) {
+            return ResponseBody.fromString('', 302, headers: {
+              'location': [
+                CampusVpnSite.auth.uri('/authserver/login').toString(),
+              ],
+            });
+          }
+          return ResponseBody.fromString('', 302, headers: {
+            'location': ['${CampusVpnSite.card.root}/plat/?ticket=ST-fixture'],
+          });
+        }
+        if (request.uri.path == '${CampusVpnSite.card.root}/plat/') {
+          return ResponseBody.fromString('ok', 200);
         }
         return ResponseBody.fromString('ok', 200);
       }
@@ -275,31 +284,17 @@ void main() {
               '"pay"===Uo?(e.headers.Authorization="$chargeHeader","getThirdData")',
               200);
         case '/plat/':
-          if (request.uri.queryParameters.containsKey('ticket')) {
-            return ResponseBody.fromString('ok', 200);
-          }
           return ResponseBody.fromString(
               '<script src="/plat/js/app.c311.js"></script>', 200);
         case '/plat/js/app.c311.js':
           return ResponseBody.fromString(
               '"/berserker-auth/oauth/token" Authorization:"$accessHeader"',
               200);
-        case '/berserker-auth/cas/login/wisedu':
-          if (!authed) {
-            return ResponseBody.fromString('', 302, headers: {
-              'location': [
-                'https://authserver.csust.edu.cn/authserver/login?service=card'
-              ],
-            });
-          }
-          return ResponseBody.fromString('', 302, headers: {
-            'location': ['/plat/?ticket=ST-fixture'],
-          });
         case '/berserker-auth/oauth/token':
           return ResponseBody.fromString('{"access_token":"card-tok"}', 200);
         case '/charge/feeitem/getThirdData':
           return ResponseBody.fromString(
-              '{"code":200,"map":{"data":[{"name":"云塘测试楼","value":"b1"}]}}',
+              '{"code":200,"map":{"data":[{"name":"16栋A区","value":"471&16栋A区"}]}}',
               200);
       }
       throw StateError('unexpected request: ${request.uri}');
@@ -311,7 +306,7 @@ void main() {
     addTearDown(store.dispose);
     await store.restore();
     expect(await store.buildings(CampusCardSite.yuntang),
-        [(id: 'b1', label: '云塘测试楼')]);
+        [(id: '471&16栋A区', label: '16栋A区')]);
     expect(casLoginAttempts, 1);
 
     await store.unbind();
@@ -372,8 +367,8 @@ void main() {
       <table id="kbtable"><tr><th>周</th></tr><tr><td>一</td></tr>
       <tr><td>二</td><td title="2026年09月13"></td></tr></table>''';
     final adapter = _RoutingHttpAdapter((request) {
-      if (request.uri.host == CampusHttp.authHost &&
-          request.uri.path == '/authserver/login') {
+      if (request.uri.path ==
+          '/enclient/api/users/admin/custom/page/login/sso/cas') {
         renewals++;
         authed = true;
         return ResponseBody.fromString('', 302, headers: {
@@ -382,12 +377,6 @@ void main() {
       }
       if (request.uri.path == '/enclient/api/users/info') {
         return ResponseBody.fromString('{"code":0}', 200);
-      }
-      if (request.uri.path ==
-          '/enclient/api/users/admin/custom/page/login/sso/cas') {
-        return ResponseBody.fromString('', 302, headers: {
-          'location': [CampusVpnSite.hall.uri('/index.html').toString()],
-        });
       }
       if (request.uri.path.endsWith('/authserver/login')) {
         if (!authed) return ResponseBody.fromString('<html>cas</html>', 200);
@@ -491,6 +480,121 @@ void main() {
     expect(await reopened.refresh(CampusSource.grades), isTrue);
     expect(await reopened.gradeDetail(linearId), {'期末': '90'});
     expect(await reopened.gradeDetail(mathId), isEmpty);
+  });
+
+  test(
+      'stale concurrent gradeDetail reply does not overwrite after a newer grade refresh',
+      () async {
+    final credentials = _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'));
+    String gradeRow(String score) =>
+        '<tr><td>1</td><td>2026-2027-1</td><td>C1</td><td>高等数学</td>'
+        '<td>必修</td><td><a href="javascript:openWindow(\'/jsxsd/kscj/pscj_list.do?id=1\',700,500)">$score</a></td>'
+        '<td>正常</td><td>初修</td><td>4.0</td><td>64</td><td>3.8</td>'
+        '<td>2026-2027-1</td><td>0</td><td>无</td><td>无</td><td>正常</td><td></td></tr>';
+    var score = '85';
+    final detailGate = Completer<void>();
+    final adapter = _RoutingHttpAdapter((request) async {
+      if (request.uri.path.endsWith('/authserver/login')) {
+        return ResponseBody.fromString('', 302, headers: {
+          'location': [CampusVpnSite.education.uri('/sso.jsp').toString()],
+        });
+      }
+      if (request.uri.path.endsWith('/cjcx_list')) {
+        return ResponseBody.fromString(
+          '<table id="dataList"><tr><th>序号</th></tr>${gradeRow(score)}</table>',
+          200,
+        );
+      }
+      if (request.uri.path.endsWith('/pscj_list.do')) {
+        await detailGate.future;
+        return ResponseBody.fromString(
+          '<table id="dataList"><tr><th>序号</th><th>平时</th><th>期末</th><th>总评</th></tr>'
+          '<tr><td>1</td><td>80</td><td>85</td><td>85</td></tr></table>',
+          200,
+        );
+      }
+      return ResponseBody.fromString('ok', 200);
+    });
+    final store = CampusStore(
+      credentials: credentials,
+      createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
+    );
+    addTearDown(store.dispose);
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
+    });
+    await store.restore();
+    expect(await store.refresh(CampusSource.grades), isTrue);
+    final mathId = store.data(CampusSource.grades)!.entries.single.id;
+
+    final pendingDetail = store.gradeDetail(mathId);
+    score = '95';
+    expect(await store.refresh(CampusSource.grades), isTrue);
+    detailGate.complete();
+    expect(await pendingDetail, isEmpty);
+  });
+
+  test(
+      'malformed MOOC null/empty total counts preserve previous cached records',
+      () async {
+    final credentials = _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'));
+    final existing = CampusDataset(entries: [
+      CampusEntry(
+        id: _id,
+        title: '已有网课作业',
+        subtitle: '高等数学',
+        eventKind: CampusEventKind.mooc,
+        endAt: now.add(const Duration(days: 1)),
+        details: const {'类别': '作业'},
+      ),
+    ]);
+    for (final badPayload in [
+      '{"datas":{"hwtList":null,"pageInfo":{"totalCount":3},"courseId":"162"}}',
+      '{"datas":{"pageInfo":{"totalCount":null},"courseId":"162"}}',
+      '{"datas":{"pageInfo":{"totalCount":""},"courseId":"162"}}',
+    ]) {
+      SharedPreferences.setMockInitialValues({
+        _storage: jsonEncode({
+          'owner': AccountIdentity.hash(_student),
+          'data': {
+            'mooc': {'at': 0, 'payload': existing.toJson()},
+          },
+        }),
+      });
+      final adapter = _RoutingHttpAdapter((request) {
+        if (request.uri.path.endsWith('/sso_login.jsp')) {
+          return ResponseBody.fromString('ok', 200);
+        }
+        if (request.uri.path.endsWith('/blen.student.lesson.list.jsp')) {
+          return ResponseBody.fromString(
+            '<table id="table2"><tr><th>课号</th></tr>'
+            '<tr><td>01</td><td><a href="courseId=162">高等数学</a></td><td>院</td><td>师</td></tr></table>',
+            200,
+          );
+        }
+        if (request.uri.path.endsWith('/hwStuHwtList.do')) {
+          return ResponseBody.fromString(badPayload, 200);
+        }
+        if (request.uri.path.endsWith('/list.jsp')) {
+          return ResponseBody.fromString(
+            '<table class="valuelist"><tr><th>测验</th></tr></table>',
+            200,
+          );
+        }
+        return ResponseBody.fromString('ok', 200);
+      });
+      final store = CampusStore(
+        credentials: credentials,
+        createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
+      );
+      addTearDown(store.dispose);
+      await store.restore();
+      expect(await store.refresh(CampusSource.mooc), isFalse);
+      expect(store.data(CampusSource.mooc)?.entries.single.title, '已有网课作业');
+      expect(store.error(CampusSource.mooc), '校园页面格式异常，已保留上次记录');
+    }
   });
 
   testWidgets('unbound campus routes offer binding in narrow large text',

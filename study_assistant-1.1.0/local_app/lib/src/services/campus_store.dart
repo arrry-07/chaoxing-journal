@@ -58,6 +58,7 @@ class CampusStore extends ChangeNotifier {
   bool _closed = false;
   int _epoch = 0;
   int _revision = 0;
+  int _gradesGeneration = 0;
   String? _owner;
   String? _loginIssue;
   String? _storageIssue;
@@ -413,6 +414,7 @@ class CampusStore extends ChangeNotifier {
               gradeDetails: nextGradeDetails);
           _data[source] = next;
           _updatedAt[source] = at;
+          if (source == CampusSource.grades) _gradesGeneration++;
           if (nextGradeDetails != null) {
             _gradeDetails
               ..clear()
@@ -471,6 +473,7 @@ class CampusStore extends ChangeNotifier {
       return const {};
     }
     final epoch = _epoch;
+    final gradesGeneration = _gradesGeneration;
     if (_gradeDetails[id] case final saved?) return saved;
     Future<Map<String, String>> fetch() async {
       final edu = _edu;
@@ -488,7 +491,12 @@ class CampusStore extends ChangeNotifier {
       detail = await fetch();
     }
     return _serialize(() async {
-      if (!_owns(epoch) || !isBound || detail.isEmpty) return const {};
+      if (!_owns(epoch) ||
+          !isBound ||
+          detail.isEmpty ||
+          gradesGeneration != _gradesGeneration) {
+        return const {};
+      }
       final next = {
         ..._gradeDetails,
         id: Map<String, String>.unmodifiable(detail)
