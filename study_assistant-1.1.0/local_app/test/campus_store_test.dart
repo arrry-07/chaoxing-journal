@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
 import 'package:study_assistant_mobile/src/features/campus_screen.dart';
 import 'package:study_assistant_mobile/src/local/campus/campus_auth.dart';
@@ -966,6 +967,116 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('周老师'), findsOneWidget);
     expect(find.text('R4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'legacy Sunday-anchored cache migrates weekdays once and week grid aligns Monday 12/7 header & Sunday-first toggle',
+      (tester) async {
+    // Legacy v2.2/v2.3 payload: no weekdaySchema, Sunday firstDay (2026-09-06),
+    // and Monday/Friday courses stored as weekday 2 and 6.
+    final legacyPayload = <String, Object?>{
+      'entries': const <Object?>[],
+      'meetings': [
+        const CampusMeeting(
+          title: '大学物理B（下）',
+          weekday: 2,
+          weeks: {14},
+          firstPeriod: 1,
+          lastPeriod: 2,
+          room: '金6-206',
+        ).toJson(),
+        const CampusMeeting(
+          title: '算法设计与分析实验',
+          weekday: 6,
+          weeks: {14},
+          firstPeriod: 1,
+          lastPeriod: 2,
+          room: '金12-115',
+        ).toJson(),
+      ],
+      'firstDay': DateTime.utc(2026, 9, 5, 16).millisecondsSinceEpoch,
+      'notes': const <String>[],
+      'semesters': const ['2026-2027-1'],
+      'semester': '2026-2027-1',
+    };
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({
+        'owner': AccountIdentity.hash(_student),
+        'showSchedule': true,
+        'data': {
+          'schedule': {
+            'at': DateTime.utc(2026, 12, 6, 12, 8).millisecondsSinceEpoch,
+            'payload': legacyPayload,
+          },
+        },
+      }),
+    });
+    final campus = CampusStore(
+      credentials: _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'),
+      ),
+    );
+    addTearDown(campus.dispose);
+    await campus.restore();
+
+    final migrated = campus.data(CampusSource.schedule)!;
+    expect(migrated.weekdaySchema, CampusDataset.currentWeekdaySchema);
+    expect(
+      {for (final m in migrated.meetings) m.title: m.weekday},
+      {'大学物理B（下）': DateTime.monday, '算法设计与分析实验': DateTime.friday},
+    );
+    // Re-decoding serialized v2 payload must NOT shift weekdays a second time.
+    final redecoded = CampusDataset.fromJson(
+      jsonDecode(jsonEncode(migrated.toJson())) as Map<String, dynamic>,
+    );
+    expect(
+      {for (final m in redecoded.meetings) m.title: m.weekday},
+      {'大学物理B（下）': DateTime.monday, '算法设计与分析实验': DateTime.friday},
+    );
+    // Home nextClass on Monday 2026-12-07 07:30 Beijing finds Monday's 08:00 course.
+    expect(
+      campus.nextClass(DateTime.utc(2026, 12, 6, 23, 30))?.$1.title,
+      '大学物理B（下）',
+    );
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: CampusScreen(
+        store: campus,
+        source: CampusSource.schedule,
+        // 2026-12-07 00:26 Beijing (Monday, Week 14)
+        clock: () => DateTime.utc(2026, 12, 6, 16, 26),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // Default Mon-Fri view (no weekend classes after migration): Monday is 12/7 (NOT 12/6).
+    expect(find.text('周一–周五'), findsOneWidget);
+    expect(find.text('周一'), findsOneWidget);
+    expect(find.text('12/7'), findsOneWidget);
+    expect(find.text('12/6'), findsNothing);
+    expect(find.text('12/11'), findsOneWidget);
+    final monLabel = tester.widget<Text>(find.text('周一'));
+    final tueLabel = tester.widget<Text>(find.text('周二'));
+    expect(monLabel.style?.color,
+        StudyAssistantTheme.light.extension<JournalPalette>()!.accent);
+    expect(tueLabel.style?.color,
+        StudyAssistantTheme.light.extension<JournalPalette>()!.ink);
+
+    // Toggling weekend shows Sunday-first monotonic dates 12/6..12/12.
+    await tester.tap(find.text('周一–周五'));
+    await tester.pumpAndSettle();
+    expect(find.text('周日–周六'), findsOneWidget);
+    expect(find.text('12/6'), findsOneWidget);
+    expect(find.text('12/7'), findsOneWidget);
+    expect(find.text('12/12'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('12/6')).dx,
+      lessThan(tester.getTopLeft(find.text('12/7')).dx),
+    );
     expect(tester.takeException(), isNull);
   });
 }
