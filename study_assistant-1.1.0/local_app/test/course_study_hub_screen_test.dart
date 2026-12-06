@@ -1120,7 +1120,10 @@ void main() {
     await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.textContaining('章节任务点'));
+    final chaptersTab = find.textContaining('章节任务点');
+    await tester.ensureVisible(chaptersTab);
+    await tester.pumpAndSettle();
+    await tester.tap(chaptersTab);
     await tester.pumpAndSettle();
     expect(find.textContaining('班级 100 · Alice教师'), findsOneWidget);
     expect(tester.takeException(), isNull);
