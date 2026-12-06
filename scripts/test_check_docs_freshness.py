@@ -158,6 +158,13 @@ class DocsFreshnessTest(unittest.TestCase):
             self.write(path, f"# {ver}\n")
             self.git("add", "--", path)
         self.assertIn("3 > 2", self.check(1))
+        self.git("rm", "-q", "--cached", "--", "docs/reviews/2026-12-01-v1.97.0-验收.md")
+        self.check(0)
+
+        bad_review = "docs/reviews/2026-12-01-1.99.0-缺前缀v.MD"
+        self.write(bad_review, "# bad review\n")
+        self.git("add", "--", bad_review)
+        self.assertIn("review filename must match", self.check(1))
 
     def test_dev_state_l0_bytes_and_skill_routing_budgets_are_enforced(self):
         ok_dev = (
@@ -171,39 +178,65 @@ class DocsFreshnessTest(unittest.TestCase):
         self.git("add", "--", "docs/ai-workflow/DEV_STATE.md", ".agents/rules/skill-routing.md")
         self.check(0)
 
-        too_many_entries = (
+        trailing_overflow = (
             "# dev 本地状态\n"
-            + "".join(f"## 条目 {i}\n- ok\n" for i in range(6))
+            + "".join(f"## 条目 {i}\n- ok\n" for i in range(5))
             + "## 工作流成效观察\n- ok\n"
+            + "## 尾部追加条目\n- ok\n"
         )
-        self.write("docs/ai-workflow/DEV_STATE.md", too_many_entries)
+        self.write("docs/ai-workflow/DEV_STATE.md", trailing_overflow)
         self.assertIn("6/5 entries", self.check(1))
+
+        line_overflow = "# dev 本地状态\n## 条目 1\n" + ("- line\n" * 54)
+        self.write("docs/ai-workflow/DEV_STATE.md", line_overflow)
+        self.assertIn("56/55 lines", self.check(1))
         self.write("docs/ai-workflow/DEV_STATE.md", ok_dev)
+
+        # CRLF normalization keeps byte counts identical across Windows and Linux.
+        crlf_agents = ("# 规则\r\n" + ("a" * 100 + "\r\n") * 70)
+        (self.root / "AGENTS.md").write_bytes(crlf_agents.encode("utf-8"))
+        out_crlf = self.check(0)
+        lf_bytes = len(crlf_agents.replace("\r\n", "\n").encode("utf-8"))
+        self.assertIn(f"{lf_bytes} + ", out_crlf)
 
         self.write("AGENTS.md", "# 规则\n" + ("字" * 3200) + "\n")
         self.assertIn("> 9000", self.check(1))
         self.write("AGENTS.md", "# 协作规则\n")
 
+        self.write(".agents/rules/skill-routing.md", "# 路由\n" + ("- x\n" * 25))
+        self.assertIn("26/25 lines", self.check(1))
         self.write(".agents/rules/skill-routing.md", "# 路由\n" + ("字" * 1200) + "\n")
         self.assertIn("/3200 bytes", self.check(1))
 
     def test_unreferenced_tracked_skill_blocks_and_ignored_skill_warns(self):
-        self.write(".agents/rules/skill-routing.md", "# 路由\n- `kept-skill`\n")
+        self.write(
+            ".agents/rules/skill-routing.md",
+            "# 路由\n- `kept-skill`\n<!-- commented-skill -->\n",
+        )
         self.write(".agents/skills/kept-skill/SKILL.md", "---\nname: kept-skill\n---\n")
         self.git("add", "--", ".agents/rules/skill-routing.md", ".agents/skills/kept-skill/SKILL.md")
         self.check(0)
 
-        # Untracked/ignored host-discoverable skill emits a warning without blocking.
+        # Untracked/ignored host-discoverable skills and agents emit warnings without blocking.
         self.write(".claude/skills/ghost-skill/SKILL.md", "---\nname: ghost-skill\n---\n")
+        self.write(".agents/agents/ghost-agent.md", "---\nname: ghost-agent\n---\n")
         warn_out = self.check(0)
         self.assertIn("[WARN]", warn_out)
         self.assertIn(".claude/skills/ghost-skill/SKILL.md", warn_out)
+        self.assertIn(".agents/agents/ghost-agent.md", warn_out)
 
-        # Tracked orphan skill or agent fails the gate.
-        self.write(".agents/agents/orphan.md", "---\nname: orphan\n---\n")
-        self.git("add", "--", ".agents/agents/orphan.md")
+        # HTML-commented references do not satisfy tracked skill/agent check, including .claude/.
+        self.write(".claude/skills/commented-skill/SKILL.md", "---\nname: commented-skill\n---\n")
+        self.git("add", "--", ".claude/skills/commented-skill/SKILL.md")
         fail_out = self.check(1)
-        self.assertIn("Unreferenced tracked agent/skill: .agents/agents/orphan.md", fail_out)
+        self.assertIn("Unreferenced tracked agent/skill: .claude/skills/commented-skill/SKILL.md", fail_out)
+        self.git("rm", "-q", "--cached", "--", ".claude/skills/commented-skill/SKILL.md")
+
+        # Missing required core doc fails cleanly instead of raising a traceback.
+        (self.root / "AGENTS.md").unlink()
+        missing_out = self.check(1)
+        self.assertIn("Required document missing from working tree: AGENTS.md", missing_out)
+        self.assertNotIn("Traceback", missing_out)
 
     def test_older_architecture_commit_is_a_warning(self):
         output = self.check(0)

@@ -31,9 +31,8 @@ VERSION = r"\d+\.\d+\.\d+"
 CANONICAL_VERSION = r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
 IDENTITY = rf"{VERSION}\+\d+"
 DATED_DOC_NAME = re.compile(
-    rf"^\d{{4}}-\d{{2}}-\d{{2}}-v({CANONICAL_VERSION})-.+\.md$"
+    rf"^\d{{4}}-\d{{2}}-\d{{2}}-v({CANONICAL_VERSION})-.+(?i:\.md)$"
 )
-REVIEW_VERSION_RE = re.compile(rf"-v({CANONICAL_VERSION})-")
 FENCE = re.compile(r"^ {0,3}(\x60{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r'<a\b[^>]*\b(?:id|name)=["\']([^"\']+)["\']')
@@ -75,6 +74,18 @@ def markdown_lines(text):
         yield line_number, line
 
 
+def is_markdown(path):
+    return path.lower().endswith(".md")
+
+
+def read_required_text(root, rel_path):
+    target = root / rel_path
+    if not target.is_file():
+        print(f"[FAIL] Required document missing from working tree: {rel_path}")
+        return None
+    return target.read_text(encoding="utf-8")
+
+
 def normalized_utf8_bytes(text):
     return len(text.replace("\r\n", "\n").encode("utf-8"))
 
@@ -100,10 +111,11 @@ def check_versions(root, project_state):
     state = re.search(
         rf"^## 当前迭代进度[^\n]*?正式版\s+({IDENTITY})", project_state, re.M,
     )
-    ledger = re.search(
-        rf"^基线\s+\*\*({IDENTITY})\*\*", (root / LEDGER).read_text(encoding="utf-8"), re.M,
-    )
-    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    ledger_text = read_required_text(root, LEDGER)
+    changelog = read_required_text(root, "CHANGELOG.md")
+    if ledger_text is None or changelog is None:
+        return None
+    ledger = re.search(rf"^基线\s+\*\*({IDENTITY})\*\*", ledger_text, re.M)
     versions = [
         f"{entry[1]}+{entry[2]}"
         for entry in re.finditer(
@@ -200,7 +212,11 @@ def check_links(root, files):
 
 
 def check_architecture(root, version):
-    arch = (root / ARCH).read_text(encoding="utf-8")
+    arch_path = root / ARCH
+    if not arch_path.is_file():
+        print(f"[WARN] {ARCH}: architecture navigation file is missing")
+        return
+    arch = arch_path.read_text(encoding="utf-8")
     baseline = re.search(r"\*\*基线 Commit\*\*[^\n]*?\x60([0-9a-f]{7,40})\x60", arch)
     tag = f"v{version.split('+', 1)[0]}"
     if not baseline:
@@ -216,12 +232,12 @@ def check_architecture(root, version):
 def check_workflow_docs(root, files, published):
     ok = True
     plans = sorted(
-        path for path in files if path.startswith("docs/plans/") and path.endswith(".md")
+        path for path in files if path.startswith("docs/plans/") and is_markdown(path)
     )
     handoffs = sorted(
         path
         for path in files
-        if path.startswith("docs/ai-workflow/handoffs/") and path.endswith(".md")
+        if path.startswith("docs/ai-workflow/handoffs/") and is_markdown(path)
     )
     plans_ok = len(plans) <= MAX_TRACKED_PLANS
     handoffs_ok = len(handoffs) <= MAX_TRACKED_HANDOFFS
@@ -267,20 +283,32 @@ def check_workflow_docs(root, files, published):
     ok &= naming_ok
 
     reviews = sorted(
-        path for path in files if path.startswith("docs/reviews/") and path.endswith(".md")
+        path
+        for path in files
+        if path.startswith("docs/reviews/")
+        and is_markdown(path)
+        and len(PurePosixPath(path).parts) == 3
     )
     if reviews:
-        review_versions = {
-            match[1]
-            for path in reviews
-            if (match := REVIEW_VERSION_RE.search(PurePosixPath(path).name))
-        }
-        reviews_ok = len(review_versions) <= MAX_REVIEW_VERSIONS
+        review_versions = set()
+        reviews_naming_ok = True
+        for path in reviews:
+            name = PurePosixPath(path).name
+            match = DATED_DOC_NAME.fullmatch(name)
+            if not match:
+                print(
+                    f"[FAIL] {path}: review filename must match "
+                    "YYYY-MM-DD-vX.Y.Z-<topic>.md (no leading zeros)"
+                )
+                reviews_naming_ok = False
+            else:
+                review_versions.add(match[1])
+        reviews_ok = reviews_naming_ok and len(review_versions) <= MAX_REVIEW_VERSIONS
         ok &= reviews_ok
         print(
             f"[{'PASS' if reviews_ok else 'FAIL'}] Active docs/reviews/ formal versions: "
-            f"{len(review_versions)} {'<=' if reviews_ok else '>'} {MAX_REVIEW_VERSIONS}"
-            f" ({', '.join(sorted(review_versions)) or 'none'})"
+            f"{len(review_versions)} {'<=' if len(review_versions) <= MAX_REVIEW_VERSIONS else '>'} "
+            f"{MAX_REVIEW_VERSIONS} ({', '.join(sorted(review_versions)) or 'none'})"
         )
     return ok
 
@@ -300,7 +328,7 @@ def check_dev_state(root, files):
         if not heading or not line.lstrip().startswith("## "):
             continue
         if heading[1].strip() == "工作流成效观察":
-            break
+            continue
         entries += 1
     entries_ok = entries <= DEV_STATE_MAX_ENTRIES
     lines_ok = lines <= DEV_STATE_MAX_LINES
@@ -336,26 +364,27 @@ def check_agent_skills(root, files):
         parts = PurePosixPath(path).parts
         if (
             len(parts) == 4
-            and parts[0] == ".agents"
+            and parts[0] in {".agents", ".claude"}
             and parts[1] == "skills"
-            and parts[3] == "SKILL.md"
+            and parts[3].lower() == "skill.md"
         ):
             tracked_skills.append((path, parts[2]))
         elif (
             len(parts) == 3
-            and parts[0] == ".agents"
+            and parts[0] in {".agents", ".claude"}
             and parts[1] == "agents"
-            and path.endswith(".md")
+            and is_markdown(path)
         ):
             tracked_skills.append((path, PurePosixPath(path).stem))
 
     ok = True
     if tracked_skills:
-        corpus_chunks = []
+        corpus_lines = []
         for ref_path in ("AGENTS.md", SKILL_ROUTING, VALIDATION):
             if ref_path in files and (root / ref_path).is_file():
-                corpus_chunks.append((root / ref_path).read_text(encoding="utf-8"))
-        corpus = "\n".join(corpus_chunks)
+                ref_text = (root / ref_path).read_text(encoding="utf-8")
+                corpus_lines.extend(line for _, line in markdown_lines(ref_text))
+        corpus = "\n".join(corpus_lines)
         orphans = []
         for path, name in tracked_skills:
             pattern = rf"(?<![A-Za-z0-9_-]){re.escape(name)}(?![A-Za-z0-9_-])"
@@ -371,17 +400,31 @@ def check_agent_skills(root, files):
             f"{len(tracked_skills)} checked, {len(orphans)} unreferenced"
         )
 
+    tracked_lower = {path.lower() for path in files}
     for base in (".agents/skills", ".claude/skills"):
         base_dir = root / base
         if not base_dir.is_dir():
             continue
         for child in sorted(base_dir.iterdir()):
-            skill_file = child / "SKILL.md"
-            if child.is_dir() and skill_file.is_file():
-                rel = f"{base}/{child.name}/SKILL.md"
-                if rel not in files:
+            if not child.is_dir():
+                continue
+            for entry in sorted(child.iterdir()):
+                if entry.is_file() and entry.name.lower() == "skill.md":
+                    rel = f"{base}/{child.name}/{entry.name}"
+                    if rel.lower() not in tracked_lower:
+                        print(
+                            f"[WARN] Untracked/ignored skill still discoverable by host: {rel}"
+                        )
+    for base in (".agents/agents", ".claude/agents"):
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for entry in sorted(base_dir.iterdir()):
+            if entry.is_file() and is_markdown(entry.name):
+                rel = f"{base}/{entry.name}"
+                if rel.lower() not in tracked_lower:
                     print(
-                        f"[WARN] Untracked/ignored skill still discoverable by host: {rel}"
+                        f"[WARN] Untracked/ignored agent still discoverable by host: {rel}"
                     )
     return ok
 
@@ -395,8 +438,10 @@ def main():
         print("[FAIL] Could not read the Git index")
         return 1
     files = set(filter(None, tracked.stdout.decode("utf-8").split("\0")))
-    agents_text = (root / "AGENTS.md").read_text(encoding="utf-8")
-    state = (root / STATE).read_text(encoding="utf-8")
+    agents_text = read_required_text(root, "AGENTS.md")
+    state = read_required_text(root, STATE)
+    if agents_text is None or state is None:
+        return 1
     agent_lines = len(agents_text.splitlines())
     state_lines = len(state.splitlines())
     total_lines = agent_lines + state_lines
