@@ -25,6 +25,7 @@ import '../models/cloud_sync_state.dart';
 import '../models/sync_report.dart';
 import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';
+import '../services/campus_store.dart';
 import '../services/clawd_companion_controller.dart';
 import '../services/external_link_service.dart';
 import '../services/interaction_feedback_service.dart';
@@ -35,6 +36,7 @@ class ProfileScreen extends StatefulWidget {
     required this.store,
     this.updateService,
     this.externalLinkService,
+    this.campusStore,
   });
 
   static const _githubUrl = AppUpdateService.repositoryUrl;
@@ -42,6 +44,7 @@ class ProfileScreen extends StatefulWidget {
   final AssignmentStore store;
   final AppUpdateService? updateService;
   final ExternalLinkService? externalLinkService;
+  final CampusStore? campusStore;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -330,18 +333,32 @@ class _ProfileScreenState extends State<ProfileScreen>
                               ],
                             ),
                             const SizedBox(height: 12),
-                            JournalFeatureCard(
-                              key:
-                                  const ValueKey('profile-campus-service-slot'),
-                              icon: Icons.account_balance_rounded,
-                              title: '长沙理工校园服务',
-                              badge: '扩展槽位',
-                              subtitle: '课表、教务与校园快捷服务将在此接入',
-                              onTap: () => showJournalMessage(
-                                context,
-                                '长沙理工校园服务扩展槽位已预留，敬请期待后续版本',
+                            if (widget.campusStore case final campus?)
+                              ListenableBuilder(
+                                listenable: campus,
+                                builder: (context, _) => JournalFeatureCard(
+                                  key: const ValueKey(
+                                      'profile-campus-service-slot'),
+                                  icon: Icons.account_balance_rounded,
+                                  title: '长沙理工校园服务',
+                                  badge: campus.isBound ? '已绑定' : '未绑定',
+                                  subtitle: '课表、考试与其他校园查询',
+                                  onTap: () => context.push('/campus'),
+                                ),
+                              )
+                            else
+                              JournalFeatureCard(
+                                key: const ValueKey(
+                                    'profile-campus-service-slot'),
+                                icon: Icons.account_balance_rounded,
+                                title: '长沙理工校园服务',
+                                badge: '扩展槽位',
+                                subtitle: '课表、教务与校园快捷服务将在此接入',
+                                onTap: () => showJournalMessage(
+                                  context,
+                                  '长沙理工校园服务扩展槽位已预留，敬请期待后续版本',
+                                ),
                               ),
-                            ),
                             const SizedBox(height: 12),
                             AppearanceControls(
                               store: store,

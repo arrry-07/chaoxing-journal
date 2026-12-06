@@ -19,6 +19,7 @@ import '../models/study_notebook.dart';
 import '../models/sync_report.dart';
 import '../services/assignment_query.dart';
 import '../services/assignment_store.dart';
+import '../services/campus_store.dart';
 import '../services/assignment_web_link.dart';
 import '../services/clawd_companion_controller.dart';
 import '../services/external_link_service.dart';
@@ -37,6 +38,7 @@ import 'widgets/home_manual_actions.dart';
 import 'widgets/home_timeline_list.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_context_menu.dart';
+import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_pixel_buddy.dart';
 import 'widgets/journal_sliver_header.dart';
 
@@ -260,8 +262,10 @@ class _HomeBubbleLayoutInputs {
 }
 
 class AssignmentListScreen extends StatefulWidget {
-  const AssignmentListScreen({super.key, required this.store, this.clock});
+  const AssignmentListScreen(
+      {super.key, required this.store, this.clock, this.campusStore});
   final AssignmentStore store;
+  final CampusStore? campusStore;
   final DateTime Function()? clock;
   @override
   State<AssignmentListScreen> createState() => _AssignmentListScreenState();
@@ -370,6 +374,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             typeFilter: _typeFilter,
             sortOrder: _sortOrder,
             completingManualIds: _completingManualIds,
+            campusStore: widget.campusStore,
           );
 
   void _syncClawdEnvironment({bool notify = true}) {
@@ -1179,6 +1184,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     final before = store.syncReport;
     final epoch = store.accountEpoch;
     try {
+      if (widget.campusStore case final campus? when campus.isBound) {
+        unawaited(campus.refreshTimely());
+      }
       final (attempted, cloud) = await (
         act(action),
         store.refreshCloudFromHome(),
@@ -1671,7 +1679,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-      animation: store,
+      animation: Listenable.merge(
+          [store, if (widget.campusStore case final campus?) campus]),
       builder: (context, _) {
         final journal = Journal.of(context);
         final busy = _refreshing ||
@@ -1697,6 +1706,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           typeFilter: _typeFilter,
           sortOrder: _sortOrder,
           completingManualIds: _completingManualIds,
+          campusStore: widget.campusStore,
         );
         final reduceMotion = JournalMotion.isReducedMotion(context);
         _reducedMotion = reduceMotion;
@@ -1915,6 +1925,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           ),
         );
 
+        final nextClass =
+            recoveryScope == null ? widget.campusStore?.nextClass(now) : null;
         final listView = HomeTimelineList(
           scrollController: _scrollController,
           store: store,
@@ -1922,6 +1934,20 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           recoveryQueryParameter: AssignmentRecoveryScope.queryParameter,
           recoveryQueryValue: recoveryScope?.queryValue,
           headerBlock: headerBlock,
+          campusSlot: nextClass == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: JournalGroupedCard(children: [
+                    JournalGroupTile(
+                        title: '今日下节课 · ${nextClass.$1.title}',
+                        subtitle: nextClass.$1.room.isEmpty
+                            ? null
+                            : nextClass.$1.room,
+                        icon: Icons.schedule_rounded,
+                        onTap: () => context.push('/campus/schedule')),
+                  ]),
+                ),
           topPadding: homeTopPadding,
           catalogAssignments: data.catalogAssignments,
           displayAssignments: data.displayAssignments,

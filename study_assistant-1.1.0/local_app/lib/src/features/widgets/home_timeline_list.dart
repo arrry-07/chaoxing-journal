@@ -4,12 +4,15 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart'
     show listEquals, setEquals, visibleForTesting;
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:flutter/semantics.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import '../../models/assignment.dart';
+import '../../models/app_deep_links.dart';
+import '../../models/campus/campus_data.dart';
 import '../../models/assignment_sync_progress.dart';
 import '../../models/course.dart';
 import '../../models/local_coursework_state.dart';
@@ -20,6 +23,7 @@ import '../../models/sync_report.dart';
 import '../../services/assignment_personal_state_coordinator.dart';
 import '../../services/assignment_query.dart';
 import '../../services/assignment_store.dart';
+import '../../services/campus_store.dart';
 import '../../services/assignment_web_link.dart';
 import '../../services/clawd_companion_controller.dart';
 import '../../services/home_course_filter.dart';
@@ -121,6 +125,7 @@ class _HomeProjectionCacheEntry {
     required this.hasManualItems,
     required this.followedCourses,
     required this.activeAgenda,
+    required this.campusKey,
   });
 
   final AssignmentStore store;
@@ -158,6 +163,7 @@ class _HomeProjectionCacheEntry {
   final bool hasManualItems;
   final int followedCourses;
   final int activeAgenda;
+  final Object campusKey;
 
   bool matches({
     required AssignmentStore store,
@@ -173,6 +179,7 @@ class _HomeProjectionCacheEntry {
     required HomeSortOrder sortOrder,
     required Set<String> completingManualIds,
     required int nowMinute,
+    required Object campusKey,
   }) =>
       identical(this.store, store) &&
       accountEpoch == store.accountEpoch &&
@@ -189,6 +196,7 @@ class _HomeProjectionCacheEntry {
       this.courseKey == courseKey &&
       this.sortOrder == sortOrder &&
       this.nowMinute == nowMinute &&
+      this.campusKey == campusKey &&
       setEquals(this.completingManualIds, completingManualIds) &&
       listEquals(this.courses, courses) &&
       setEquals(this.unfollowedCourseKeys, unfollowedCourseKeys);
@@ -213,6 +221,7 @@ HomeViewData prepareHomeViewData({
   required AssignmentTypeFilter typeFilter,
   required HomeSortOrder sortOrder,
   required Set<String> completingManualIds,
+  CampusStore? campusStore,
 }) {
   final bool filtersActive;
   final LocalCourseworkState coursework;
@@ -233,6 +242,14 @@ HomeViewData prepareHomeViewData({
   final int activeAgenda;
 
   final homeCatalog = store.homeCatalogAssignments;
+  final campusKey = (
+    campusStore,
+    campusStore?.campusBindingEpoch,
+    campusStore?.campusRevision
+  );
+  final campusEntries = recoveryActive
+      ? const <CampusEntry>[]
+      : campusStore?.events ?? const <CampusEntry>[];
   final localRecordGroups = store.localRecordGroups;
   final termCatalog = store.termCatalog;
   final courses = store.courses;
@@ -258,6 +275,7 @@ HomeViewData prepareHomeViewData({
         sortOrder: sortOrder,
         completingManualIds: completingManualIds,
         nowMinute: nowMinute,
+        campusKey: campusKey,
       )) {
     filtersActive = cached.filtersActive;
     coursework = cached.coursework;
@@ -352,6 +370,15 @@ HomeViewData prepareHomeViewData({
       prioritizeStartOnly: !recoveryActive,
       coursework: coursework,
       keepVisibleIds: completingManualIds,
+      campusEvents: courseKey == null
+          ? HomeManualTimeline.filterCampusEvents(
+              campusEntries,
+              now: now,
+              query: query,
+              deadline: deadlineFilter,
+              type: typeFilter,
+            )
+          : const [],
     );
     final today = PersonalWorkspace.dayKey(now);
     plans = store.personal.plans.where((p) => p.day == today).toList();
@@ -369,6 +396,7 @@ HomeViewData prepareHomeViewData({
       index: displayIndex,
       coursework: coursework,
       manualEntries: store.isAuthenticated ? store.notebook.entries : const [],
+      campusEntries: campusEntries,
     );
     upcomingExam = !recoveryActive
         ? HomeUpcomingExam.select(
@@ -417,6 +445,7 @@ HomeViewData prepareHomeViewData({
         hasManualItems: hasManualItems,
         followedCourses: followedCourses,
         activeAgenda: activeAgenda,
+        campusKey: campusKey,
       );
     }
   }
@@ -437,6 +466,7 @@ HomeViewData prepareHomeViewData({
   final showDueSummary = !recoveryActive &&
       (catalogAssignments.isNotEmpty ||
           displayAssignments.isNotEmpty ||
+          campusEntries.isNotEmpty ||
           hasManualItems ||
           store.syncReport.phase == SyncPhase.success ||
           store.syncReport.lastDataSuccessAt != null ||
@@ -499,6 +529,7 @@ HomeViewData prepareHomeViewData({
   required AssignmentTypeFilter typeFilter,
   HomeSortOrder sortOrder = HomeSortOrder.deadlineAsc,
   required Set<String> completingManualIds,
+  CampusStore? campusStore,
 }) {
   final data = prepareHomeViewData(
     store: store,
@@ -511,6 +542,7 @@ HomeViewData prepareHomeViewData({
     typeFilter: typeFilter,
     sortOrder: sortOrder,
     completingManualIds: completingManualIds,
+    campusStore: campusStore,
   );
   return (mood: data.buddyMood, snapshot: data.homeSnapshot);
 }
@@ -788,11 +820,11 @@ class HomeTimelineList extends StatelessWidget {
       Widget? dragHandle,
       List<String> pinnedVisibleKeys = const [],
     }) {
-      if (item.isManual) {
+      if (item.manual case final entry?) {
         return buildHomeManualTile(
           store: store,
           now: now,
-          entry: item.manual!,
+          entry: entry,
           actions: manualActions,
           pinned: pinned,
           showFullDeadline:
@@ -802,11 +834,29 @@ class HomeTimelineList extends StatelessWidget {
           bouncePulse: pinPulseByKey[item.pinKey] ?? 0,
         );
       }
-      return card(
-        item.assignment!,
-        pinned: pinned,
-        dragHandle: dragHandle,
-        pinnedVisibleKeys: pinnedVisibleKeys,
+      if (item.assignment case final assignment?) {
+        return card(assignment,
+            pinned: pinned,
+            dragHandle: dragHandle,
+            pinnedVisibleKeys: pinnedVisibleKeys);
+      }
+      final event = item.campus!;
+      final payload = event.deepLinkId!;
+      final location = AppDeepLinks.campusNotificationLocation(payload,
+          contains: (_) => true);
+      return JournalGroupTile(
+        key: ValueKey(payload),
+        title: event.title,
+        icon: event.eventKind == CampusEventKind.mooc
+            ? Icons.school_rounded
+            : Icons.event_rounded,
+        subtitle: [
+          if (event.alertAt case final instant?)
+            DateFormat('HH:mm').format(AssignmentQuery.beijing(instant)),
+          event.eventKind!.label,
+          if (event.subtitle.isNotEmpty) event.subtitle,
+        ].join(' · '),
+        onTap: location == null ? null : () => context.push(location),
       );
     }
 

@@ -4,6 +4,7 @@ abstract final class PlatformChannels {
   static const backgroundWorker = 'study_assistant/background_worker';
   static const backup = 'study_assistant/backup';
   static const cloudSyncKeys = 'study_assistant/cloud_sync_keys';
+  static const campusCredentials = 'study_assistant/campus_credentials';
   static const externalLinks = 'study_assistant/external_links';
   static const interactionSound = 'study_assistant/interaction_sound';
   static const legacyAssignmentMigration =
@@ -17,6 +18,7 @@ abstract final class PlatformChannels {
     backgroundWorker,
     backup,
     cloudSyncKeys,
+    campusCredentials,
     externalLinks,
     interactionSound,
     legacyAssignmentMigration,

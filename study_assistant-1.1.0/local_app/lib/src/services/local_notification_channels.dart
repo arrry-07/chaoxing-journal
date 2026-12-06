@@ -45,6 +45,11 @@ List<AndroidNotificationChannel> _buildAndroidChannels() => [
     ];
 
 Map<String, AndroidNotificationChannel> _buildExtraChannels() => {
+      LocalNotificationService.campusChannel: _buildAudibleChannel(
+        LocalNotificationService.campusChannel,
+        '校园服务提醒',
+        '长沙理工考试、大物实验和校内网课提醒',
+      ),
       LocalNotificationService.assignmentChannel:
           const AndroidNotificationChannel(
         LocalNotificationService.assignmentChannel,

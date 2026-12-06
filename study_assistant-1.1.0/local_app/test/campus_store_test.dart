@@ -1,0 +1,147 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
+import 'package:study_assistant_mobile/src/features/campus_screen.dart';
+import 'package:study_assistant_mobile/src/local/campus/campus_credential_store.dart';
+import 'package:study_assistant_mobile/src/models/account_identity.dart';
+import 'package:study_assistant_mobile/src/models/app_deep_links.dart';
+import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';
+import 'package:study_assistant_mobile/src/services/campus_store.dart';
+import 'package:study_assistant_mobile/src/services/home_manual_timeline.dart';
+import 'package:study_assistant_mobile/src/services/home_sync_presentation.dart';
+import 'package:study_assistant_mobile/src/services/assignment_query.dart';
+
+const _storage = 'csust_campus_local_v1';
+const _student = 'fixture01';
+const _id = '11223344556677889900112233445566';
+
+class _Credentials extends CampusCredentialStore {
+  _Credentials(this.value);
+  CampusCredentials? value;
+  @override
+  Future<CampusCredentials?> read() async => value;
+  @override
+  Future<void> clear() async => value = null;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final now = DateTime.utc(2026, 12, 5, 4);
+  final upcoming = CampusEntry(
+      id: _id,
+      title: '教务考试',
+      startAt: now.add(const Duration(hours: 6)),
+      endAt: now.add(const Duration(hours: 8)),
+      eventKind: CampusEventKind.exam);
+  final prior = CampusEntry(
+      id: 'a' * 32,
+      title: '逾期测验',
+      endAt: now.subtract(const Duration(hours: 1)),
+      eventKind: CampusEventKind.mooc);
+
+  test(
+      'campus events count and stay in the trailing overdue tier in both time orders',
+      () {
+    for (final ordering in [
+      HomeSortOrder.deadlineAsc,
+      HomeSortOrder.deadlineDesc
+    ]) {
+      final rows = HomeManualTimeline.mergeAndSort(
+          assignments: const [],
+          manualEntries: const [],
+          order: ordering,
+          now: now,
+          campusEvents: [prior, upcoming]);
+      expect(rows.map((row) => row.title), ['教务考试', '逾期测验']);
+      expect(rows.last.bucketAt(now), AssignmentDeadlineBucket.overdue);
+    }
+    final summary = HomeDueSummary.from(const [],
+        now: now, campusEntries: [prior, upcoming]);
+    expect(summary.dueToday, 1);
+    expect(summary.dueIn3Days, 1);
+    expect(
+        AppDeepLinks.campusNotificationLocation('c:exam:$_id',
+            contains: (_) => true),
+        '/campus/exams?event=$_id');
+    expect(
+        AppDeepLinks.campusNotificationLocation('c:exam:../../settings',
+            contains: (_) => true),
+        isNull);
+  });
+
+  test(
+      'interrupted unbind hides local data and resumes only campus alert cleanup on cold start',
+      () async {
+    final credentials = _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'));
+    SharedPreferences.setMockInitialValues({
+      _storage: jsonEncode({
+        'epoch': 4,
+        'owner': AccountIdentity.hash(_student),
+        'data': {
+          'exams': {
+            'at': now.millisecondsSinceEpoch,
+            'payload': CampusDataset(entries: [upcoming]).toJson()
+          }
+        },
+      }),
+    });
+    final first = CampusStore(
+        credentials: credentials,
+        writeNotifications: (_, {required clearVisible}) async =>
+            throw StateError('fixture cancellation failed'));
+    await first.restore();
+    expect(first.events.single.title, upcoming.title);
+    await expectLater(first.unbind(), throwsStateError);
+    expect(first.events, isEmpty);
+    expect(first.unbindingPending, isTrue);
+    first.dispose();
+    final observed = Completer<void>();
+    final restarted = CampusStore(
+        credentials: credentials,
+        writeNotifications: (events, {required clearVisible}) async {
+          expect(events, isEmpty);
+          expect(clearVisible, isTrue);
+          observed.complete();
+        });
+    addTearDown(restarted.dispose);
+    await restarted.restore();
+    await observed.future;
+    expect(restarted.isBound, isFalse);
+    expect(restarted.unbindingPending, isFalse);
+    expect(restarted.campusBindingEpoch, 5);
+    expect(credentials.value, isNull);
+    expect(restarted.events, isEmpty);
+  });
+
+  testWidgets('unbound campus routes offer binding in narrow large text',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final campus = CampusStore(credentials: _Credentials(null));
+    addTearDown(campus.dispose);
+    await campus.restore();
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      for (final source in [null, ...CampusScreen.paths.keys]) {
+        await tester.pumpWidget(MaterialApp(
+          theme: theme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.8)),
+            child: child!,
+          ),
+          home: CampusScreen(store: campus, source: source),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.text('绑定校园账号'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+}

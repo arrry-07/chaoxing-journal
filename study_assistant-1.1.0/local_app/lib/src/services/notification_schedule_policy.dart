@@ -1,6 +1,7 @@
 import 'package:timezone/timezone.dart' as tz;
 
 import '../models/deadline_channel_ids.dart';
+import '../models/app_deep_links.dart';
 import '../models/study_notebook.dart';
 import 'deadline_quiet_hours_policy.dart';
 
@@ -24,12 +25,14 @@ class NotificationSchedulePolicy {
   static const manualChannel = DeadlineChannelIds.manual;
   static const manualV2Channel = DeadlineChannelIds.manualV2;
   static const manualV3Channel = DeadlineChannelIds.manualV3;
+  static const campusChannel = 'campus_schedule_v1';
 
   static String? normalizeDeadlineChannelId(String? raw) =>
       DeadlineChannelIds.normalizeDeadlineChannelId(raw);
 
   static String channelNameForId(String channelId) => switch (channelId) {
         manualV3Channel || manualV2Channel || manualChannel => '待办与考试提醒',
+        campusChannel => '校园服务提醒',
         assignmentUpdatesV3Channel || assignmentUpdatesV2Channel => '新增作业提醒',
         assignmentUpdatesChannel => '作业变化提醒',
         summaryV3Channel || summaryV2Channel || summaryChannel => '每日课业摘要',
@@ -91,6 +94,7 @@ class NotificationSchedulePolicy {
     if (payload?.startsWith('a:') == true) return 'assignments';
     if (payload?.startsWith('p:') == true) return 'manual';
     if (payload?.startsWith('d:') == true) return 'summary';
+    if (AppDeepLinks.isCampusPayload(payload)) return 'campus';
     return null;
   }
 
@@ -117,6 +121,7 @@ class NotificationSchedulePolicy {
         summaryChannel => 'summary',
         summaryV2Channel => 'summary',
         summaryV3Channel => 'summary',
+        campusChannel => 'campus',
         _ => null,
       };
 

@@ -10,6 +10,8 @@ import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../models/assignment.dart';
+import '../models/app_deep_links.dart';
+import '../models/campus/campus_data.dart';
 import '../models/platform_channels.dart';
 import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
@@ -100,6 +102,7 @@ class LocalNotificationService {
   static const manualChannel = NotificationSchedulePolicy.manualChannel;
   static const manualV2Channel = NotificationSchedulePolicy.manualV2Channel;
   static const manualV3Channel = NotificationSchedulePolicy.manualV3Channel;
+  static const campusChannel = NotificationSchedulePolicy.campusChannel;
   static const chimeSound =
       RawResourceAndroidNotificationSound('journal_chime');
   static final Int64List defaultVibrationPattern =
@@ -117,7 +120,12 @@ class LocalNotificationService {
   bool lastDeadlineScheduleFailed = false;
   Timer? _pendingManualTestTimer;
   static Future<void> _scheduleMutationQueue = Future<void>.value();
-  static const _scheduleCategories = ['assignments', 'manual', 'summary'];
+  static const _learningScheduleCategories = [
+    'assignments',
+    'manual',
+    'summary'
+  ];
+  static const _scheduleCategories = [..._learningScheduleCategories, 'campus'];
   static const _scheduleJournalPrefix = 'notification_schedule_v2_journal_';
   static const _scheduleActivePrefix = 'notification_schedule_v2_active_';
   static const _summaryEvidenceKey = 'notification_summary_evidence_v1';
@@ -170,6 +178,14 @@ class LocalNotificationService {
 
   Future<void> rescheduleManual(List<ManualEntry> entries) =>
       _rescheduleManual(entries);
+
+  Future<void> rescheduleCampus(
+    List<CampusEntry> events, {
+    required bool clearVisible,
+    List<int>? courseworkOffsets,
+  }) =>
+      _rescheduleCampus(events,
+          clearVisible: clearVisible, courseworkOffsets: courseworkOffsets);
 
   Future<void> rescheduleSummary(
     List<Assignment> assignments,

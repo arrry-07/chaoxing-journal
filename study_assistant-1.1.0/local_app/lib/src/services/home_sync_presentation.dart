@@ -1,4 +1,5 @@
 import '../models/assignment.dart';
+import '../models/campus/campus_data.dart';
 import '../models/local_coursework_state.dart';
 import '../models/study_notebook.dart';
 import '../models/sync_report.dart';
@@ -205,6 +206,7 @@ class HomeDueSummary {
     AssignmentDisplayIndex? index,
     LocalCourseworkState coursework = const LocalCourseworkState.empty(),
     List<ManualEntry> manualEntries = const [],
+    List<CampusEntry> campusEntries = const [],
   }) {
     final todayDay = AssignmentQuery.dayKey(now);
     final day3End = DateTime(todayDay.year, todayDay.month, todayDay.day + 2);
@@ -271,6 +273,13 @@ class HomeDueSummary {
       } else if (!dueDay.isBefore(todayDay) && !dueDay.isAfter(day3End)) {
         dueIn3Days++;
       }
+    }
+    for (final event in campusEntries) {
+      final at = event.alertAt;
+      if (event.completed || at == null || !at.isAfter(now)) continue;
+      final day = AssignmentQuery.dayKey(at);
+      if (day == todayDay) dueToday++;
+      if (!day.isBefore(todayDay) && !day.isAfter(day3End)) dueIn3Days++;
     }
     return HomeDueSummary(
       dueToday: dueToday,

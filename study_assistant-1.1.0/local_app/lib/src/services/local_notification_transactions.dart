@@ -43,7 +43,8 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         systemReadFailure ??= error;
       }
 
-      for (final category in LocalNotificationService._scheduleCategories) {
+      for (final category
+          in LocalNotificationService._learningScheduleCategories) {
         try {
           final activeIds = _readActiveIds(prefs, category);
           if (prefs.containsKey(_activeKey(category))) {
@@ -81,7 +82,8 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       }
 
       try {
-        for (final category in LocalNotificationService._scheduleCategories) {
+        for (final category
+            in LocalNotificationService._learningScheduleCategories) {
           // A corrupt journal may contain the only copy of staged or already
           // delivered IDs. Keep all metadata for that category for diagnosis.
           if (damagedJournals.contains(category)) continue;
@@ -1034,8 +1036,9 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     // recovery requires independent evidence of category ownership.
     return item.tag == null &&
         (NotificationSchedulePolicy.isPrivatePayload(item.payload) ||
-            NotificationSchedulePolicy.scheduleCategoryForChannel(
-                    item.channelId) !=
-                null);
+            LocalNotificationService._learningScheduleCategories.contains(
+              NotificationSchedulePolicy.scheduleCategoryForChannel(
+                  item.channelId),
+            ));
   }
 }

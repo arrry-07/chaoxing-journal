@@ -73,11 +73,13 @@ List<HomeTimelineSection> buildHomeTimelineSections({
     final pinned = <HomeTimelineItem>[];
     regular = <HomeTimelineItem>[];
     for (final item in list) {
-      final isPinned = item.isManual
-          ? store.isManualPinned(item.manual!) ||
-              keepPinnedKeys.contains(item.pinKey)
-          : store.isPinned(item.assignment!) &&
-              !store.isHomeAssignmentPreviewOnly(item.assignment!.id);
+      final isPinned = switch ((item.manual, item.assignment)) {
+        (final entry?, _) =>
+          store.isManualPinned(entry) || keepPinnedKeys.contains(item.pinKey),
+        (_, final row?) =>
+          store.isPinned(row) && !store.isHomeAssignmentPreviewOnly(row.id),
+        _ => false,
+      };
       if (isPinned) {
         pinned.add(item);
       } else {
@@ -86,8 +88,8 @@ List<HomeTimelineSection> buildHomeTimelineSections({
     }
     if (pinned.isNotEmpty) {
       DateTime? autoPinnedTime(HomeTimelineItem item) {
-        if (item.isManual) return item.displayAt;
-        final assignment = item.assignment!;
+        final assignment = item.assignment;
+        if (assignment == null) return item.displayAt;
         if (assignment.isExam) {
           return assignment.exam?.startTrusted == true
               ? assignment.exam!.startAt
@@ -157,8 +159,8 @@ List<HomeTimelineSection> buildHomeTimelineSections({
     DateTime? badgeDay;
     String? key;
     String? heading;
-    if (item.isManual) {
-      final at = item.manual!.at;
+    if (assignment == null) {
+      final at = item.displayAt;
       if (at != null) {
         final day = AssignmentQuery.dayKey(at);
         badgeDay = day;
@@ -170,7 +172,7 @@ List<HomeTimelineSection> buildHomeTimelineSections({
         key = 'noDeadline';
         heading = '无截止日期';
       }
-    } else if (assignment!.isExam) {
+    } else if (assignment.isExam) {
       final stamp = ExamSchedulePresentation.build(
         assignment,
         records: examSources,
