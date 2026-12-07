@@ -180,6 +180,15 @@ hints, not identity. Confirm the role before every install.
   final-HEAD PR review record is reused by default, or include fact-checked
   findings if an extra release audit was explicitly run.
 
+## Lessons from v2.4.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.4.0-发布复盘与防再犯清单.md).
+
+- When parsing school timetable/calendar grids or rendering week-date headers, read weekday column order dynamically from table headers (never hardcode column 0 as Monday), test both Monday-first and Sunday-first term anchors (`firstDay` on Sunday), and include a versioned one-time idempotent cache migration (`weekdaySchema`) so existing users upgrade accurately without manual refresh.
+- During pre-tag device visual QA, explicitly cross-check system date/weekday against rendered week-grid date headers, today highlight, and real course placement; any misalignment blocks tagging and returns to `dev` via a clean PR before rebuilding the final APK.
+- When multiple `--dart-define` overrides can coexist (e.g. legacy `UPDATE_MANIFEST_URL` alongside split channel URLs), write explicit multi-define coexistence tests asserting the actual requested URLs match documented precedence.
+- Keep shared shell chrome widgets (such as `JournalFloatingNavBar`) geometrically invariant across primary tabs; partial visual rollbacks must assert equal height and consistent chrome across tab switches.
+
 ## Lessons from v2.3.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.3.0-发布复盘与防再犯清单.md).
@@ -191,7 +200,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.3.0-发�
 
 ## Lessons from v2.2.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.2.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-06-v2.2.0-发布复盘与防再犯清单.md).
 
 - When combining Dart 3 `(a, b).wait` with typed retry/renewal handlers (such as `on CampusAuthException`), route parallel waits through a shared `ParallelWaitError` unwrapper so concurrent auth failures never bypass session renewal.
 - When integrating multi-SPA external campus portals, verify each sub-app's public client config from its own official frontend entry (e.g. `/plat/` vs `/charge-app/`) without guessing or copying adjacent-app credentials.
