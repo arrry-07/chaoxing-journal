@@ -2110,8 +2110,9 @@ extension _CourseworkClient on ChaoxingLocalClient {
           }
         }
         if (n is Map) {
-          if (n['linkUrl'] is String) {
-            final u = Uri.tryParse(n['linkUrl']);
+          final linkUrl = n['linkUrl'];
+          if (linkUrl is String) {
+            final u = Uri.tryParse(linkUrl);
             if (u != null) {
               paths.add(u.path
                   .split('/')

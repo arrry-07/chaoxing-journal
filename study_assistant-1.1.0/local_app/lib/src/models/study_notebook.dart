@@ -118,14 +118,19 @@ class ManualEntry {
       optionalKeys: portable ? const {} : _optionalKeys,
     );
     final at = notebookDate(j['at']);
-    if (!{'todo', 'exam'}.contains(j['kind']) ||
-        j['done'] is! bool ||
-        j['remind'] is! bool ||
-        j['minutes'] is! int ||
-        j['minutes'] < 0 ||
-        j['minutes'] > 1440 ||
-        (j['kind'] == 'exam' && at == null) ||
-        (j['remind'] == true && at == null)) {
+    final kind = j['kind'];
+    final done = j['done'];
+    final remind = j['remind'];
+    final minutes = j['minutes'];
+    if (kind is! String ||
+        !{'todo', 'exam'}.contains(kind) ||
+        done is! bool ||
+        remind is! bool ||
+        minutes is! int ||
+        minutes < 0 ||
+        minutes > 1440 ||
+        (kind == 'exam' && at == null) ||
+        (remind && at == null)) {
       PersonalWorkspace.bad();
     }
     final updatedAt = portable ? null : notebookDate(j['updatedAt']);
@@ -156,14 +161,14 @@ class ManualEntry {
     return ManualEntry(
       id: PersonalWorkspace.text(j['id'], 100),
       title: PersonalWorkspace.text(j['title'], 200),
-      kind: j['kind'],
+      kind: kind,
       course: PersonalWorkspace.text(j['course'], 200, empty: true),
       location: PersonalWorkspace.text(j['location'], 200, empty: true),
       note: PersonalWorkspace.text(j['note'], 10000, empty: true),
       at: at,
-      done: j['done'],
-      remind: j['remind'],
-      minutes: j['minutes'],
+      done: done,
+      remind: remind,
+      minutes: minutes,
       updatedAt: updatedAt,
       attachments: attachments.isEmpty
           ? const []
@@ -222,7 +227,7 @@ class ArchivedAssignment {
         PersonalWorkspace.text(j['id'], 500),
         PersonalWorkspace.text(j['title'], 2000),
         PersonalWorkspace.text(j['course'], 500),
-        j['status'],
+        j['status'] as String,
         notebookDate(j['deadline']),
         note);
   }

@@ -203,7 +203,9 @@ class CourseChapterSnapshot {
       _chapterJson.bad();
     }
     if ((completed == null) != (total == null)) _chapterJson.bad();
-    if (completed != null && total != null && completed > total) {
+    if (completed != null &&
+        total != null &&
+        (completed as int) > (total as int)) {
       _chapterJson.bad();
     }
     if (trusted && (completed == null || total == null)) {

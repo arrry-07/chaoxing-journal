@@ -165,8 +165,8 @@ void main() {
     expect(active.keys.single, isNot(first['id']));
     final next = active.values.single;
     expect(
-        DateTime.parse(next['scheduledDateTime'])
-            .difference(DateTime.parse(first['scheduledDateTime'])),
+        DateTime.parse(next['scheduledDateTime'] as String)
+            .difference(DateTime.parse(first['scheduledDateTime'] as String)),
         const Duration(days: 1));
     failSchedule = true;
     await service.rescheduleAssignments([

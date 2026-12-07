@@ -367,7 +367,7 @@ class BackupSnapshot {
           id: _text(r['id']),
           source: source,
           exam: version >= 5 ? _exam(r['exam']) : null,
-          activityType: activityType,
+          activityType: activityType as int?,
           availability: availability,
           courseName: _text(r['courseName']),
           title: _text(r['title'], max: 2000),

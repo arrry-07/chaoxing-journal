@@ -108,9 +108,10 @@ class HomeFilters {
               .where((order) => order.name == value['sortOrder'])
               .firstOrNull ??
           HomeSortOrder.grouped;
+      final rawCourseKey = value['courseKey'];
       return HomeFilters(
           query: (value['query'] as String).trim(),
-          courseKey: value['courseKey'] == '' ? null : value['courseKey'],
+          courseKey: rawCourseKey == '' ? null : rawCourseKey as String?,
           deadline: deadline,
           type: normalizedHomeType(AssignmentTypeFilter.values
                   .where((type) => type.name == value['type'])

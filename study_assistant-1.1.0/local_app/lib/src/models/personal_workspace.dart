@@ -158,17 +158,19 @@ class PersonalWorkspace {
       'summaryHour',
       'summaryMinute'
     });
+    final summaryHour = j['summaryHour'];
+    final summaryMinute = j['summaryMinute'];
     if (j['version'] is! int ||
         j['version'] != 1 ||
         j['work'] is! Map ||
         (j['work'] as Map).length > 500 ||
         j['summaryEnabled'] is! bool ||
-        j['summaryHour'] is! int ||
-        j['summaryMinute'] is! int ||
-        j['summaryHour'] < 0 ||
-        j['summaryHour'] > 23 ||
-        j['summaryMinute'] < 0 ||
-        j['summaryMinute'] > 59) {
+        summaryHour is! int ||
+        summaryMinute is! int ||
+        summaryHour < 0 ||
+        summaryHour > 23 ||
+        summaryMinute < 0 ||
+        summaryMinute > 59) {
       bad();
     }
     final work = <String, PersonalWork>{};
@@ -181,16 +183,16 @@ class PersonalWorkspace {
     for (final v in list(j['plans'], 500)) {
       final p = map(v, {'id', 'day', 'minutes', 'done'});
       final id = text(p['id'], 500), day = text(p['day'], 10);
+      final minutes = p['minutes'];
       if (!validDay(day) ||
-          p['minutes'] is! int ||
-          p['minutes'] < 1 ||
-          p['minutes'] > 1440 ||
+          minutes is! int ||
+          minutes < 1 ||
+          minutes > 1440 ||
           p['done'] is! bool ||
           !seen.add('$day:$id')) {
         bad();
       }
-      plans.add(
-          DailyPlanItem(id, day, p['minutes'] as int, done: p['done'] as bool));
+      plans.add(DailyPlanItem(id, day, minutes, done: p['done'] as bool));
     }
     return PersonalWorkspace(
         work: work,
