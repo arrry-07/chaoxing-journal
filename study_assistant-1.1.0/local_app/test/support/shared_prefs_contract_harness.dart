@@ -58,6 +58,7 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
   Map<String, Object>? _capturedInterruptImage;
   NotificationCommitWriteFault _commitWriteFault =
       NotificationCommitWriteFault.none;
+  String? Function(String committedRaw, String? currentRaw)? _rawCommitFault;
   int _failNextGetAllCount = 0;
 
   void failStep(LogicalWriteStep? step) {
@@ -66,6 +67,18 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
 
   void configureCommitWriteFault(NotificationCommitWriteFault fault) {
     _commitWriteFault = fault;
+    _rawCommitFault = null;
+    _failNextGetAllCount = 0;
+  }
+
+  /// One-shot raw commit-write fault for legacy exact-JSON-byte contract tests
+  /// (`CT-13-legacy`). Returning non-null overwrites the raw journal string
+  /// before returning `false`; returning `null` leaves the existing value intact.
+  void configureRawCommitFault(
+    String? Function(String committedRaw, String? currentRaw)? handler,
+  ) {
+    _rawCommitFault = handler;
+    _commitWriteFault = NotificationCommitWriteFault.none;
     _failNextGetAllCount = 0;
   }
 
@@ -151,6 +164,25 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
     if (fail != null && _matchesWriteStep(key, fail)) {
       _failStep = null;
       return false;
+    }
+
+    if (_rawCommitFault != null &&
+        key.startsWith('$_prefsPrefix$_journalPrefix') &&
+        value is String) {
+      final decoded = jsonDecode(value);
+      if (decoded is Map<String, dynamic> && decoded['phase'] == 'committed') {
+        final handler = _rawCommitFault!;
+        _rawCommitFault = null;
+        final currentRaw = (await super.getAll())[key];
+        final replacement = handler(
+          value,
+          currentRaw is String ? currentRaw : null,
+        );
+        if (replacement != null) {
+          await super.setValue(valueType, key, replacement);
+        }
+        return false;
+      }
     }
 
     if (_commitWriteFault != NotificationCommitWriteFault.none &&
