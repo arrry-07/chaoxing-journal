@@ -68,10 +68,31 @@ void main() {
     ]);
     expect(LogicalWriteStep.values, <LogicalWriteStep>[
       LogicalWriteStep.notebookRecoveryBackupWrite,
+      LogicalWriteStep.pinnedLegacyMirrorWrite,
       LogicalWriteStep.notebookSyncMetadataWrite,
       LogicalWriteStep.cloudSettingsCourseworkWrite,
       LogicalWriteStep.backupCourseTermWrite,
     ]);
     expect(NotificationCommitWriteFault.values.length, 4);
   });
+
+  test(
+    'registerRepositoryContractSuite registers exact authoritative case list',
+    () {
+      final captured = <String>[];
+      final returned = registerRepositoryContractSuite(
+        register: (String description, Future<void> Function() body) {
+          captured.add(description);
+        },
+        createHarness: () => throw UnimplementedError(),
+      );
+      expect(repositoryContractCaseNames, isNotEmpty);
+      expect(
+        repositoryContractCaseNames.toSet().length,
+        repositoryContractCaseNames.length,
+      );
+      expect(captured, repositoryContractCaseNames);
+      expect(returned, repositoryContractCaseNames);
+    },
+  );
 }

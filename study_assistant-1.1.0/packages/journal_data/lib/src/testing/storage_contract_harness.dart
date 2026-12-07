@@ -5,7 +5,6 @@ import '../repositories/cloud_sync_repository.dart';
 import '../repositories/coursework_repository.dart';
 import '../repositories/notification_ledger_repository.dart';
 import '../repositories/personal_state_repository.dart';
-import '../repositories/reminder_settings_repository.dart';
 
 /// Callback used by host test suites (`flutter test` or `dart test`) to
 /// register each behavioral contract case without making `journal_data` depend
@@ -37,6 +36,10 @@ enum LogicalStorageSlot {
 enum LogicalWriteStep {
   /// Writing the damaged-value backup slot during notebook corruption recovery (CT-05).
   notebookRecoveryBackupWrite,
+
+  /// Writing the legacy pin compatibility mirror after authoritative v2 pins
+  /// succeed (CT-08 isolated mirror-key CAS verification).
+  pinnedLegacyMirrorWrite,
 
   /// Writing cloud-sync metadata right after writing notebook in a two-key
   /// notebook sync transaction (P2-5 crash-restart recovery).
@@ -79,15 +82,9 @@ abstract interface class StorageStateImage {}
 /// cache; this exercises CAS mismatch rejection but does not independently
 /// prove cross-isolate / cross-engine cache invalidation.
 abstract interface class StorageContractPeer {
-  AccountSessionRepository get session;
-
-  CourseworkRepository get coursework;
-
   PersonalStateRepository get personal;
 
   CloudSyncRepository get cloudSync;
-
-  ReminderSettingsRepository get reminderSettings;
 }
 
 /// Logical pending OS notification record used by CT-12 / CT-13.
@@ -122,6 +119,7 @@ abstract interface class NotificationContractDriver {
 
   void configurePluginFailure({
     Set<int> failCancelIds = const <int>{},
+    bool failCancelNewlyScheduled = false,
     bool failGetActiveNotifications = false,
   });
 
@@ -136,9 +134,9 @@ abstract interface class NotificationContractDriver {
 
   Future<void> recoverPendingSchedules();
 
+  /// Runs real assignment rescheduling and returns the notification IDs newly
+  /// passed to the plugin scheduler during this call.
   Future<List<int>> rescheduleAssignments(List<Assignment> assignments);
-
-  Future<List<int>> rescheduleManual(List<ManualEntry> entries);
 
   List<int> get cancelledPluginIds;
 
@@ -163,8 +161,6 @@ abstract interface class StorageContractHarness {
   PersonalStateRepository get personal;
 
   CloudSyncRepository get cloudSync;
-
-  ReminderSettingsRepository get reminderSettings;
 
   NotificationContractDriver get notifications;
 
@@ -192,11 +188,8 @@ abstract interface class StorageContractHarness {
   Future<bool> hasLogicalSlot(LogicalStorageSlot slot);
 
   /// Configures the next matching logical write boundary to fail (CT-05,
-  /// CT-09, CT-10).
-  void failWritesOnStep(
-    LogicalWriteStep step, {
-    bool persistBeforeThrow = false,
-  });
+  /// CT-08, CT-09, CT-10).
+  void failWritesOnStep(LogicalWriteStep step);
 
   /// Clears any active write-step fault injection.
   void clearWriteFaults();

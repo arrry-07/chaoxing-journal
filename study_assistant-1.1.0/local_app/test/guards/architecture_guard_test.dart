@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
 
 void main() {
@@ -580,4 +581,117 @@ void main() {
       );
     },
   );
+
+  test('contract raw-seeding harness is restricted to legacy contract layer and '
+      'behavioral suite contains zero raw storage keys', () {
+    const harnessImportPattern = 'shared_prefs_contract_harness.dart';
+    final rawChannelSymbols = RegExp(
+      r'\b(?:LegacyPrefsContractFixture|ContractSharedPreferencesStore)\b',
+    );
+    final allowedRawChannelFiles = <String>{
+      'local_app/test/support/shared_prefs_contract_harness.dart',
+      'local_app/test/local/legacy_prefs_format_contract_test.dart',
+      'local_app/test/guards/architecture_guard_test.dart',
+    };
+    final allowedHarnessImportFiles = <String>{
+      ...allowedRawChannelFiles,
+      'local_app/test/local/repository_behavior_contract_test.dart',
+    };
+
+    final scanRoots = <String, Directory>{
+      'local_app/lib': libDir,
+      'local_app/test': testDir,
+      for (final entry in purePackageDirs.entries) ...<String, Directory>{
+        '${entry.key}/lib': Directory('${entry.value.path}/lib'),
+        '${entry.key}/test': Directory('${entry.value.path}/test'),
+      },
+    };
+    final rawChannelViolations = <String>[];
+    final harnessImportViolations = <String>[];
+    for (final entry in scanRoots.entries) {
+      if (!entry.value.existsSync()) continue;
+      for (final file
+          in entry.value
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((File f) => f.path.endsWith('.dart'))) {
+        final rel = '${entry.key}/${normalizeRel(file, entry.value)}';
+        final text = file.readAsStringSync();
+        if (!allowedRawChannelFiles.contains(rel) &&
+            rawChannelSymbols.hasMatch(text)) {
+          rawChannelViolations.add(rel);
+        }
+        if (!allowedHarnessImportFiles.contains(rel) &&
+            text.contains(harnessImportPattern)) {
+          harnessImportViolations.add(rel);
+        }
+      }
+    }
+    expect(
+      rawChannelViolations,
+      isEmpty,
+      reason:
+          'LegacyPrefsContractFixture / ContractSharedPreferencesStore must '
+          'only be used in shared_prefs_contract_harness.dart and '
+          'legacy_prefs_format_contract_test.dart so business/UI tests '
+          'cannot bypass setMockInitialValues/seedRaw ratchets.',
+    );
+    expect(
+      harnessImportViolations,
+      isEmpty,
+      reason:
+          'shared_prefs_contract_harness.dart is restricted to the P2.3 '
+          'contract test entrypoints.',
+    );
+
+    final lists = LocalAssignmentRepository.storageKeyListsForTest;
+    final forbiddenRawKeys = <String>{
+      ...lists.scopedKeys,
+      ...lists.notebookCheckpointKeys,
+      ...lists.settingsCheckpointKeys,
+      ...lists.publicationKeys,
+      ...lists.accountReloadKeys,
+      'journal_account_owner',
+      'journal_account_switch',
+      'journal_account_archive_',
+      'journal_account_unverified_active_',
+      'journal_account_switch_recovery_owner',
+      'notification_schedule_v2_journal_',
+      'notification_schedule_v2_active_',
+      'notification_summary_evidence_v1',
+      'local_assignments',
+      'local_hidden_completed_assignment_ids',
+    };
+    final stringLiteralPattern = RegExp(
+      r"""r?(?:'''[\s\S]*?'''|\"\"\"[\s\S]*?\"\"\"|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\")""",
+    );
+    final behaviorFiles = <String, File>{
+      'journal_data/lib/src/testing/repository_contract_suite.dart': File(
+        '${purePackageDirs['journal_data']!.path}/lib/src/testing/repository_contract_suite.dart',
+      ),
+      'local_app/test/local/repository_behavior_contract_test.dart': File(
+        '${testDir.path}/local/repository_behavior_contract_test.dart',
+      ),
+    };
+    final rawKeyLeaks = <String>[];
+    for (final entry in behaviorFiles.entries) {
+      expect(entry.value.existsSync(), isTrue, reason: entry.key);
+      final text = entry.value.readAsStringSync();
+      for (final match in stringLiteralPattern.allMatches(text)) {
+        final literal = match.group(0)!;
+        for (final key in forbiddenRawKeys) {
+          if (literal.contains(key)) {
+            rawKeyLeaks.add('${entry.key}: literal $literal contains $key');
+          }
+        }
+      }
+    }
+    expect(
+      rawKeyLeaks,
+      isEmpty,
+      reason:
+          'Behavioral contract layer must never reference raw physical '
+          'storage keys (13.1 #2).',
+    );
+  });
 }

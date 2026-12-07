@@ -3,11 +3,11 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
-## 2026-12-07 · Route A 治理迭代阶段 P2 存储收口（第一部分进行中：分析严重度对齐与 P2.3 续做）
+## 2026-12-07 · Route A 治理迭代阶段 P2 存储收口（第一部分进行中：P2.3 行为契约层停机交接）
 
-- 已完成改动。新建零 Flutter 纯 Dart 包 `packages/journal_data`（登记工作区、守卫、门禁单测与三时区 CI，`pubspec.lock` 零改动），下沉 4 个存储异常类与 `CloudSyncSettings` 并在 `local_assignment_repository.dart` 原位 `export ... show`；新增单一 `@visibleForTesting` 访问口 `storageKeyListsForTest` 与 57/2/4/6/10 独立金样测试；按总控「甲 / 乙」边界落盘 5 个甲类主接口（挂接 `LocalAssignmentRepository` `implements`、不透明云快照经 `covariant` 收窄保持基线三处云写方法零改动、1 行无句柄转发 `runSerializedSideEffect`）、8 个乙类窄接口/跨界端口及零 `package:test` 依赖的契约夹具 `StorageContractHarness`。按总控裁决将 `local_repository_lines_max` 由 `2975` 调至精确实际值 `3054`（分解：`2975` P1 基线 `−19` 类型下沉 `+17` 只读访问口 `+12` 接口挂接代码 `+69` `@override` = `3054`，此后只降不升），生产读写路径与调用方零变化。另对齐分析严重度：P1 搬移测试目录后格式化将 v2.4.0 原合规单行 `if` 折行在 `local_app` 产生 3 条 `curly_braces_in_flow_control_structures` info（CI `flutter analyze --no-pub` 会失败，本地门禁原 `dart analyze` 未拦截），已为三处补花括号并将本地门禁 `local_app` 分析改为 `--fatal-infos`（同步单测）。
-- 当前提交与状态。执行分支 `refactor/p2-storage-consolidation`（起跑基线 `origin/dev @ 2ec3dad9`），已完成 Step 0（`edb7f8ed`）、P2.1（`88471448`）与 P2.2（本笔提交，工作区干净）；`journal_data` `dart analyze` 0 issues / `dart test` 5/5 通过，`local_app` 全量 `dart analyze` 0 error，定向门禁与全部 16 项棘轮绿灯（`local_repository_lines=3054`、`shared_preferences_lib_files=14`、`prefs_reload_calls=30`）。
-- 下一步。由总控在当前 worktree 开接力线程续做 P2.3 两层契约测试 + 逐条改坏验红 + 问题 b 判定 → 第一次跨厂商复审 → 最终门禁与推送 `origin/dev`。
+- 已完成改动。新建零 Flutter 纯 Dart 包 `packages/journal_data`（登记工作区、守卫、门禁单测与三时区 CI，`pubspec.lock` 零改动），下沉 4 个存储异常类与 `CloudSyncSettings` 原位 `export ... show`；新增 `storageKeyListsForTest` 与 57/2/4/6/10 独立金样测试；落盘 5 个甲类主接口（`LocalAssignmentRepository` `implements` + 云写 `covariant` + `runSerializedSideEffect`）、8 个乙类窄接口/跨界端口与零 `package:test` 依赖的 `StorageContractHarness`（`local_repository_lines_max=3054` 只降不升）。对齐分析严重度：修复 P1 搬测试折行导致的 3 处 `curly_braces_in_flow_control_structures` info 并将本地门禁 `local_app` 分析改为 `--fatal-infos`（同步单测）。完成 P2.3 行为契约层：`packages/journal_data` 导出 23 条零裸键行为用例注册函数 `registerRepositoryContractSuite` 与权威清单 `repositoryContractCaseNames`，`local_app/test/support/shared_prefs_contract_harness.dart` 封装真实仓储/通知服务与乙类薄适配，`repository_behavior_contract_test.dart` 注入执行并校验执行清单全等，`architecture_guard_test.dart` 将裸键夹具通道限定在夹具与旧格式测试文件并禁行为层出现裸键；生产读写路径零变化。
+- 当前提交与状态。执行分支 `refactor/p2-storage-consolidation`（基线 `origin/dev @ 2ec3dad9`），已完成 Step 0（`edb7f8ed`）、P2.1（`88471448`）、P2.2（`540f8b8a`）、分析严重度对齐（`ff089f29`）与 P2.3 行为契约层（本笔提交，工作区干净）；`journal_data` 与 `local_app` 全量 `dart analyze --fatal-infos` 0 issues，`journal_data` `dart test` 6/6、行为契约 25/25、架构守卫 10/10 与全部 16 项棘轮绿灯（`mock_initial_values_calls=101`、`business_ui_seed_raw_calls=127`、`local_repository_lines=3054`）。因本线程上下文过 40 万在提交边界干净交回总控换窗。
+- 下一步。接力线程在当前 worktree 续做 P2.3 旧格式层（`CT-02/03/04/05-legacy/07/11/12-legacy/13-legacy/14-legacy`）与既有问题 b 判定测试 → 逐条改坏基线分支验红 → 第一次跨厂商复审 → 最终 HEAD 全量门禁、推送 `origin/dev` 与终报。
 
 ## 2026-12-07 · Route A 治理迭代阶段 P1 界面线（演示模式、截图基线、三套刻度与组件画廊）
 
