@@ -145,7 +145,7 @@ class GovernanceRatchetsTests(unittest.TestCase):
                 "// TestStorageSeeder.seedRaw({'ignored': true});\n"
                 "const note = 'seedRaw(ignored)';\n"
                 "void main() {\n"
-                "  TestStorageSeeder.seedRaw({'k': 1});\n"
+                "  final url = 'https://example.invalid'; TestStorageSeeder.seedRaw({'u': url});\n"
                 "  TestStorageSeeder.seedRaw({'k': 2});\n"
                 "}\n",
                 encoding="utf-8",

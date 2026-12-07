@@ -15,27 +15,35 @@ SNAPSHOT_TEST_RE = re.compile(
     r"(?:^v\d|^batch\d|^pr\d|^phase\d|^aud\d|^nov_|_nov_|_v\d{2,}|_pilot_v\d|_\d{3,4}_test\.dart$|^review_.*remediation)"
 )
 
-_LINE_COMMENT_RE = re.compile(r"//.*$", re.MULTILINE)
-_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-
-
-_STRING_LITERAL_RE = re.compile(
+_DART_STRING_OR_COMMENT_RE = re.compile(
     r"r?'''[\s\S]*?'''"
-    + '|'
+    + "|"
     + r'r?"""[\s\S]*?"""'
-    + '|'
+    + "|"
     + r"r?'(?:\\.|[^'\\\n])*'"
-    + '|'
+    + "|"
     + r'r?"(?:\\.|[^"\\\n])*"'
+    + "|"
+    + r"//[^\n]*"
+    + "|"
+    + r"/\*[\s\S]*?\*/"
 )
 
 
 def _strip_comments(source: str) -> str:
-    return _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", source))
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        return "" if token.startswith(("//", "/*")) else token
+
+    return _DART_STRING_OR_COMMENT_RE.sub(_replace, source)
 
 
 def _strip_comments_and_strings(source: str) -> str:
-    return _STRING_LITERAL_RE.sub('""', _strip_comments(source))
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        return "" if token.startswith(("//", "/*")) else '""'
+
+    return _DART_STRING_OR_COMMENT_RE.sub(_replace, source)
 
 
 def _discover_workspace_dirs(repo: Path) -> tuple[list[Path], list[Path]]:
