@@ -36,6 +36,7 @@ $env:TZ = 'UTC'
 python scripts/verify_local_gate.py --mode full --release
 ```
 
+- **截图基线测试（强制 `TZ=UTC`）**：单独运行 28 张页面/画廊截图测试在 `study_assistant-1.1.0/local_app` 执行 `$env:TZ = 'UTC'; flutter test --no-pub test/goldens/`（Git Bash 用 `TZ=UTC flutter test --no-pub test/goldens/`）；非 UTC 进程会被前置守卫立即打红，本地全量门禁默认全跑，Ubuntu CI 通过 `--exclude-tags golden` 排除（细则与已知限制见[界面设计规范](../guides/界面设计规范.md)）。
 - **Android/Kotlin 本地缓存快检**：涉及 `android/`、Kotlin、Manifest 或通知/后台桥接改动，Stage 1 与返工推送前统一执行 `python scripts/run_android_tests.py --local-fast`（自动增量同步至持久化 ASCII 缓存目录、离线 `flutter pub get` 后重写转义 `android/local.properties` 根除 `[PropertyEscape]`，一次跑通 `:app:testDebugUnitTest`、`:app:compileDebugAndroidTestKotlin`、`:app:lintDebug`；支持 `--clean-cache` 与 `--gradle-tasks`）。
 - **旧通知点击兼容（30 天退役计时红线）**：正式版自 `1.6.72+54` 起由 `ReminderClickActivity` 接新通知，但旧通知仍可能指向 `ReminderClickReceiver`。从**稳定通道**晋升至 `1.99.0` 或更高版本起，至少再发布 **2 个正式版且满 30 天**后，方可先原样迁移三个 Intent 常量到 Activity/Router 并更新调用方，再删除 Receiver、Manifest 声明与测试。[ADR-0006](../adr/0006-reminder-click-receiver-retirement.md)
 

@@ -3,6 +3,12 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-07 · Route A 治理迭代阶段 P1 界面线（演示模式、截图基线、三套刻度与组件画廊）
+
+- 已完成改动。交付离线演示模式（`BuildEnvConfig.demoMode`、`DemoDataCatalog`、14 个零网络/零原生假实现与精确单文件 `demo_memory_storage.dart` 棘轮例外，`DEMO_MODE=false` 零差异；含总控批准的 `campus_screen.dart:470` 时钟注入）；交付 13 页 × 浅/深 26 张确定性页面截图基线（基准 `e4f0808f`，CI 排除 `golden` 标签，并补 `ensureGoldenUtcTimezone()` 非 UTC 前置报错拦截）；定义 `JournalSpacing`/`JournalRadii`/`JournalDurations` 三套刻度，在 `lib/src/app/**` 与 `lib/src/features/**` 62 文件完成 841 处严格等值且保留 `const` 替换（26 张基线零重生成逐像素通过且 blob 未变），棘轮收紧至 `ui_spacing_literals_max=484`、`ui_radius_literals_max=57`、`ui_duration_literals_max=57`；新增调试/演示门控组件画廊 `/debug/gallery`（2 张基线）与[界面设计规范](../guides/界面设计规范.md)（「要 / 不要」待维护者在界面改版迭代开始时补充）。
+- 当前提交与状态。执行分支 `refactor/p1-ui-foundation`（起跑基线 `origin/dev @ 074ebfc9`），已完成阶段 A–E 与时区保护及隔离 AVD `cx-journal-iso35` 演示模式断网启动留证；待完成 `codex/gpt-6.2-sol (xhigh)` 跨厂商独立复审、已恢复 `rw` 的保数据 MuMu 覆装前后 6 图比对与最终 HEAD 全量门禁。
+- 下一步。复审 `PASS`、MuMu 覆装比对与最终全量门禁全绿后向规划总控发终报并停下（不自行推送、不删 worktree、不进 P2）。
+
 ## 2026-12-07 · Route A 治理迭代阶段 P1 测试线（测试装配、跨语言向量与校园夹具）
 
 - 已完成改动。新增跨语言静音时段（44 组）与日间检查窗口（31 组）JSON 策略向量及 Dart/Kotlin 双端同源单测（含总控批准的 `android/app/build.gradle` 仅挂 `Test` 任务的 `test_vectors` 输入声明）；新增 `campus_client` 长理 11 份脱敏离线夹具与周日首列防错位回归；沉淀 `local_app/test/support/fakes/` 7 类共享替身并消除 67 文件 134 处样板替身；新增 `TestStorageSeeder`/`JournalTestHarness` 收敛 106 份测试的 `setMockInitialValues` 与 `AssignmentStore` 裸构造，棘轮收紧至 `mock_initial_values_calls_max=101`、`business_ui_mock_initial_values_calls_max=0` 并新增 `business_ui_seed_raw_calls_max=127`（这些 `seedRaw` 调用等 P2 仓储接口落地后改成语义化灌入），`lib/**` 生产代码零改动。选测器因两轮复审不收敛从测试线撤出，另开任务重做，被撤回的实现在 `3526e8b3` 和 `723d4997`；按裁决记账顺延非阻断 P2（Kotlin 侧仅验 `recomputeEarliestSlot` 而非完整列表；`daily_plan_and_calendar_swipe_test.dart` 渠道探测与 `FakeBackgroundReminderGateway` 尚未替换既有自定义网关）。
@@ -26,12 +32,6 @@
 - 已完成改动。交付 WebVPN 代理版 CAS 认证与 `encrypt.js` AES-128-CBC 加密、401 映射与 `307/308` 拦截、电控 `<id>&<name>` 复合值、大物实验单页分页与防截断、MOOC 空作业严检总数及 `_gradesGeneration` 并发成绩守卫，全部 7 项校方真实在线接口真号端到端实测通过；经冻结 PR #100 合入 `main` 发布至 GitHub、Gitee 与官网，双端保数据覆装及 8 图质检 `PASS` 并释锁。
 - 当前提交与状态。正式包与注解 Tag `v2.3.0`（`b107a6fc`）绑定 `f578dc2d8ea2c4f8e25be6161b7190ac0ca317b5`，APK `chaoxing-journal-2.3.0.apk`（`71,330,133` B，SHA-256 `c6c1d41f2924f97a72c1f1dfe1dce69e3eee058a2b5af64335fd4349775872b2`）；PR/main/Tag CI、Gitee 本机补传与官网部署全绿。详见[正式验收记录](../reviews/2026-12-06-v2.3.0-长理校园真实在线协议修复与并发成绩守卫正式发布验收记录.md)与[发布复盘](../reviews/2026-12-06-v2.3.0-发布复盘与防再犯清单.md)。
 - 下一步。已并入 `2.4.0+175` 正式基线。
-
-## 2026-12-06 · v2.2.0+171 正式发布（长理校园服务、云同步无感化与首页精修）
-
-- 已完成改动。交付长沙理工 7 项全 HTTPS 校园服务（含官方 `/plat/` 与 `/charge-app/` 前端凭据提取）、无感化加密云同步调度与恢复副本导出、首页置顶全高包边与长按首项完成及华为大字号 2 处微调，经冻结 PR #98 合入 `main` 发布至 GitHub、Gitee 与官网；双端保数据覆盖及 10 张原图质检 `PASS`，已释放全部设备锁。
-- 当前提交与状态。正式包与注解 Tag `v2.2.0`（`c47c390e`）绑定 `7254af6b9864a90faad5a05c64bb782f606743f8`，APK `chaoxing-journal-2.2.0.apk`（`71,330,129` B，SHA-256 `cd60f7bff9831b6adadc4a37fbd752a06b7b1d2a5c0650bd1beae317891af8fe`）；PR/main/Tag CI、Gitee 国内主链补传与官网部署全绿。详见[正式验收记录](../archive/reviews/2026-12-06-v2.2.0-长理校园服务云同步与首页精修正式发布验收记录.md)与[发布复盘](../archive/reviews/2026-12-06-v2.2.0-发布复盘与防再犯清单.md)。
-- 下一步。7 项真实接口已于 `2.3.0+173` 完成真号端到端实测闭环。
 
 <a id="工作流成效观察"></a>
 

@@ -5,7 +5,7 @@
 | L0 热层 | 默认必读（≤80 行 / ≤9 KB，机检） | [项目规则](../AGENTS.md) · [当前迭代和正式基线](ai-workflow/PROJECT_STATE.md) |
 | L1 温层 | 验证、验收与发布 | [验证规则](ai-workflow/VALIDATION.md) · [最近两版的验收导航](验收.md) · [变更日志](../CHANGELOG.md) |
 | L1 温层 | 需求与在途工作 | [路线图](ROADMAP.md) · [反馈台账](待处理体验反馈.md) · `plans/` 当前方案与 `ai-workflow/handoffs/` 有效交接由状态页按需链接 |
-| L1 温层 | 安装、开发、隐私、分发与取证 | [安装与使用](guides/安装与使用.md) · [开发与贡献](guides/开发与贡献.md) · [隐私与安全](guides/隐私与安全.md) · [更新渠道与国内分发](guides/更新渠道与国内分发.md) · [专题取证](research/) |
+| L1 温层 | 安装、开发、界面规范、隐私、分发与取证 | [安装与使用](guides/安装与使用.md) · [开发与贡献](guides/开发与贡献.md) · [界面设计规范](guides/界面设计规范.md) · [隐私与安全](guides/隐私与安全.md) · [更新渠道与国内分发](guides/更新渠道与国内分发.md) · [专题取证](research/) |
 | L2 冷层 | 普通搜索由 `.ignore` 排除；仅沿活跃链接或指定路径定点读取 | [归档目录](archive/) |
 
 日常 `dev` 先读 L0，再按需点读 L1 与源码/测试；禁止跨归档遍历扫描或日常读取 `architecture/*.html|*.svg`。
