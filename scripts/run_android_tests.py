@@ -980,20 +980,30 @@ def sync_workspace_mirror_incremental(
     )
 
 
-def _resolve_skip_build_root(work_dir: Path | None, app_root: Path) -> Path:
-    if work_dir is None:
-        return app_root
+def _resolve_skip_build_root(
+    work_dir: Path | None,
+    app_root: Path,
+    *,
+    force_ascii_mirror: bool = False,
+) -> Path:
     source_ws = app_root.parent
-    if _is_pub_workspace(source_ws):
-        ws_candidate = work_dir / source_ws.name / "local_app"
-        legacy_candidate = work_dir / "local_app"
+    is_workspace = _is_pub_workspace(source_ws)
+    if work_dir is None:
+        if not force_ascii_mirror and str(source_ws if is_workspace else app_root).isascii():
+            return app_root
+        effective_work_dir = _default_work_dir()
+    else:
+        effective_work_dir = work_dir
+    if is_workspace:
+        ws_candidate = effective_work_dir / source_ws.name / "local_app"
+        legacy_candidate = effective_work_dir / "local_app"
         if ws_candidate.exists() or not legacy_candidate.exists():
             return ws_candidate
-    return work_dir / "local_app"
+    return effective_work_dir / "local_app"
 
 
 def _build_root(
-    work_dir: Path,
+    work_dir: Path | None,
     *,
     sdk_dir: Path | None = None,
     flutter_sdk: Path | None = None,
@@ -1002,12 +1012,17 @@ def _build_root(
     source = local_app_root()
     source_ws = source.parent
     is_workspace = _is_pub_workspace(source_ws)
-    if not force_ascii_mirror and str(source_ws if is_workspace else source).isascii():
+    if (
+        work_dir is None
+        and not force_ascii_mirror
+        and str(source_ws if is_workspace else source).isascii()
+    ):
         return source
-    if not str(work_dir).isascii():
-        raise ManifestError(f"--work-dir must be ASCII: {work_dir}")
+    effective_work_dir = work_dir if work_dir is not None else _default_work_dir()
+    if not str(effective_work_dir).isascii():
+        raise ManifestError(f"--work-dir must be ASCII: {effective_work_dir}")
     if is_workspace:
-        dest_ws = work_dir / source_ws.name
+        dest_ws = effective_work_dir / source_ws.name
         _assert_non_overlapping_paths(source_ws, dest_ws)
         dest_ws.parent.mkdir(parents=True, exist_ok=True)
         sync_workspace_mirror_incremental(source_ws, dest_ws, clean=True)
@@ -1035,7 +1050,7 @@ def _build_root(
                 f"Workspace mirror pub get failed with exit code {pub_rc}: {destination}"
             )
     else:
-        destination = work_dir / "local_app"
+        destination = effective_work_dir / "local_app"
         _assert_non_overlapping_paths(source, destination)
         if destination.exists():
             _safe_rmtree(destination)
@@ -1737,7 +1752,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if not args.skip_build:
             build_root = _build_root(
-                args.work_dir or _default_work_dir(),
+                args.work_dir,
                 sdk_dir=args.sdk_dir,
                 flutter_sdk=args.flutter_sdk,
                 force_ascii_mirror=args.force_ascii_mirror,
@@ -1752,7 +1767,11 @@ def main(argv: list[str] | None = None) -> int:
                 print("[FAIL] Gradle build failed.", file=sys.stderr)
                 return 1
         else:
-            build_root = _resolve_skip_build_root(args.work_dir, app_root)
+            build_root = _resolve_skip_build_root(
+                args.work_dir,
+                app_root,
+                force_ascii_mirror=args.force_ascii_mirror,
+            )
 
         app_apk = _find_apk(build_root, "app-debug.apk")
         test_apk = _find_apk(build_root, "app-debug-androidTest.apk")
