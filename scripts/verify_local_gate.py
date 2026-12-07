@@ -430,6 +430,14 @@ def main(argv: list[str] | None = None) -> int:
             env=py_env,
         )
 
+        # 2.5. Engineering governance ratchets (explicitly executed per P0-2).
+        _run_step(
+            "Governance ratchets",
+            [py, str(repo / "scripts" / "check_governance_ratchets.py")],
+            repo,
+            env=py_env,
+        )
+
         # 3. Release metadata check
         meta_cmd = [py, str(app_dir / "tool" / "check_release_metadata.py")]
         if _should_allow_dev_metadata(repo, args.release):

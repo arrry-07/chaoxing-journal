@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "baseline_stage": "P0",
+  "assignment_store_fields_max": 156,
+  "assignment_store_lib_importers_max": 37,
+  "local_repository_lines_max": 2975,
+  "shared_preferences_lib_files_max": 14,
+  "prefs_reload_calls_min": 30,
+  "prefs_reload_calls_max": 30,
+  "method_channel_ctors_max": 13,
+  "method_channel_invokes_max": 37,
+  "mock_initial_values_calls_max": 614,
+  "silent_catch_underscore_max": 115,
+  "raw_from_environment_outside_config": 0,
+  "snapshot_named_tests": 0,
+  "analyzer_baseline": {
+    "strict_casts_enabled": true,
+    "strict_inference_issues_max": 96,
+    "pure_packages_strict_all": true,
+    "p0_experiment_pigeon_version": "30.0.0"
+  }
+}

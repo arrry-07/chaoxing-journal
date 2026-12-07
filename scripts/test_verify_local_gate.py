@@ -231,5 +231,10 @@ class VerifyLocalGateTests(unittest.TestCase):
         )
 
 
+    def test_verify_local_gate_explicitly_runs_governance_ratchets(self) -> None:
+        source = (SCRIPTS_DIR / "verify_local_gate.py").read_text(encoding="utf-8")
+        self.assertIn("check_governance_ratchets.py", source)
+
+
 if __name__ == "__main__":
     unittest.main()
