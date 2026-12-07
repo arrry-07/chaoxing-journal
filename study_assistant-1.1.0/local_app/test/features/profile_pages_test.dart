@@ -10,9 +10,8 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 class _Session extends SecureSessionStore {
   @override
@@ -26,21 +25,6 @@ class _Session extends SecureSessionStore {
 class _LoggedInSession extends _Session {
   @override
   Future<String?> readChaoxingAccount() async => 'student';
-}
-
-class _Notification extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> a, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _Widget extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> a) async {}
 }
 
 void main() {
@@ -161,8 +145,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final s = AssignmentStore(
       sessionStore: _LoggedInSession(),
-      notificationService: _Notification(),
-      widgetSnapshotService: _Widget(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(s.dispose);
     await s.restoreSession();
@@ -206,8 +190,8 @@ void main() {
     });
     final s = AssignmentStore(
       sessionStore: _Session(),
-      notificationService: _Notification(),
-      widgetSnapshotService: _Widget(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(s.dispose);
     await s.restoreSession();
@@ -233,8 +217,8 @@ class _CourseStateStore extends AssignmentStore {
   _CourseStateStore()
     : super(
         sessionStore: _Session(),
-        notificationService: _Notification(),
-        widgetSnapshotService: _Widget(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
   bool loading = false;
   String? message;

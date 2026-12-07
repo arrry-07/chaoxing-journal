@@ -10,24 +10,9 @@ import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
 import 'package:study_assistant_mobile/src/features/display_settings_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import '../support/core_test_fakes.dart' as f;
 
-class _NoopNotifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
@@ -44,8 +29,8 @@ void main() {
       final now = DateTime.now();
       final store = AssignmentStore(
         sessionStore: f.Session(),
-        notificationService: _NoopNotifications(),
-        widgetSnapshotService: _NoopWidgets(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();

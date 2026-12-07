@@ -13,24 +13,10 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import '../support/core_test_fakes.dart' as f;
 import '../support/reminder_health_fixtures.dart' as h;
 
+import '../support/fakes/test_fakes.dart';
+
 // Keep the real show/cleanup queue and Store identity transitions. Unrelated
 // schedule creation is covered by reminder_health_test, not this race fixture.
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> items, {
-    List<int>? offsetsMinutes,
-  }) async {}
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> entries) async {}
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace workspace,
-    DateTime? lastSync,
-  ) async {}
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('dexterous.com/flutter/local_notifications');
@@ -177,7 +163,11 @@ void main() {
     test(
       'in-flight platform show is retired before ${switching ? 'switch' : 'logout'} completes',
       () async {
-        final service = _Notifications();
+        final service = FakeNotificationService(
+          stubCancelPrivateSchedules: false,
+          stubCancelCampusDetails: false,
+          stubRemoveLegacyAssignmentSchedules: false,
+        );
         final store = AssignmentStore(
           sessionStore: f.Session(),
           notificationService: service,
@@ -233,7 +223,11 @@ void main() {
   test(
     'show failure reports false without poisoning later show or cleanup',
     () async {
-      final service = _Notifications();
+      final service = FakeNotificationService(
+        stubCancelPrivateSchedules: false,
+        stubCancelCampusDetails: false,
+        stubRemoveLegacyAssignmentSchedules: false,
+      );
       failShow = true;
       expect(await service.showTestNotification(), false);
       expect(active, isEmpty);
@@ -465,7 +459,11 @@ void main() {
   test(
     'native delivered channels are cleaned while unrelated or tagged notices remain',
     () async {
-      final service = _Notifications();
+      final service = FakeNotificationService(
+        stubCancelPrivateSchedules: false,
+        stubCancelCampusDetails: false,
+        stubRemoveLegacyAssignmentSchedules: false,
+      );
       active.addAll([
         for (var i = 0; i < 3; i++)
           {
@@ -491,7 +489,11 @@ void main() {
   test(
     'cancel failure is visible and retry clears both pending and delivered',
     () async {
-      final service = _Notifications();
+      final service = FakeNotificationService(
+        stubCancelPrivateSchedules: false,
+        stubCancelCampusDetails: false,
+        stubRemoveLegacyAssignmentSchedules: false,
+      );
       expect(await service.showTestNotification(), true);
       pending.add({
         'id': 730124,
@@ -514,7 +516,11 @@ void main() {
   test(
     'legacy assignment cleanup keeps untagged native deadline notifications',
     () async {
-      final service = _Notifications();
+      final service = FakeNotificationService(
+        stubCancelPrivateSchedules: false,
+        stubCancelCampusDetails: false,
+        stubRemoveLegacyAssignmentSchedules: false,
+      );
       pending.add({
         'id': 730123,
         'title': 'legacy',
@@ -536,7 +542,11 @@ void main() {
   test(
     'delivered legacy notification without pending or manifest is retired',
     () async {
-      final service = _Notifications();
+      final service = FakeNotificationService(
+        stubCancelPrivateSchedules: false,
+        stubCancelCampusDetails: false,
+        stubRemoveLegacyAssignmentSchedules: false,
+      );
       active.addAll([
         {'id': 730500, 'channelId': 'assignment_deadlines', 'tag': null},
         {'id': 1100000125, 'channelId': 'assignment_deadlines', 'tag': null},
@@ -552,7 +562,11 @@ void main() {
     },
   );
   test('incomplete native migration is reported and keeps manifests', () async {
-    final service = _Notifications();
+    final service = FakeNotificationService(
+      stubCancelPrivateSchedules: false,
+      stubCancelCampusDetails: false,
+      stubRemoveLegacyAssignmentSchedules: false,
+    );
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('notification_schedule_v2_active_assignments', [
       '730501',

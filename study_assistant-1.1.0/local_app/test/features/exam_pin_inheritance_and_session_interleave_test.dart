@@ -12,9 +12,10 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import '../support/fakes/test_fakes.dart';
 
 Assignment _examNotice({
   String id = '801',
@@ -131,7 +132,9 @@ void main() {
       final repository = LocalAssignmentRepository();
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
-        notificationService: _NoopNotificationService(),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
         widgetSnapshotService: _RecordingWidgetSnapshotService(),
         repository: repository,
         chaoxingClient: client,
@@ -197,7 +200,9 @@ void main() {
 
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
-        notificationService: _NoopNotificationService(),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
         widgetSnapshotService: _RecordingWidgetSnapshotService(),
         repository: repository,
         chaoxingClient: _QueuedClient([
@@ -248,7 +253,9 @@ void main() {
       final repository = LocalAssignmentRepository();
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
-        notificationService: _NoopNotificationService(),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
         widgetSnapshotService: _RecordingWidgetSnapshotService(),
         repository: repository,
         chaoxingClient: client,
@@ -310,7 +317,9 @@ void main() {
             account: 'student-a',
             password: 'pw',
           ),
-          notificationService: _NoopNotificationService(),
+          notificationService: FakeNotificationService(
+            legacyAssignmentMigrationComplete: true,
+          ),
           widgetSnapshotService: _RecordingWidgetSnapshotService(),
           repository: repository,
           chaoxingClient: client,
@@ -443,7 +452,9 @@ void main() {
             account: 'student-a',
             password: 'pw',
           ),
-          notificationService: _NoopNotificationService(),
+          notificationService: FakeNotificationService(
+            legacyAssignmentMigrationComplete: true,
+          ),
           widgetSnapshotService: widgets,
           chaoxingClient: client,
           clock: () => now,
@@ -534,7 +545,9 @@ void main() {
       );
       final fgStore = AssignmentStore(
         sessionStore: session,
-        notificationService: _NoopNotificationService(),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
         widgetSnapshotService: _RecordingWidgetSnapshotService(),
         repository: fgRepo,
         chaoxingClient: fgClient,
@@ -574,7 +587,9 @@ void main() {
       );
       final bgStore = AssignmentStore(
         sessionStore: session,
-        notificationService: _NoopNotificationService(),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
         widgetSnapshotService: _RecordingWidgetSnapshotService(),
         repository: bgRepo,
         chaoxingClient: bgClient,
@@ -661,7 +676,9 @@ void main() {
 
         final store = AssignmentStore(
           sessionStore: session,
-          notificationService: _NoopNotificationService(),
+          notificationService: FakeNotificationService(
+            legacyAssignmentMigrationComplete: true,
+          ),
           widgetSnapshotService: _RecordingWidgetSnapshotService(),
           repository: repo,
           chaoxingClient: client,
@@ -724,7 +741,9 @@ void main() {
         // Reopen cold store: manual order and all 3 pins survive restart.
         final coldStore = AssignmentStore(
           sessionStore: session,
-          notificationService: _NoopNotificationService(),
+          notificationService: FakeNotificationService(
+            legacyAssignmentMigrationComplete: true,
+          ),
           widgetSnapshotService: _RecordingWidgetSnapshotService(),
           repository: LocalAssignmentRepository(
             backgroundReminderGateway: gateway,
@@ -778,7 +797,9 @@ void main() {
             account: legacyAccount,
             password: 'pw',
           ),
-          notificationService: _NoopNotificationService(),
+          notificationService: FakeNotificationService(
+            legacyAssignmentMigrationComplete: true,
+          ),
           widgetSnapshotService: _RecordingWidgetSnapshotService(),
           repository: legacyRepo,
           chaoxingClient: _QueuedClient([
@@ -802,7 +823,9 @@ void main() {
         );
         final otherStore = AssignmentStore(
           sessionStore: staleSession,
-          notificationService: _NoopNotificationService(),
+          notificationService: FakeNotificationService(
+            legacyAssignmentMigrationComplete: true,
+          ),
           widgetSnapshotService: _RecordingWidgetSnapshotService(),
           repository: LocalAssignmentRepository(
             backgroundReminderGateway: gateway,
@@ -862,33 +885,6 @@ class _MemorySessionStore extends SecureSessionStore {
 
   @override
   Future<void> clearWebSession() async {}
-}
-
-class _NoopNotificationService extends LocalNotificationService {
-  @override
-  Future<bool> isLegacyAssignmentMigrationComplete() async => true;
-
-  @override
-  Future<void> removeLegacyAssignmentSchedules() async {}
-
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
 }
 
 class _RecordingWidgetSnapshotService extends WidgetSnapshotService {

@@ -6,6 +6,8 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+export 'fakes/test_fakes.dart';
+
 Assignment sample(String id, {String status = 'pending'}) => Assignment(
   id: 'cx:work:1:2:$id',
   courseName: '样例课',

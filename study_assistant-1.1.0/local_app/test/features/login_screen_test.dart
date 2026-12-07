@@ -10,19 +10,17 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/features/login_screen.dart';
-import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   testWidgets('shows the learning account and password fields', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
@@ -42,8 +40,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
@@ -76,8 +74,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       chaoxingClient: _FailingChaoxingClient(),
     );
     addTearDown(store.dispose);
@@ -99,8 +97,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
@@ -132,8 +130,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await (FontLoader(
@@ -227,8 +225,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await (FontLoader(
@@ -282,19 +280,4 @@ class _FailingChaoxingClient extends ChaoxingLocalClient {
   }) async {
     return const ChaoxingLoginResult(success: false, message: '登录失败');
   }
-}
-
-class _NoopNotificationService extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }

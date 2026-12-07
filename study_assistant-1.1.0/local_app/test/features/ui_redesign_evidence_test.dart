@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -18,8 +17,8 @@ import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dar
 import 'package:study_assistant_mobile/src/features/login_screen.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
+import '../support/fakes/test_fakes.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
@@ -36,22 +35,6 @@ class _Store extends AssignmentStore {
       );
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
-}
-
-class _LatestUpdateService extends AppUpdateService {
-  @override
-  Future<UpdateCheckResult> checkForStartup({
-    required int currentVersionCode,
-    CancelToken? cancelToken,
-  }) => checkConfigured(
-    currentVersionCode: currentVersionCode,
-    cancelToken: cancelToken,
-  );
-  @override
-  Future<UpdateCheckResult> checkConfigured({
-    required int currentVersionCode,
-    CancelToken? cancelToken,
-  }) async => const UpdateCheckResult(UpdateCheckStatus.upToDate);
 }
 
 void main() {
@@ -272,7 +255,7 @@ void main() {
         unawaited(
           showDialog<void>(
             context: context,
-            builder: (_) => UpdateDialog(service: _LatestUpdateService()),
+            builder: (_) => UpdateDialog(service: FakeAppUpdateService()),
           ),
         );
         await t.pumpAndSettle();

@@ -19,7 +19,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   test(
@@ -875,7 +875,7 @@ void main() {
       final quietStore = AssignmentStore(
         sessionStore: _MemorySessionStore(),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _ClientQueue([[]]),
         backgroundReminderGateway: gateway,
         repository: LocalAssignmentRepository(
@@ -904,7 +904,7 @@ void main() {
       final nightStore = AssignmentStore(
         sessionStore: _MemorySessionStore(),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _ClientQueue([[]]),
         backgroundReminderGateway: gateway,
         repository: LocalAssignmentRepository(
@@ -942,7 +942,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _ClientQueue([[]]),
         backgroundReminderGateway: gateway,
         repository: LocalAssignmentRepository(
@@ -1065,7 +1065,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _ClientQueue([[]]),
         backgroundReminderGateway: gateway,
         repository: LocalAssignmentRepository(
@@ -1154,7 +1154,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _ClientQueue([[]]),
         backgroundReminderGateway: gateway,
         repository: LocalAssignmentRepository(
@@ -1186,7 +1186,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: session,
         notificationService: notifications,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _LoginClient(),
         backgroundReminderGateway: gateway,
         repository: LocalAssignmentRepository(
@@ -1232,7 +1232,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _ClientQueue([[]]),
         backgroundReminderGateway: gateway,
         repository: LocalAssignmentRepository(
@@ -1720,7 +1720,7 @@ AssignmentStore _store({
 }) => AssignmentStore(
   sessionStore: session ?? _MemorySessionStore(),
   notificationService: notifications ?? _NoopNotificationService(),
-  widgetSnapshotService: _NoopWidgetSnapshotService(),
+  widgetSnapshotService: FakeWidgetSnapshotService(),
   chaoxingClient: client,
   backgroundReminderGateway: gateway,
   repository:
@@ -1940,11 +1940,6 @@ class _NoopNotificationService extends LocalNotificationService {
     List<Assignment> assignments, {
     List<int>? offsetsMinutes,
   }) async {}
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 class _FakeGateway extends BackgroundReminderGateway {

@@ -10,7 +10,7 @@ import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,7 +27,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _FailingScheduleService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -75,7 +75,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         logRecorder: bgRecorder,
       );
       addTearDown(store.dispose);
@@ -112,7 +112,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       store.replaceAssignmentsForTest([_assignment(id: 'work-1')]);
@@ -125,7 +125,7 @@ void main() {
       final restored = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(restored.dispose);
       await restored.restoreSession();
@@ -142,7 +142,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -167,7 +167,7 @@ void main() {
       final freshStore = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(freshStore.dispose);
       await freshStore.restoreSession();
@@ -183,7 +183,7 @@ void main() {
       final legacyStore = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(legacyStore.dispose);
       await legacyStore.restoreSession();
@@ -320,9 +320,4 @@ class _MemorySessionStore extends SecureSessionStore {
 
   @override
   Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }

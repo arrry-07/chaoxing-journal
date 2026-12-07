@@ -16,49 +16,7 @@ import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.d
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-}
-
-class _Snapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
-class _MemorySessionStore extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-1';
-
-  @override
-  Future<String?> readChaoxingPassword() async => 'secret';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '测试同学';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
+import '../support/fakes/test_fakes.dart';
 
 Assignment _work(
   String id, {
@@ -102,9 +60,13 @@ Future<AssignmentStore> _store(
   SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
   FlutterSecureStorage.setMockInitialValues({});
   final store = AssignmentStore(
-    sessionStore: _MemorySessionStore(),
-    notificationService: _Notifications(),
-    widgetSnapshotService: _Snapshot(),
+    sessionStore: FakeSecureSessionStore(
+      account: 'student-1',
+      password: 'secret',
+      displayName: '测试同学',
+    ),
+    notificationService: FakeNotificationService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
     clock: clock,
   );
   await store.restoreSession();

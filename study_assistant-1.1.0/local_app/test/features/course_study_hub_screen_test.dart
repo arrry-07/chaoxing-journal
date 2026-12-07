@@ -22,7 +22,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 class _TestSessionStore extends SecureSessionStore {
   String? _account = '13800000001';
@@ -92,11 +92,6 @@ class _TestNotificationService extends LocalNotificationService {
       ..clear()
       ..addAll(entries.where((e) => !e.done && e.remind && e.at != null));
   }
-}
-
-class _TestWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 class _WidgetHubClient extends ChaoxingLocalClient {
@@ -446,7 +441,7 @@ Future<AssignmentStore> _syncHub(ChaoxingLocalClient client) async {
   final store = AssignmentStore(
     sessionStore: _TestSessionStore(),
     notificationService: _TestNotificationService(),
-    widgetSnapshotService: _TestWidgetSnapshotService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
     chaoxingClient: client,
   );
   addTearDown(store.dispose);
@@ -465,7 +460,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
-        widgetSnapshotService: _TestWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _NoticeScopeHubClient(),
       );
       addTearDown(store.dispose);
@@ -708,7 +703,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
-        widgetSnapshotService: _TestWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _InboxOnlyHubClient(),
       );
       addTearDown(store.dispose);
@@ -746,7 +741,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _TestSessionStore(),
         notificationService: notifications,
-        widgetSnapshotService: _TestWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: ChaoxingLocalClient(
           dio: fixture.dio,
           wait: (_) async {},
@@ -868,7 +863,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
-        widgetSnapshotService: _TestWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _WidgetHubClient(),
       );
       addTearDown(store.dispose);
@@ -1029,7 +1024,7 @@ void main() {
     final store = AssignmentStore(
       sessionStore: _TestSessionStore(),
       notificationService: _TestNotificationService(),
-      widgetSnapshotService: _TestWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       chaoxingClient: ChaoxingLocalClient(dio: fixture.dio, wait: (_) async {}),
     );
     addTearDown(store.dispose);
@@ -1063,7 +1058,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
-        widgetSnapshotService: _TestWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.repository.activateAccount('13800000001');
@@ -1250,7 +1245,7 @@ void main() {
         repository: repo,
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
-        widgetSnapshotService: _TestWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _WidgetHubClient(),
         clock: () => now,
       );
@@ -1360,7 +1355,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
-        widgetSnapshotService: _TestWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
 
@@ -1408,7 +1403,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
-        widgetSnapshotService: _TestWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();

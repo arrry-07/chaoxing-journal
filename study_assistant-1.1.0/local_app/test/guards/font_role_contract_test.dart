@@ -13,29 +13,19 @@ import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import 'package:study_assistant_mobile/main.dart';
 
+import '../support/fakes/test_fakes.dart';
+
 class _Session extends SecureSessionStore {}
-
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-}
-
-class _Widgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
 
 class _Store extends AssignmentStore {
   _Store()
     : super(
         sessionStore: _Session(),
-        notificationService: _Notifications(),
-        widgetSnapshotService: _Widgets(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 
   @override
@@ -243,7 +233,7 @@ void main() {
       await tester.pumpWidget(
         StudyAssistantApp(
           assignmentStore: store,
-          notificationService: _Notifications(),
+          notificationService: FakeNotificationService(),
         ),
       );
       await tester.pumpAndSettle();

@@ -18,10 +18,9 @@ import 'package:study_assistant_mobile/src/services/background_reminder_gateway.
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
 import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
 import '../fixtures/painted_switch_track.dart';
+
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -51,9 +50,9 @@ void main() {
         ..physicalSize = const Size(360, 900);
       addTearDown(tester.view.reset);
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -132,11 +131,11 @@ void main() {
   testWidgets('shows permission controls needed for reminders', (tester) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final notifService = _NoopNotificationService();
-    final sessionStore = _MemorySessionStore();
+    final sessionStore = FakeSecureSessionStore(account: 'student');
     final store = AssignmentStore(
       sessionStore: sessionStore,
       notificationService: notifService,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -171,9 +170,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -211,9 +210,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -250,9 +249,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -287,9 +286,9 @@ void main() {
   testWidgets('resuming refreshes notification listener state', (tester) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -324,9 +323,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -356,11 +355,11 @@ void main() {
       });
       final permission = _ScriptedPermissionSettingsService();
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _DetailedHealthNotificationService(
           const ReminderHealth(ignoringBatteryOptimizations: false),
         ),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -436,11 +435,11 @@ void main() {
   testWidgets('adds and removes a custom reminder time', (tester) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final notifService = _NoopNotificationService();
-    final sessionStore = _MemorySessionStore();
+    final sessionStore = FakeSecureSessionStore(account: 'student');
     final store = AssignmentStore(
       sessionStore: sessionStore,
       notificationService: notifService,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -477,11 +476,11 @@ void main() {
   testWidgets('adds a custom reminder with hours and minutes', (tester) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final notifService = _NoopNotificationService();
-    final sessionStore = _MemorySessionStore();
+    final sessionStore = FakeSecureSessionStore(account: 'student');
     final store = AssignmentStore(
       sessionStore: sessionStore,
       notificationService: notifService,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -512,9 +511,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -653,9 +652,9 @@ void main() {
     });
     final notifications = _NoopNotificationService();
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notifications,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -676,9 +675,9 @@ void main() {
     });
     final notifications = _NoopNotificationService();
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notifications,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -754,9 +753,9 @@ void main() {
       ],
     });
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -798,9 +797,9 @@ void main() {
         'reminder_offsets_minutes': legacyRules,
       });
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -856,9 +855,9 @@ void main() {
     });
     final notifications = _NoopNotificationService();
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notifications,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -892,9 +891,9 @@ void main() {
     });
     final service = _NoopNotificationService();
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: service,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -932,9 +931,9 @@ void main() {
       });
       final service = _NoopNotificationService();
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: service,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1095,9 +1094,9 @@ void main() {
       'reminder_offsets_minutes': ['30'],
     });
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -1125,9 +1124,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -1160,9 +1159,9 @@ void main() {
       SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
       final notifications = _NoopNotificationService();
       final brandNewStore = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notifications,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(brandNewStore.dispose);
       await brandNewStore.restoreSession();
@@ -1237,9 +1236,9 @@ void main() {
         'reminder_offsets_minutes': ['1440', '180', '30'],
       });
       final existingStore = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(existingStore.dispose);
       await existingStore.restoreSession();
@@ -1312,9 +1311,9 @@ void main() {
         ),
       );
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => DateTime(2030, 11, 20, 10, 0),
       );
       addTearDown(store.dispose);
@@ -1361,9 +1360,9 @@ void main() {
       );
       final permissions = _ScriptedPermissionSettingsService();
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => DateTime(2030, 11, 20, 10, 0),
       );
       addTearDown(store.dispose);
@@ -1442,9 +1441,9 @@ void main() {
               ringerMode: 'normal',
             );
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => DateTime(2030, 11, 20, 10, 0),
       );
       addTearDown(store.dispose);
@@ -1511,9 +1510,9 @@ void main() {
               ringerMode: 'vibrate',
             );
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => DateTime(2030, 11, 20, 10, 0),
       );
       addTearDown(store.dispose);
@@ -1587,9 +1586,9 @@ void main() {
             interruptionFilter: 'priority',
           );
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notif,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       clock: () => DateTime(2030, 11, 20, 10, 0),
     );
     addTearDown(store.dispose);
@@ -1624,11 +1623,11 @@ void main() {
       SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
       final gateway = _TestAudibleGateway();
       final dayStore = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _DetailedHealthNotificationService(
           const ReminderHealth(notifications: true, exact: true),
         ),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         backgroundReminderGateway: gateway,
         nativeReminderDeliveryEnabled: true,
         manageBackgroundSchedule: false,
@@ -1657,11 +1656,11 @@ void main() {
       expect(find.textContaining('已安排测试有声提醒'), findsOneWidget);
 
       final nightStore = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _DetailedHealthNotificationService(
           const ReminderHealth(notifications: true, exact: true),
         ),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         backgroundReminderGateway: gateway,
         nativeReminderDeliveryEnabled: true,
         manageBackgroundSchedule: false,
@@ -1725,9 +1724,9 @@ Future<_GatedRuleStore> _gatedStore() async {
 class _LaunchStore extends AssignmentStore {
   _LaunchStore()
     : super(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 
   @override
@@ -1737,9 +1736,9 @@ class _LaunchStore extends AssignmentStore {
 class _GatedRuleStore extends AssignmentStore {
   _GatedRuleStore()
     : super(
-        sessionStore: _MemorySessionStore(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 
   final calls = <List<int>>[];
@@ -1780,17 +1779,6 @@ class _NoopNotificationService extends LocalNotificationService {
     assignmentsScheduled++;
     if (failAssignments) throw StateError('schedule unavailable');
   }
-}
-
-class _MemorySessionStore extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => null;
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
 }
 
 class _GrantedPermissionSettingsService extends PermissionSettingsService {
@@ -1840,11 +1828,6 @@ class _ScriptedPermissionSettingsService extends PermissionSettingsService {
     batteryChecks++;
     return batteryResult;
   }
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 void _installFailingStore(SharedPreferences prefs, Set<String> failingKeys) {

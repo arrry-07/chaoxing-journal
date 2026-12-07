@@ -19,50 +19,10 @@ import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dar
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-class _TestSession extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-m6';
-
-  @override
-  Future<String?> readChaoxingPassword() async => 'secret';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '测试同学';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _NoopNotifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> entries) async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-}
-
-class _NoopSnapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 Future<AssignmentStore> _buildStore(
   DateTime now, {
@@ -71,9 +31,13 @@ Future<AssignmentStore> _buildStore(
   SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
   FlutterSecureStorage.setMockInitialValues({});
   final store = AssignmentStore(
-    sessionStore: _TestSession(),
-    notificationService: _NoopNotifications(),
-    widgetSnapshotService: _NoopSnapshot(),
+    sessionStore: FakeSecureSessionStore(
+      account: 'student-m6',
+      password: 'secret',
+      displayName: '测试同学',
+    ),
+    notificationService: FakeNotificationService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
     clock: () => now,
   );
   await store.restoreSession();
@@ -604,9 +568,13 @@ void main() {
     (tester) async {
       SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
       final store = AssignmentStore(
-        sessionStore: _TestSession(),
-        notificationService: _NoopNotifications(),
-        widgetSnapshotService: _NoopSnapshot(),
+        sessionStore: FakeSecureSessionStore(
+          account: 'student-m6',
+          password: 'secret',
+          displayName: '测试同学',
+        ),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => DateTime.utc(2026, 11, 25, 2, 0),
       );
       addTearDown(store.dispose);

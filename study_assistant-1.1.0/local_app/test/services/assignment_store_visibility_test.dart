@@ -3,16 +3,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   test('visibleAssignments only contains unfinished assignments', () {
     final store = AssignmentStore(
       sessionStore: SecureSessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     store.replaceAssignmentsForTest([
@@ -48,8 +47,8 @@ void main() {
 
       final store = AssignmentStore(
         sessionStore: session,
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         repository: repo,
       );
       addTearDown(store.dispose);
@@ -93,21 +92,6 @@ Assignment _assignment({required String id, required String status}) {
     status: status,
     lastSyncedAt: DateTime.now(),
   );
-}
-
-class _NoopNotificationService extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 class _VisSession extends SecureSessionStore {

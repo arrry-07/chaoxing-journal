@@ -13,9 +13,7 @@ import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   setUpAll(() async {
@@ -244,9 +242,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -272,9 +270,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -301,9 +299,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -327,9 +325,9 @@ void main() {
   testWidgets('issue query opens grouped details immediately', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -518,9 +516,9 @@ void main() {
     await prefs.setString('sync_report_v1', jsonEncode(report.toJson()));
     final store = AssignmentStore(
       repository: repo,
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -598,9 +596,9 @@ void main() {
         'sync_report_v1': jsonEncode(legacyPartialPayload),
       });
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -767,9 +765,9 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 240});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -803,9 +801,9 @@ void main() {
 class _SyncRefreshStore extends AssignmentStore {
   _SyncRefreshStore(this._onSync)
     : super(
-        sessionStore: _MemorySessionStore(),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        sessionStore: FakeSecureSessionStore(account: 'student'),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         manageBackgroundSchedule: false,
       );
 
@@ -849,9 +847,9 @@ Future<void> _pumpRestoredReport(
     'sync_report_v1': jsonEncode(report.toJson()),
   });
   final store = AssignmentStore(
-    sessionStore: _MemorySessionStore(),
-    notificationService: _NoopNotificationService(),
-    widgetSnapshotService: _NoopWidgetSnapshotService(),
+    sessionStore: FakeSecureSessionStore(account: 'student'),
+    notificationService: FakeNotificationService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
   );
   addTearDown(store.dispose);
   await store.restoreSession();
@@ -899,38 +897,11 @@ Future<AssignmentStore> _storeWithCachedRecords(
   await prefs.setString('sync_report_v1', jsonEncode(report.toJson()));
   final store = AssignmentStore(
     repository: repo,
-    sessionStore: _MemorySessionStore(),
-    notificationService: _NoopNotificationService(),
-    widgetSnapshotService: _NoopWidgetSnapshotService(),
+    sessionStore: FakeSecureSessionStore(account: 'student'),
+    notificationService: FakeNotificationService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
   );
   addTearDown(store.dispose);
   await store.restoreSession();
   return store;
-}
-
-class _MemorySessionStore extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => null;
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _NoopNotificationService extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }

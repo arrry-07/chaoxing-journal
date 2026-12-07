@@ -8,37 +8,14 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _Session extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'A';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '测试姓名';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-}
-
-class _Widgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 class _Store extends AssignmentStore {
   _Store()
     : super(
-        sessionStore: _Session(),
-        notificationService: _Notifications(),
-        widgetSnapshotService: _Widgets(),
+        sessionStore: FakeSecureSessionStore(account: 'A', displayName: '测试姓名'),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 }
 

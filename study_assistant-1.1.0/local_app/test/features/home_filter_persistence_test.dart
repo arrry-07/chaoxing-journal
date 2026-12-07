@@ -11,9 +11,8 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 class Session extends SecureSessionStore {
   String? account = 'A';
@@ -29,16 +28,6 @@ class Session extends SecureSessionStore {
   }
 }
 
-class Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-}
-
-class Snapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> a) async {}
-}
-
 class FailingPreferences extends InMemorySharedPreferencesStore {
   FailingPreferences(super.data) : super.withData();
   @override
@@ -50,8 +39,8 @@ class FailingPreferences extends InMemorySharedPreferencesStore {
 
 AssignmentStore makeStore(Session session) => AssignmentStore(
   sessionStore: session,
-  notificationService: Notifications(),
-  widgetSnapshotService: Snapshot(),
+  notificationService: FakeNotificationService(),
+  widgetSnapshotService: FakeWidgetSnapshotService(),
 );
 Assignment work(DateTime due) => Assignment(
   id: 'cx:work:c:k:1',
@@ -562,8 +551,8 @@ void main() {
       final session = Session();
       final s = AssignmentStore(
         sessionStore: session,
-        notificationService: Notifications(),
-        widgetSnapshotService: Snapshot(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => now,
       );
       addTearDown(s.dispose);
@@ -924,8 +913,8 @@ void main() {
 class _LiveCourseStore extends AssignmentStore {
   _LiveCourseStore({required super.sessionStore, required super.clock})
     : super(
-        notificationService: Notifications(),
-        widgetSnapshotService: Snapshot(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 
   void emitChange() => notifyListeners();

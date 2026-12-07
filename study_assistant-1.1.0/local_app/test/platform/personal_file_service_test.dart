@@ -8,7 +8,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -115,7 +115,7 @@ void main() {
         sessionStore: session,
         repository: repository,
         notificationService: LocalNotificationService(),
-        widgetSnapshotService: _LogoutWidgetSnapshot(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         manageBackgroundSchedule: false,
       );
       addTearDown(store.dispose);
@@ -133,9 +133,4 @@ void main() {
       expect(await service.open(restoredFile.url), isFalse);
     },
   );
-}
-
-class _LogoutWidgetSnapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }

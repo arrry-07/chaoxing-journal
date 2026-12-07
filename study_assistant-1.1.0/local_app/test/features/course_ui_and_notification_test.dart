@@ -26,7 +26,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 double _contrastRatio(Color fg, Color bg) {
   double luminance(Color c) => c.computeLuminance();
@@ -165,7 +165,7 @@ void main() {
           repository: repo,
           sessionStore: _LegacySession('legacy-user'),
           notificationService: LocalNotificationService(),
-          widgetSnapshotService: _DummyWidget(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
           chaoxingClient: ChaoxingLocalClient(),
           manageBackgroundSchedule: false,
         );
@@ -397,7 +397,7 @@ void main() {
             repository: repo,
             sessionStore: _LegacySession('null-saved-user'),
             notificationService: LocalNotificationService(clock: () => now),
-            widgetSnapshotService: _DummyWidget(),
+            widgetSnapshotService: FakeWidgetSnapshotService(),
             chaoxingClient: ChaoxingLocalClient(),
             nativeReminderDeliveryEnabled: false,
             manageBackgroundSchedule: true,
@@ -482,11 +482,11 @@ void main() {
             });
 
         final store = AssignmentStore(
-          sessionStore: _NullSession(),
+          sessionStore: FakeSecureSessionStore(),
           notificationService: LocalNotificationService(
             clock: () => DateTime(2030, 11, 20, 10, 0),
           ),
-          widgetSnapshotService: _DummyWidget(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
           chaoxingClient: ChaoxingLocalClient(),
           nativeReminderDeliveryEnabled: false,
           manageBackgroundSchedule: false,
@@ -720,8 +720,10 @@ void main() {
         final store = AssignmentStore(
           repository: repo,
           sessionStore: _LegacySession('native-unverified-user'),
-          notificationService: _UnverifiedLegacyNotif(),
-          widgetSnapshotService: _DummyWidget(),
+          notificationService: FakeNotificationService(
+            legacyAssignmentMigrationComplete: false,
+          ),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
           chaoxingClient: ChaoxingLocalClient(),
           backgroundReminderGateway: gateway,
           nativeReminderDeliveryEnabled: true,
@@ -1040,7 +1042,7 @@ void main() {
             repository: repo,
             sessionStore: _LegacySession('m8-agenda'),
             notificationService: _NoopAgendaNotif(),
-            widgetSnapshotService: _DummyWidget(),
+            widgetSnapshotService: FakeWidgetSnapshotService(),
             chaoxingClient: ChaoxingLocalClient(),
             manageBackgroundSchedule: false,
             clock: () => now,
@@ -1123,13 +1125,6 @@ void main() {
   });
 }
 
-class _NullSession extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => null;
-  @override
-  Future<String?> readChaoxingPassword() async => null;
-}
-
 class _NoopAgendaNotif extends LocalNotificationService {
   @override
   Future<bool> isLegacyAssignmentMigrationComplete() async => true;
@@ -1179,19 +1174,6 @@ class _LegacySession extends SecureSessionStore {
   Future<String?> readChaoxingDisplayName() async => '同学';
   @override
   Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _DummyWidget extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
-class _UnverifiedLegacyNotif extends LocalNotificationService {
-  @override
-  Future<bool> isLegacyAssignmentMigrationComplete() async => false;
-
-  @override
-  Future<void> removeLegacyAssignmentSchedules() async {}
 }
 
 class _DummyNativeGateway extends BackgroundReminderGateway {

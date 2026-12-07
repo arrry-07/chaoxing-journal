@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
 import 'package:study_assistant_mobile/src/services/feedback_submission_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 const _envelope = {
   'v': 1,
@@ -61,7 +61,7 @@ void main() {
       };
       final transport = SupabaseCloudSettingsTransport(
         feedbackConfig: _feedback,
-        adapter: _Adapter((request) {
+        adapter: FixtureDioAdapter.request((request) {
           expect(request.uri.path, '/rest/v1/rpc/cloud_sync_settings_pull_v2');
           return _json(200, reply);
         }),
@@ -114,7 +114,7 @@ void main() {
     var applied = [ack];
     final transport = SupabaseCloudSettingsTransport(
       feedbackConfig: _feedback,
-      adapter: _Adapter((request) {
+      adapter: FixtureDioAdapter.request((request) {
         expect(request.uri.path, '/rest/v1/rpc/cloud_sync_settings_push');
         return _json(200, {'applied': applied, 'conflicts': []});
       }),
@@ -156,7 +156,7 @@ void main() {
       final id = keys.courseEntryId('1:1');
       final transport = SupabaseCloudSettingsTransport(
         feedbackConfig: _feedback,
-        adapter: _Adapter(
+        adapter: FixtureDioAdapter.request(
           (_) => _json(409, {
             'applied': [],
             'conflicts': [
@@ -200,7 +200,7 @@ void main() {
       var capacity = false;
       final transport = SupabaseCloudSettingsTransport(
         feedbackConfig: _feedback,
-        adapter: _Adapter(
+        adapter: FixtureDioAdapter.request(
           (_) => capacity
               ? _json(422, {'error': 'cloud_sync_coursework_capacity'})
               : _json(409, {
@@ -250,7 +250,7 @@ void main() {
       feedbackConfig: _feedback,
       baseUrl: '',
       publishableKey: '',
-      adapter: _Adapter((request) {
+      adapter: FixtureDioAdapter.request((request) {
         expect(request.method, 'POST');
         expect(
           request.uri.toString(),
@@ -289,7 +289,7 @@ void main() {
       feedbackConfig: _feedback,
       baseUrl: 'https://sync.example/',
       publishableKey: 'sb_publishable_override_fixture',
-      adapter: _Adapter((request) {
+      adapter: FixtureDioAdapter.request((request) {
         expect(
           request.uri.toString(),
           'https://sync.example/rest/v1/rpc/cloud_sync_push',
@@ -358,7 +358,9 @@ void main() {
       feedbackConfig: const FeedbackEndpointConfig(publishableKey: ''),
       baseUrl: '',
       publishableKey: '',
-      adapter: _Adapter((_) => fail('unexpected HTTP request')),
+      adapter: FixtureDioAdapter.request(
+        (_) => fail('unexpected HTTP request'),
+      ),
     );
     addTearDown(transport.dispose);
     expect(transport.isConfigured, isFalse);
@@ -381,7 +383,7 @@ void main() {
         feedbackConfig: _feedback,
         baseUrl: '',
         publishableKey: '',
-        adapter: _Adapter((request) {
+        adapter: FixtureDioAdapter.request((request) {
           expect(request.followRedirects, isFalse);
           return _json(code, {
             'error': 'cloud_sync_vault_capacity',
@@ -408,7 +410,7 @@ void main() {
       feedbackConfig: _feedback,
       baseUrl: '',
       publishableKey: '',
-      adapter: _Adapter(
+      adapter: FixtureDioAdapter.request(
         (request) => throw DioException.receiveTimeout(
           timeout: const Duration(seconds: 12),
           requestOptions: request,
@@ -455,7 +457,7 @@ void main() {
         feedbackConfig: _feedback,
         baseUrl: '',
         publishableKey: '',
-        adapter: _Adapter((_) => responses.removeAt(0)),
+        adapter: FixtureDioAdapter.request((_) => responses.removeAt(0)),
       );
       addTearDown(transport.dispose);
       await expectLater(
@@ -486,19 +488,3 @@ ResponseBody _json(int status, Object body) => ResponseBody.fromString(
     Headers.contentTypeHeader: [Headers.jsonContentType],
   },
 );
-
-class _Adapter implements HttpClientAdapter {
-  _Adapter(this.respond);
-
-  final FutureOr<ResponseBody> Function(RequestOptions) respond;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async => respond(options);
-
-  @override
-  void close({bool force = false}) {}
-}

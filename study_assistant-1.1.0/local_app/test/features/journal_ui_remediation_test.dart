@@ -15,10 +15,9 @@ import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   setUp(
@@ -321,8 +320,8 @@ AssignmentStore _store({_Session? session, ReminderRuleStore? rules}) =>
     AssignmentStore(
       sessionStore: session ?? _Session(),
       reminderRuleStore: rules,
-      notificationService: _Notifications(),
-      widgetSnapshotService: _Widget(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
 
 final _assignment = Assignment(
@@ -348,31 +347,6 @@ class _Session extends SecureSessionStore {
   Future<void> clear() async {
     if (failClear) throw StateError('synthetic storage failure');
   }
-}
-
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> a, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _Widget extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> a) async {}
 }
 
 class _FailOnceRuleStore extends ReminderRuleStore {

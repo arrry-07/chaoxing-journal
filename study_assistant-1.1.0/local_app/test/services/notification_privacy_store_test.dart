@@ -4,7 +4,7 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 class Notifications extends LocalNotificationService {
   bool fail = true;
@@ -34,11 +34,6 @@ class Notifications extends LocalNotificationService {
   ) async {}
 }
 
-class Snapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> a) async {}
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
@@ -51,7 +46,7 @@ void main() {
       final s = AssignmentStore(
         sessionStore: SecureSessionStore(),
         notificationService: n,
-        widgetSnapshotService: Snapshot(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(s.dispose);
       await s.restoreSession();
@@ -72,7 +67,7 @@ void main() {
       final s = AssignmentStore(
         sessionStore: SecureSessionStore(),
         notificationService: n,
-        widgetSnapshotService: Snapshot(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(s.dispose);
       await s.saveNotificationDetails(false);
@@ -99,7 +94,7 @@ void main() {
       final firstStore = AssignmentStore(
         sessionStore: SecureSessionStore(),
         notificationService: firstNotifications,
-        widgetSnapshotService: Snapshot(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(firstStore.dispose);
       await firstStore.restoreSession();
@@ -110,7 +105,7 @@ void main() {
       final secondStore = AssignmentStore(
         sessionStore: SecureSessionStore(),
         notificationService: secondNotifications,
-        widgetSnapshotService: Snapshot(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(secondStore.dispose);
       await secondStore.restoreSession();
@@ -121,7 +116,7 @@ void main() {
       final headlessStore = AssignmentStore(
         sessionStore: SecureSessionStore(),
         notificationService: headlessNotifications,
-        widgetSnapshotService: Snapshot(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         manageBackgroundSchedule: false,
       );
       addTearDown(headlessStore.dispose);

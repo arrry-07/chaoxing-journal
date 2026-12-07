@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -16,63 +15,19 @@ import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _TestSession extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-v1830';
-
-  @override
-  Future<String?> readChaoxingPassword() async => 'secret';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '测试同学';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _NoopNotifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidgetSnapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
-class _NoopUpdateService extends AppUpdateService {
-  @override
-  Future<UpdateCheckResult> checkForStartup({
-    required int currentVersionCode,
-    CancelToken? cancelToken,
-  }) async => const UpdateCheckResult(UpdateCheckStatus.upToDate);
-
-  @override
-  Future<UpdateCheckResult> checkForManualUpdate({
-    required String currentVersionName,
-    required int currentVersionCode,
-    CancelToken? cancelToken,
-  }) async => const UpdateCheckResult(UpdateCheckStatus.upToDate);
-}
+import '../support/fakes/test_fakes.dart';
 
 Future<AssignmentStore> _buildStore(DateTime now) async {
   SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
   final store = AssignmentStore(
-    sessionStore: _TestSession(),
-    notificationService: _NoopNotifications(),
-    widgetSnapshotService: _NoopWidgetSnapshot(),
+    sessionStore: FakeSecureSessionStore(
+      account: 'student-v1830',
+      password: 'secret',
+      displayName: '测试同学',
+    ),
+    notificationService: FakeNotificationService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
     clock: () => now,
   );
   await store.restoreSession();
@@ -277,13 +232,13 @@ void main() {
       final store = await _buildStore(now);
       addTearDown(store.dispose);
 
-      final updates = AppUpdateController(service: _NoopUpdateService());
+      final updates = AppUpdateController(service: FakeAppUpdateService());
       addTearDown(updates.dispose);
 
       await tester.pumpWidget(
         StudyAssistantApp(
           assignmentStore: store,
-          notificationService: _NoopNotifications(),
+          notificationService: FakeNotificationService(),
           updateController: updates,
           clock: () => now,
         ),
@@ -371,9 +326,13 @@ void main() {
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final store = AssignmentStore(
-        sessionStore: _TestSession(),
-        notificationService: _NoopNotifications(),
-        widgetSnapshotService: _NoopWidgetSnapshot(),
+        sessionStore: FakeSecureSessionStore(
+          account: 'student-v1830',
+          password: 'secret',
+          displayName: '测试同学',
+        ),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();

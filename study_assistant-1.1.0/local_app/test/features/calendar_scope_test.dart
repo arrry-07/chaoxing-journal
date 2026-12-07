@@ -14,9 +14,8 @@ import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 class _Session extends SecureSessionStore {
   String? account = 'A';
@@ -32,25 +31,12 @@ class _Session extends SecureSessionStore {
   }
 }
 
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> entries) async {}
-}
-
-class _Snapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
 class _AuthenticatedStore extends AssignmentStore {
   _AuthenticatedStore()
     : super(
         sessionStore: SecureSessionStore(),
-        notificationService: _Notifications(),
-        widgetSnapshotService: _Snapshot(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 
   @override
@@ -69,8 +55,8 @@ class _CalendarPreviewStore extends _AuthenticatedStore {
 
 AssignmentStore _makeStore(_Session session) => AssignmentStore(
   sessionStore: session,
-  notificationService: _Notifications(),
-  widgetSnapshotService: _Snapshot(),
+  notificationService: FakeNotificationService(),
+  widgetSnapshotService: FakeWidgetSnapshotService(),
 );
 
 Assignment _assignment(
@@ -99,8 +85,8 @@ class _CalendarRefreshStore extends AssignmentStore {
   _CalendarRefreshStore(this._onSync)
     : super(
         sessionStore: _Session(),
-        notificationService: _Notifications(),
-        widgetSnapshotService: _Snapshot(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         manageBackgroundSchedule: false,
       );
 
@@ -665,7 +651,7 @@ void main() {
     await tester.pumpWidget(
       StudyAssistantApp(
         assignmentStore: store,
-        notificationService: _Notifications(),
+        notificationService: FakeNotificationService(),
       ),
     );
     await tester.pumpAndSettle();

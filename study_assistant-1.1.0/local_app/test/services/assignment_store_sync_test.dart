@@ -8,11 +8,11 @@ import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import '../support/chaoxing_sync_fixtures.dart'
     show ClassroomFixture, ExamFixture;
+
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   test(
@@ -29,8 +29,8 @@ void main() {
       final store = AssignmentStore(
         repository: LocalAssignmentRepository(),
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _ScopedSyncClient(
           dio: inbox.dio,
           enableClassroomTasks: true,
@@ -147,8 +147,8 @@ void main() {
         );
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => DateTime(2026, 5, 25, 12),
         chaoxingClient: ChaoxingLocalClient(
           enableExams: false,
@@ -188,8 +188,8 @@ void main() {
       ])..lastSyncWarning = '部分课程读取失败';
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         repository: repository,
         chaoxingClient: client,
       );
@@ -211,8 +211,8 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _NoticeSourceClient(SyncSourcePhase.partial),
       );
       addTearDown(store.dispose);
@@ -262,8 +262,8 @@ void main() {
     );
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(account: 'student'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       repository: repository,
       chaoxingClient: _NoticeSourceClient(
         SyncSourcePhase.partial,
@@ -300,8 +300,8 @@ void main() {
       final repository = _FailingNoticeSaveRepository();
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         repository: repository,
         chaoxingClient: _NoticeSourceClient(SyncSourcePhase.success),
       );
@@ -331,8 +331,8 @@ void main() {
       final client = _DelayedClient();
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: client,
       );
       addTearDown(store.dispose);
@@ -361,8 +361,8 @@ void main() {
       final client = _DelayedClient();
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: client,
       );
       addTearDown(store.dispose);
@@ -393,8 +393,8 @@ void main() {
         final store = AssignmentStore(
           sessionStore: session,
           chaoxingClient: client,
-          notificationService: _NoopNotificationService(),
-          widgetSnapshotService: _NoopWidgetSnapshotService(),
+          notificationService: FakeNotificationService(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
         );
         addTearDown(store.dispose);
         await store.restoreSession();
@@ -430,8 +430,8 @@ void main() {
       final store = AssignmentStore(
         sessionStore: session,
         chaoxingClient: client,
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -476,8 +476,8 @@ void main() {
         sessionStore: _MemorySessionStore(account: 'student'),
         repository: repository,
         chaoxingClient: client,
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -504,8 +504,8 @@ void main() {
       final gateway = _GatedSyncAcquireGateway();
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         backgroundReminderGateway: gateway,
         nativeReminderDeliveryEnabled: true,
         manageBackgroundSchedule: false,
@@ -543,8 +543,8 @@ void main() {
       final gateway = _GatedSyncReleaseGateway();
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         backgroundReminderGateway: gateway,
         nativeReminderDeliveryEnabled: true,
         manageBackgroundSchedule: false,
@@ -576,8 +576,8 @@ void main() {
         account: 'student',
         password: 'password',
       ),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       chaoxingClient: _FakeChaoxingClient([
         _assignment(id: 'cx:activity:1', title: '学习通作业'),
       ]),
@@ -601,8 +601,8 @@ void main() {
         account: 'student',
         password: 'password',
       ),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       repository: repository,
       chaoxingClient: _FailingFetchChaoxingClient(),
     );
@@ -632,8 +632,8 @@ void main() {
       final client = _InspectingClient();
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         repository: repository,
         chaoxingClient: client,
       );
@@ -669,8 +669,8 @@ void main() {
       );
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _FakeChaoxingClient(const []),
       );
       addTearDown(store.dispose);
@@ -743,8 +743,8 @@ void main() {
       final repo = _FailingAckRepository();
       AssignmentStore makeBoundStore(String account) => AssignmentStore(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         repository: repo,
         chaoxingClient: client,
         clock: () => now,
@@ -1112,8 +1112,8 @@ void main() {
       final store = AssignmentStore(
         repository: repo,
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: client,
         clock: () => now,
       );
@@ -1594,31 +1594,6 @@ class _MemorySessionStore extends SecureSessionStore {
 
   @override
   Future<String?> readChaoxingPassword() async => password;
-}
-
-class _NoopNotificationService extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 class _MutableSyncClient extends ChaoxingLocalClient {

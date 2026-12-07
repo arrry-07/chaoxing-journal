@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
@@ -7,10 +6,10 @@ import 'package:study_assistant_mobile/src/features/open_source_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   AssignmentStore store() => AssignmentStore(
@@ -74,7 +73,7 @@ void main() {
     t,
   ) async {
     await t.pumpWidget(
-      MaterialApp(home: UpdateDialog(service: _LatestUpdateService())),
+      MaterialApp(home: UpdateDialog(service: FakeAppUpdateService())),
     );
     await t.pumpAndSettle();
     expect(find.text('当前已是最新版本'), findsOneWidget);
@@ -83,12 +82,4 @@ void main() {
     expect(find.text('重新检查'), findsOneWidget);
     expect(find.text('下载并安装'), findsNothing);
   });
-}
-
-class _LatestUpdateService extends AppUpdateService {
-  @override
-  Future<UpdateCheckResult> checkConfigured({
-    required int currentVersionCode,
-    CancelToken? cancelToken,
-  }) async => const UpdateCheckResult(UpdateCheckStatus.upToDate);
 }

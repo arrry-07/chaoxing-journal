@@ -14,24 +14,9 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
 import '../support/reminder_health_fixtures.dart' as lns_fixture;
 
-class _TestSession extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-m7';
-
-  @override
-  Future<String?> readChaoxingPassword() async => 'secret';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '测试同学';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
+import '../support/fakes/test_fakes.dart';
 
 class _FakeNotifications extends LocalNotificationService {
   _FakeNotifications(this.health);
@@ -86,11 +71,6 @@ class _FakeNotifications extends LocalNotificationService {
     required bool retireDeadlineV1,
     Future<bool> Function()? beforeRetireDeadlineV1,
   }) async {}
-}
-
-class _NoopSnapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 class _RecordingPermissions extends PermissionSettingsService {
@@ -437,9 +417,13 @@ void main() {
           ),
         );
         final store = AssignmentStore(
-          sessionStore: _TestSession(),
+          sessionStore: FakeSecureSessionStore(
+            account: 'student-m7',
+            password: 'secret',
+            displayName: '测试同学',
+          ),
           notificationService: fakeNotif,
-          widgetSnapshotService: _NoopSnapshot(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
         );
         addTearDown(store.dispose);
         await store.restoreSession();
@@ -531,9 +515,13 @@ void main() {
         ),
       );
       final store = AssignmentStore(
-        sessionStore: _TestSession(),
+        sessionStore: FakeSecureSessionStore(
+          account: 'student-m7',
+          password: 'secret',
+          displayName: '测试同学',
+        ),
         notificationService: fakeNotif,
-        widgetSnapshotService: _NoopSnapshot(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();

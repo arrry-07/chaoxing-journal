@@ -13,60 +13,7 @@ import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.d
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _MemorySessionStore extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-1933';
-
-  @override
-  Future<String?> readChaoxingPassword() async => 'pw';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '测试同学';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _NoopNotifications extends LocalNotificationService {
-  @override
-  Future<bool> isLegacyAssignmentMigrationComplete() async => true;
-
-  @override
-  Future<void> removeLegacyAssignmentSchedules() async {}
-
-  @override
-  Future<void> migrateLegacyManualChannelIfNeeded(
-    List<ManualEntry> entries,
-  ) async {}
-
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> entries) async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-}
-
-class _NoopSnapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 class _PreviewSyncClient extends ChaoxingLocalClient {
   _PreviewSyncClient({required this.onStart, required this.gate});
@@ -93,9 +40,15 @@ class _PreviewSyncClient extends ChaoxingLocalClient {
 class _SpySaveStore extends AssignmentStore {
   _SpySaveStore({super.chaoxingClient, super.clock})
     : super(
-        sessionStore: _MemorySessionStore(),
-        notificationService: _NoopNotifications(),
-        widgetSnapshotService: _NoopSnapshot(),
+        sessionStore: FakeSecureSessionStore(
+          account: 'student-1933',
+          password: 'pw',
+          displayName: '测试同学',
+        ),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 
   int savePersonalCalls = 0;

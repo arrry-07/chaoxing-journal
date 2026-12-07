@@ -15,37 +15,7 @@ import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dar
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _TestSessionStore extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-spring';
-  @override
-  Future<String?> readChaoxingPassword() async => 'pw';
-  @override
-  Future<String?> readChaoxingDisplayName() async => '测试同学';
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _NoopNotifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-}
-
-class _NoopSnapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   group('M3 · JournalMotion spring presets & modalSheetAnimationStyle', () {
@@ -339,9 +309,13 @@ void main() {
         });
         final now = DateTime.utc(2026, 11, 20, 4);
         final store = AssignmentStore(
-          sessionStore: _TestSessionStore(),
-          notificationService: _NoopNotifications(),
-          widgetSnapshotService: _NoopSnapshot(),
+          sessionStore: FakeSecureSessionStore(
+            account: 'student-spring',
+            password: 'pw',
+            displayName: '测试同学',
+          ),
+          notificationService: FakeNotificationService(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
         );
         addTearDown(store.dispose);
 

@@ -10,9 +10,10 @@ import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import '../support/fakes/test_fakes.dart';
 
 Assignment item() => Assignment(
   id: 'work-1',
@@ -462,7 +463,7 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _Session(),
         repository: repo,
-        notificationService: _Notifications(),
+        notificationService: FakeNotificationService(),
         widgetSnapshotService: _BrokenWidget(),
       );
       addTearDown(store.dispose);
@@ -475,7 +476,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _BrokenSession(),
-      notificationService: _Notifications(),
+      notificationService: FakeNotificationService(),
       widgetSnapshotService: _BrokenWidget(),
     );
     addTearDown(store.dispose);
@@ -495,8 +496,8 @@ void main() {
     final store = AssignmentStore(
       sessionStore: _SignedInSession(),
       repository: repo,
-      notificationService: _QuietNotifications(),
-      widgetSnapshotService: _QuietWidget(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       chaoxingClient: _ProgressClient(),
       manageBackgroundSchedule: false,
     );
@@ -617,8 +618,8 @@ void main() {
       final client = _NoticeProgressClient(newNotice);
       final store = AssignmentStore(
         sessionStore: _SignedInSession(),
-        notificationService: _QuietNotifications(),
-        widgetSnapshotService: _QuietWidget(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         repository: repo,
         chaoxingClient: client,
         manageBackgroundSchedule: false,
@@ -687,8 +688,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _SignedInSession(),
-      notificationService: _QuietNotifications(),
-      widgetSnapshotService: _QuietWidget(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       chaoxingClient: _ProgressClient(),
       manageBackgroundSchedule: false,
     );
@@ -728,16 +729,6 @@ class _BrokenSession extends _Session {
   @override
   Future<String?> readChaoxingAccount() async =>
       throw PlatformException(code: 'locked');
-}
-
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
 }
 
 class _BrokenWidget extends WidgetSnapshotService {
@@ -872,31 +863,6 @@ class _NoticeProgressClient extends _ProgressClient {
     lastSyncWarning = null;
     return rows;
   }
-}
-
-class _QuietNotifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> assignments,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> entries) async {}
-  @override
-  Future<void> removeLegacyAssignmentSchedules() async {}
-}
-
-class _QuietWidget extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 class _BlockCourseWrites extends InMemorySharedPreferencesStore {

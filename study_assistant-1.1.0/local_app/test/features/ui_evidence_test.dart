@@ -15,33 +15,7 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _EvidenceSession extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => null;
-  @override
-  Future<String?> readChaoxingDisplayName() async => '样例同学';
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _EvidenceNotifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> items, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _EvidenceWidget extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> items) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   testWidgets('sample UI evidence at narrow and large font sizes', (t) async {
@@ -50,9 +24,9 @@ void main() {
       Journal.bodyFamily,
     )..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf'))).load();
     final s = AssignmentStore(
-      sessionStore: _EvidenceSession(),
-      notificationService: _EvidenceNotifications(),
-      widgetSnapshotService: _EvidenceWidget(),
+      sessionStore: FakeSecureSessionStore(displayName: '样例同学'),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(s.dispose);
     SharedPreferences.setMockInitialValues({});

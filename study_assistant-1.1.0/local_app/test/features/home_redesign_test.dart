@@ -13,45 +13,7 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-class _Batch2Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-}
-
-class _Batch2Snapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
-class _Batch2Session extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-batch2';
-
-  @override
-  Future<String?> readChaoxingPassword() async => 'secret';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '手记同学';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
+import '../support/fakes/test_fakes.dart';
 
 class _Store extends AssignmentStore {
   _Store({
@@ -61,8 +23,9 @@ class _Store extends AssignmentStore {
     WidgetSnapshotService? widgetSnapshotService,
   }) : super(
          sessionStore: sessionStore ?? SecureSessionStore(),
-         notificationService: notificationService ?? _Batch2Notifications(),
-         widgetSnapshotService: widgetSnapshotService ?? _Batch2Snapshot(),
+         notificationService: notificationService ?? FakeNotificationService(),
+         widgetSnapshotService:
+             widgetSnapshotService ?? FakeWidgetSnapshotService(),
        );
   int syncCalls = 0;
   int testEpoch = 0;
@@ -514,7 +477,11 @@ void main() {
     final yesterday = now.subtract(const Duration(hours: 20));
     final store = _Store(
       clock: _filterTestClock,
-      sessionStore: _Batch2Session(),
+      sessionStore: FakeSecureSessionStore(
+        account: 'student-batch2',
+        password: 'secret',
+        displayName: '手记同学',
+      ),
     );
     addTearDown(store.dispose);
     await store.restoreSession();

@@ -4,13 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/course_list_screen.dart';
-import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -441,9 +439,11 @@ void main() {
           final store = AssignmentStore(
             repository: repo,
             sessionStore: _StubSession('block-ui'),
-            notificationService: _NoopNotif(),
-            widgetSnapshotService: _NoopWidget(),
-            chaoxingClient: _NoopClient(),
+            notificationService: FakeNotificationService(
+              legacyAssignmentMigrationComplete: true,
+            ),
+            widgetSnapshotService: FakeWidgetSnapshotService(),
+            chaoxingClient: FakeChaoxingClient(),
             manageBackgroundSchedule: false,
             clock: () => now,
           );
@@ -517,32 +517,3 @@ class _StubSession extends SecureSessionStore {
   @override
   Future<String?> readChaoxingAvatarUrl() async => null;
 }
-
-class _NoopNotif extends LocalNotificationService {
-  @override
-  Future<bool> isLegacyAssignmentMigrationComplete() async => true;
-  @override
-  Future<void> removeLegacyAssignmentSchedules() async {}
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidget extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
-class _NoopClient extends ChaoxingLocalClient {}

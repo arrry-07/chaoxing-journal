@@ -12,49 +12,7 @@ import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/manual_entry_detail_screen.dart';
 import 'package:study_assistant_mobile/src/navigation/app_router.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _NoopNotifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> entries) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-}
-
-class _NoopWidgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
-class _MemorySessionStore extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-1';
-
-  @override
-  Future<String?> readChaoxingPassword() async => 'secret';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '同学';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -68,9 +26,13 @@ void main() {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     FlutterSecureStorage.setMockInitialValues({});
     final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotifications(),
-      widgetSnapshotService: _NoopWidgets(),
+      sessionStore: FakeSecureSessionStore(
+        account: 'student-1',
+        password: 'secret',
+        displayName: '同学',
+      ),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       manageBackgroundSchedule: false,
       clock: () => now,
     );

@@ -2,26 +2,11 @@ import 'package:journal_core/journal_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import '../support/core_test_fakes.dart' as f;
 
-class _NoopNotifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 Assignment _work({
   required String id,
@@ -204,8 +189,8 @@ void main() {
       final now = DateTime.utc(2026, 11, 17, 2);
       final store = AssignmentStore(
         sessionStore: SecureSessionStore(),
-        notificationService: _NoopNotifications(),
-        widgetSnapshotService: _NoopWidgets(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
 
@@ -426,8 +411,8 @@ void main() {
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
       final store = AssignmentStore(
         sessionStore: f.Session(),
-        notificationService: _NoopNotifications(),
-        widgetSnapshotService: _NoopWidgets(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => now,
       );
       addTearDown(store.dispose);
@@ -558,8 +543,8 @@ void main() {
       SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
       final store = AssignmentStore(
         sessionStore: f.Session(),
-        notificationService: _NoopNotifications(),
-        widgetSnapshotService: _NoopWidgets(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();

@@ -13,25 +13,8 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _Snapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 class _MemorySessionStore extends SecureSessionStore {
   String? account = 'student-1';
@@ -107,8 +90,8 @@ Future<AssignmentStore> _authenticatedStore(List<Assignment> items) async {
   FlutterSecureStorage.setMockInitialValues({});
   final store = AssignmentStore(
     sessionStore: _MemorySessionStore(),
-    notificationService: _Notifications(),
-    widgetSnapshotService: _Snapshot(),
+    notificationService: FakeNotificationService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
   );
   await store.restoreSession();
   await store.repository.mergeAndSave(items);
@@ -421,8 +404,8 @@ void main() {
         expect(store.pinnedKeys.take(2).toList(), [k1, k2]);
         final reloaded = AssignmentStore(
           sessionStore: _MemorySessionStore(),
-          notificationService: _Notifications(),
-          widgetSnapshotService: _Snapshot(),
+          notificationService: FakeNotificationService(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
         );
         addTearDown(reloaded.dispose);
         await reloaded.restoreSession();
@@ -577,8 +560,8 @@ void main() {
         final store = AssignmentStore(
           repository: repo,
           sessionStore: session,
-          notificationService: _Notifications(),
-          widgetSnapshotService: _Snapshot(),
+          notificationService: FakeNotificationService(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
         );
         addTearDown(store.dispose);
         await store.restoreSession();
@@ -751,8 +734,8 @@ void main() {
         final store = AssignmentStore(
           repository: repo,
           sessionStore: _MemorySessionStore(),
-          notificationService: _Notifications(),
-          widgetSnapshotService: _Snapshot(),
+          notificationService: FakeNotificationService(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
         );
         addTearDown(store.dispose);
         await store.restoreSession();

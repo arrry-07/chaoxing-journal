@@ -24,14 +24,7 @@ import 'package:study_assistant_mobile/src/features/widgets/appearance_controls.
 
 import '../fixtures/painted_switch_track.dart';
 
-class _CourseSession extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'synthetic-filter';
-  @override
-  Future<String?> readChaoxingDisplayName() async => null;
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
+import '../support/fakes/test_fakes.dart';
 
 class _Widgets extends WidgetSnapshotService {
   List<WidgetSnapshotItem> items = [];
@@ -674,7 +667,7 @@ void main() {
     (t) async {
       SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
       final s = AssignmentStore(
-        sessionStore: _CourseSession(),
+        sessionStore: FakeSecureSessionStore(account: 'synthetic-filter'),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: _Widgets(),
       );

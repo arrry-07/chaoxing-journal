@@ -19,10 +19,9 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/app_update_service.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   testWidgets(
@@ -31,8 +30,8 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await t.pumpWidget(
@@ -70,8 +69,8 @@ void main() {
     addTearDown(t.view.reset);
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
@@ -127,8 +126,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await tester.pumpWidget(
@@ -233,8 +232,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -297,8 +296,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await tester.pumpWidget(
@@ -328,8 +327,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
@@ -345,8 +344,8 @@ void main() {
         displayName: '李雷',
         avatarUrl: 'https://photo.chaoxing.com/p/998877_160',
       ),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -369,8 +368,8 @@ void main() {
         displayName: '鏉庨浄',
         avatarUrl: 'https://p.cldisk.com/star3/160_160c/sample-avatar.png',
       ),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -396,8 +395,8 @@ void main() {
         displayName: '鏉庨浄',
         avatarUrl: 'http://photo.chaoxing.com/p/200002_120?flag=1',
       ),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -435,8 +434,8 @@ void main() {
     final externalLinkService = _FakeExternalLinkService();
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
@@ -480,8 +479,8 @@ void main() {
     final externalLinkService = _FakeExternalLinkService();
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
@@ -524,8 +523,8 @@ void main() {
       final external = _FakeExternalLinkService();
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       final copied = <String>[];
@@ -617,8 +616,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
@@ -646,8 +645,8 @@ void main() {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -716,8 +715,8 @@ void main() {
         SharedPreferences.setMockInitialValues({});
         final store = AssignmentStore(
           sessionStore: _MemorySessionStore(),
-          notificationService: _NoopNotificationService(),
-          widgetSnapshotService: _NoopWidgetSnapshotService(),
+          notificationService: FakeNotificationService(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
         );
         addTearDown(store.dispose);
         const entries = {
@@ -794,8 +793,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
@@ -820,8 +819,8 @@ void main() {
         account: '13974737522',
         displayName: '测试用户',
       ),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(phoneStore.dispose);
     await phoneStore.restoreSession();
@@ -837,8 +836,8 @@ void main() {
         account: 'student',
         displayName: '测试用户',
       ),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(plainStore.dispose);
     await plainStore.restoreSession();
@@ -859,8 +858,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
@@ -1005,19 +1004,4 @@ class _MemorySessionStore extends SecureSessionStore {
 
   @override
   Future<String?> readChaoxingAvatarUrl() async => avatarUrl;
-}
-
-class _NoopNotificationService extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }

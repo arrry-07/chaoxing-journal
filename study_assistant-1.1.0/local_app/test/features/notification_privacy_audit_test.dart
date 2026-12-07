@@ -15,7 +15,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 class _Session extends SecureSessionStore {
   String? account = 'A';
@@ -58,22 +58,6 @@ class _Session extends SecureSessionStore {
 
   @override
   Future<void> clearWebSession() async {}
-}
-
-class _LoginClient extends ChaoxingLocalClient {
-  @override
-  Future<ChaoxingLoginResult> login({
-    required String account,
-    required String password,
-  }) async => const ChaoxingLoginResult(success: true);
-
-  @override
-  Future<List<Assignment>> fetchAssignments() async => const [];
-}
-
-class _Widget extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 class _RecordingNotifications extends LocalNotificationService {
@@ -176,8 +160,8 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _Session(),
         notificationService: LocalNotificationService(),
-        widgetSnapshotService: _Widget(),
-        chaoxingClient: _LoginClient(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: FakeChaoxingClient(),
       );
       addTearDown(store.dispose);
 
@@ -217,8 +201,8 @@ void main() {
       final store = AssignmentStore(
         sessionStore: session,
         notificationService: LocalNotificationService(),
-        widgetSnapshotService: _Widget(),
-        chaoxingClient: _LoginClient(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: FakeChaoxingClient(),
       );
       addTearDown(store.dispose);
 
@@ -273,8 +257,8 @@ void main() {
       final store = AssignmentStore(
         sessionStore: session,
         notificationService: LocalNotificationService(),
-        widgetSnapshotService: _Widget(),
-        chaoxingClient: _LoginClient(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: FakeChaoxingClient(),
       );
       addTearDown(store.dispose);
 
@@ -335,8 +319,8 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _Session(),
         notificationService: service,
-        widgetSnapshotService: _Widget(),
-        chaoxingClient: _LoginClient(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: FakeChaoxingClient(),
       );
       addTearDown(store.dispose);
 
@@ -362,8 +346,8 @@ void main() {
       final store = AssignmentStore(
         sessionStore: _Session(),
         notificationService: notifications,
-        widgetSnapshotService: _Widget(),
-        chaoxingClient: _LoginClient(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: FakeChaoxingClient(),
       );
       addTearDown(store.dispose);
 
@@ -384,8 +368,8 @@ void main() {
     final store = AssignmentStore(
       sessionStore: session,
       notificationService: notifications,
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
+      chaoxingClient: FakeChaoxingClient(),
     );
     addTearDown(store.dispose);
 
@@ -412,8 +396,8 @@ void main() {
       final store = AssignmentStore(
         sessionStore: session,
         notificationService: notifications,
-        widgetSnapshotService: _Widget(),
-        chaoxingClient: _LoginClient(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: FakeChaoxingClient(),
       );
       addTearDown(store.dispose);
 
@@ -444,8 +428,8 @@ void main() {
       final store = AssignmentStore(
         sessionStore: session,
         notificationService: failing,
-        widgetSnapshotService: _Widget(),
-        chaoxingClient: _LoginClient(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: FakeChaoxingClient(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -463,8 +447,8 @@ void main() {
       final restarted = AssignmentStore(
         sessionStore: session,
         notificationService: retry,
-        widgetSnapshotService: _Widget(),
-        chaoxingClient: _LoginClient(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: FakeChaoxingClient(),
       );
       addTearDown(restarted.dispose);
       await restarted.restoreSession();
@@ -555,7 +539,7 @@ void main() {
         notificationService: LocalNotificationService(
           clock: () => DateTime(2030, 11, 20, 10, 0),
         )..showDetails = true,
-        widgetSnapshotService: _Widget(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: client,
         clock: () => DateTime(2030, 11, 20, 10, 0),
       );
@@ -623,8 +607,8 @@ void main() {
         cancelCampusDetails: () async {
           campusCleanups++;
         },
-        widgetSnapshotService: _Widget(),
-        chaoxingClient: _LoginClient(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: FakeChaoxingClient(),
       );
       final campus = CampusStore(
         credentials: _FixedCampusCredentials(

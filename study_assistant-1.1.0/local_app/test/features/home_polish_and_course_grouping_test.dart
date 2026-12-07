@@ -34,7 +34,7 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 double _contrastRatio(Color fg, Color bg) {
   final l1 = fg.computeLuminance();
@@ -119,11 +119,6 @@ class _NoopNotif extends LocalNotificationService {
   );
 }
 
-class _NoopWidget extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
 class _FakeStore extends AssignmentStore {
   _FakeStore({
     _Session? session,
@@ -134,7 +129,7 @@ class _FakeStore extends AssignmentStore {
   }) : super(
          sessionStore: session ?? _Session(),
          notificationService: _NoopNotif(),
-         widgetSnapshotService: _NoopWidget(),
+         widgetSnapshotService: FakeWidgetSnapshotService(),
          chaoxingClient: chaoxingClient ?? ChaoxingLocalClient(),
          manageBackgroundSchedule: true,
        );

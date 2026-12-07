@@ -6,22 +6,7 @@ import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _MemorySessionStore extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student';
-
-  @override
-  Future<String?> readChaoxingPassword() async => 'pw';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '测试同学';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
+import '../support/fakes/test_fakes.dart';
 
 class _NoopNotificationService extends LocalNotificationService {
   @override
@@ -62,20 +47,19 @@ class _WarningNotificationService extends _NoopNotificationService {
   }
 }
 
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
 Future<AssignmentStore> _buildStore({
   List<ManualEntry> initial = const [],
   LocalNotificationService? notifications,
 }) async {
   SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
   final store = AssignmentStore(
-    sessionStore: _MemorySessionStore(),
+    sessionStore: FakeSecureSessionStore(
+      account: 'student',
+      password: 'pw',
+      displayName: '测试同学',
+    ),
     notificationService: notifications ?? _NoopNotificationService(),
-    widgetSnapshotService: _NoopWidgetSnapshotService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
   );
   await store.restoreSession();
   if (initial.isNotEmpty) {

@@ -10,24 +10,8 @@ import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> a, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _WidgetSnapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> a) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   late AssignmentStore store;
@@ -35,8 +19,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     store = AssignmentStore(
       sessionStore: SecureSessionStore(),
-      notificationService: _Notifications(),
-      widgetSnapshotService: _WidgetSnapshot(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
   });
   tearDown(() => store.dispose());

@@ -10,11 +10,11 @@ import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
+
+import '../support/fakes/test_fakes.dart';
 
 final _now = DateTime.utc(2026, 11, 24, 2); // Beijing 10:00
 const _channel = MethodChannel('study_assistant/external_links');
@@ -151,31 +151,6 @@ class _Session extends SecureSessionStore {
   }
 }
 
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<bool> isLegacyAssignmentMigrationComplete() async => true;
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> items, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _Widgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> items) async {}
-}
-
 class _OfflineClient extends ChaoxingLocalClient {
   _OfflineClient(Dio dio)
     : super(
@@ -283,8 +258,10 @@ Future<AssignmentStore> _store({
 }) async {
   final store = AssignmentStore(
     sessionStore: session,
-    notificationService: _Notifications(),
-    widgetSnapshotService: _Widgets(),
+    notificationService: FakeNotificationService(
+      legacyAssignmentMigrationComplete: true,
+    ),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
     repository: repository,
     chaoxingClient: client,
     clock: () => _now,

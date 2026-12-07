@@ -16,50 +16,19 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_context_menu
 import 'package:study_assistant_mobile/src/features/widgets/journal_swipe_tile.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 /// Regression net for the v1.8.25 Batch 1A UI stabilization items
 /// (P0-06..P0-11, P1-29). Every case reproduces a defect seen in the
 /// 1.8.24 audit and must stay green afterwards.
 
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _Snapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
-class _Session extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-1a';
-
-  @override
-  Future<String?> readChaoxingPassword() async => 'secret';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '手记同学';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
 class _Store extends AssignmentStore {
   _Store({this.forceLoading = false})
     : super(
         sessionStore: SecureSessionStore(),
-        notificationService: _Notifications(),
-        widgetSnapshotService: _Snapshot(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 
   final bool forceLoading;
@@ -175,9 +144,13 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({});
       final now = DateTime(2026, 11, 22, 10);
       final store = AssignmentStore(
-        sessionStore: _Session(),
-        notificationService: _Notifications(),
-        widgetSnapshotService: _Snapshot(),
+        sessionStore: FakeSecureSessionStore(
+          account: 'student-1a',
+          password: 'secret',
+          displayName: '手记同学',
+        ),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();

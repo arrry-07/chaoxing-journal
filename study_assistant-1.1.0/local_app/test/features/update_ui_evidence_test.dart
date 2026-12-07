@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:ui' as ui;
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -9,24 +8,17 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 import 'package:study_assistant_mobile/src/services/app_update_service.dart';
-
-class _ResultService extends AppUpdateService {
-  _ResultService(this.result);
-  final UpdateCheckResult result;
-  @override
-  Future<UpdateCheckResult> checkConfigured({
-    required int currentVersionCode,
-    CancelToken? cancelToken,
-  }) async => result;
-}
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   testWidgets('cancelled check is not reported as failure', (t) async {
     await t.pumpWidget(
       MaterialApp(
         home: UpdateDialog(
-          service: _ResultService(
-            const UpdateCheckResult(UpdateCheckStatus.cancelled),
+          service: FakeAppUpdateService(
+            configuredResult: const UpdateCheckResult(
+              UpdateCheckStatus.cancelled,
+            ),
           ),
         ),
       ),
@@ -61,8 +53,8 @@ void main() {
             await t.pumpWidget(const SizedBox.shrink());
             final boundary = GlobalKey();
             t.view.physicalSize = Size(width, 760);
-            final service = _ResultService(
-              UpdateCheckResult(
+            final service = FakeAppUpdateService(
+              configuredResult: UpdateCheckResult(
                 status,
                 update: status == UpdateCheckStatus.available
                     ? AppUpdateInfo(

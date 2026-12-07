@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +12,7 @@ import 'package:campus_client/campus_client.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/campus_store.dart';
+import '../support/fakes/test_fakes.dart';
 
 const _storage = 'csust_campus_local_v1';
 const _student = 'fixture01';
@@ -25,23 +25,6 @@ class _Credentials extends CampusCredentialStore {
   Future<CampusCredentials?> read() async => value;
   @override
   Future<void> clear() async => value = null;
-}
-
-class _RoutingHttpAdapter implements HttpClientAdapter {
-  _RoutingHttpAdapter(this.reply);
-  final FutureOr<ResponseBody> Function(RequestOptions) reply;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    return await reply(options);
-  }
-
-  @override
-  void close({bool force = false}) {}
 }
 
 void main() {
@@ -276,7 +259,7 @@ void main() {
           'Basic ${base64Encode(utf8.encode('fixture-oauth'))}';
       final chargeHeader =
           'Basic ${base64Encode(utf8.encode('fixture-electricity'))}';
-      final adapter = _RoutingHttpAdapter((request) {
+      final adapter = FixtureDioAdapter.request((request) {
         if (request.uri.host == CampusHttp.vpnHost) {
           if (request.uri.path == '/enclient/api/users/info') {
             return ResponseBody.fromString('{"code":0}', 200);
@@ -433,7 +416,7 @@ void main() {
       const calendarHtml = '''
       <table id="kbtable"><tr><th>周</th></tr><tr><td>一</td></tr>
       <tr><td>二</td><td title="2026年09月13"></td></tr></table>''';
-      final adapter = _RoutingHttpAdapter((request) {
+      final adapter = FixtureDioAdapter.request((request) {
         if (request.uri.path ==
             '/enclient/api/users/admin/custom/page/login/sso/cas') {
           renewals++;
@@ -503,7 +486,7 @@ void main() {
           '<td>64</td><td>3.8</td><td>2026-2027-1</td><td>0</td><td>无</td>'
           '<td>无</td><td>正常</td><td></td></tr>';
       var updatedScore = '85';
-      final adapter = _RoutingHttpAdapter((request) {
+      final adapter = FixtureDioAdapter.request((request) {
         if (request.uri.path.endsWith('/authserver/login')) {
           return ResponseBody.fromString(
             '',
@@ -580,7 +563,7 @@ void main() {
           '<td>2026-2027-1</td><td>0</td><td>无</td><td>无</td><td>正常</td><td></td></tr>';
       var score = '85';
       final detailGate = Completer<void>();
-      final adapter = _RoutingHttpAdapter((request) async {
+      final adapter = FixtureDioAdapter.request((request) async {
         if (request.uri.path.endsWith('/authserver/login')) {
           return ResponseBody.fromString(
             '',
@@ -657,7 +640,7 @@ void main() {
             },
           }),
         });
-        final adapter = _RoutingHttpAdapter((request) {
+        final adapter = FixtureDioAdapter.request((request) {
           if (request.uri.path.endsWith('/sso_login.jsp')) {
             return ResponseBody.fromString('ok', 200);
           }
@@ -953,7 +936,7 @@ void main() {
       SharedPreferences.setMockInitialValues({
         _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
       });
-      final adapter = _RoutingHttpAdapter((request) {
+      final adapter = FixtureDioAdapter.request((request) {
         throw DioException(
           requestOptions: request,
           type: DioExceptionType.connectionError,

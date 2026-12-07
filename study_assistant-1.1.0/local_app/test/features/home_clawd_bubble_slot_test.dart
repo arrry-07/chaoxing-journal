@@ -13,30 +13,10 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_heade
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/clawd_companion_controller.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 class _Snapshot extends WidgetSnapshotService {
   @override
@@ -128,7 +108,7 @@ Future<AssignmentStore> _createStore({
   FlutterSecureStorage.setMockInitialValues({});
   final store = AssignmentStore(
     sessionStore: _Session(),
-    notificationService: _Notifications(),
+    notificationService: FakeNotificationService(),
     widgetSnapshotService: _Snapshot(),
     clock: () => now,
   );

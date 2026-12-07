@@ -11,7 +11,7 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -212,7 +212,7 @@ class _RouterStore extends AssignmentStore {
     : super(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
-        widgetSnapshotService: _NoWidgetSnapshot(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 
   bool authenticated = false;
@@ -241,9 +241,4 @@ class _RouterStore extends AssignmentStore {
     status: 'pending',
     lastSyncedAt: DateTime.utc(2026),
   );
-}
-
-class _NoWidgetSnapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }

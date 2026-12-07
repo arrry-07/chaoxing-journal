@@ -14,25 +14,10 @@ import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dar
 import 'package:study_assistant_mobile/src/features/local_records_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/local_record_query.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import '../support/core_test_fakes.dart' as f;
 
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _Widgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 final _recordsNow = DateTime.utc(2026, 11, 17, 2);
 
@@ -55,8 +40,8 @@ Future<AssignmentStore> _recordsStore(List<Assignment> records) async {
   SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
   final store = AssignmentStore(
     sessionStore: f.Session(),
-    notificationService: _Notifications(),
-    widgetSnapshotService: _Widgets(),
+    notificationService: FakeNotificationService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
   );
   addTearDown(store.dispose);
   await store.restoreSession();
@@ -139,8 +124,8 @@ void main() {
       SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
       final store = AssignmentStore(
         sessionStore: f.Session(),
-        notificationService: _Notifications(),
-        widgetSnapshotService: _Widgets(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -476,8 +461,8 @@ void main() {
       SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
       final store = AssignmentStore(
         sessionStore: f.Session(),
-        notificationService: _Notifications(),
-        widgetSnapshotService: _Widgets(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -818,8 +803,8 @@ void main() {
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
       final store = AssignmentStore(
         sessionStore: f.Session(),
-        notificationService: _Notifications(),
-        widgetSnapshotService: _Widgets(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => now,
       );
       addTearDown(store.dispose);

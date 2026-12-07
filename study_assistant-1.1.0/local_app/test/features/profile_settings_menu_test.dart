@@ -8,28 +8,16 @@ import 'package:study_assistant_mobile/src/features/assignment_changes_screen.da
 import 'package:study_assistant_mobile/src/features/profile_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
-import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 class _Session extends SecureSessionStore {}
 
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-}
-
-class _Widgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
 AssignmentStore _store() => AssignmentStore(
   sessionStore: _Session(),
-  notificationService: _Notifications(),
-  widgetSnapshotService: _Widgets(),
+  notificationService: FakeNotificationService(),
+  widgetSnapshotService: FakeWidgetSnapshotService(),
 );
 
 GoRouter _router(AssignmentStore store) => GoRouter(

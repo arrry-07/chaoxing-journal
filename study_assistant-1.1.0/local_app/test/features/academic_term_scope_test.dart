@@ -8,9 +8,8 @@ import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 DateTime _beijing(
   int year,
@@ -643,8 +642,10 @@ void main() {
         AssignmentStore makeStore() => AssignmentStore(
           repository: repo,
           sessionStore: session,
-          notificationService: _TermNoopNotifications(),
-          widgetSnapshotService: _TermNoopWidgets(),
+          notificationService: FakeNotificationService(
+            legacyAssignmentMigrationComplete: true,
+          ),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
           chaoxingClient: _TermNoopChaoxingClient(),
           clock: () => now,
         );
@@ -746,8 +747,10 @@ void main() {
         final store = AssignmentStore(
           repository: repo,
           sessionStore: session,
-          notificationService: _TermNoopNotifications(),
-          widgetSnapshotService: _TermNoopWidgets(),
+          notificationService: FakeNotificationService(
+            legacyAssignmentMigrationComplete: true,
+          ),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
           chaoxingClient: _TermNoopChaoxingClient(),
           manageBackgroundSchedule: false,
           clock: () => now,
@@ -2031,38 +2034,6 @@ class _TermMemorySession extends SecureSessionStore {
 
   @override
   Future<void> clearWebSession() async {}
-}
-
-class _TermNoopNotifications extends LocalNotificationService {
-  @override
-  Future<bool> isLegacyAssignmentMigrationComplete() async => true;
-
-  @override
-  Future<void> removeLegacyAssignmentSchedules() async {}
-
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _TermNoopWidgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 class _TermNoopChaoxingClient extends ChaoxingLocalClient {

@@ -26,6 +26,8 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+import '../support/fakes/test_fakes.dart';
+
 void main() {
   setUp(resetHomeOverdueGroupExpandedForTesting);
 
@@ -1160,8 +1162,10 @@ void main() {
       final store = _RefinementStore(
         repository: repo,
         sessionStore: session,
-        notificationService: _DetailNoopNotifications(),
-        widgetSnapshotService: _DetailNoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1298,8 +1302,10 @@ void main() {
       final store = _RefinementStore(
         repository: repo,
         sessionStore: session,
-        notificationService: _DetailNoopNotifications(),
-        widgetSnapshotService: _DetailNoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1398,8 +1404,10 @@ void main() {
       final store = _RefinementStore(
         repository: repo,
         sessionStore: _DetailMemorySession('detail-2d-note'),
-        notificationService: _DetailNoopNotifications(),
-        widgetSnapshotService: _DetailNoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1526,8 +1534,10 @@ void main() {
       final store = _RefinementStore(
         repository: repo,
         sessionStore: _DetailMemorySession('detail-2d-alert'),
-        notificationService: _DetailNoopNotifications(),
-        widgetSnapshotService: _DetailNoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        ),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1886,38 +1896,6 @@ class _DetailMemorySession extends SecureSessionStore {
 
   @override
   Future<void> clearWebSession() async {}
-}
-
-class _DetailNoopNotifications extends LocalNotificationService {
-  @override
-  Future<bool> isLegacyAssignmentMigrationComplete() async => true;
-
-  @override
-  Future<void> removeLegacyAssignmentSchedules() async {}
-
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _DetailNoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
 class _FailingAckDetailRepository extends LocalAssignmentRepository {

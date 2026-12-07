@@ -4,9 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 Assignment _course(String id, String name) => Assignment(
   id: 'cx:work:$id:$id:one',
@@ -50,9 +48,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
-      sessionStore: _Session(),
-      notificationService: _Notifications(),
-      widgetSnapshotService: _Snapshot(),
+      sessionStore: FakeSecureSessionStore(account: 'student'),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     final rows = [
@@ -111,23 +109,4 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
-}
-
-class _Session extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student';
-  @override
-  Future<String?> readChaoxingDisplayName() async => null;
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
-
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-}
-
-class _Snapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }

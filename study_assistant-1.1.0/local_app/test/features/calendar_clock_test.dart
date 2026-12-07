@@ -4,21 +4,10 @@ import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 class _Session extends SecureSessionStore {}
-
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-}
-
-class _Widgets extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
 
 void main() {
   testWidgets('calendar refreshes the overdue boundary without leaving', (
@@ -27,8 +16,8 @@ void main() {
     var now = DateTime.utc(2026, 11, 13, 4);
     final store = AssignmentStore(
       sessionStore: _Session(),
-      notificationService: _Notifications(),
-      widgetSnapshotService: _Widgets(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     store.replaceAssignmentsForTest([
@@ -64,8 +53,8 @@ void main() {
     var now = DateTime.utc(2026, 11, 13, 4);
     final store = AssignmentStore(
       sessionStore: _Session(),
-      notificationService: _Notifications(),
-      widgetSnapshotService: _Widgets(),
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     store.replaceAssignmentsForTest([

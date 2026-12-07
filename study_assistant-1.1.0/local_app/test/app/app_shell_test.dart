@@ -9,13 +9,11 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_picker_sheet.dart';
-import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/fakes/test_fakes.dart';
 
 void main() {
   testWidgets(
@@ -27,8 +25,8 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       final router = GoRouter(
@@ -129,8 +127,8 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       final router = GoRouter(
@@ -629,8 +627,8 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
 
@@ -783,18 +781,3 @@ class _ShellTestStore extends AssignmentStore {
 }
 
 class _MemorySessionStore extends SecureSessionStore {}
-
-class _NoopNotificationService extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}

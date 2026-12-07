@@ -10,7 +10,7 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+import '../support/fakes/test_fakes.dart';
 
 // 2026-11-07T12:00:00Z, inside the accepted timestamp range.
 const _trustedEnd = 1794052800000;
@@ -281,7 +281,7 @@ void main() {
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: notifications,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       repository: repository,
       chaoxingClient: ChaoxingLocalClient(
         enableExams: false,
@@ -369,7 +369,7 @@ void main() {
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
       repository: repository,
       chaoxingClient: ChaoxingLocalClient(
         enableExams: false,
@@ -483,9 +483,4 @@ class _RecordingNotificationService extends LocalNotificationService {
   }) async {
     scheduledIds.addAll(assignments.map((item) => item.id));
   }
-}
-
-class _NoopWidgetSnapshotService extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
 }

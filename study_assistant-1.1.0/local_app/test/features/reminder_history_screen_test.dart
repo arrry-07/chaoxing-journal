@@ -14,19 +14,7 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-
-class _MemorySession extends SecureSessionStore {
-  @override
-  Future<String?> readChaoxingAccount() async => 'student-a';
-
-  @override
-  Future<String?> readChaoxingDisplayName() async => '测试';
-
-  @override
-  Future<String?> readChaoxingAvatarUrl() async => null;
-}
+import '../support/fakes/test_fakes.dart';
 
 class _FakeNotificationService extends LocalNotificationService {
   ReminderHealth nextHealth = const ReminderHealth(
@@ -53,17 +41,15 @@ class _FakeNotificationService extends LocalNotificationService {
       );
 }
 
-class _NoopSnapshot extends WidgetSnapshotService {
-  @override
-  Future<void> saveAssignments(List<Assignment> assignments) async {}
-}
-
 class _ScreenTestStore extends AssignmentStore {
   _ScreenTestStore({_FakeNotificationService? notifications})
     : super(
-        sessionStore: _MemorySession(),
+        sessionStore: FakeSecureSessionStore(
+          account: 'student-a',
+          displayName: '测试',
+        ),
         notificationService: notifications ?? _FakeNotificationService(),
-        widgetSnapshotService: _NoopSnapshot(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
         manageBackgroundSchedule: false,
       );
 

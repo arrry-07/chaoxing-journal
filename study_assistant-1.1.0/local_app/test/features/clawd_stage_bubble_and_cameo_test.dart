@@ -21,30 +21,10 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/clawd_companion_controller.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
-import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-class _Notifications extends LocalNotificationService {
-  @override
-  Future<void> cancelPrivateSchedules() async {}
-
-  @override
-  Future<void> rescheduleAssignments(
-    List<Assignment> assignments, {
-    List<int>? offsetsMinutes,
-  }) async {}
-
-  @override
-  Future<void> rescheduleManual(List<ManualEntry> items) async {}
-
-  @override
-  Future<void> rescheduleSummary(
-    List<Assignment> items,
-    PersonalWorkspace personal,
-    DateTime? lastSync,
-  ) async {}
-}
+import '../support/fakes/test_fakes.dart';
 
 class _Snapshot extends WidgetSnapshotService {
   @override
@@ -108,7 +88,7 @@ Future<AssignmentStore> _createSeededStore({
   FlutterSecureStorage.setMockInitialValues({});
   final store = AssignmentStore(
     sessionStore: session ?? _Session(),
-    notificationService: _Notifications(),
+    notificationService: FakeNotificationService(),
     widgetSnapshotService: _Snapshot(),
     clock: () => now,
   );
@@ -2918,7 +2898,7 @@ void main() {
         final now = DateTime.utc(2026, 11, 20, 4);
         final store = AssignmentStore(
           sessionStore: _Session(),
-          notificationService: _Notifications(),
+          notificationService: FakeNotificationService(),
           widgetSnapshotService: _Snapshot(),
           clock: () => now,
         );
@@ -3005,7 +2985,7 @@ class _WarningStore extends AssignmentStore {
   _WarningStore({super.clock})
     : super(
         sessionStore: _Session(),
-        notificationService: _Notifications(),
+        notificationService: FakeNotificationService(),
         widgetSnapshotService: _Snapshot(),
       );
 
