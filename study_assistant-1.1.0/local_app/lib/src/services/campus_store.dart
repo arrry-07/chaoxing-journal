@@ -112,7 +112,9 @@ class CampusStore extends ChangeNotifier {
       _owner = owner;
       _binding = credentials;
       _showSchedule = header.showSchedule;
-      final snapshot = await _cacheRepository.loadCampusLocalSnapshot();
+      final snapshot = header.hasCapturedSource
+          ? header.decodeCapturedSnapshot()
+          : await _cacheRepository.loadCampusLocalSnapshot();
       if (_closed || snapshot == null) return;
       for (final source in CampusSource.values) {
         if (snapshot.corruptedSources.contains(source)) {

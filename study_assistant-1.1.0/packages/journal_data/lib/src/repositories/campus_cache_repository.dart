@@ -8,12 +8,22 @@ class CampusBindingHeader {
     required this.owner,
     required this.unbindingPending,
     required this.showSchedule,
-  });
+    CampusLocalSnapshot? Function()? snapshotDecoder,
+  }) : _snapshotDecoder = snapshotDecoder;
 
   final int epoch;
   final String? owner;
   final bool unbindingPending;
   final bool showSchedule;
+  final CampusLocalSnapshot? Function()? _snapshotDecoder;
+
+  /// Whether this header carries a single-read captured payload decoder.
+  bool get hasCapturedSource => _snapshotDecoder != null;
+
+  /// Lazily decodes the full [CampusLocalSnapshot] from the exact payload
+  /// captured when this header was read, avoiding a second storage read after
+  /// awaiting credentials.
+  CampusLocalSnapshot? decodeCapturedSnapshot() => _snapshotDecoder?.call();
 }
 
 /// Persisted CSUST campus local snapshot payload.

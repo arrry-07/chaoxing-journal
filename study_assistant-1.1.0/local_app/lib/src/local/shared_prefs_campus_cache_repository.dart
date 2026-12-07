@@ -14,23 +14,30 @@ class SharedPrefsCampusCacheRepository implements CampusCacheRepository {
   Future<CampusBindingHeader> loadCampusHeader() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_campusPref);
-    final config = raw == null
-        ? const <String, dynamic>{}
-        : jsonDecode(raw) as Map<String, dynamic>;
+    if (raw == null) {
+      return CampusBindingHeader(
+        epoch: 0,
+        owner: null,
+        unbindingPending: false,
+        showSchedule: true,
+        snapshotDecoder: () => null,
+      );
+    }
+    final config = jsonDecode(raw) as Map<String, dynamic>;
     return CampusBindingHeader(
       epoch: config['epoch'] as int? ?? 0,
       owner: config['owner'] is String ? config['owner'] as String : null,
       unbindingPending: config['campusUnbindingPending'] == true,
       showSchedule: config['showSchedule'] != false,
+      snapshotDecoder: () => _decodeConfigSnapshot(config),
     );
   }
 
   @override
-  Future<CampusLocalSnapshot?> loadCampusLocalSnapshot() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_campusPref);
-    if (raw == null) return null;
-    final config = jsonDecode(raw) as Map<String, dynamic>;
+  Future<CampusLocalSnapshot?> loadCampusLocalSnapshot() async =>
+      (await loadCampusHeader()).decodeCapturedSnapshot();
+
+  CampusLocalSnapshot _decodeConfigSnapshot(Map<String, dynamic> config) {
     final cached =
         config['data'] as Map<String, dynamic>? ?? const <String, dynamic>{};
     final datasets = <CampusSource, ({DateTime at, CampusDataset data})>{};

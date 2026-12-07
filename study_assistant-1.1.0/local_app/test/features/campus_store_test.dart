@@ -8,6 +8,8 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
 import 'package:study_assistant_mobile/src/features/campus_screen.dart';
 import 'package:campus_client/campus_client.dart';
+import 'package:journal_data/journal_data.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_campus_cache_repository.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/campus_store.dart';
@@ -24,6 +26,20 @@ class _Credentials extends CampusCredentialStore {
   Future<CampusCredentials?> read() async => value;
   @override
   Future<void> clear() async => value = null;
+}
+
+class _PausedCredentials extends CampusCredentialStore {
+  _PausedCredentials(this.value);
+  final CampusCredentials? value;
+  final Completer<void> entered = Completer<void>();
+  final Completer<void> resume = Completer<void>();
+
+  @override
+  Future<CampusCredentials?> read() async {
+    entered.complete();
+    await resume.future;
+    return value;
+  }
 }
 
 void main() {
@@ -1241,6 +1257,52 @@ void main() {
         lessThan(tester.getTopLeft(find.text('12/7')).dx),
       );
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'restore decodes datasets only from the authorized header-captured snapshot',
+    () async {
+      CampusLocalSnapshot buildCampusSnapshot(String account) =>
+          CampusLocalSnapshot(
+            epoch: 1,
+            owner: AccountIdentity.hash(account),
+            unbindingPending: false,
+            showSchedule: true,
+            datasets: <CampusSource, ({DateTime at, CampusDataset data})>{
+              CampusSource.grades: (
+                at: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+                data: CampusDataset(
+                  entries: <CampusEntry>[
+                    CampusEntry(id: 'test-grade', title: account),
+                  ],
+                ),
+              ),
+            },
+          );
+
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: buildCampusSnapshot('syntheticA'),
+      );
+      final creds = _PausedCredentials(
+        const CampusCredentials(studentId: 'syntheticA', password: 'fixture'),
+      );
+      final store = CampusStore(credentials: creds);
+      addTearDown(store.dispose);
+
+      final restoration = store.restore();
+      await creds.entered.future;
+      await const SharedPrefsCampusCacheRepository().saveCampusLocalSnapshot(
+        buildCampusSnapshot('syntheticB'),
+      );
+      creds.resume.complete();
+      await restoration;
+
+      expect(store.isBound, isTrue);
+      expect(
+        store.data(CampusSource.grades)?.entries.single.title,
+        'syntheticA',
+      );
     },
   );
 }
