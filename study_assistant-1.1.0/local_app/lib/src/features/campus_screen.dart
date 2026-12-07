@@ -467,7 +467,7 @@ class _CampusScreenState extends State<CampusScreen> {
     final data = store.data(source);
     return switch (source) {
       CampusSource.schedule => () {
-        final next = store.nextClass(DateTime.now());
+        final next = store.nextClass((widget.clock ?? DateTime.now)());
         if (next != null) return '下节 ${next.$1.title}';
         if (data != null && data.meetings.isNotEmpty) {
           return '${data.semester ?? '本学期'} · 周视图课表';
