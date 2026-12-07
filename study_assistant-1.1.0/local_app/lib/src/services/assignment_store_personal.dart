@@ -1169,7 +1169,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
       await _markReminderMutationPending();
       if (!_isSessionCurrent(snap)) return;
       try {
-        await repository.saveCourseTermPreferences(
+        await _personalStateDirectWrites.saveCourseTermPreferences(
           next,
           snap.account!,
           canCommit: _scopedWriteGateFor(snap),

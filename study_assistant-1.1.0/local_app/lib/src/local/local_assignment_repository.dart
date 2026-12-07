@@ -451,13 +451,12 @@ class LocalAssignmentRepository
   @override
   Future<void> saveCourseTermPreferences(
     CourseTermPreferences value,
-    String account, {
-    Future<bool> Function()? canCommit,
-  }) => runScopedWrite(
-    (prefs) => writeCourseTermPreferencesInPrefs(prefs, value),
-    account: account,
-    canCommit: canCommit,
-  );
+    String account,
+  ) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    _checkOwner(prefs, account);
+    await writeCourseTermPreferencesInPrefs(prefs, value);
+  });
 
   SyncWatermarkState _readSyncWatermarks(SharedPreferences prefs) {
     final raw = prefs.get(_syncWatermarkKey);

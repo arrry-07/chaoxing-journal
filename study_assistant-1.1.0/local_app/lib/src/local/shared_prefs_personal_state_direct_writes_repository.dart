@@ -1,3 +1,4 @@
+import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -71,6 +72,17 @@ class SharedPrefsPersonalStateDirectWritesRepository
         throw StateError('课程关注设置未能保存，请重试');
       }
     },
+    account: account,
+    canCommit: canCommit,
+  );
+
+  @override
+  Future<void> saveCourseTermPreferences(
+    CourseTermPreferences value,
+    String account, {
+    Future<bool> Function()? canCommit,
+  }) => _repository.runScopedWrite(
+    (prefs) => _repository.writeCourseTermPreferencesInPrefs(prefs, value),
     account: account,
     canCommit: canCommit,
   );

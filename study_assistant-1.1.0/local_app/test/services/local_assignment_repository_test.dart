@@ -4,8 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 
 import '../support/core_test_fakes.dart' as core_fakes;
 import '../support/test_assembler.dart';
@@ -1463,6 +1466,60 @@ void main() {
       expect(await store.reconcileExternalSyncState(), isFalse);
     },
   );
+
+  test(
+    'direct saveCourseTermPreferences skips reload on hot cache and rejects pending switch checkpoint without recovering it',
+    () async {
+      final originalPlatform = SharedPreferencesStorePlatform.instance;
+      final countingStore = _CountingPreferencesStore();
+      SharedPreferencesStorePlatform.instance = countingStore;
+      SharedPreferences.resetStatic();
+      addTearDown(() {
+        SharedPreferencesStorePlatform.instance = originalPlatform;
+        SharedPreferences.resetStatic();
+      });
+
+      final repo = LocalAssignmentRepository();
+      addTearDown(repo.dispose);
+      await repo.activateAccount('syntheticA');
+
+      final startReads = countingStore.getAllCount;
+      await repo.saveCourseTermPreferences(
+        const CourseTermPreferences.empty(),
+        'syntheticA',
+      );
+      expect(countingStore.getAllCount - startReads, 0);
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('journal_account_switch', '{damaged');
+      await expectLater(
+        repo.saveCourseTermPreferences(
+          const CourseTermPreferences.empty(),
+          'syntheticA',
+        ),
+        throwsA(isA<StaleSessionWriteException>()),
+      );
+      expect(prefs.containsKey('journal_account_switch'), isTrue);
+      expect(
+        prefs.containsKey('journal_account_switch_recovery_backup'),
+        isFalse,
+      );
+    },
+  );
+}
+
+class _CountingPreferencesStore extends InMemorySharedPreferencesStore {
+  _CountingPreferencesStore() : super.empty();
+
+  int getAllCount = 0;
+
+  @override
+  Future<Map<String, Object>> getAllWithParameters(
+    GetAllParameters parameters,
+  ) {
+    getAllCount++;
+    return super.getAllWithParameters(parameters);
+  }
 }
 
 class _FailingPinPreferences extends InMemorySharedPreferencesStore {

@@ -1,3 +1,5 @@
+import 'package:journal_core/journal_core.dart';
+
 /// Narrow class-B contract for personal-state writes that currently take a
 /// raw `SharedPreferences` handle or live as direct Store calls (planned to
 /// merge into `PersonalStateRepository` in P2 part 2).
@@ -23,6 +25,12 @@ abstract interface class PersonalStateDirectWritesRepository {
   Future<void> saveUnfollowedCourses(
     Set<String> courseKeys,
     String? account, {
+    Future<bool> Function()? canCommit,
+  });
+
+  Future<void> saveCourseTermPreferences(
+    CourseTermPreferences value,
+    String account, {
     Future<bool> Function()? canCommit,
   });
 }
