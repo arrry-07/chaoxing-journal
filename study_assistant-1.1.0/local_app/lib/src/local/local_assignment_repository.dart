@@ -184,42 +184,41 @@ class LocalAssignmentRepository
   @override
   Set<String> get identityConflictSources =>
       Set.unmodifiable(_identityConflictSources);
-  static const _key = 'chaoxing_journal_v2';
-  static const _personalKey = 'personal_workspace_v1';
-  static const _notebookKey = 'notebook_v1';
-  static const _cloudSyncMetaKey = 'cloud_sync_meta_v1';
-  static const _cloudSettingsMetaKey = 'cloud_sync_settings_meta_v1';
+  static const _key = StorageKeyRegistry.chaoxingJournalV2;
+  static const _personalKey = StorageKeyRegistry.personalWorkspaceV1;
+  static const _notebookKey = StorageKeyRegistry.notebookV1;
+  static const _cloudSyncMetaKey = StorageKeyRegistry.cloudSyncMetaV1;
+  static const _cloudSettingsMetaKey =
+      StorageKeyRegistry.cloudSyncSettingsMetaV1;
   static const _notebookRecoveryWarning =
       '部分个人待办与学期归档无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。';
-  static const _homeFiltersKey = 'home_filters_v1';
-  static const _noticesKey = 'course_notices_v1';
-  static const _chaptersKey = 'course_chapters_v1';
-  static const _pinnedKey = 'pinned_assignment_ids_v1';
-  static const _pinnedV2Key = 'pinned_assignments_v2';
+  static const _homeFiltersKey = StorageKeyRegistry.homeFiltersV1;
+  static const _noticesKey = StorageKeyRegistry.courseNoticesV1;
+  static const _chaptersKey = StorageKeyRegistry.courseChaptersV1;
+  static const _pinnedKey = StorageKeyRegistry.pinnedAssignmentIdsV1;
+  static const _pinnedV2Key = StorageKeyRegistry.pinnedAssignmentsV2;
   static const _pinnedRecoveryWarning =
       '部分置顶记录无法读取，原始数据已保留备份；本次以空列表临时显示，请勿覆盖原数据。';
-  static const _courseworkStateKey = 'local_coursework_state_v1';
+  static const _courseworkStateKey = StorageKeyRegistry.localCourseworkStateV1;
   static const _courseworkRecoveryWarning =
       '部分个人课业状态无法读取，原始数据已保留备份；本次以空状态临时显示，请勿覆盖原数据。';
-  static const _courseTermPreferencesKey = 'course_term_preferences_v1';
+  static const _courseTermPreferencesKey =
+      StorageKeyRegistry.courseTermPreferencesV1;
   static const _courseTermRecoveryWarning =
       '部分课程学期与归档设置无法读取，原始数据已保留备份；本次以自动推断临时显示，请勿覆盖原数据。';
-  static const _syncWatermarkKey = 'sync_watermarks_v1';
-  static const _legacyHistoricalSweepKeys = [
-    'historical_sweep_state_v1',
-    'historical_sweep_state_v1_recovery_backup',
-    'historical_sweep_state_v1_recovery_backups',
-  ];
+  static const _syncWatermarkKey = StorageKeyRegistry.syncWatermarksV1;
+  static final List<String> _legacyHistoricalSweepKeys =
+      StorageKeyRegistry.retiredAccountScopedKeys;
   static const _acknowledgedDeadlineChangesKey =
-      'acknowledged_deadline_changes_v1';
+      StorageKeyRegistry.acknowledgedDeadlineChangesV1;
   static const allowUrgentNightBreakthroughKey =
-      'allow_urgent_deadline_night_breakthrough_v1';
+      StorageKeyRegistry.allowUrgentNightBreakthroughV1;
   static const deadlineNotificationChannelKey =
-      'deadline_notification_channel_v1';
+      StorageKeyRegistry.deadlineNotificationChannelV1;
   static const deadlineChannelV2AutoMigratedKey =
-      'deadline_channel_v2_auto_migrated_v1';
+      StorageKeyRegistry.deadlineChannelV2AutoMigratedV1;
   static const deadlineChannelV3AutoMigratedKey =
-      'deadline_channel_v3_auto_migrated_v1';
+      StorageKeyRegistry.deadlineChannelV3AutoMigratedV1;
   static const _maxAcknowledgedDeadlineChanges = 300;
   static const _acknowledgedDeadlineRecoveryWarning =
       '部分时间变更已读状态无法读取，原始数据已保留备份；本次以未确认状态临时显示，请勿覆盖原数据。';
@@ -228,75 +227,24 @@ class LocalAssignmentRepository
   static const _recoveryWriteFailedWarning =
       '恢复副本写入失败，恢复副本未保存；原始损坏数据仍保留在本机，已停止写入。请检查本机存储空间，不要清除应用数据。';
   // Old app versions stored account-independent data in three preferences.
-  static const _oldItems = 'local_assignments';
-  static const _oldSync = 'local_last_sync_at';
-  static const _oldHidden = 'local_hidden_completed_assignment_ids';
-  static const _ownerKey = 'journal_account_owner';
-  static const _switchKey = 'journal_account_switch';
-  static const _switchRecoveryKey = '${_switchKey}_recovery_backup';
-  static const _switchRecoveryHistoryKey = '${_switchKey}_recovery_backups';
-  static const _switchRecoveryOwnerKey = '${_switchKey}_recovery_owner';
-  static const _unverifiedActivePrefix = 'journal_account_unverified_active_';
+  static const _oldItems = StorageKeyRegistry.localAssignments;
+  static const _oldSync = StorageKeyRegistry.localLastSyncAt;
+  static const _oldHidden =
+      StorageKeyRegistry.localHiddenCompletedAssignmentIds;
+  static const _ownerKey = StorageKeyRegistry.journalAccountOwner;
+  static const _switchKey = StorageKeyRegistry.journalAccountSwitch;
+  static const _switchRecoveryKey =
+      StorageKeyRegistry.journalAccountSwitchRecoveryBackup;
+  static const _switchRecoveryHistoryKey =
+      StorageKeyRegistry.journalAccountSwitchRecoveryBackups;
+  static const _switchRecoveryOwnerKey =
+      StorageKeyRegistry.journalAccountSwitchRecoveryOwner;
+  static const _unverifiedActivePrefix =
+      StorageKeyRegistry.journalAccountUnverifiedActivePrefix;
   static const _unclaimed = 'unclaimed';
   static const _switchRecoveryWarning = '云同步检查点无法读取，原记录已备份，云同步和备份导出暂缓。';
-  static const _archivePrefix = 'journal_account_archive_';
-  static const _scopedKeys = [
-    _key,
-    _oldItems,
-    _oldSync,
-    _oldHidden,
-    'course_refs',
-    'unfollowed_courses',
-    'reminder_offsets_minutes',
-    'auto_sync_interval_minutes',
-    'background_check_enabled_v1',
-    'background_check_interval_minutes_v1',
-    'notification_listener_enabled_v1',
-    'new_assignment_reminder_enabled_v1',
-    'background_check_legacy_migration_v1',
-    'background_server_backoff_until_v1',
-    'sync_attempt_at',
-    'sync_data_at',
-    'sync_report_v1',
-    'assignment_changes_v1',
-    _personalKey,
-    _notebookKey,
-    _cloudSyncMetaKey,
-    _cloudSettingsMetaKey,
-    _homeFiltersKey,
-    _pinnedKey,
-    _pinnedV2Key,
-    _courseworkStateKey,
-    _noticesKey,
-    _chaptersKey,
-    '${_key}_recovery_backup',
-    '${_key}_recovery_backups',
-    'course_refs_recovery_backup',
-    '${_personalKey}_recovery_backup',
-    '${_personalKey}_recovery_backups',
-    '${_notebookKey}_recovery_backup',
-    '${_notebookKey}_recovery_backups',
-    '${_pinnedV2Key}_recovery_backup',
-    '${_pinnedV2Key}_recovery_backups',
-    '${_courseworkStateKey}_recovery_backup',
-    '${_courseworkStateKey}_recovery_backups',
-    _courseTermPreferencesKey,
-    '${_courseTermPreferencesKey}_recovery_backup',
-    '${_courseTermPreferencesKey}_recovery_backups',
-    _syncWatermarkKey,
-    ..._legacyHistoricalSweepKeys,
-    _acknowledgedDeadlineChangesKey,
-    '${_acknowledgedDeadlineChangesKey}_recovery_backup',
-    '${_acknowledgedDeadlineChangesKey}_recovery_backups',
-    allowUrgentNightBreakthroughKey,
-    deadlineNotificationChannelKey,
-    deadlineChannelV2AutoMigratedKey,
-    deadlineChannelV3AutoMigratedKey,
-    '${_noticesKey}_recovery_backup',
-    '${_noticesKey}_recovery_backups',
-    '${_chaptersKey}_recovery_backup',
-    '${_chaptersKey}_recovery_backups',
-  ];
+  static const _archivePrefix = StorageKeyRegistry.journalAccountArchivePrefix;
+  static final List<String> _scopedKeys = StorageKeyRegistry.scopedKeys;
 
   static String _owner(String account) => AccountIdentity.hash(account);
 
@@ -1108,13 +1056,10 @@ class LocalAssignmentRepository
           });
   }
 
-  static const _notebookCheckpointKeys = [_notebookKey, _cloudSyncMetaKey];
-  static const _settingsCheckpointKeys = [
-    _pinnedV2Key,
-    _pinnedKey,
-    _courseTermPreferencesKey,
-    _cloudSettingsMetaKey,
-  ];
+  static final List<String> _notebookCheckpointKeys =
+      StorageKeyRegistry.notebookCheckpointKeys;
+  static final List<String> _settingsCheckpointKeys =
+      StorageKeyRegistry.settingsCheckpointKeys;
   static const _notebookCheckpointMarker = 'notebookTransaction';
   static const _settingsCheckpointMarker = 'settingsTransaction';
 
@@ -1554,7 +1499,9 @@ class LocalAssignmentRepository
           courseTaskKeys: state.courseTaskKeys,
           hidden: state.hidden.intersection(state.byId.keys.toSet()),
           courses: await _loadCourses(account: account),
-          unfollowed: (prefs.getStringList('unfollowed_courses') ?? []).toSet(),
+          unfollowed:
+              (prefs.getStringList(StorageKeyRegistry.unfollowedCourses) ?? [])
+                  .toSet(),
           reminderOffsets: await ReminderRuleStore().loadOffsetsMinutes(),
           autoSyncIntervalMinutes: backgroundSettings.enabled
               ? backgroundSettings.intervalMinutes
@@ -1662,23 +1609,23 @@ class LocalAssignmentRepository
         await _checkSyncCommit(canCommit);
         await _require(
           prefs.setString(
-            'course_refs',
+            StorageKeyRegistry.courseRefs,
             jsonEncode(courses.values.map((c) => c.toJson()).toList()),
           ),
         );
         await _checkSyncCommit(canCommit);
-        if (!prefs.containsKey('unfollowed_courses')) {
+        if (!prefs.containsKey(StorageKeyRegistry.unfollowedCourses)) {
           await _require(
             prefs.setStringList(
-              'unfollowed_courses',
+              StorageKeyRegistry.unfollowedCourses,
               validated.unfollowed.toList(),
             ),
           );
         }
-        if (!prefs.containsKey('reminder_offsets_minutes')) {
+        if (!prefs.containsKey(StorageKeyRegistry.reminderOffsetsMinutes)) {
           await _require(
             prefs.setStringList(
-              'reminder_offsets_minutes',
+              StorageKeyRegistry.reminderOffsetsMinutes,
               validated.reminderOffsets.map((v) => '$v').toList(),
             ),
           );
@@ -2059,21 +2006,10 @@ class LocalAssignmentRepository
   }
 
   final Map<String, String> _recoveryStatusByKey = {};
-  static const _publicationKeys = {
-    _notebookKey,
-    _pinnedV2Key,
-    _pinnedKey,
-    _courseworkStateKey,
-    _courseTermPreferencesKey,
-    _cloudSyncMetaKey,
-  };
-  static const _accountReloadKeys = {
-    ..._publicationKeys,
-    _personalKey,
-    _cloudSettingsMetaKey,
-    _key,
-    'course_refs',
-  };
+  static final Set<String> _publicationKeys =
+      StorageKeyRegistry.publicationKeys;
+  static final Set<String> _accountReloadKeys =
+      StorageKeyRegistry.accountReloadKeys;
 
   @visibleForTesting
   static ({
@@ -2322,7 +2258,7 @@ class LocalAssignmentRepository
     } else if (p.containsKey(_switchKey)) {
       throw StateError('账号本机记录切换未完成，请重新登录后恢复');
     }
-    final raw = p.get('course_refs');
+    final raw = p.get(StorageKeyRegistry.courseRefs);
     final valid = <CourseRef>[];
     var damaged = false;
     try {
@@ -2337,15 +2273,18 @@ class LocalAssignmentRepository
       damaged = true;
     }
     if (damaged) {
-      if (!p.containsKey('course_refs_recovery_backup')) {
+      if (!p.containsKey(StorageKeyRegistry.courseRefsRecoveryBackup)) {
         await _require(
           p.setString(
-            'course_refs_recovery_backup',
+            StorageKeyRegistry.courseRefsRecoveryBackup,
             raw is String ? raw : jsonEncode(raw),
           ),
         );
       }
-      _setRecoveryStatus('course_refs', '部分课程资料无法读取，原始资料已备份；已保留可读取的作业，请重新同步。');
+      _setRecoveryStatus(
+        StorageKeyRegistry.courseRefs,
+        '部分课程资料无法读取，原始资料已备份；已保留可读取的作业，请重新同步。',
+      );
     }
     return valid;
   }
@@ -2370,7 +2309,7 @@ class LocalAssignmentRepository
     }
     await _writeVerified(
       p,
-      'course_refs',
+      StorageKeyRegistry.courseRefs,
       jsonEncode(courses.map((c) => c.toJson()).toList()),
       '课程保存失败',
     );
@@ -2529,23 +2468,23 @@ class LocalAssignmentRepository
     final prefs = await SharedPreferences.getInstance();
     var failures = 0;
     for (final key in {
-      'sync_attempt_at',
-      'sync_data_at',
-      'course_refs',
-      'unfollowed_courses',
+      StorageKeyRegistry.syncAttemptAt,
+      StorageKeyRegistry.syncDataAt,
+      StorageKeyRegistry.courseRefs,
+      StorageKeyRegistry.unfollowedCourses,
       _oldItems,
       _oldHidden,
       _oldSync,
       _key,
-      '${_key}_recovery_backup',
-      '${_key}_recovery_backups',
+      StorageKeyRegistry.chaoxingJournalV2RecoveryBackup,
+      StorageKeyRegistry.chaoxingJournalV2RecoveryBackups,
       ..._scopedKeys,
       _ownerKey,
       _switchKey,
       _switchRecoveryKey,
       _switchRecoveryHistoryKey,
       _switchRecoveryOwnerKey,
-      '${_switchKey}_recovery_scopes',
+      StorageKeyRegistry.journalAccountSwitchRecoveryScopes,
       ...prefs.getKeys().where(
         (key) =>
             key.startsWith(_archivePrefix) ||
@@ -2694,14 +2633,16 @@ class LocalAssignmentRepository
       _setRecoveryStatus(dataKey, message);
       throw StateError(message);
     }
-    final key = '${dataKey}_recovery_backup';
+    final key = StorageKeyRegistry.singleRecoveryBackupOf(dataKey);
     if (!prefs.containsKey(key) && !await prefs.setString(key, raw)) {
       _setRecoveryStatus(dataKey, _recoveryWriteFailedWarning);
       await prefs.reload();
       throw StateError(_recoveryWriteFailedWarning);
     }
     if (prefs.getString(key) != raw) {
-      final additionalKey = '${dataKey}_recovery_backups';
+      final additionalKey = StorageKeyRegistry.historyRecoveryBackupsOf(
+        dataKey,
+      );
       final additional = prefs.getStringList(additionalKey) ?? [];
       if (!additional.contains(raw)) {
         if (additional.length >= _maxAdditionalRecoveryBackups) {

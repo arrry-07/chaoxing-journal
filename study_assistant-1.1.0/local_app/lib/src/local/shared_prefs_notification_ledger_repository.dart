@@ -11,10 +11,11 @@ class SharedPrefsNotificationLedgerRepository
   const SharedPrefsNotificationLedgerRepository();
 
   static const String _scheduleJournalPrefix =
-      'notification_schedule_v2_journal_';
+      StorageKeyRegistry.notificationScheduleV2JournalPrefix;
   static const String _scheduleActivePrefix =
-      'notification_schedule_v2_active_';
-  static const String _summaryEvidenceKey = 'notification_summary_evidence_v1';
+      StorageKeyRegistry.notificationScheduleV2ActivePrefix;
+  static const String _summaryEvidencePref =
+      StorageKeyRegistry.notificationSummaryEvidenceV1;
 
   String _journalKey(String category) => '$_scheduleJournalPrefix$category';
 
@@ -180,7 +181,7 @@ class SharedPrefsNotificationLedgerRepository
   @override
   Future<List<SummaryScheduleEvidence>> readSummaryEvidence() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_summaryEvidenceKey);
+    final raw = prefs.getString(_summaryEvidencePref);
     if (raw == null || raw.isEmpty) return const <SummaryScheduleEvidence>[];
     try {
       final decoded = jsonDecode(raw);
@@ -214,7 +215,7 @@ class SharedPrefsNotificationLedgerRepository
   ) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _summaryEvidenceKey,
+      _summaryEvidencePref,
       jsonEncode(<Map<String, Object?>>[
         for (final record in records)
           <String, Object?>{
@@ -229,6 +230,6 @@ class SharedPrefsNotificationLedgerRepository
   @override
   Future<void> clearSummaryEvidence() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_summaryEvidenceKey);
+    await prefs.remove(_summaryEvidencePref);
   }
 }

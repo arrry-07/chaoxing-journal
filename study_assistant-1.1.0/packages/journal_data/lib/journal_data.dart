@@ -1,6 +1,7 @@
 export 'src/cloud_sync_snapshots.dart';
 export 'src/ports/native_shared_prefs_port.dart';
 export 'src/ports/write_lease_port.dart';
+export 'src/registry/storage_key_registry.dart';
 export 'src/repositories/account_session_repository.dart';
 export 'src/repositories/campus_cache_repository.dart';
 export 'src/repositories/cloud_sync_repository.dart';

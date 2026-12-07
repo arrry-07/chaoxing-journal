@@ -8,12 +8,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 class SharedPrefsCampusCacheRepository implements CampusCacheRepository {
   const SharedPrefsCampusCacheRepository();
 
-  static const String _campusKey = 'csust_campus_local_v1';
+  static const String _campusPref = StorageKeyRegistry.csustCampusLocalV1;
 
   @override
   Future<CampusBindingHeader> loadCampusHeader() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_campusKey);
+    final raw = prefs.getString(_campusPref);
     final config = raw == null
         ? const <String, dynamic>{}
         : jsonDecode(raw) as Map<String, dynamic>;
@@ -28,7 +28,7 @@ class SharedPrefsCampusCacheRepository implements CampusCacheRepository {
   @override
   Future<CampusLocalSnapshot?> loadCampusLocalSnapshot() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_campusKey);
+    final raw = prefs.getString(_campusPref);
     if (raw == null) return null;
     final config = jsonDecode(raw) as Map<String, dynamic>;
     final cached =
@@ -102,7 +102,7 @@ class SharedPrefsCampusCacheRepository implements CampusCacheRepository {
     final prefs = await SharedPreferences.getInstance();
     final dorm = snapshot.dorm;
     return prefs.setString(
-      _campusKey,
+      _campusPref,
       jsonEncode(<String, Object?>{
         'epoch': snapshot.epoch,
         'owner': snapshot.owner,

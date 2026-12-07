@@ -8,24 +8,27 @@ class SharedPrefsDeviceSettingsRepository
     implements DeviceSettingsAndFenceRepository {
   const SharedPrefsDeviceSettingsRepository();
 
-  static const String _displayPreferencesPref = 'display_preferences_v1';
+  static const String _displayPreferencesPref =
+      StorageKeyRegistry.displayPreferencesV1;
   static const String _lastLaunchedAppVersionCodePref =
-      'last_launched_app_version_code_v1';
-  static const String _syncReportPref = 'sync_report_v1';
-  static const String _notificationDetailsPref = 'notification_details_v1';
+      StorageKeyRegistry.lastLaunchedAppVersionCodeV1;
+  static const String _syncReportPref = StorageKeyRegistry.syncReportV1;
+  static const String _notificationDetailsPref =
+      StorageKeyRegistry.notificationDetailsV1;
   static const String _privacyVerifiedHiddenPref =
-      'notification_privacy_verified_hidden_v1';
+      StorageKeyRegistry.notificationPrivacyVerifiedHiddenV1;
   static const String _privacyCleanupPendingPref =
-      'notification_privacy_cleanup_pending_v1';
+      StorageKeyRegistry.notificationPrivacyCleanupPendingV1;
   static const String _nativeCleanupAccountsPref =
-      'native_account_cleanup_pending_v1';
+      StorageKeyRegistry.nativeAccountCleanupPendingV1;
   static const String _legacyScheduleCleanupPref =
-      'legacy_assignment_schedule_cleanup_v2';
+      StorageKeyRegistry.legacyAssignmentScheduleCleanupV2;
   static const String _historyPurgeRequestPref =
-      'reminder_history_purge_request_v1';
+      StorageKeyRegistry.reminderHistoryPurgeRequestV1;
   static const String _historyPurgeGenerationPref =
-      'reminder_history_purge_generation_v1';
-  static const String _ignoredUpdateVersionPref = 'update.ignoredVersion';
+      StorageKeyRegistry.reminderHistoryPurgeGenerationV1;
+  static const String _ignoredUpdateVersionPref =
+      StorageKeyRegistry.updateIgnoredVersion;
 
   @override
   Future<DisplayPreferences> loadDisplayPreferences() async {
