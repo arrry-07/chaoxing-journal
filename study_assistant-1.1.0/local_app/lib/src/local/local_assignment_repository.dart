@@ -16,6 +16,7 @@ import '../models/backup_snapshot.dart';
 import '../models/cloud_sync_state.dart';
 import '../models/checkpoint_recovery_copy.dart';
 import '../models/local_coursework_state.dart';
+import '../models/manual_entry_hash.dart';
 import '../models/personal_workspace.dart';
 import '../models/pinned_assignments.dart';
 import '../models/study_notebook.dart';
@@ -25,7 +26,6 @@ import '../services/reminder_rule_store.dart';
 import '../services/background_reminder_gateway.dart';
 import '../services/background_check_settings.dart';
 import '../services/coursework_deadline.dart';
-import '../services/manual_cloud_sync_engine.dart';
 import 'sync_timing_recorder.dart';
 
 const int _kRepoIsolateJsonThreshold = 32 * 1024;
@@ -1026,8 +1026,8 @@ class LocalAssignmentRepository {
     for (final entry in next.entries) {
       final old = previous.remove(entry.id);
       if (old != null &&
-          ManualCloudSyncEngine.payloadHash(old) ==
-              ManualCloudSyncEngine.payloadHash(entry)) {
+          ManualEntryHash.payloadHash(old) ==
+              ManualEntryHash.payloadHash(entry)) {
         final previousTime = old.updatedAt;
         final nextTime = entry.updatedAt;
         entries.add(previousTime != null &&

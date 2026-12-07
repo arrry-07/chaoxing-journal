@@ -4,12 +4,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
 import '../models/assignment.dart';
 import '../models/build_env_config.dart';
-import '../models/platform_channels.dart';
 import '../models/assignment_sync_progress.dart';
 import '../models/course_chapter_progress.dart';
 import '../models/course_notice.dart';
@@ -63,6 +60,14 @@ class ChaoxingLoginResult {
   final SyncIssue? issue;
 }
 
+typedef ChaoxingSessionVerifier = Future<List<Map<String, Object?>>?> Function({
+  required String url,
+  required List<Map<String, String>> cookies,
+  String? userAgent,
+});
+
+typedef ChaoxingDebugLogger = void Function(String message);
+
 class ChaoxingLocalClient {
   // The signed work list is the desktop course surface, as in the reference CLI.
   static const courseUserAgent =
@@ -71,6 +76,9 @@ class ChaoxingLocalClient {
       {Dio? dio,
       Future<void> Function(Duration)? wait,
       DateTime Function()? clock,
+      ChaoxingSessionVerifier? sessionVerifier,
+      ChaoxingDebugLogger? debugLogger,
+      bool debugDiagnostics = false,
       this.enableClassroomTasks = true,
       this.enableExams = true})
       : _dio = dio ??
@@ -90,11 +98,22 @@ class ChaoxingLocalClient {
               ),
             ),
         _wait = wait ?? _defaultWait,
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now,
+        _sessionVerifier = sessionVerifier,
+        _debugLogger = debugLogger,
+        _debugDiagnostics = debugDiagnostics;
 
   final Dio _dio;
   final bool enableClassroomTasks;
   final bool enableExams;
+  final ChaoxingSessionVerifier? _sessionVerifier;
+  final ChaoxingDebugLogger? _debugLogger;
+  final bool _debugDiagnostics;
+
+  void _logDebug(String message) {
+    _debugLogger?.call(message);
+  }
+
   List<SyncSourceResult> sourceResults = const [];
   List<CourseNotice> _lastFetchedNotices = const [];
   List<CourseNotice> get lastFetchedNotices =>
@@ -123,7 +142,7 @@ class ChaoxingLocalClient {
 
   final _requestStats = <String, _RequestStats>{};
   final _evidence = SyncEvidenceAccumulator();
-  ValueChanged<VerificationProbeStep>? onVerificationProbe;
+  void Function(VerificationProbeStep)? onVerificationProbe;
   SyncEvidenceProbes get evidenceProbes => _evidence.snapshot;
 
   void recordVerificationRetry(VerificationRetryOutcome outcome) {

@@ -1,13 +1,12 @@
 import '../models/assignment.dart';
+import '../models/deadline_channel_ids.dart';
 import '../models/local_coursework_state.dart';
 import '../models/personal_workspace.dart';
 import '../models/reminder_history.dart';
 import '../models/study_notebook.dart';
 import 'assignment_grouping.dart';
-import 'background_reminder_gateway.dart';
 import 'daily_summary.dart';
 import 'deadline_quiet_hours_policy.dart';
-import 'local_notification_service.dart';
 import 'reminder_explanation.dart';
 
 /// Subsystem buckets tracked alongside direct service warnings.
@@ -146,9 +145,8 @@ class AssignmentReminderCoordinator {
         ),
       );
     }
-    final targetChannel = authenticated
-        ? deadlineChannelId
-        : LocalNotificationService.assignmentV3Channel;
+    final targetChannel =
+        authenticated ? deadlineChannelId : DeadlineChannelIds.assignmentV3;
     return TestDeadlineNotificationDecision(targetChannelId: targetChannel);
   }
 

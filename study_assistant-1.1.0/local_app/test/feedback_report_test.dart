@@ -40,9 +40,20 @@ void main() {
     expect(value.diagnostics, '同步摘要\n报错记录');
     expect(value, isNot(content()));
     final draft = FeedbackDraft.create(value);
-    expect(draft.toSupabaseJson()['diagnostics'], value.diagnostics);
-    expect(FeedbackReportFormatter.plainText(draft),
-        endsWith('脱敏诊断：\n同步摘要\n报错记录'));
+    expect(
+      draft.toSupabaseJson(
+        appVersion: AppVersion.name,
+        buildCode: AppVersion.code,
+      )['diagnostics'],
+      value.diagnostics,
+    );
+    expect(
+      FeedbackReportFormatter.plainText(
+        draft,
+        appVersionDisplay: AppVersion.display,
+      ),
+      endsWith('脱敏诊断：\n同步摘要\n报错记录'),
+    );
     for (final diagnostic in [
       'Cookie: session=fixture',
       'token="fixture"',
@@ -129,29 +140,46 @@ void main() {
     );
     expect(draft.reportId, matches(r'^RPT-261127-[A-HJ-NP-Z2-9]{8}$'));
     expect(draft.submissionKey, matches(r'^[0-9a-f]{64}$'));
-    expect(draft.toSupabaseJson(), {
-      'report_id': draft.reportId,
-      'category': 'sync',
-      'problem': '合成问题',
-      'steps': '',
-      'contact': 'synthetic@example.invalid',
-      'app_version': AppVersion.name,
-      'build_code': AppVersion.code,
-      'platform': 'android',
-      'os_version': 'Android 15',
-      'channel': 'in_app',
-    });
-    expect(FeedbackReportFormatter.plainText(draft).split('\n'), [
-      '学习通课业手记 ${AppVersion.display}',
-      '回执号：${draft.reportId}',
-      '类型：同步异常',
-      '系统：android Android 15',
-      '来源：应用内反馈',
-      '问题：合成问题',
-      '复现步骤：未填写',
-      '联系方式：synthetic@example.invalid',
-    ]);
-    expect(FeedbackReportFormatter.plainText(draft),
-        isNot(contains(draft.submissionKey)));
+    expect(
+      draft.toSupabaseJson(
+        appVersion: AppVersion.name,
+        buildCode: AppVersion.code,
+      ),
+      {
+        'report_id': draft.reportId,
+        'category': 'sync',
+        'problem': '合成问题',
+        'steps': '',
+        'contact': 'synthetic@example.invalid',
+        'app_version': AppVersion.name,
+        'build_code': AppVersion.code,
+        'platform': 'android',
+        'os_version': 'Android 15',
+        'channel': 'in_app',
+      },
+    );
+    expect(
+      FeedbackReportFormatter.plainText(
+        draft,
+        appVersionDisplay: AppVersion.display,
+      ).split('\n'),
+      [
+        '学习通课业手记 ${AppVersion.display}',
+        '回执号：${draft.reportId}',
+        '类型：同步异常',
+        '系统：android Android 15',
+        '来源：应用内反馈',
+        '问题：合成问题',
+        '复现步骤：未填写',
+        '联系方式：synthetic@example.invalid',
+      ],
+    );
+    expect(
+      FeedbackReportFormatter.plainText(
+        draft,
+        appVersionDisplay: AppVersion.display,
+      ),
+      isNot(contains(draft.submissionKey)),
+    );
   });
 }

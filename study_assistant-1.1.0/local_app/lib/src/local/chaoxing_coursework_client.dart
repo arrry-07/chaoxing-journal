@@ -1555,7 +1555,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
     String? targetAssignmentId,
     String? targetCourseTaskKey,
     bool useV3Hint = false,
-    VoidCallback? resolveEntryProbe,
+    void Function()? resolveEntryProbe,
   }) async {
     final courseUri = _courseVerificationEntry(course);
     _courseVerificationProbe = courseUri;
@@ -1570,7 +1570,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
           : quickReads.runForSession(this, generation, read);
     }
 
-    Future<List<Assignment>> readV3({VoidCallback? onList}) =>
+    Future<List<Assignment>> readV3({void Function()? onList}) =>
         _fetchV3FormalHomework(
           course,
           generation: generation,
@@ -1614,8 +1614,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
           stage: 'coursePage', httpStatus: middle?.statusCode));
     }
     final workEnc = middlePage.workEnc;
-    if (kDebugMode) {
-      debugPrint(
+    if (_debugDiagnostics) {
+      _logDebug(
           '[SyncCourse] status=${middle?.statusCode} signed=${workEnc?.isNotEmpty == true} vue=${html.contains('/mooc2-ans-vue/')}');
     }
     Future<Uri?> readNavigation() => _fetchNavigationWorkUri(course,
@@ -1900,8 +1900,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
                       startedAt: startTimes[item.id]));
             }
           }
-          if (kDebugMode) {
-            debugPrint(
+          if (_debugDiagnostics) {
+            _logDebug(
                 '[DeadlineRead] status=${response?.statusCode} bytes=${detail.body.length} startAnchor=${startTimes.containsKey(item.id)} exact=${evidence.deadlineAt != null} noLimit=${evidence.noLimit} missingYear=${evidence.missingYear} notOpen=${evidence.notOpen} startOnly=${evidence.startOnly}');
           }
           if (isUnconfirmedDeadline()) {
@@ -2099,8 +2099,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
         () => payload is Map && payload['status'] == true
             ? findWork(payload)
             : null);
-    if (kDebugMode) {
-      debugPrint(
+    if (_debugDiagnostics) {
+      _logDebug(
           '[SyncNavigation] status=${response?.statusCode} formalWorkLink=${uri != null}');
       final paths = <String>[];
       void shape(dynamic n) {
@@ -2135,7 +2135,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
       }
 
       shape(payload);
-      debugPrint(
+      _logDebug(
           '[SyncNavShape] ok=${payload is Map ? payload['status'] : null} paths=${paths.join(',')}');
     }
     return uri;
@@ -2151,7 +2151,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
     _QuickRefreshReads? quickReads,
     String? targetAssignmentId,
     String? targetCourseTaskKey,
-    VoidCallback? onList,
+    void Function()? onList,
   }) async {
     final list = await _readV3FormalHomework(
       course,
@@ -2254,8 +2254,8 @@ extension _CourseworkClient on ChaoxingLocalClient {
                 SyncIssueKind.schemaChanged, '正式作业总数与分页不匹配',
                 stage: 'workList'));
           }
-          if (kDebugMode) {
-            debugPrint(
+          if (_debugDiagnostics) {
+            _logDebug(
                 '[SyncFormal] status=${response?.statusCode} page=$page rows=${rows.length} total=$total');
           }
           for (final row in rows) {

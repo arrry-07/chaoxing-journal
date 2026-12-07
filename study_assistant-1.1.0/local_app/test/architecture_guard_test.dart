@@ -142,7 +142,6 @@ void main() {
       'src/local/local_assignment_repository.dart->src/services/background_check_settings.dart',
       'src/local/local_assignment_repository.dart->src/services/background_reminder_gateway.dart',
       'src/local/local_assignment_repository.dart->src/services/coursework_deadline.dart',
-      'src/local/local_assignment_repository.dart->src/services/manual_cloud_sync_engine.dart',
       'src/local/local_assignment_repository.dart->src/services/reminder_rule_store.dart',
     };
 

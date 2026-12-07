@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
+import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -43,7 +44,10 @@ void main() {
         h.resolve(Response(requestOptions: o, statusCode: 200, data: data));
       }));
     final c = ChaoxingLocalClient(
-        enableExams: false, enableClassroomTasks: false, dio: dio);
+        enableExams: false,
+        enableClassroomTasks: false,
+        dio: dio,
+        sessionVerifier: ExternalLinkService.verifySession);
     await expectLater(c.fetchAssignments(), throwsA(isA<SyncReadException>()));
     expect(await c.verifyInBrowser(courseInspection: true), isTrue);
     expect(c.succeededCourses, 0);
@@ -98,6 +102,7 @@ void main() {
       dio: dio,
       enableClassroomTasks: false,
       wait: (_) async {},
+      sessionVerifier: ExternalLinkService.verifySession,
     );
     await c.fetchAssignments();
     expect(await c.verifyInBrowser(), isTrue);
@@ -139,6 +144,7 @@ void main() {
       enableExams: false,
       enableClassroomTasks: false,
       wait: (_) async {},
+      sessionVerifier: ExternalLinkService.verifySession,
     );
     await c.fetchAssignments();
     await expectLater(
@@ -225,7 +231,11 @@ void main() {
         ));
       }));
 
-    final c = ChaoxingLocalClient(dio: dio, wait: (_) async {});
+    final c = ChaoxingLocalClient(
+      dio: dio,
+      wait: (_) async {},
+      sessionVerifier: ExternalLinkService.verifySession,
+    );
     final first = await c.fetchAssignmentsWithOptions(
         collectCourseNotices: true, enableTaskEngineProbe: true);
     expect(first.single.deadlineReadFailed, isTrue);
@@ -304,7 +314,8 @@ void main() {
           dio: dio,
           enableExams: false,
           enableClassroomTasks: false,
-          wait: (_) async {});
+          wait: (_) async {},
+          sessionVerifier: ExternalLinkService.verifySession);
       await expectLater(
           c.fetchAssignments(), throwsA(isA<SyncReadException>()));
       expect(await c.verifyInBrowser(), isFalse);
@@ -403,7 +414,11 @@ void main() {
             headers: Headers.fromMap(headers)));
       }));
 
-    final c = ChaoxingLocalClient(dio: dio, wait: (_) async {});
+    final c = ChaoxingLocalClient(
+      dio: dio,
+      wait: (_) async {},
+      sessionVerifier: ExternalLinkService.verifySession,
+    );
     await expectLater(c.fetchAssignments(), throwsA(isA<SyncReadException>()));
 
     expect(await c.verifyInBrowser(), isTrue);
@@ -502,6 +517,7 @@ void main() {
       enableExams: false,
       enableClassroomTasks: false,
       wait: (_) async {},
+      sessionVerifier: ExternalLinkService.verifySession,
     );
     await expectLater(c.fetchAssignments(), throwsA(isA<SyncReadException>()));
 
@@ -517,5 +533,30 @@ void main() {
     expect(sentCookie, contains('antispider=cleared'));
     expect(sentCookie, isNot(contains('bad value')));
     expect(sentCookie, isNot(contains('bad name')));
+  });
+
+  test('verifyInBrowser returns false when no sessionVerifier is injected',
+      () async {
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (o, h) {
+        final body = switch (o.uri.path) {
+          '/mycourse/backclazzdata' => {
+              'courses': [
+                {'courseId': '1', 'clazzId': '2', 'courseName': '课程'}
+              ]
+            },
+          '/visit/stucoursemiddle' => '<html><body>请完成安全验证</body></html>',
+          _ => '',
+        };
+        h.resolve(Response(requestOptions: o, data: body, statusCode: 200));
+      }));
+    final c = ChaoxingLocalClient(
+      dio: dio,
+      enableExams: false,
+      enableClassroomTasks: false,
+      wait: (_) async {},
+    );
+    await expectLater(c.fetchAssignments(), throwsA(isA<SyncReadException>()));
+    expect(await c.verifyInBrowser(), isFalse);
   });
 }

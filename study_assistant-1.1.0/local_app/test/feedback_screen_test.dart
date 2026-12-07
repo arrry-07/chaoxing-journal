@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:study_assistant_mobile/src/app/app_version.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/agreement_screen.dart';
@@ -231,13 +232,23 @@ void main() {
     await _tap(tester, email);
     expect(links.mailBodies.last, isNot(contains(diagnostic)));
     await _tap(tester, _submit, settle: false);
-    expect(submission.calls.single.toSupabaseJson(),
+    expect(
+        submission.calls.single.toSupabaseJson(
+          appVersion: AppVersion.name,
+          buildCode: AppVersion.code,
+        ),
         isNot(contains('diagnostics')));
     submission.responses.single.complete(FeedbackSubmissionResult.rejected);
     await tester.pumpAndSettle();
     await _tap(tester, attachmentSwitch);
     await _tap(tester, _submit, settle: false);
-    expect(submission.calls.last.toSupabaseJson()['diagnostics'], diagnostic);
+    expect(
+      submission.calls.last.toSupabaseJson(
+        appVersion: AppVersion.name,
+        buildCode: AppVersion.code,
+      )['diagnostics'],
+      diagnostic,
+    );
     submission.responses.last.complete(FeedbackSubmissionResult.received);
     await tester.pumpAndSettle();
   });
@@ -271,7 +282,13 @@ void main() {
             .every((field) => field.enabled == false),
         isTrue);
     final first = submission.calls.single;
-    expect(FeedbackReportFormatter.plainText(first), preview);
+    expect(
+      FeedbackReportFormatter.plainText(
+        first,
+        appVersionDisplay: AppVersion.display,
+      ),
+      preview,
+    );
     submission.responses.single.complete(FeedbackSubmissionResult.unconfirmed);
     await tester.pumpAndSettle();
     expect(

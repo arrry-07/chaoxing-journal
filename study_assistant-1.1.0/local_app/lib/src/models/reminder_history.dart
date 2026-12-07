@@ -383,3 +383,55 @@ class ReminderExplanation {
   final List<ReminderCategoryExplanation> categories;
   final List<String> queryWarnings;
 }
+
+enum TestDeadlineNotificationStatus {
+  posted,
+  scheduled,
+  quietHours,
+  blocked,
+}
+
+class TestDeadlineNotificationOutcome {
+  const TestDeadlineNotificationOutcome({
+    required this.status,
+    this.channelId,
+    this.warning,
+    this.retryAfterAt,
+  });
+
+  final TestDeadlineNotificationStatus status;
+  final String? channelId;
+  final String? warning;
+  final DateTime? retryAfterAt;
+
+  bool get accepted =>
+      status == TestDeadlineNotificationStatus.posted ||
+      status == TestDeadlineNotificationStatus.scheduled;
+}
+
+class ReminderPlanState {
+  const ReminderPlanState({
+    required this.accountHash,
+    required this.sessionEpoch,
+    required this.baselineCompleted,
+    required this.knownAssignmentIds,
+    required this.sentNewAssignmentIds,
+    required this.lastAttemptAt,
+    required this.lastFullSuccessAt,
+    required this.pendingUpdate,
+    required this.mutationVersion,
+    Set<String>? baselinedSources,
+  }) : baselinedSources = baselinedSources ??
+            (baselineCompleted ? const {'courseWork'} : const {});
+
+  final String accountHash;
+  final int sessionEpoch;
+  final bool baselineCompleted;
+  final Set<String> baselinedSources;
+  final Set<String> knownAssignmentIds;
+  final Set<String> sentNewAssignmentIds;
+  final DateTime? lastAttemptAt;
+  final DateTime? lastFullSuccessAt;
+  final bool pendingUpdate;
+  final int mutationVersion;
+}

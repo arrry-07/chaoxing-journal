@@ -6,6 +6,12 @@ import 'package:flutter/services.dart';
 import '../models/platform_channels.dart';
 
 import '../models/reminder_history.dart';
+
+export '../models/reminder_history.dart'
+    show
+        ReminderPlanState,
+        TestDeadlineNotificationOutcome,
+        TestDeadlineNotificationStatus;
 import 'assignment_reminder_planner.dart';
 import 'background_check_settings.dart';
 
@@ -36,31 +42,6 @@ enum NotificationRemoteAuthorization {
   stale,
 }
 
-enum TestDeadlineNotificationStatus {
-  posted,
-  scheduled,
-  quietHours,
-  blocked,
-}
-
-class TestDeadlineNotificationOutcome {
-  const TestDeadlineNotificationOutcome({
-    required this.status,
-    this.channelId,
-    this.warning,
-    this.retryAfterAt,
-  });
-
-  final TestDeadlineNotificationStatus status;
-  final String? channelId;
-  final String? warning;
-  final DateTime? retryAfterAt;
-
-  bool get accepted =>
-      status == TestDeadlineNotificationStatus.posted ||
-      status == TestDeadlineNotificationStatus.scheduled;
-}
-
 class NotificationRemoteStartContext {
   const NotificationRemoteStartContext({
     required this.accountHash,
@@ -87,33 +68,6 @@ class SyncLeaseResult {
   final bool waited;
   final DateTime? lastAttemptAt;
   final DateTime? lastFullSuccessAt;
-}
-
-class ReminderPlanState {
-  const ReminderPlanState({
-    required this.accountHash,
-    required this.sessionEpoch,
-    required this.baselineCompleted,
-    required this.knownAssignmentIds,
-    required this.sentNewAssignmentIds,
-    required this.lastAttemptAt,
-    required this.lastFullSuccessAt,
-    required this.pendingUpdate,
-    required this.mutationVersion,
-    Set<String>? baselinedSources,
-  }) : baselinedSources = baselinedSources ??
-            (baselineCompleted ? const {'courseWork'} : const {});
-
-  final String accountHash;
-  final int sessionEpoch;
-  final bool baselineCompleted;
-  final Set<String> baselinedSources;
-  final Set<String> knownAssignmentIds;
-  final Set<String> sentNewAssignmentIds;
-  final DateTime? lastAttemptAt;
-  final DateTime? lastFullSuccessAt;
-  final bool pendingUpdate;
-  final int mutationVersion;
 }
 
 class ReminderPlanApplyResult {

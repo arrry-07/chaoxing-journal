@@ -1,5 +1,17 @@
 import '../beijing_time.dart';
 
+class CampusCredentials {
+  const CampusCredentials({
+    required this.studentId,
+    required this.password,
+    this.physicsPassword,
+  });
+
+  final String studentId;
+  final String password;
+  final String? physicsPassword;
+}
+
 enum CampusSource {
   schedule('课表'),
   grades('成绩'),

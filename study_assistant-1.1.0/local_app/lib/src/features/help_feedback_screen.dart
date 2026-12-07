@@ -420,7 +420,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     final draft = _requireSafeDraftForAction();
     if (draft == null) return;
     await Clipboard.setData(
-      ClipboardData(text: FeedbackReportFormatter.plainText(draft)),
+      ClipboardData(
+        text: FeedbackReportFormatter.plainText(
+          draft,
+          appVersionDisplay: AppVersion.display,
+        ),
+      ),
     );
     if (mounted) {
       showJournalMessage(context, '反馈内容已复制，请粘贴发送（尚未自动发送）');
@@ -448,8 +453,11 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     final draft = _requireSafeDraftForAction();
     if (draft == null) return;
     final opened = await links.composeFeedbackEmail(
-      FeedbackReportFormatter.emailSubject,
-      FeedbackReportFormatter.plainText(draft),
+      FeedbackReportFormatter.emailSubject(AppVersion.display),
+      FeedbackReportFormatter.plainText(
+        draft,
+        appVersionDisplay: AppVersion.display,
+      ),
     );
     if (!mounted) return;
     if (opened) {
@@ -529,7 +537,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   }
 
   Future<void> _showFullPreviewSheet(FeedbackDraft draft) async {
-    final fullText = FeedbackReportFormatter.plainText(draft);
+    final fullText = FeedbackReportFormatter.plainText(
+      draft,
+      appVersionDisplay: AppVersion.display,
+    );
     await showJournalModalSheet<void>(
       context: context,
       backgroundColor: Journal.of(context).sheetElevated,
@@ -1056,7 +1067,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                               ),
                             )
                           : SelectableText(
-                              FeedbackReportFormatter.plainText(_activeDraft!),
+                              FeedbackReportFormatter.plainText(
+                                _activeDraft!,
+                                appVersionDisplay: AppVersion.display,
+                              ),
                               maxLines: compactViewport ? 4 : 8,
                               style: journal.metadata.copyWith(
                                 color: journal.ink,

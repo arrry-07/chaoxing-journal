@@ -73,4 +73,23 @@ class ExternalLinkService {
     );
     return opened ?? false;
   }
+
+  /// Launches the native browser verification flow and returns the harvested
+  /// cookie rows, or `null` if cancelled by the user.
+  static Future<List<Map<String, Object?>>?> verifySession({
+    required String url,
+    required List<Map<String, String>> cookies,
+    String? userAgent,
+  }) async {
+    final rows = await _channel.invokeListMethod<dynamic>('verifySession', {
+      'url': url,
+      'userAgent': userAgent,
+      'cookies': cookies,
+    });
+    if (rows == null) return null;
+    return [
+      for (final row in rows)
+        if (row is Map) Map<String, Object?>.from(row),
+    ];
+  }
 }

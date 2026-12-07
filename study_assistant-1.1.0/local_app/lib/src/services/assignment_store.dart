@@ -59,6 +59,7 @@ import 'assignment_sync_coordinator.dart';
 import 'backup_service.dart';
 import 'course_term_catalog.dart';
 import 'coursework_deadline.dart';
+import 'external_link_service.dart';
 import 'manual_cloud_sync_engine.dart';
 import 'settings_cloud_sync_engine.dart';
 
@@ -194,7 +195,13 @@ class AssignmentStore extends ChangeNotifier {
               writeLeaseOwner: nativeLeaseOwner,
               clock: clock,
             ),
-        chaoxingClient = chaoxingClient ?? ChaoxingLocalClient(clock: clock),
+        chaoxingClient = chaoxingClient ??
+            ChaoxingLocalClient(
+              clock: clock,
+              sessionVerifier: ExternalLinkService.verifySession,
+              debugLogger: debugPrint,
+              debugDiagnostics: kDebugMode || BuildEnvConfig.perfDiagnostics,
+            ),
         reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
         backgroundReminderGateway = backgroundReminderGateway,
         _manageBackgroundSchedule = manageBackgroundSchedule,

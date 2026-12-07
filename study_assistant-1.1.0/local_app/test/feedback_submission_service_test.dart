@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:study_assistant_mobile/src/app/app_version.dart';
 import 'package:study_assistant_mobile/src/services/feedback_report.dart';
 import 'package:study_assistant_mobile/src/services/feedback_submission_service.dart';
 
@@ -90,10 +91,14 @@ void main() {
           retry
               ? FeedbackSubmissionResult.received
               : FeedbackSubmissionResult.rejected);
-      expect(attempts.first, draft.toSupabaseJson());
+      final expectedPayload = draft.toSupabaseJson(
+        appVersion: AppVersion.name,
+        buildCode: AppVersion.code,
+      );
+      expect(attempts.first, expectedPayload);
       expect(attempts, hasLength(retry ? 2 : 1));
       if (retry) {
-        expect(attempts.last, draft.toSupabaseJson()..remove('diagnostics'));
+        expect(attempts.last, {...expectedPayload}..remove('diagnostics'));
       }
     }
   });
@@ -145,11 +150,15 @@ void main() {
       draft.submissionKey,
       newDraft.submissionKey,
     ]);
+    Map<String, Object> jsonOf(FeedbackDraft item) => item.toSupabaseJson(
+          appVersion: AppVersion.name,
+          buildCode: AppVersion.code,
+        );
     expect(attempts.map((attempt) => attempt.$2), [
-      draft.toSupabaseJson(),
-      draft.toSupabaseJson()..remove('diagnostics'),
-      draft.toSupabaseJson()..remove('diagnostics'),
-      newDraft.toSupabaseJson(),
+      jsonOf(draft),
+      jsonOf(draft)..remove('diagnostics'),
+      jsonOf(draft)..remove('diagnostics'),
+      jsonOf(newDraft),
     ]);
   });
 
@@ -175,7 +184,13 @@ void main() {
       'prefer': 'return=minimal',
       'content-length': adapter.body!.length.toString(),
     });
-    expect(jsonDecode(utf8.decode(adapter.body!)), _draft.toSupabaseJson());
+    expect(
+      jsonDecode(utf8.decode(adapter.body!)),
+      _draft.toSupabaseJson(
+        appVersion: AppVersion.name,
+        buildCode: AppVersion.code,
+      ),
+    );
   });
 
   test('only 201 or the exact database acknowledgement confirms delivery',

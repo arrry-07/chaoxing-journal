@@ -5,7 +5,6 @@ import 'package:html/dom.dart';
 import '../../models/account_identity.dart';
 import '../../models/campus/campus_data.dart';
 import 'campus_auth.dart';
-import 'campus_credential_store.dart';
 import 'campus_http.dart';
 import 'campus_markup.dart';
 import 'campus_time.dart';

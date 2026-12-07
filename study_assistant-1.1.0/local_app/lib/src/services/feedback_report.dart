@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import '../app/app_version.dart';
 import 'privacy_redactor.dart';
 
 enum FeedbackCategory {
@@ -154,14 +153,18 @@ class FeedbackDraft {
   /// Used only as the dedicated request header. Keep it out of user exports.
   final String submissionKey;
 
-  Map<String, Object> toSupabaseJson() => {
+  Map<String, Object> toSupabaseJson({
+    required String appVersion,
+    required int buildCode,
+  }) =>
+      {
         'report_id': reportId,
         'category': content.category.name,
         'problem': content.problem,
         'steps': content.steps,
         'contact': content.contact,
-        'app_version': AppVersion.name,
-        'build_code': AppVersion.code,
+        'app_version': appVersion,
+        'build_code': buildCode,
         'platform': content.platform,
         'os_version': content.osVersion,
         'channel': _channel,
@@ -170,12 +173,16 @@ class FeedbackDraft {
 }
 
 abstract final class FeedbackReportFormatter {
-  static String get emailSubject => '学习通课业手记 ${AppVersion.display} 反馈';
+  static String emailSubject(String appVersionDisplay) =>
+      '学习通课业手记 $appVersionDisplay 反馈';
 
-  static String plainText(FeedbackDraft draft) {
+  static String plainText(
+    FeedbackDraft draft, {
+    required String appVersionDisplay,
+  }) {
     final content = draft.content;
     return [
-      '学习通课业手记 ${AppVersion.display}',
+      '学习通课业手记 $appVersionDisplay',
       '回执号：${draft.reportId}',
       '类型：${content.category.label}',
       '系统：${content.platform} ${content.osVersion}',

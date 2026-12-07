@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_exam_parser.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
@@ -195,6 +196,7 @@ class _OfflineClient extends ChaoxingLocalClient {
       : super(
           dio: dio,
           wait: (_) async {},
+          sessionVerifier: ExternalLinkService.verifySession,
           enableExams: true,
           enableClassroomTasks: false,
         );

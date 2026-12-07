@@ -6,7 +6,6 @@ import 'package:study_assistant_mobile/src/models/reminder_history.dart';
 import 'package:study_assistant_mobile/src/models/study_notebook.dart';
 import 'package:study_assistant_mobile/src/services/assignment_grouping.dart';
 import 'package:study_assistant_mobile/src/services/assignment_reminder_coordinator.dart';
-import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/daily_summary.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 

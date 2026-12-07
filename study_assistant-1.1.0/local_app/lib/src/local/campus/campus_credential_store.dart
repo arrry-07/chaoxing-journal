@@ -2,19 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../../models/campus/campus_data.dart';
 import '../../models/platform_channels.dart';
 
-class CampusCredentials {
-  const CampusCredentials({
-    required this.studentId,
-    required this.password,
-    this.physicsPassword,
-  });
-
-  final String studentId;
-  final String password;
-  final String? physicsPassword;
-}
+export '../../models/campus/campus_data.dart' show CampusCredentials;
 
 class CampusCredentialStore {
   const CampusCredentialStore();

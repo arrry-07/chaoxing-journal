@@ -5,7 +5,6 @@ import '../models/reminder_history.dart';
 import '../models/study_notebook.dart';
 import 'assignment_reminder_planner.dart';
 import 'assignment_query.dart';
-import 'background_reminder_gateway.dart';
 import 'coursework_deadline.dart';
 import 'daily_summary.dart';
 import 'daytime_check_policy.dart';

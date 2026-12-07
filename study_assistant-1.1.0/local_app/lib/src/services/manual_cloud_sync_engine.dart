@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../models/cloud_sync_state.dart';
+import '../models/manual_entry_hash.dart';
 import '../models/study_notebook.dart';
 import 'cloud_sync_crypto.dart';
 import 'cloud_sync_transport.dart';
@@ -52,7 +53,7 @@ class ManualCloudSyncEngine {
   /// Also used by the Store to distinguish local edits from attachment-only
   /// changes and timestamp changes.
   static String payloadHash(ManualEntry entry) =>
-      _hash(entry.toJson(portable: true));
+      ManualEntryHash.payloadHash(entry);
 
   /// Recovery starts at cursor zero. A vault exists after its first committed
   /// item, even when the device did not receive its acknowledgment.

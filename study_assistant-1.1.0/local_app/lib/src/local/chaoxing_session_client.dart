@@ -26,20 +26,22 @@ extension _SessionClient on ChaoxingLocalClient {
     }
     final hadJar = _cookies.any((entry) => !entry.expired);
     _evidence.noteVerification({'hadJar': hadJar});
-    final List<dynamic>? rows;
+    final List<Map<String, Object?>>? rows;
     try {
-      rows = await const MethodChannel(PlatformChannels.externalLinks)
-          .invokeListMethod<dynamic>('verifySession', {
-        'url': target.toString(),
-        'userAgent': ChaoxingLocalClient.courseUserAgent,
-        'cookies': [
-          for (final entry in _cookies.where((e) => !e.expired))
-            {
-              'url': 'https://${entry.domain}${entry.path}',
-              'value': entry.cookie.toString()
-            }
-        ],
-      });
+      final verifier = _sessionVerifier;
+      rows = verifier == null
+          ? null
+          : await verifier(
+              url: target.toString(),
+              userAgent: ChaoxingLocalClient.courseUserAgent,
+              cookies: [
+                for (final entry in _cookies.where((e) => !e.expired))
+                  {
+                    'url': 'https://${entry.domain}${entry.path}',
+                    'value': entry.cookie.toString(),
+                  }
+              ],
+            );
     } catch (_) {
       note('error');
       rethrow;
@@ -241,7 +243,7 @@ extension _SessionClient on ChaoxingLocalClient {
       // Local diagnostic builds record shape only, never response values,
       // credentials, cookies, redirect URLs or personal identifiers.
       final map = payload is Map ? payload : const {};
-      debugPrint('[AuthShape] ${jsonEncode({
+      _logDebug('[AuthShape] ${jsonEncode({
             'http': response.statusCode,
             'contentType':
                 response.headers.value('content-type')?.split(';').first,

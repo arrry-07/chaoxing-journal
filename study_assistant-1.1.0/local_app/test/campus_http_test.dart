@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/campus/campus_http.dart';
 import 'package:study_assistant_mobile/src/local/campus/campus_auth.dart';
 import 'package:study_assistant_mobile/src/local/campus/campus_card_api.dart';
-import 'package:study_assistant_mobile/src/local/campus/campus_credential_store.dart';
 import 'package:study_assistant_mobile/src/local/campus/campus_education_api.dart';
 import 'package:study_assistant_mobile/src/local/campus/campus_physics_api.dart';
 import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';

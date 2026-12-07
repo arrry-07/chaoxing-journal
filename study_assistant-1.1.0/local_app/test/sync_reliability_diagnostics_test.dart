@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_sync_diagnostics_exporter.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/sync_evidence_probes.dart';
 import 'package:study_assistant_mobile/src/models/sync_report.dart';
@@ -497,7 +498,11 @@ void main() {
             return challenge;
         }
       }, requests);
-      final client = ChaoxingLocalClient(dio: dio, wait: (_) async {});
+      final client = ChaoxingLocalClient(
+        dio: dio,
+        wait: (_) async {},
+        sessionVerifier: ExternalLinkService.verifySession,
+      );
       final sync = client.fetchAssignmentsWithOptions(
           collectCourseNotices: true, enableTaskEngineProbe: true);
       if (blockedStage == 'workList') {

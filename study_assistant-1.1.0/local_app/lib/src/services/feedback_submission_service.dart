@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../app/app_version.dart';
 import 'app_log_recorder.dart';
 import 'feedback_report.dart';
 import 'supabase_endpoint_config.dart';
@@ -73,7 +74,10 @@ class FeedbackSubmissionService {
 
     try {
       final identity = (draft.submissionKey, draft.reportId);
-      final payload = draft.toSupabaseJson();
+      final payload = draft.toSupabaseJson(
+        appVersion: AppVersion.name,
+        buildCode: AppVersion.code,
+      );
       if (_downgradedSubmissions.contains(identity)) {
         payload.remove('diagnostics');
       }

@@ -11,6 +11,7 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_context_menu
 import 'package:study_assistant_mobile/src/features/widgets/journal_picker_sheet.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_swipe_tile.dart';
 import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/models/course.dart';
 import 'package:study_assistant_mobile/src/models/display_preferences.dart';
@@ -123,6 +124,7 @@ void main() {
         enableExams: false,
         enableClassroomTasks: false,
         wait: (_) async {},
+        sessionVerifier: ExternalLinkService.verifySession,
       );
       await expectLater(
           client.fetchAssignments(), throwsA(isA<SyncReadException>()));
