@@ -546,7 +546,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
       dividerIndent: 16,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          padding: const EdgeInsets.fromLTRB(
+            JournalSpacing.lg,
+            14,
+            JournalSpacing.lg,
+            14,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -554,7 +559,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(icon, color: accent, size: 22),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: JournalSpacing.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -571,7 +576,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                 ],
               ),
               if (_inspectionError.isNotEmpty) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 Semantics(
                   liveRegion: true,
                   child: Text(
@@ -581,18 +586,18 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                 ),
               ],
               if (_hasStaleResult) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: JournalSpacing.xs),
                 Text(_lastResultLabel, style: journal.metadata),
               ],
               if (current?.scheduleRecoveryPending == true) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 Text(
                   '提醒批次恢复状态：$_recoveryText',
                   style: journal.metadata.copyWith(color: journal.berry),
                 ),
               ],
               if (_healthMessage != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 Semantics(
                   liveRegion: true,
                   child: Text(
@@ -604,12 +609,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               if (current?.isPhoneMutedOrVibrate == true) ...[
                 const SizedBox(height: 10),
                 Divider(height: 0.6, thickness: 0.6, color: journal.divider),
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 Container(
                   key: const ValueKey('reminder-health-ringer-warning'),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 8,
+                    vertical: JournalSpacing.sm,
                   ),
                   decoration: BoxDecoration(
                     color: journal.ochreBg,
@@ -626,7 +631,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           color: journal.ochre,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: JournalSpacing.sm),
                       Expanded(
                         child: Text(
                           '当前手机处于静音或振动模式，系统不会播放提醒铃声。',
@@ -640,14 +645,14 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                 ),
               ],
               if (showNotificationVolumeWarning) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 Container(
                   key: const ValueKey(
                     'reminder-health-notification-volume-warning',
                   ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 8,
+                    vertical: JournalSpacing.sm,
                   ),
                   decoration: BoxDecoration(
                     color: journal.ochreBg,
@@ -664,7 +669,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           color: journal.ochre,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: JournalSpacing.sm),
                       Expanded(
                         child: Text(
                           current?.notificationStreamMaxVolume != null &&
@@ -682,12 +687,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                 ),
               ],
               if (current?.isDndActive == true) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 Container(
                   key: const ValueKey('reminder-health-dnd-warning'),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 8,
+                    vertical: JournalSpacing.sm,
                   ),
                   decoration: BoxDecoration(
                     color: journal.ochreBg,
@@ -704,7 +709,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           color: journal.ochre,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: JournalSpacing.sm),
                       Expanded(
                         child: Text(
                           '当前已开启系统勿扰模式，可能拦截提醒声音或弹窗。',
@@ -827,7 +832,9 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
         ),
         JournalExpansionTile(
           initiallyExpanded: widget.initialExpandHealth,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+          tilePadding: const EdgeInsets.symmetric(
+            horizontal: JournalSpacing.lg,
+          ),
           title: Text('权限、通知渠道与技术详情', style: journal.entryTitle),
           subtitle: Text('核对系统权限、四条通知渠道、待办测试与系统设置', style: journal.metadata),
           children: [
@@ -839,7 +846,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               color: journal.divider,
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              padding: const EdgeInsets.fromLTRB(
+                JournalSpacing.lg,
+                10,
+                JournalSpacing.lg,
+                6,
+              ),
               child: Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -1022,7 +1034,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               onTap: _openBatterySettings,
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              padding: const EdgeInsets.fromLTRB(
+                JournalSpacing.lg,
+                JournalSpacing.xs,
+                JournalSpacing.lg,
+                14,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1113,7 +1130,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                 dividerIndent: 16,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(
+                      JournalSpacing.lg,
+                      JournalSpacing.md,
+                      JournalSpacing.lg,
+                      10,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1181,7 +1203,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       title: Text(item.value, style: journal.entryTitle),
                     ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    padding: const EdgeInsets.fromLTRB(
+                      JournalSpacing.lg,
+                      JournalSpacing.md,
+                      JournalSpacing.lg,
+                      JournalSpacing.md,
+                    ),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         InputDecoration buildTimeInputDecoration(
@@ -1191,9 +1218,9 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           hintText: hint,
                           isDense: true,
                           contentPadding: const EdgeInsets.fromLTRB(
-                            4,
+                            JournalSpacing.xs,
                             11,
-                            8,
+                            JournalSpacing.sm,
                             11,
                           ),
                           prefixIconConstraints: const BoxConstraints(
@@ -1201,7 +1228,10 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                             minHeight: 36,
                           ),
                           prefixIcon: Padding(
-                            padding: const EdgeInsets.only(left: 10, right: 4),
+                            padding: const EdgeInsets.only(
+                              left: 10,
+                              right: JournalSpacing.xs,
+                            ),
                             child: Icon(icon, size: 17, color: journal.muted),
                           ),
                         );
@@ -1251,11 +1281,11 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                                   Row(
                                     children: [
                                       Expanded(child: hoursField),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(width: JournalSpacing.sm),
                                       Expanded(child: minutesField),
                                     ],
                                   ),
-                                  const SizedBox(height: 8),
+                                  const SizedBox(height: JournalSpacing.sm),
                                   JournalPrimaryButton(
                                     expanded: true,
                                     height: 44,
@@ -1269,9 +1299,9 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                             : Row(
                                 children: [
                                   Expanded(child: hoursField),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: JournalSpacing.sm),
                                   Expanded(child: minutesField),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: JournalSpacing.sm),
                                   JournalPrimaryButton(
                                     expanded: false,
                                     height: 44,
@@ -1348,7 +1378,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                 children: [
                   if (widget.assignmentStore.notificationPrivacyPending)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      padding: const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        JournalSpacing.md,
+                        JournalSpacing.lg,
+                        JournalSpacing.xs,
+                      ),
                       child: Row(
                         children: [
                           Expanded(
@@ -1400,7 +1435,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           DaytimeCheckPolicy.mediumIntervalMinutes &&
                       _health?.ignoringBatteryOptimizations == false)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      padding: const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        JournalSpacing.sm,
+                        JournalSpacing.lg,
+                        JournalSpacing.md,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

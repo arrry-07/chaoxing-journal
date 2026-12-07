@@ -679,15 +679,15 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             Text('${_sourceType(source)} · ${source.statusLabel}'),
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             Text(source.courseName),
             if (source.title.trim().isNotEmpty) Text(source.title),
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             Text(
               '读取时间：${DateFormat('yyyy-MM-dd HH:mm').format(source.lastSyncedAt.toLocal())}',
             ),
             if (source.requirementsText.trim().isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: JournalSpacing.sm),
               Text(source.requirementsText),
             ],
           ],
@@ -743,11 +743,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                 SafeArea(
                   child: Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.all(JournalSpacing.xxl),
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 420),
                         child: JournalGroupedCard(
-                          padding: const EdgeInsets.all(20),
+                          padding: const EdgeInsets.all(JournalSpacing.xl),
                           children: [
                             Column(
                               mainAxisSize: MainAxisSize.min,
@@ -758,7 +758,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   style: journal.section,
                                   textAlign: TextAlign.center,
                                 ),
-                                const SizedBox(height: 8),
+                                const SizedBox(height: JournalSpacing.sm),
                                 Text(
                                   '此作业尚未在当前账号的本机记录中找到，请刷新后重试。',
                                   style: journal.metadata,
@@ -777,7 +777,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 16),
+                                const SizedBox(height: JournalSpacing.lg),
                                 JournalPrimaryButton(
                                   loading: _refreshing,
                                   icon: Icons.refresh_rounded,
@@ -1139,11 +1139,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           key: const ValueKey('assignment-pin-result'),
                           message: _actionMessage!,
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: JournalSpacing.sm),
                       ],
                       JournalGroupedCard(
                         key: const ValueKey('assignment-detail-sheet'),
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(JournalSpacing.lg),
                         children: [
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1168,7 +1168,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                     },
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        vertical: 2,
+                                        vertical: JournalSpacing.xxs,
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -1184,7 +1184,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                               ),
                                             ),
                                           ),
-                                          const SizedBox(width: 2),
+                                          const SizedBox(
+                                            width: JournalSpacing.xxs,
+                                          ),
                                           Icon(
                                             Icons.chevron_right_rounded,
                                             size: 16,
@@ -1202,7 +1204,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                     ),
                                     style: journal.metadata,
                                   ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: JournalSpacing.xs),
                               ],
                               if (displayTitle.isNotEmpty)
                                 Text(
@@ -1228,13 +1230,13 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 ),
                               ],
                               if (hasTimeLine) ...[
-                                const SizedBox(height: 12),
+                                const SizedBox(height: JournalSpacing.md),
                                 Divider(
                                   height: 1,
                                   thickness: 0.6,
                                   color: journal.divider,
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: JournalSpacing.md),
                                 if (assignment.isExam)
                                   Column(
                                     key: const ValueKey(
@@ -1261,7 +1263,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                             ),
                                         ],
                                       ),
-                                      const SizedBox(height: 8),
+                                      const SizedBox(height: JournalSpacing.sm),
                                       for (
                                         var i = 0;
                                         i < examLines.length;
@@ -1298,20 +1300,23 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                             ),
                                         ],
                                       ),
-                                      const SizedBox(height: 8),
+                                      const SizedBox(height: JournalSpacing.sm),
                                       for (
                                         var i = 0;
                                         i < workTimeRows.length;
                                         i++
                                       ) ...[
-                                        if (i > 0) const SizedBox(height: 8),
+                                        if (i > 0)
+                                          const SizedBox(
+                                            height: JournalSpacing.sm,
+                                          ),
                                         Row(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
                                             Padding(
                                               padding: const EdgeInsets.only(
-                                                top: 2,
+                                                top: JournalSpacing.xxs,
                                               ),
                                               child: Icon(
                                                 workTimeRows[i].icon,
@@ -1320,7 +1325,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                     workTimeRows[i].iconColor,
                                               ),
                                             ),
-                                            const SizedBox(width: 8),
+                                            const SizedBox(
+                                              width: JournalSpacing.sm,
+                                            ),
                                             Expanded(
                                               child: Column(
                                                 crossAxisAlignment:
@@ -1367,8 +1374,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                   ),
                                                   padding:
                                                       const EdgeInsets.symmetric(
-                                                        horizontal: 12,
-                                                        vertical: 8,
+                                                        horizontal:
+                                                            JournalSpacing.md,
+                                                        vertical:
+                                                            JournalSpacing.sm,
                                                       ),
                                                   foregroundColor: journal.ink,
                                                   backgroundColor:
@@ -1410,7 +1419,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                   padding:
                                                       const EdgeInsets.symmetric(
                                                         horizontal: 10,
-                                                        vertical: 8,
+                                                        vertical:
+                                                            JournalSpacing.sm,
                                                       ),
                                                   foregroundColor:
                                                       journal.berry,
@@ -1438,7 +1448,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                         ),
                                       ],
                                       if (showManualNotice) ...[
-                                        const SizedBox(height: 8),
+                                        const SizedBox(
+                                          height: JournalSpacing.sm,
+                                        ),
                                         _DetailActionNotice(
                                           key: const ValueKey(
                                             'assignment-manual-deadline-result',
@@ -1450,7 +1462,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   ),
                               ],
                               if (displayDeadlineAlert != null) ...[
-                                const SizedBox(height: 12),
+                                const SizedBox(height: JournalSpacing.md),
                                 _DetailDeadlineAlertBanner(
                                   alert: displayDeadlineAlert,
                                   acknowledging: _acknowledgingDeadlineAlert,
@@ -1466,7 +1478,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 ),
                               ],
                               if (verificationNotes.isNotEmpty) ...[
-                                const SizedBox(height: 12),
+                                const SizedBox(height: JournalSpacing.md),
                                 Container(
                                   key: const ValueKey(
                                     'assignment-detail-verification',
@@ -1474,13 +1486,13 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   width: double.infinity,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 11,
-                                    vertical: 8,
+                                    vertical: JournalSpacing.sm,
                                   ),
                                   decoration: BoxDecoration(
                                     color: journal.ochreBg.withValues(
                                       alpha: journal.isDark ? 0.65 : 0.72,
                                     ),
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: JournalRadii.smBorder,
                                     border: Border.all(
                                       color: journal.ochreBorder,
                                       width: 0.7,
@@ -1491,14 +1503,16 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                         CrossAxisAlignment.start,
                                     children: [
                                       Padding(
-                                        padding: const EdgeInsets.only(top: 2),
+                                        padding: const EdgeInsets.only(
+                                          top: JournalSpacing.xxs,
+                                        ),
                                         child: Icon(
                                           Icons.info_outline_rounded,
                                           size: 15,
                                           color: journal.ochre,
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(width: JournalSpacing.sm),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment:
@@ -1510,7 +1524,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                               i++
                                             ) ...[
                                               if (i > 0)
-                                                const SizedBox(height: 4),
+                                                const SizedBox(
+                                                  height: JournalSpacing.xs,
+                                                ),
                                               Text(
                                                 verificationNotes[i],
                                                 style: journal.metaCompact
@@ -1528,14 +1544,14 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 ),
                               ],
                               if (unverifiedTimes.isNotEmpty) ...[
-                                const SizedBox(height: 4),
+                                const SizedBox(height: JournalSpacing.xs),
                                 JournalExpansionTile(
                                   key: const ValueKey(
                                     'assignment-unverified-times',
                                   ),
                                   tilePadding: EdgeInsets.zero,
                                   childrenPadding: const EdgeInsets.only(
-                                    bottom: 2,
+                                    bottom: JournalSpacing.xxs,
                                   ),
                                   title: Text(
                                     '未核实的时间记录',
@@ -1550,7 +1566,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                         alignment: Alignment.centerLeft,
                                         child: Padding(
                                           padding: const EdgeInsets.only(
-                                            bottom: 4,
+                                            bottom: JournalSpacing.xs,
                                           ),
                                           child: Text(
                                             line,
@@ -1573,7 +1589,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                         ],
                       ),
                       if (showPersonalPreview) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: JournalSpacing.md),
                         _DetailPersonalNotePreviewCard(
                           targetAssignmentId: personalTargetId,
                           note: notePreviewText,
@@ -1581,7 +1597,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                         ),
                       ],
                       if (isHidden) ...[
-                        const SizedBox(height: 16),
+                        const SizedBox(height: JournalSpacing.lg),
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -1639,9 +1655,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                             if (reqDisplay.body.isNotEmpty)
                               Padding(
                                 padding: EdgeInsets.fromLTRB(
-                                  16,
-                                  12,
-                                  16,
+                                  JournalSpacing.lg,
+                                  JournalSpacing.md,
+                                  JournalSpacing.lg,
                                   reqDisplay.trimmedRedundantLines ? 10 : 14,
                                 ),
                                 child: Text(
@@ -1676,7 +1692,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                               tilePadding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                               ),
-                              childrenPadding: const EdgeInsets.only(bottom: 8),
+                              childrenPadding: const EdgeInsets.only(
+                                bottom: JournalSpacing.sm,
+                              ),
                               title: Text(
                                 '来源记录 · ${sources.length} 条',
                                 style: journal.metadata.copyWith(
@@ -1708,7 +1726,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           ],
                         ),
                       ],
-                      const SizedBox(height: 16),
+                      const SizedBox(height: JournalSpacing.lg),
                       LayoutBuilder(
                         builder: (context, constraints) {
                           final stackButtons =
@@ -1722,7 +1740,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 ? null
                                 : const EdgeInsets.symmetric(
                                     horizontal: 10,
-                                    vertical: 12,
+                                    vertical: JournalSpacing.md,
                                   ),
                             singleLineLabel: !stackButtons,
                             onPressed:
@@ -1746,7 +1764,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 ? null
                                 : const EdgeInsets.symmetric(
                                     horizontal: 10,
-                                    vertical: 12,
+                                    vertical: JournalSpacing.md,
                                   ),
                             singleLineLabel: !stackButtons,
                             onPressed:
@@ -1778,10 +1796,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           );
                         },
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: JournalSpacing.sm),
                       if (_currentUrl != null)
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: JournalSpacing.xs,
+                          ),
                           child: Text(
                             '将在学习通内打开$_itemLabel网页；浏览器打开可能需要另行登录，返回可刷新核对状态。',
                             style: journal.metaCompact.copyWith(height: 1.45),
@@ -1789,7 +1809,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                         )
                       else
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: JournalSpacing.xs,
+                          ),
                           child: Text(
                             switch (AssignmentWebLink.unavailableReason(
                               assignment,
@@ -1814,7 +1836,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           message: _actionMessage!,
                         ),
                       ],
-                      const SizedBox(height: 16),
+                      const SizedBox(height: JournalSpacing.lg),
                       JournalGroupedCard(
                         title: '手记工具',
                         dividerIndent: 52,
@@ -1863,7 +1885,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                             ),
                           if (showToolsNotice)
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                              padding: const EdgeInsets.fromLTRB(
+                                JournalSpacing.md,
+                                JournalSpacing.sm,
+                                JournalSpacing.md,
+                                JournalSpacing.sm,
+                              ),
                               child: _DetailActionNotice(
                                 key: const ValueKey('assignment-tools-result'),
                                 message: _actionMessage!,
@@ -1937,7 +1964,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           ),
                           if (showRecordsNotice)
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                              padding: const EdgeInsets.fromLTRB(
+                                JournalSpacing.md,
+                                JournalSpacing.sm,
+                                JournalSpacing.md,
+                                JournalSpacing.sm,
+                              ),
                               child: _DetailActionNotice(
                                 key: const ValueKey(
                                   'assignment-records-result',
@@ -2018,10 +2050,13 @@ class _DetailActionNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    padding: const EdgeInsets.symmetric(
+      horizontal: JournalSpacing.md,
+      vertical: 9,
+    ),
     decoration: BoxDecoration(
       color: Journal.of(context).sage.withValues(alpha: 0.65),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: JournalRadii.smBorder,
     ),
     child: Semantics(
       liveRegion: true,
@@ -2056,10 +2091,10 @@ class _ExamDetailRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.only(top: JournalSpacing.xxs),
           child: Icon(_iconFor(line), size: 17, color: journal.muted),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: JournalSpacing.sm),
         Expanded(
           child: Text(
             line,
@@ -2082,8 +2117,13 @@ class _RawNoticeTile extends StatelessWidget {
     final journal = Journal.of(context);
     return JournalExpansionTile(
       key: tileKey,
-      tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      tilePadding: const EdgeInsets.symmetric(horizontal: JournalSpacing.lg),
+      childrenPadding: const EdgeInsets.fromLTRB(
+        JournalSpacing.lg,
+        0,
+        JournalSpacing.lg,
+        JournalSpacing.md,
+      ),
       title: Text(
         '查看通知原文',
         style: journal.metadata.copyWith(fontWeight: FontWeight.w500),
@@ -2126,10 +2166,10 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
     return Container(
       key: const ValueKey('assignment-detail-deadline-alert'),
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(11, 9, 8, 6),
+      padding: const EdgeInsets.fromLTRB(11, 9, JournalSpacing.sm, 6),
       decoration: BoxDecoration(
         color: journal.ochreBg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: JournalRadii.smBorder,
         border: Border.all(color: journal.ochreBorder, width: 0.8),
       ),
       child: Column(
@@ -2139,14 +2179,14 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 2),
+                padding: const EdgeInsets.only(top: JournalSpacing.xxs),
                 child: Icon(
                   Icons.update_rounded,
                   size: 16,
                   color: journal.ochre,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2159,7 +2199,7 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
                         height: 1.35,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: JournalSpacing.xxs),
                     Text(
                       '原截止：$oldLabel → 新截止：$newLabel（北京时间）',
                       style: journal.metaCompact.copyWith(
@@ -2179,7 +2219,7 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
               style: TextButton.styleFrom(
                 minimumSize: const Size(48, 40),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
+                  horizontal: JournalSpacing.md,
                   vertical: 6,
                 ),
                 foregroundColor: journal.ochre,
@@ -2237,7 +2277,7 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
       key: const ValueKey('assignment-detail-personal-preview'),
       color: journal.sheet,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: JournalRadii.mdBorder,
         side: BorderSide(color: journal.cardBorder, width: 0.8),
       ),
       clipBehavior: Clip.antiAlias,
@@ -2248,7 +2288,10 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: JournalSpacing.md,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2285,7 +2328,7 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                               ),
                               decoration: BoxDecoration(
                                 color: journal.parchment,
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: JournalRadii.xsBorder,
                               ),
                               child: Text(
                                 '清单 $doneSteps/${steps.length}',
@@ -2298,7 +2341,7 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                         ],
                       ),
                       if (note.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: JournalSpacing.xs),
                         Text(
                           note,
                           maxLines: 2,
@@ -2310,7 +2353,7 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                           ),
                         ),
                       ] else if (steps.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: JournalSpacing.xs),
                         Text(
                           steps
                               .firstWhere(
@@ -2328,7 +2371,7 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: JournalSpacing.xs),
                 Padding(
                   padding: const EdgeInsets.only(top: 1),
                   child: Icon(

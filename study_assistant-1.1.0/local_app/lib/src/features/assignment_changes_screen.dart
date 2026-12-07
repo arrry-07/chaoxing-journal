@@ -91,7 +91,7 @@ class AssignmentChangesScreen extends StatelessWidget {
               title: '变化记录说明',
               items: ['保留最近 200 条本机课业变化记录。', '首次完整同步会建立基线；同步读取失败不代表没有作业。'],
             ),
-            SizedBox(width: 4),
+            SizedBox(width: JournalSpacing.xs),
           ],
         ),
         body: Center(
@@ -108,7 +108,7 @@ class AssignmentChangesScreen extends StatelessWidget {
                         padding: pad,
                         sliver: SliverToBoxAdapter(
                           child: JournalGroupedCard(
-                            padding: const EdgeInsets.all(20),
+                            padding: const EdgeInsets.all(JournalSpacing.xl),
                             children: [
                               Text(
                                 '暂无变化记录。下次同步后，有新增课业或可信时间、提交状态变化时会显示在这里。',
@@ -124,7 +124,7 @@ class AssignmentChangesScreen extends StatelessWidget {
                           pad.left + 4,
                           pad.top,
                           pad.right,
-                          8,
+                          JournalSpacing.sm,
                         ),
                         sliver: SliverToBoxAdapter(
                           child: Text('以下时间均为北京时间', style: journal.metadata),
@@ -179,15 +179,18 @@ class AssignmentChangesScreen extends StatelessWidget {
           context,
         )?.push('/assignments/${Uri.encodeComponent(event.assignmentId)}'),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          padding: const EdgeInsets.symmetric(
+            horizontal: JournalSpacing.lg,
+            vertical: 14,
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 2),
+                padding: const EdgeInsets.only(top: JournalSpacing.xxs),
                 child: Icon(meta.icon, color: meta.color, size: 21),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: JournalSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -199,12 +202,12 @@ class AssignmentChangesScreen extends StatelessWidget {
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
+                            horizontal: JournalSpacing.sm,
+                            vertical: JournalSpacing.xxs,
                           ),
                           decoration: BoxDecoration(
                             color: meta.pillBg,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: JournalRadii.smBorder,
                           ),
                           child: Text(
                             meta.label,
@@ -225,7 +228,7 @@ class AssignmentChangesScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(event.title, style: journal.entryTitle),
                     if (event.courseName.trim().isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                      const SizedBox(height: JournalSpacing.xxs),
                       Text(event.courseName, style: journal.metadata),
                     ],
                     if (summary.trim().isNotEmpty) ...[
@@ -239,7 +242,7 @@ class AssignmentChangesScreen extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.only(top: 2),
+                padding: const EdgeInsets.only(top: JournalSpacing.xxs),
                 child: Icon(
                   Icons.chevron_right_rounded,
                   size: 20,

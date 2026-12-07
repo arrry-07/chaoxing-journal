@@ -83,7 +83,7 @@ class CampusAgendaTile extends StatelessWidget {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
+                      horizontal: JournalSpacing.sm,
                       vertical: 3,
                     ),
                     child: Text(

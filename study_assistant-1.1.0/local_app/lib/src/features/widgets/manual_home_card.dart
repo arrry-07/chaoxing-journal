@@ -372,7 +372,7 @@ class ManualHomeCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           onLongPress: onLongPress,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: JournalRadii.smBorder,
           child: Padding(
             padding: EdgeInsets.symmetric(vertical: compact ? 5 : 12),
             child: inner,
@@ -433,7 +433,7 @@ class ManualHomeCard extends StatelessWidget {
                         Padding(
                           padding: EdgeInsets.only(
                             top: compact ? 0 : 2,
-                            left: 4,
+                            left: JournalSpacing.xs,
                           ),
                           child: dragHandle!,
                         ),
@@ -441,7 +441,7 @@ class ManualHomeCard extends StatelessWidget {
                   ),
                   if (largeText)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: JournalSpacing.sm),
                       child: Wrap(
                         spacing: 6,
                         runSpacing: 6,
@@ -463,8 +463,8 @@ class ManualHomeCard extends StatelessWidget {
                                   enableFeedback: false,
                                   minimumSize: const Size(48, 48),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
+                                    horizontal: JournalSpacing.md,
+                                    vertical: JournalSpacing.sm,
                                   ),
                                   backgroundColor: journal.parchment,
                                   disabledBackgroundColor: journal.parchment,

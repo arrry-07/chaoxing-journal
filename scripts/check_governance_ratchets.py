@@ -29,6 +29,16 @@ _DART_STRING_OR_COMMENT_RE = re.compile(
     + r"/\*[\s\S]*?\*/"
 )
 
+_UI_EDGE_INSETS_RE = re.compile(r"\bEdgeInsets\.(all|symmetric|only|fromLTRB)\(([^()]*)\)")
+_UI_ALL_NUMERIC_RE = re.compile(r"^\s*\d+(?:\.\d+)?\s*,?\s*$")
+_UI_NAMED_SPACING_RE = re.compile(
+    r"\b(?:horizontal|vertical|left|top|right|bottom)\s*:\s*\d+(?:\.\d+)?(?=\s*(?:,|\)|$))"
+)
+_UI_LTRB_SPACING_RE = re.compile(r"(?:^|,)\s*\d+(?:\.\d+)?(?=\s*(?:,|$))")
+_UI_SIZED_GAP_RE = re.compile(r"\bSizedBox\(\s*(?:width|height)\s*:\s*\d+(?:\.\d+)?\s*,?\s*\)")
+_UI_RADIUS_CIRC_RE = re.compile(r"\b(?:BorderRadius|Radius)\.circular\(\s*\d+(?:\.\d+)?\s*,?\s*\)")
+_UI_DURATION_MS_RE = re.compile(r"\bDuration\(\s*milliseconds\s*:\s*\d+\s*,?\s*\)")
+
 
 def _strip_comments(source: str) -> str:
     def _replace(match: re.Match[str]) -> str:
@@ -356,6 +366,30 @@ def measure_metrics(
             if f.name.endswith("_test.dart") and SNAPSHOT_TEST_RE.search(f.name):
                 snapshot_tests += 1
 
+    ui_spacing_literals = 0
+    ui_radius_literals = 0
+    ui_duration_literals = 0
+    for ui_subdir in ("app", "features"):
+        ui_dir = app_lib / "src" / ui_subdir
+        if not ui_dir.is_dir():
+            continue
+        for f in ui_dir.rglob("*.dart"):
+            if f.name == "journal_tokens.dart":
+                continue
+            code_only = _strip_comments_and_strings(f.read_text(encoding="utf-8"))
+            for match in _UI_EDGE_INSETS_RE.finditer(code_only):
+                kind, args = match.group(1), match.group(2)
+                if kind == "all":
+                    if _UI_ALL_NUMERIC_RE.match(args):
+                        ui_spacing_literals += 1
+                elif kind in ("symmetric", "only"):
+                    ui_spacing_literals += len(_UI_NAMED_SPACING_RE.findall(args))
+                elif kind == "fromLTRB":
+                    ui_spacing_literals += len(_UI_LTRB_SPACING_RE.findall(args))
+            ui_spacing_literals += len(_UI_SIZED_GAP_RE.findall(code_only))
+            ui_radius_literals += len(_UI_RADIUS_CIRC_RE.findall(code_only))
+            ui_duration_literals += len(_UI_DURATION_MS_RE.findall(code_only))
+
     return {
         "assignment_store_fields": store_fields,
         "assignment_store_lib_importers": store_importers,
@@ -370,6 +404,9 @@ def measure_metrics(
         "silent_catch_underscore": silent_catch_underscore,
         "raw_from_environment_outside_config": raw_from_env,
         "snapshot_named_tests": snapshot_tests,
+        "ui_spacing_literals": ui_spacing_literals,
+        "ui_radius_literals": ui_radius_literals,
+        "ui_duration_literals": ui_duration_literals,
     }
 
 
@@ -390,6 +427,9 @@ def evaluate_ratchets(
         ("silent_catch_underscore", "silent_catch_underscore_max"),
         ("raw_from_environment_outside_config", "raw_from_environment_outside_config"),
         ("snapshot_named_tests", "snapshot_named_tests"),
+        ("ui_spacing_literals", "ui_spacing_literals_max"),
+        ("ui_radius_literals", "ui_radius_literals_max"),
+        ("ui_duration_literals", "ui_duration_literals_max"),
     ]
     for metric_key, limit_key in max_rules:
         if limit_key not in config:

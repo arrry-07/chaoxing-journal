@@ -44,9 +44,11 @@ class _LoginScreenState extends State<LoginScreen> {
       animation: widget.store,
       builder: (context, _) {
         final journal = Journal.of(context);
-        final horizontalPadding =
-            MediaQuery.sizeOf(context).width < 360 ? 20.0 : 32.0;
-        final canLogin = _chaoxingAccount.text.trim().isNotEmpty &&
+        final horizontalPadding = MediaQuery.sizeOf(context).width < 360
+            ? 20.0
+            : 32.0;
+        final canLogin =
+            _chaoxingAccount.text.trim().isNotEmpty &&
             _chaoxingPassword.text.isNotEmpty &&
             _accepted &&
             !widget.store.isLoading;
@@ -70,10 +72,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     decoration: BoxDecoration(
                       color: journal.sage,
                       borderRadius: JournalRadius.mdBorder,
-                      border: Border.all(
-                        color: journal.sageBorder,
-                        width: 0.9,
-                      ),
+                      border: Border.all(color: journal.sageBorder, width: 0.9),
                     ),
                     child: Icon(
                       Icons.menu_book_rounded,
@@ -82,21 +81,18 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  '学习通登录',
-                  style: journal.tabTitle,
-                ),
+                const SizedBox(height: JournalSpacing.lg),
+                Text('学习通登录', style: journal.tabTitle),
                 const SizedBox(height: 6),
                 Text(
                   '使用学习通账号同步课程作业和截止时间。',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: journal.muted,
-                      ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(color: journal.muted),
                 ),
                 const SizedBox(height: 22),
                 JournalGroupedCard(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(JournalSpacing.lg),
                   children: [
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -106,14 +102,15 @@ class _LoginScreenState extends State<LoginScreen> {
                           password: _chaoxingPassword,
                           obscurePassword: _obscurePassword,
                           onTogglePassword: () => setState(
-                              () => _obscurePassword = !_obscurePassword),
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
                           onChanged: () => setState(() {}),
                         ),
                         if (widget.store.error != null) ...[
                           const SizedBox(height: 14),
                           _LoginErrorCard(message: widget.store.error!),
                         ],
-                        const SizedBox(height: 16),
+                        const SizedBox(height: JournalSpacing.lg),
                         JournalPrimaryButton(
                           label: '登录学习通',
                           loading: widget.store.isLoading,
@@ -128,13 +125,15 @@ class _LoginScreenState extends State<LoginScreen> {
                   accepted: _accepted,
                   enabled: !widget.store.isLoading,
                   onChanged: (value) => setState(() => _accepted = value),
-                  onOpen: (kind) => Navigator.of(context, rootNavigator: true)
-                      .push(MaterialPageRoute<void>(
-                    builder: (_) => AgreementScreen(kind: kind),
-                  )),
+                  onOpen: (kind) =>
+                      Navigator.of(context, rootNavigator: true).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => AgreementScreen(kind: kind),
+                        ),
+                      ),
                 ),
                 if (widget.campusAvailable) ...[
-                  const SizedBox(height: 20),
+                  const SizedBox(height: JournalSpacing.xl),
                   Row(
                     children: [
                       Expanded(
@@ -145,7 +144,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: JournalSpacing.md,
+                        ),
                         child: Text(
                           '或免登录使用',
                           style: journal.caption.copyWith(
@@ -162,7 +163,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: JournalSpacing.lg),
                   JournalFeatureCard(
                     icon: Icons.school_rounded,
                     title: '长沙理工校园服务',
@@ -224,16 +225,15 @@ class _AgreementPanel extends StatelessWidget {
                 visualDensity: VisualDensity.standard,
                 shape: const CircleBorder(),
                 checkColor: journal.onPrimaryFill,
-                fillColor: WidgetStateProperty.resolveWith((states) =>
-                    states.contains(WidgetState.selected)
-                        ? journal.primaryFill
-                        : Colors.transparent),
-                side: BorderSide(
-                  color: journal.muted,
-                  width: 1.5,
+                fillColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                      ? journal.primaryFill
+                      : Colors.transparent,
                 ),
-                onChanged:
-                    enabled ? (value) => onChanged(value ?? false) : null,
+                side: BorderSide(color: journal.muted, width: 1.5),
+                onChanged: enabled
+                    ? (value) => onChanged(value ?? false)
+                    : null,
               ),
             ),
             Expanded(
@@ -247,7 +247,7 @@ class _AgreementPanel extends StatelessWidget {
                     onTap: enabled ? () => onChanged(!accepted) : null,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 2,
+                        horizontal: JournalSpacing.xxs,
                         vertical: 13.5,
                       ),
                       child: Text(
@@ -268,7 +268,7 @@ class _AgreementPanel extends StatelessWidget {
           ],
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(50, 0, 4, 0),
+          padding: const EdgeInsets.fromLTRB(50, 0, JournalSpacing.xs, 0),
           child: Text(
             '课程与作业数据保存在本机。',
             style: journal.dayHeading.copyWith(
@@ -283,33 +283,33 @@ class _AgreementPanel extends StatelessWidget {
   }
 
   Widget _link(BuildContext context, AgreementKind kind) => Semantics(
-        container: true,
-        button: true,
-        link: true,
-        label: '查看《${kind.title}》',
-        onTap: enabled ? () => onOpen(kind) : null,
-        child: ExcludeSemantics(
-          child: TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: Journal.of(context).ink,
-              minimumSize: const Size(48, 48),
-              padding: EdgeInsets.zero,
-              tapTargetSize: MaterialTapTargetSize.padded,
-              visualDensity: VisualDensity.standard,
-              textStyle: Journal.of(context).metadata.copyWith(
-                    color: Journal.of(context).ink,
-                    fontWeight: FontWeight.w600,
-                    height: 1.45,
-                    decoration: TextDecoration.underline,
-                    decorationColor: Journal.of(context).muted,
-                    decorationThickness: 1,
-                  ),
-            ),
-            onPressed: enabled ? () => onOpen(kind) : null,
-            child: Text('《${kind.title}》'),
+    container: true,
+    button: true,
+    link: true,
+    label: '查看《${kind.title}》',
+    onTap: enabled ? () => onOpen(kind) : null,
+    child: ExcludeSemantics(
+      child: TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: Journal.of(context).ink,
+          minimumSize: const Size(48, 48),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.padded,
+          visualDensity: VisualDensity.standard,
+          textStyle: Journal.of(context).metadata.copyWith(
+            color: Journal.of(context).ink,
+            fontWeight: FontWeight.w600,
+            height: 1.45,
+            decoration: TextDecoration.underline,
+            decorationColor: Journal.of(context).muted,
+            decorationThickness: 1,
           ),
         ),
-      );
+        onPressed: enabled ? () => onOpen(kind) : null,
+        child: Text('《${kind.title}》'),
+      ),
+    ),
+  );
 }
 
 class _LoginErrorCard extends StatelessWidget {
@@ -325,21 +325,15 @@ class _LoginErrorCard extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: journal.berryBg,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: journal.berryBorder,
-            width: 0.8,
-          ),
+          borderRadius: JournalRadii.mdBorder,
+          border: Border.all(color: journal.berryBorder, width: 0.8),
         ),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                Icons.info_outline_rounded,
-                color: journal.berry,
-              ),
+              Icon(Icons.info_outline_rounded, color: journal.berry),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -383,7 +377,7 @@ class _ChaoxingForm extends StatelessWidget {
             autofillHints: const [AutofillHints.username],
             decoration: _fieldDecoration(context, label: '账号'),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: JournalSpacing.md),
           TextField(
             controller: password,
             onChanged: (_) => onChanged(),

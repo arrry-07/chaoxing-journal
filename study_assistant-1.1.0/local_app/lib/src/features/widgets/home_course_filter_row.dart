@@ -29,7 +29,7 @@ class HomeCourseFilterRow extends StatelessWidget {
     return Material(
       color: journal.sheet,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: JournalRadii.mdBorder,
         side: BorderSide(color: journal.cardBorder, width: 0.8),
       ),
       clipBehavior: Clip.antiAlias,
@@ -49,7 +49,7 @@ class HomeCourseFilterRow extends StatelessWidget {
                   constraints: const BoxConstraints(minHeight: 50),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
+                      horizontal: JournalSpacing.lg,
                       vertical: 10,
                     ),
                     child: Row(
@@ -64,12 +64,13 @@ class HomeCourseFilterRow extends StatelessWidget {
                             textAlign: TextAlign.end,
                             style: journal.time.copyWith(
                               color: selected ? journal.accent : journal.ink,
-                              fontWeight:
-                                  selected ? FontWeight.w600 : FontWeight.w500,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: JournalSpacing.xs),
                         Icon(
                           Icons.chevron_right_rounded,
                           size: 20,

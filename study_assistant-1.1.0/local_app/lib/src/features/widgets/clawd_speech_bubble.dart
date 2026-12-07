@@ -64,21 +64,11 @@ class ClawdSpeechBubble extends StatelessWidget {
     (ClawdBubbleActionKind.quiet, '安静一会'),
   ];
 
-  static (
-    TextScaler,
-    TextDirection,
-    String?,
-    double?,
-    double?
-  )? _cachedHorizShortcutsKey;
+  static (TextScaler, TextDirection, String?, double?, double?)?
+  _cachedHorizShortcutsKey;
   static double? _cachedHorizShortcutsWidth;
-  static (
-    TextScaler,
-    TextDirection,
-    String?,
-    double?,
-    double?
-  )? _cachedSingleLineKey;
+  static (TextScaler, TextDirection, String?, double?, double?)?
+  _cachedSingleLineKey;
   static double? _cachedSingleLineHeight;
 
   /// Cached single-line speech text height keyed by [TextScaler],
@@ -190,18 +180,23 @@ class ClawdSpeechBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final fillColor =
-        Color.lerp(journal.sheetElevated, journal.parchment, 0.22)!;
+    final fillColor = Color.lerp(
+      journal.sheetElevated,
+      journal.parchment,
+      0.22,
+    )!;
     final borderColor = message.isTsundere
         ? Color.lerp(journal.ruleStrong, journal.berry, 0.42)!
         : message.action != null
-            ? Color.lerp(journal.ruleStrong, journal.accent, 0.36)!
-            : journal.ruleStrong;
+        ? Color.lerp(journal.ruleStrong, journal.accent, 0.36)!
+        : journal.ruleStrong;
     final pointsLeft = pointerDirection == ClawdBubblePointerDirection.left;
     final pointsUp = pointerDirection == ClawdBubblePointerDirection.up;
     final pointsDown = pointerDirection == ClawdBubblePointerDirection.down;
-    final safeBodyWidth =
-        math.max(36.0, pointsLeft ? maxWidth - pointerHeight : maxWidth);
+    final safeBodyWidth = math.max(
+      36.0,
+      pointsLeft ? maxWidth - pointerHeight : maxWidth,
+    );
     final rightAnchored = pointerOffsetFromRight != null;
 
     final speechStyle = journal.metaCompact.copyWith(
@@ -219,7 +214,8 @@ class ClawdSpeechBubble extends StatelessWidget {
         boundedH < singleLineHeight * 2.0 + 12.0) {
       verticalPad = 4.0;
     }
-    final effectiveMaxLines = boundedH == null ||
+    final effectiveMaxLines =
+        boundedH == null ||
             boundedH - verticalPad * 2.0 >= singleLineHeight * 2.0 - 0.5
         ? 2
         : 1;
@@ -233,17 +229,20 @@ class ClawdSpeechBubble extends StatelessWidget {
     final minHorizShortcutsW = shortcutsAxis == Axis.horizontal
         ? minHorizontalShortcutsWidth(context)
         : 104.0;
-    final requiredShortcutsHeight =
-        shortcutsAxis == Axis.horizontal ? shortcutRowHeight : 144.0;
-    final shortcutsFit = allowShortcuts &&
+    final requiredShortcutsHeight = shortcutsAxis == Axis.horizontal
+        ? shortcutRowHeight
+        : 144.0;
+    final shortcutsFit =
+        allowShortcuts &&
         safeBodyWidth >= minHorizShortcutsW - 0.1 &&
         (boundedH == null || boundedH >= requiredShortcutsHeight - 0.1);
     final offersShortcuts =
         message.offersShortcuts && onOpenShortcuts != null && shortcutsFit;
     final showShortcutsNow = message.showShortcuts && shortcutsFit;
 
-    final desiredMinHeight =
-        actionHint != null || offersShortcuts ? 48.0 : minBodyHeight;
+    final desiredMinHeight = actionHint != null || offersShortcuts
+        ? 48.0
+        : minBodyHeight;
     final effectiveMinHeight = boundedH == null
         ? desiredMinHeight
         : math.min(desiredMinHeight, boundedH);
@@ -258,9 +257,7 @@ class ClawdSpeechBubble extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: effectiveMinHeight,
-          ),
+          constraints: BoxConstraints(minHeight: effectiveMinHeight),
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: 10,
@@ -310,7 +307,9 @@ class ClawdSpeechBubble extends StatelessWidget {
                       style: TextButton.styleFrom(
                         foregroundColor: journal.ink,
                         minimumSize: const Size(48, 48),
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: JournalSpacing.xs,
+                        ),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         shape: const RoundedRectangleBorder(),
                         textStyle: shortcutTextStyle,
@@ -382,19 +381,22 @@ class ClawdSpeechBubble extends StatelessWidget {
           child: showShortcutsNow
               ? buildShortcuts()
               : offersShortcuts
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(child: speech),
-                        IconButton(
-                          tooltip: '像素伙伴快捷操作',
-                          onPressed: onOpenShortcuts,
-                          icon: Icon(Icons.more_horiz_rounded,
-                              size: 18, color: journal.ink),
-                        ),
-                      ],
-                    )
-                  : speech,
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: speech),
+                    IconButton(
+                      tooltip: '像素伙伴快捷操作',
+                      onPressed: onOpenShortcuts,
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 18,
+                        color: journal.ink,
+                      ),
+                    ),
+                  ],
+                )
+              : speech,
         ),
       ),
     );
@@ -567,29 +569,26 @@ class _ClawdAnchoredBubbleLayoutDelegate extends SingleChildLayoutDelegate {
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     if (pointerDirection == ClawdBubblePointerDirection.left) {
       final boundTop = minTop ?? top;
-      final boundBottom = maxBottom ??
+      final boundBottom =
+          maxBottom ??
           (constraints.hasBoundedHeight
               ? constraints.maxHeight
               : double.infinity);
       final availH = boundBottom.isFinite
           ? math.max(0.0, boundBottom - boundTop)
           : double.infinity;
-      final effectiveMaxH =
-          maxHeight == null ? availH : math.min(maxHeight!, availH);
-      return BoxConstraints(
-        maxWidth: maxWidth,
-        maxHeight: effectiveMaxH,
-      );
+      final effectiveMaxH = maxHeight == null
+          ? availH
+          : math.min(maxHeight!, availH);
+      return BoxConstraints(maxWidth: maxWidth, maxHeight: effectiveMaxH);
     }
     final availH = constraints.hasBoundedHeight
         ? math.max(0.0, constraints.maxHeight - top)
         : double.infinity;
-    final effectiveMaxH =
-        maxHeight == null ? availH : math.min(maxHeight!, availH);
-    return BoxConstraints(
-      maxWidth: maxWidth,
-      maxHeight: effectiveMaxH,
-    );
+    final effectiveMaxH = maxHeight == null
+        ? availH
+        : math.min(maxHeight!, availH);
+    return BoxConstraints(maxWidth: maxWidth, maxHeight: effectiveMaxH);
   }
 
   @override
@@ -599,14 +598,16 @@ class _ClawdAnchoredBubbleLayoutDelegate extends SingleChildLayoutDelegate {
       final boundBottom = maxBottom ?? size.height;
       final maxTop = math.max(boundTop, boundBottom - childSize.height);
       final targetY = anchorY ?? (boundTop + childSize.height * 0.5);
-      final bubbleTop =
-          (targetY - childSize.height * 0.5).clamp(boundTop, maxTop).toDouble();
+      final bubbleTop = (targetY - childSize.height * 0.5)
+          .clamp(boundTop, maxTop)
+          .toDouble();
       pointerTarget.offset = targetY - bubbleTop;
       return Offset(minLeft, bubbleTop);
     }
     final maxLeft = math.max(minLeft, safeRight - childSize.width);
-    final bubbleLeft =
-        (anchorX - childSize.width * 0.5).clamp(minLeft, maxLeft).toDouble();
+    final bubbleLeft = (anchorX - childSize.width * 0.5)
+        .clamp(minLeft, maxLeft)
+        .toDouble();
     pointerTarget.offset = anchorX - bubbleLeft;
     return Offset(bubbleLeft, top);
   }
@@ -687,23 +688,23 @@ class _ClawdBubblePainter extends CustomPainter {
     final halfStroke = borderWidth * 0.5;
     final pillRect = switch (pointerDirection) {
       ClawdBubblePointerDirection.up => Rect.fromLTRB(
-          halfStroke,
-          pointerHeight,
-          size.width - halfStroke,
-          size.height - halfStroke,
-        ),
+        halfStroke,
+        pointerHeight,
+        size.width - halfStroke,
+        size.height - halfStroke,
+      ),
       ClawdBubblePointerDirection.down => Rect.fromLTRB(
-          halfStroke,
-          halfStroke,
-          size.width - halfStroke,
-          size.height - pointerHeight,
-        ),
+        halfStroke,
+        halfStroke,
+        size.width - halfStroke,
+        size.height - pointerHeight,
+      ),
       ClawdBubblePointerDirection.left => Rect.fromLTRB(
-          pointerHeight,
-          halfStroke,
-          size.width - halfStroke,
-          size.height - halfStroke,
-        ),
+        pointerHeight,
+        halfStroke,
+        size.width - halfStroke,
+        size.height - halfStroke,
+      ),
     };
     final r = math.min(
       borderRadius,
@@ -740,8 +741,11 @@ class _ClawdBubblePainter extends CustomPainter {
         ..close();
     }
 
-    final unifiedPath =
-        Path.combine(PathOperation.union, pillPath, pointerPath);
+    final unifiedPath = Path.combine(
+      PathOperation.union,
+      pillPath,
+      pointerPath,
+    );
 
     canvas.drawPath(
       unifiedPath.shift(const Offset(0, 2)),

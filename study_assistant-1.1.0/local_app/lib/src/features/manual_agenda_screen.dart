@@ -410,7 +410,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
                         if (widget.store.recoveryWarning
                             case final warning?) ...[
                           DataRecoveryWarning(warning: warning),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: JournalSpacing.md),
                         ],
                         if (!hasEntries)
                           const JournalEmptyState(
@@ -448,7 +448,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
                                 ),
                             ],
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: JournalSpacing.md),
                           if (activeRows.isEmpty && doneRows.isEmpty)
                             const JournalEmptyState(
                               icon: Icons.filter_list_rounded,
@@ -458,8 +458,8 @@ class _AgendaState extends State<ManualAgendaScreen> {
                           else if (activeRows.isEmpty)
                             JournalGroupedCard(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 20,
+                                horizontal: JournalSpacing.lg,
+                                vertical: JournalSpacing.xl,
                               ),
                               children: [
                                 Text(
@@ -486,7 +486,12 @@ class _AgendaState extends State<ManualAgendaScreen> {
                   ),
                 if (hasEntries && doneRows.isNotEmpty)
                   SliverPadding(
-                    padding: EdgeInsets.fromLTRB(pad.left, 12, pad.right, 0),
+                    padding: EdgeInsets.fromLTRB(
+                      pad.left,
+                      JournalSpacing.md,
+                      pad.right,
+                      0,
+                    ),
                     sliver: JournalSliverGroupedCard(
                       key: const ValueKey('agenda-completed-card'),
                       dividerIndent: 52,
@@ -513,8 +518,8 @@ class _AgendaState extends State<ManualAgendaScreen> {
                                   ),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 12,
+                                      horizontal: JournalSpacing.lg,
+                                      vertical: JournalSpacing.md,
                                     ),
                                     child: Row(
                                       children: [
@@ -523,7 +528,9 @@ class _AgendaState extends State<ManualAgendaScreen> {
                                           size: 18,
                                           color: journal.todoGreen,
                                         ),
-                                        const SizedBox(width: 12),
+                                        const SizedBox(
+                                          width: JournalSpacing.md,
+                                        ),
                                         Expanded(
                                           child: Text(
                                             '已完成（${doneRows.length}）',
@@ -535,7 +542,9 @@ class _AgendaState extends State<ManualAgendaScreen> {
                                             ),
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
+                                        const SizedBox(
+                                          width: JournalSpacing.sm,
+                                        ),
                                         AnimatedRotation(
                                           turns: _completedExpanded ? 0.5 : 0.0,
                                           duration: JournalMotion.duration(
@@ -568,7 +577,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
                     pad.left,
-                    16,
+                    JournalSpacing.lg,
                     pad.right,
                     pad.bottom,
                   ),
@@ -587,7 +596,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
                               : () => edit(),
                         ),
                         if (nearLimit) ...[
-                          const SizedBox(height: 8),
+                          const SizedBox(height: JournalSpacing.sm),
                           Text(
                             '已保存 ${allEntries.length}/500 项，接近上限时可清理已完成条目。',
                             style: journal.metadata,

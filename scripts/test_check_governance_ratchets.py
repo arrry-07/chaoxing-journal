@@ -49,6 +49,9 @@ class GovernanceRatchetsTests(unittest.TestCase):
             "silent_catch_underscore_max": 5,
             "raw_from_environment_outside_config": 0,
             "snapshot_named_tests": 0,
+            "ui_spacing_literals_max": 10,
+            "ui_radius_literals_max": 5,
+            "ui_duration_literals_max": 3,
         }
         passing = {
             "assignment_store_fields": 10,
@@ -64,6 +67,9 @@ class GovernanceRatchetsTests(unittest.TestCase):
             "silent_catch_underscore": 5,
             "raw_from_environment_outside_config": 0,
             "snapshot_named_tests": 0,
+            "ui_spacing_literals": 10,
+            "ui_radius_literals": 5,
+            "ui_duration_literals": 3,
         }
         self.assertEqual(mod.evaluate_ratchets(passing, config), [])
 
@@ -126,6 +132,9 @@ class GovernanceRatchetsTests(unittest.TestCase):
                 "silent_catch_underscore_max": 0,
                 "raw_from_environment_outside_config": 0,
                 "snapshot_named_tests": 0,
+                "ui_spacing_literals_max": 0,
+                "ui_radius_literals_max": 0,
+                "ui_duration_literals_max": 0,
             }
             failures = mod.evaluate_ratchets(metrics, cfg)
             self.assertEqual(len(failures), 1)
@@ -171,6 +180,9 @@ class GovernanceRatchetsTests(unittest.TestCase):
                 "silent_catch_underscore_max": 0,
                 "raw_from_environment_outside_config": 0,
                 "snapshot_named_tests": 0,
+                "ui_spacing_literals_max": 0,
+                "ui_radius_literals_max": 0,
+                "ui_duration_literals_max": 0,
             }
             self.assertEqual(mod.evaluate_ratchets(metrics, cfg), [])
 
@@ -226,10 +238,69 @@ class GovernanceRatchetsTests(unittest.TestCase):
                 "silent_catch_underscore_max": 0,
                 "raw_from_environment_outside_config": 0,
                 "snapshot_named_tests": 0,
+                "ui_spacing_literals_max": 0,
+                "ui_radius_literals_max": 0,
+                "ui_duration_literals_max": 0,
             }
             failures = mod.evaluate_ratchets(metrics, cfg)
             self.assertEqual(len(failures), 1)
             self.assertIn("shared_preferences_lib_files", failures[0])
+
+    def test_ui_token_literal_ratchets_count_app_and_features_excluding_tokens_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            app_dir = repo / "study_assistant-1.1.0" / "local_app" / "lib" / "src" / "app"
+            feat_dir = repo / "study_assistant-1.1.0" / "local_app" / "lib" / "src" / "features"
+            svc_dir = repo / "study_assistant-1.1.0" / "local_app" / "lib" / "src" / "services"
+            app_dir.mkdir(parents=True)
+            feat_dir.mkdir(parents=True)
+            svc_dir.mkdir(parents=True)
+            (app_dir / "journal_tokens.dart").write_text(
+                "abstract final class JournalDurations { static const fast = Duration(milliseconds: 120); }\n"
+                "abstract final class JournalRadii { static const xsRadius = Radius.circular(6); }\n",
+                encoding="utf-8",
+            )
+            (feat_dir / "sample_screen.dart").write_text(
+                "// EdgeInsets.all(14) ignored in comments\n"
+                "const a = EdgeInsets.all(14);\n"
+                "const b = EdgeInsets.symmetric(horizontal: 10, vertical: JournalSpacing.sm);\n"
+                "const c = SizedBox(height: 6);\n"
+                "final d = BorderRadius.circular(12);\n"
+                "const e = Duration(milliseconds: 200);\n",
+                encoding="utf-8",
+            )
+            (svc_dir / "ignored_service.dart").write_text(
+                "const x = Duration(milliseconds: 250);\n",
+                encoding="utf-8",
+            )
+            metrics = mod.measure_metrics(repo)
+            self.assertEqual(metrics["ui_spacing_literals"], 3)
+            self.assertEqual(metrics["ui_radius_literals"], 1)
+            self.assertEqual(metrics["ui_duration_literals"], 1)
+
+            cfg = {
+                "assignment_store_fields_max": 0,
+                "assignment_store_lib_importers_max": 0,
+                "local_repository_lines_max": 0,
+                "shared_preferences_lib_files_max": 0,
+                "prefs_reload_calls_min": 0,
+                "prefs_reload_calls_max": 0,
+                "method_channel_ctors_max": 0,
+                "method_channel_invokes_max": 0,
+                "mock_initial_values_calls_max": 0,
+                "business_ui_mock_initial_values_calls_max": 0,
+                "business_ui_seed_raw_calls_max": 0,
+                "silent_catch_underscore_max": 0,
+                "raw_from_environment_outside_config": 0,
+                "snapshot_named_tests": 0,
+                "ui_spacing_literals_max": 2,
+                "ui_radius_literals_max": 1,
+                "ui_duration_literals_max": 0,
+            }
+            failures = mod.evaluate_ratchets(metrics, cfg)
+            self.assertEqual(len(failures), 2)
+            self.assertTrue(any("ui_spacing_literals" in f for f in failures))
+            self.assertTrue(any("ui_duration_literals" in f for f in failures))
 
     def test_cli_fails_when_config_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

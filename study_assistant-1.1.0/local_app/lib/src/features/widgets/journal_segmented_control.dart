@@ -112,15 +112,15 @@ class _SegmentItemState<T> extends State<_SegmentItem<T>> {
       final item = context.findRenderObject();
       if (item == null) return;
       // Scroll only the selector, leaving its parent page at the user's position.
-      Scrollable.maybeOf(context, axis: Axis.horizontal)
-          ?.position
-          .ensureVisible(
-            item,
-            alignment: 0.5,
-            duration: JournalMotion.duration(
-                context, const Duration(milliseconds: 180)),
-            curve: JournalMotion.easeOut,
-          );
+      Scrollable.maybeOf(
+        context,
+        axis: Axis.horizontal,
+      )?.position.ensureVisible(
+        item,
+        alignment: 0.5,
+        duration: JournalMotion.duration(context, JournalDurations.normal),
+        curve: JournalMotion.easeOut,
+      );
     });
   }
 
@@ -133,7 +133,7 @@ class _SegmentItemState<T> extends State<_SegmentItem<T>> {
       :onTap,
       :thumbRadius,
       :journal,
-      :revealSelection
+      :revealSelection,
     ) = widget;
     return Semantics(
       button: true,
@@ -149,14 +149,14 @@ class _SegmentItemState<T> extends State<_SegmentItem<T>> {
           onTap: enabled ? onTap : null,
           borderRadius: thumbRadius,
           child: AnimatedContainer(
-            duration: JournalMotion.duration(
-              context,
-              const Duration(milliseconds: 180),
-            ),
+            duration: JournalMotion.duration(context, JournalDurations.normal),
             curve: JournalMotion.easeOut,
             constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
             alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: JournalSpacing.sm,
+            ),
             decoration: BoxDecoration(
               color: selected ? journal.segmentThumb : Colors.transparent,
               borderRadius: thumbRadius,
@@ -171,8 +171,8 @@ class _SegmentItemState<T> extends State<_SegmentItem<T>> {
                 color: !enabled
                     ? journal.muted
                     : selected
-                        ? journal.ink
-                        : journal.subtle,
+                    ? journal.ink
+                    : journal.subtle,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               ),
             ),

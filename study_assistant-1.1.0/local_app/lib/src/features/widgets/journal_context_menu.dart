@@ -418,11 +418,14 @@ class _ContextMenuRow extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.lg,
+                vertical: 10,
+              ),
               child: Row(
                 children: [
                   Icon(action.icon, size: 20, color: color),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: JournalSpacing.md),
                   Expanded(
                     child: Text(
                       action.label,

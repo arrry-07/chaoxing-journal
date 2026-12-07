@@ -466,20 +466,17 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_completingManualIds.contains(entryId)) return;
       _completingManualTimers.remove(entryId)?.cancel();
-      _completingManualTimers[entryId] = Timer(
-        const Duration(milliseconds: 220),
-        () {
-          _completingManualTimers.remove(entryId);
-          if (!mounted) return;
-          if (_completingManualIds.remove(entryId)) {
-            _completingPinnedKeyById.remove(entryId);
-            if (_completingPinnedKeyById.isEmpty) {
-              _completingPinnedSnapshot = null;
-            }
-            setState(() {});
+      _completingManualTimers[entryId] = Timer(JournalDurations.medium, () {
+        _completingManualTimers.remove(entryId);
+        if (!mounted) return;
+        if (_completingManualIds.remove(entryId)) {
+          _completingPinnedKeyById.remove(entryId);
+          if (_completingPinnedKeyById.isEmpty) {
+            _completingPinnedSnapshot = null;
           }
-        },
-      );
+          setState(() {});
+        }
+      });
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -782,7 +779,14 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       context,
       SnackBar(
         behavior: SnackBarBehavior.floating,
-        margin: hasFab ? const EdgeInsets.fromLTRB(16, 5, 16, 74) : null,
+        margin: hasFab
+            ? const EdgeInsets.fromLTRB(
+                JournalSpacing.lg,
+                5,
+                JournalSpacing.lg,
+                74,
+              )
+            : null,
         backgroundColor: journal.ink,
         content: Text(
           message,
@@ -2210,8 +2214,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                           ),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
+                              horizontal: JournalSpacing.lg,
+                              vertical: JournalSpacing.md,
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,

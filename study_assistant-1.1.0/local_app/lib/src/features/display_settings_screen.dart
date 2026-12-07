@@ -61,7 +61,12 @@ class DisplaySettingsScreen extends StatelessWidget {
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+                      padding: const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        JournalSpacing.xxs,
+                        JournalSpacing.lg,
+                        14,
+                      ),
                       child: _DensityPreview(compact: d.compact),
                     ),
                   ],
@@ -234,7 +239,10 @@ class _FontChoiceTile extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.lg,
+                vertical: 10,
+              ),
               child: Row(
                 children: [
                   Expanded(
@@ -249,12 +257,12 @@ class _FontChoiceTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: previewStyle,
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: JournalSpacing.xxs),
                         Text(choice.label, style: journal.metadata),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   SizedBox(
                     width: 24,
                     height: 24,
@@ -338,7 +346,12 @@ class _DensityPreview extends StatelessWidget {
       label: compact ? '紧凑密度示意：单行标题，间距更紧' : '标准密度示意：标题最多两行',
       child: Container(
         key: const ValueKey('compact-density-preview'),
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        padding: const EdgeInsets.fromLTRB(
+          JournalSpacing.md,
+          10,
+          JournalSpacing.md,
+          10,
+        ),
         decoration: BoxDecoration(
           color: journal.parchment,
           borderRadius: JournalRadius.smBorder,

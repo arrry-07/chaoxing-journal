@@ -469,7 +469,12 @@ class _CourseListScreenState extends State<CourseListScreen> {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(minHeight: 56),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                          padding: const EdgeInsets.fromLTRB(
+                            JournalSpacing.xs,
+                            JournalSpacing.sm,
+                            JournalSpacing.xs,
+                            JournalSpacing.sm,
+                          ),
                           child: Row(
                             children: [
                               Checkbox(
@@ -498,7 +503,9 @@ class _CourseListScreenState extends State<CourseListScreen> {
                                           journal: journal,
                                         )
                                         case final sub?) ...[
-                                      const SizedBox(height: 2),
+                                      const SizedBox(
+                                        height: JournalSpacing.xxs,
+                                      ),
                                       sub,
                                     ],
                                   ],
@@ -573,7 +580,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                                   const LinearProgressIndicator(
                                     semanticsLabel: '正在处理学习数据',
                                   ),
-                                  const SizedBox(height: 8),
+                                  const SizedBox(height: JournalSpacing.sm),
                                   Text(
                                     '正在处理学习数据，请稍候。',
                                     style: journal.metadata,
@@ -582,7 +589,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: JournalSpacing.md),
                         ],
                         if (store.error case final message?) ...[
                           JournalGroupedCard(
@@ -597,7 +604,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: JournalSpacing.md),
                         ],
                         if (store.courses.isEmpty && !store.isLoading)
                           JournalGroupedCard(
@@ -650,19 +657,19 @@ class _CourseListScreenState extends State<CourseListScreen> {
                                       )
                                     : null,
                                 contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
+                                  horizontal: JournalSpacing.md,
                                   vertical: 11,
                                 ),
                                 border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: JournalRadii.mdBorder,
                                   borderSide: BorderSide.none,
                                 ),
                                 enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: JournalRadii.mdBorder,
                                   borderSide: BorderSide.none,
                                 ),
                                 focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: JournalRadii.mdBorder,
                                   borderSide: BorderSide(
                                     color: journal.accent,
                                     width: 1.1,
@@ -670,14 +677,14 @@ class _CourseListScreenState extends State<CourseListScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                           ],
                           if (_managingTerms && visibleCourses.isNotEmpty) ...[
                             Container(
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
+                                horizontal: JournalSpacing.md,
+                                vertical: JournalSpacing.sm,
                               ),
                               decoration: BoxDecoration(
                                 color: journal.parchment,
@@ -821,7 +828,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (autoPromoEntries.isNotEmpty) ...[
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             _buildBlockedSectionCard(
                               journal: journal,
                               store: store,
@@ -844,7 +851,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                             ),
                           ],
                           if (manualBlockedEntries.isNotEmpty) ...[
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             _buildBlockedSectionCard(
                               journal: journal,
                               store: store,
@@ -891,7 +898,12 @@ class _CourseListScreenState extends State<CourseListScreen> {
                   child: SafeArea(
                     top: false,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                      padding: const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        10,
+                        JournalSpacing.lg,
+                        10,
+                      ),
                       child: Wrap(
                         spacing: 8,
                         runSpacing: 8,
@@ -1016,7 +1028,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                     style: journal.entryTitle,
                   ),
                   if (teachers.isNotEmpty) ...[
-                    const SizedBox(height: 2),
+                    const SizedBox(height: JournalSpacing.xxs),
                     Text(
                       teachers,
                       maxLines: 1,
@@ -1027,7 +1039,7 @@ class _CourseListScreenState extends State<CourseListScreen> {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: JournalSpacing.sm),
             TextButton(
               key: restoreKeyBuilder(entry.courseKey),
               onPressed: store.isLoading ? null : () => onRestore(entry),
@@ -1051,7 +1063,10 @@ class _CourseListScreenState extends State<CourseListScreen> {
             ),
           ),
           leading: Icon(icon, size: 18, color: journal.muted),
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          tilePadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: JournalSpacing.md,
+          ),
           dividerIndent: 14,
           dividerEndIndent: 14,
           onExpansionChanged: (_) {

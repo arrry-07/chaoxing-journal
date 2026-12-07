@@ -627,13 +627,13 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                 },
               ),
               if (_range != StatsTimeRange.all && excludedUnscheduled > 0) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 Text(
                   '不含 $excludedUnscheduled 项无确定时间课业',
                   style: journal.metadata,
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: JournalSpacing.md),
               if (stats.total == 0)
                 JournalGroupedCard(
                   key: const ValueKey('stats-empty-card'),
@@ -644,7 +644,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                       children: [
                         Text('暂无可统计的作业', style: journal.entryTitle),
                         if (_range != StatsTimeRange.all) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: JournalSpacing.xs),
                           Text(
                             '${_range.label}内暂无带确定时间的课业记录，可切回“不限时间”查看。',
                             style: journal.metadata,
@@ -660,7 +660,12 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                   dividerIndent: 16,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
+                      padding: const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        14,
+                        10,
+                        14,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -684,17 +689,17 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: JournalSpacing.sm),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
-                                  vertical: 4,
+                                  vertical: JournalSpacing.xs,
                                 ),
                                 decoration: BoxDecoration(
                                   color: allUnknown
                                       ? journal.parchment
                                       : journal.sage,
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: JournalRadii.mdBorder,
                                 ),
                                 child: Text(
                                   allUnknown
@@ -721,7 +726,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: JournalSpacing.md),
                           _MultiSegmentStatsBar(
                             counts: stats.counts,
                             colors: barColors,
@@ -765,12 +770,12 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                         padding: const EdgeInsets.only(right: 6),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: JournalSpacing.sm,
                             vertical: 2.5,
                           ),
                           decoration: BoxDecoration(
                             color: journal.parchment,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: JournalRadii.smBorder,
                           ),
                           child: Text(
                             '共 ${pendingGroups.length} 门',
@@ -786,7 +791,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                 children: [
                   if (pendingGroups.isEmpty)
                     Padding(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(JournalSpacing.lg),
                       child: Text('当前没有待处理的课程', style: journal.metadata),
                     )
                   else
@@ -912,7 +917,10 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        padding: const EdgeInsets.symmetric(
+          horizontal: JournalSpacing.lg,
+          vertical: 11,
+        ),
         child: largeText
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -940,10 +948,10 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                           ],
                         ),
                         if (subtitle != null) ...[
-                          const SizedBox(height: 2),
+                          const SizedBox(height: JournalSpacing.xxs),
                           Text(subtitle, style: journal.metadata),
                         ],
-                        const SizedBox(height: 2),
+                        const SizedBox(height: JournalSpacing.xxs),
                         Text(
                           '$count 份 · $percent%',
                           style: journal.metadata.copyWith(
@@ -971,7 +979,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                           style: journal.entryTitle,
                         ),
                         if (subtitle != null) ...[
-                          const SizedBox(height: 2),
+                          const SizedBox(height: JournalSpacing.xxs),
                           Text(
                             subtitle,
                             maxLines: 1,
@@ -982,7 +990,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   Text(
                     '$count 份',
                     style: journal.metadata.copyWith(
@@ -1002,7 +1010,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: JournalSpacing.xs),
                   SizedBox(
                     width: 20,
                     child: canTap
@@ -1090,7 +1098,10 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     );
 
     Widget buildRowContent() => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: JournalSpacing.md,
+      ),
       child: Row(
         children: [
           group.courseKey == null
@@ -1105,7 +1116,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                   ),
                 )
               : CourseMark(group.name, size: 28),
-          const SizedBox(width: 8),
+          const SizedBox(width: JournalSpacing.sm),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -1157,7 +1168,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
               },
             ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: JournalSpacing.xs),
           Icon(Icons.chevron_right_rounded, size: 20, color: journal.muted),
         ],
       ),
@@ -1277,7 +1288,7 @@ class _CourseStatPill extends StatelessWidget {
       padding: _padding,
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: JournalRadii.smBorder,
         border: Border.all(color: borderColor, width: 0.7),
       ),
       child: Text(text, style: _style(journal).copyWith(color: fg)),
@@ -1401,9 +1412,9 @@ class _StatsTermScopeBarState extends State<_StatsTermScopeBar>
                               constraints: const BoxConstraints(minHeight: 48),
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
-                                  4,
+                                  JournalSpacing.xs,
                                   10,
-                                  4,
+                                  JournalSpacing.xs,
                                   12.5,
                                 ),
                                 child: Center(
@@ -1504,10 +1515,7 @@ class _AnimatedRatioHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dur = JournalMotion.duration(
-      context,
-      const Duration(milliseconds: 220),
-    );
+    final dur = JournalMotion.duration(context, JournalDurations.medium);
     return TweenAnimationBuilder<Offset>(
       tween: Tween<Offset>(end: Offset(completed.toDouble(), total.toDouble())),
       duration: dur,

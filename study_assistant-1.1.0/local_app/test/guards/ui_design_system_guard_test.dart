@@ -1473,5 +1473,118 @@ JournalGroupedCard(
         expect(mountedCards, lessThan(25));
       },
     );
+
+    test(
+      'P1 UI scale guard: JournalSpacing/JournalRadii/JournalDurations tokens and non-increasing literal ratchets',
+      () {
+        expect(JournalSpacing.xxs, 2.0);
+        expect(JournalSpacing.xs, 4.0);
+        expect(JournalSpacing.sm, 8.0);
+        expect(JournalSpacing.md, 12.0);
+        expect(JournalSpacing.lg, 16.0);
+        expect(JournalSpacing.xl, 20.0);
+        expect(JournalSpacing.xxl, 24.0);
+        expect(JournalSpacing.section, 32.0);
+
+        expect(JournalRadii.xs, JournalRadius.xs);
+        expect(JournalRadii.sm, JournalRadius.sm);
+        expect(JournalRadii.md, JournalRadius.md);
+        expect(JournalRadii.lg, JournalRadius.lg);
+        expect(JournalRadii.xl, JournalRadius.xl);
+        expect(JournalRadii.full, JournalRadius.full);
+        expect(JournalRadii.pill, JournalRadii.full);
+        expect(JournalRadii.mdBorder, JournalRadius.mdBorder);
+
+        expect(JournalDurations.fast, const Duration(milliseconds: 120));
+        expect(JournalDurations.normal, const Duration(milliseconds: 180));
+        expect(JournalDurations.medium, const Duration(milliseconds: 220));
+        expect(JournalDurations.sheetEnter, const Duration(milliseconds: 280));
+        expect(JournalDurations.slow, const Duration(milliseconds: 360));
+
+        final stripRe = RegExp(
+          r"r?'''[\s\S]*?'''|"
+          r'r?"""[\s\S]*?"""|'
+          r"r?'(?:\\.|[^'\\\n])*'|"
+          r'r?"(?:\\.|[^"\\\n])*"|'
+          r'//[^\n]*|'
+          r'/\*[\s\S]*?\*/',
+        );
+        final edgeInsetsRe = RegExp(
+          r'\bEdgeInsets\.(all|symmetric|only|fromLTRB)\(([^()]*)\)',
+        );
+        final allNumericRe = RegExp(r'^\s*\d+(?:\.\d+)?\s*,?\s*$');
+        final namedSpacingRe = RegExp(
+          r'\b(?:horizontal|vertical|left|top|right|bottom)\s*:\s*\d+(?:\.\d+)?(?=\s*(?:,|\)|$))',
+        );
+        final ltrbSpacingRe = RegExp(r'(?:^|,)\s*\d+(?:\.\d+)?(?=\s*(?:,|$))');
+        final sizedGapRe = RegExp(
+          r'\bSizedBox\(\s*(?:width|height)\s*:\s*\d+(?:\.\d+)?\s*,?\s*\)',
+        );
+        final radiusCircRe = RegExp(
+          r'\b(?:BorderRadius|Radius)\.circular\(\s*\d+(?:\.\d+)?\s*,?\s*\)',
+        );
+        final durationMsRe = RegExp(
+          r'\bDuration\(\s*milliseconds\s*:\s*\d+\s*,?\s*\)',
+        );
+
+        var spacingLiterals = 0;
+        var radiusLiterals = 0;
+        var durationLiterals = 0;
+
+        for (final dir in <Directory>[
+          Directory('lib/src/app'),
+          Directory('lib/src/features'),
+        ]) {
+          for (final file in _dartFiles(dir)) {
+            final normalized = file.path.replaceAll('\\', '/');
+            if (normalized.endsWith('/journal_tokens.dart')) continue;
+            final code = file.readAsStringSync().replaceAllMapped(
+              stripRe,
+              (m) =>
+                  m.group(0)!.startsWith('//') || m.group(0)!.startsWith('/*')
+                  ? ''
+                  : '""',
+            );
+            for (final match in edgeInsetsRe.allMatches(code)) {
+              final kind = match.group(1)!;
+              final args = match.group(2)!;
+              if (kind == 'all') {
+                if (allNumericRe.hasMatch(args)) spacingLiterals++;
+              } else if (kind == 'symmetric' || kind == 'only') {
+                spacingLiterals += namedSpacingRe.allMatches(args).length;
+              } else if (kind == 'fromLTRB') {
+                spacingLiterals += ltrbSpacingRe.allMatches(args).length;
+              }
+            }
+            spacingLiterals += sizedGapRe.allMatches(code).length;
+            radiusLiterals += radiusCircRe.allMatches(code).length;
+            durationLiterals += durationMsRe.allMatches(code).length;
+          }
+        }
+
+        // Ratchet ceilings (post-P1 equal-value replacement; non-increasing).
+        expect(
+          spacingLiterals,
+          lessThanOrEqualTo(484),
+          reason:
+              'Raw EdgeInsets/SizedBox spacing literals regressed above '
+              'ratchet ceiling (use JournalSpacing.* tokens)',
+        );
+        expect(
+          radiusLiterals,
+          lessThanOrEqualTo(57),
+          reason:
+              'Raw BorderRadius/Radius.circular literals regressed above '
+              'ratchet ceiling (use JournalRadii.* tokens)',
+        );
+        expect(
+          durationLiterals,
+          lessThanOrEqualTo(57),
+          reason:
+              'Raw Duration(milliseconds:) literals regressed above '
+              'ratchet ceiling (use JournalDurations.* tokens)',
+        );
+      },
+    );
   });
 }

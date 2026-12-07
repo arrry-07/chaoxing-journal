@@ -81,7 +81,7 @@ class HelpFeedbackScreen extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: JournalSpacing.lg),
           JournalPrimaryButton(
             icon: Icons.edit_note_rounded,
             label: '意见反馈',
@@ -91,7 +91,7 @@ class HelpFeedbackScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: JournalSpacing.md),
           JournalGroupedCard(
             children: [
               for (final kind in AgreementKind.values)
@@ -473,7 +473,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       context: context,
       backgroundColor: Journal.of(context).sheetElevated,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: JournalRadii.xlRadius),
       ),
       builder: (sheetContext) {
         final journal = Journal.of(sheetContext);
@@ -484,7 +484,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
             ),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              padding: const EdgeInsets.fromLTRB(
+                JournalSpacing.xl,
+                JournalSpacing.md,
+                JournalSpacing.xl,
+                JournalSpacing.xxl,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -499,19 +504,19 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: JournalSpacing.lg),
                   Text('未能打开邮件草稿', style: journal.section),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: JournalSpacing.sm),
                   Text(
                     '没有可用的邮件客户端，或系统未接受打开请求。当前填写内容已保留。',
                     style: journal.metadata,
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: JournalSpacing.md),
                   SelectableText(
                     _feedbackEmail,
                     style: journal.metadata.copyWith(color: journal.ink),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: JournalSpacing.lg),
                   JournalPrimaryButton(
                     label: '复制反馈内容',
                     onPressed: () {
@@ -550,14 +555,19 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       context: context,
       backgroundColor: Journal.of(context).sheetElevated,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: JournalRadii.xlRadius),
       ),
       builder: (sheetContext) {
         final journal = Journal.of(sheetContext);
         return SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            padding: const EdgeInsets.fromLTRB(
+              JournalSpacing.xl,
+              JournalSpacing.md,
+              JournalSpacing.xl,
+              JournalSpacing.xl,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -574,14 +584,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                 ),
                 const SizedBox(height: 14),
                 Text('待发送完整预览', style: journal.section),
-                const SizedBox(height: 4),
+                const SizedBox(height: JournalSpacing.xs),
                 Text('直发、复制与系统邮件共用此正文', style: journal.metadata),
-                const SizedBox(height: 12),
+                const SizedBox(height: JournalSpacing.md),
                 Flexible(
                   child: SingleChildScrollView(
                     child: Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(JournalSpacing.md),
                       decoration: BoxDecoration(
                         color: journal.parchment,
                         borderRadius: JournalRadius.smBorder,
@@ -863,14 +873,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               const SizedBox(height: 10),
             ],
             JournalGroupedCard(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(JournalSpacing.lg),
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('反馈类型', style: journal.dayHeading),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: JournalSpacing.sm),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -885,7 +895,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     TextField(
                       controller: problem,
                       enabled: !_isSubmitting,
@@ -898,12 +908,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         fillColor: fieldFillColor,
                         counter: _CounterTag(problemCount, _problemLimit),
                         contentPadding: EdgeInsets.symmetric(
-                          horizontal: 12,
+                          horizontal: JournalSpacing.md,
                           vertical: compactViewport ? 8 : 10,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     TextField(
                       controller: steps,
                       enabled: !_isSubmitting,
@@ -916,12 +926,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         fillColor: fieldFillColor,
                         counter: _CounterTag(stepsCount, _stepsLimit),
                         contentPadding: EdgeInsets.symmetric(
-                          horizontal: 12,
+                          horizontal: JournalSpacing.md,
                           vertical: compactViewport ? 8 : 10,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     TextField(
                       controller: contact,
                       enabled: !_isSubmitting,
@@ -935,7 +945,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         fillColor: fieldFillColor,
                         counter: _CounterTag(contactCount, _contactLimit),
                         contentPadding: EdgeInsets.symmetric(
-                          horizontal: 12,
+                          horizontal: JournalSpacing.md,
                           vertical: compactViewport ? 8 : 10,
                         ),
                       ),
@@ -964,7 +974,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                                 size: 18,
                                 color: journal.berry,
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: JournalSpacing.sm),
                               Expanded(
                                 child: Text(
                                   _validationMessage!,
@@ -982,7 +992,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             JournalGroupedCard(
               children: [
                 SwitchListTile(
@@ -1008,7 +1018,12 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       '${(_diagnostics.byteLength / 1024).toStringAsFixed(1)} KB）',
                       style: journal.metadata.copyWith(color: journal.ink),
                     ),
-                    childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    childrenPadding: const EdgeInsets.fromLTRB(
+                      JournalSpacing.lg,
+                      JournalSpacing.xs,
+                      JournalSpacing.lg,
+                      JournalSpacing.md,
+                    ),
                     children: [
                       SelectableText(
                         _loadingDiagnostics
@@ -1022,7 +1037,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             JournalGroupedCard(
               padding: const EdgeInsets.all(14),
               children: [
@@ -1054,13 +1069,13 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: JournalSpacing.sm),
                     Divider(
                       height: 0.6,
                       thickness: 0.6,
                       color: journal.divider,
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: JournalSpacing.sm),
                     Container(
                       key: const ValueKey('feedback-preview'),
                       width: double.infinity,
@@ -1103,7 +1118,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             JournalPrimaryButton(
               buttonKey: const ValueKey('feedback-submit'),
               height: compactViewport ? 44 : 48,
@@ -1114,7 +1129,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               foregroundColor: configured ? null : journal.ink,
               onPressed: _isSubmitting ? null : _submit,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             if (wideLayout)
               Row(
                 children: [
@@ -1154,14 +1169,16 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                 onPressed: copyEmail,
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: JournalSpacing.md),
             JournalGroupedCard(
               dividerIndent: 16,
               children: [
                 JournalExpansionTile(
                   key: const ValueKey('feedback-fallback-channels'),
                   initiallyExpanded: !configured,
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                  tilePadding: const EdgeInsets.symmetric(
+                    horizontal: JournalSpacing.lg,
+                  ),
                   title: Text(
                     '备用反馈渠道（系统邮件 / GitHub）',
                     style: journal.entryTitle,
@@ -1245,7 +1262,7 @@ class _ReceiptCard extends StatelessWidget {
                   size: 20,
                   color: journal.todoGreen,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: JournalSpacing.sm),
                 Expanded(
                   child: Text(
                     status?.title ?? '已保存最近回执号',
@@ -1265,7 +1282,7 @@ class _ReceiptCard extends StatelessWidget {
               ),
             ),
             if (status != null) ...[
-              const SizedBox(height: 4),
+              const SizedBox(height: JournalSpacing.xs),
               Text(status!.message, style: journal.metadata),
             ],
             const SizedBox(height: 10),
@@ -1317,7 +1334,7 @@ class _FeedbackNoticeCard extends StatelessWidget {
       liveRegion: true,
       child: JournalGroupedCard(
         backgroundColor: bg,
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(JournalSpacing.md),
         children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1327,7 +1344,7 @@ class _FeedbackNoticeCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(icon, size: 19, color: fg),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   Expanded(
                     child: Text(
                       status.title,
@@ -1336,7 +1353,7 @@ class _FeedbackNoticeCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: JournalSpacing.xs),
               Text(
                 status.message,
                 style: journal.metadata.copyWith(color: journal.ink),

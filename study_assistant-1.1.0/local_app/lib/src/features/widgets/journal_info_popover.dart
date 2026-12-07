@@ -21,8 +21,11 @@ class JournalInfoButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final icon =
-        Icon(Icons.help_outline_rounded, size: 19, color: journal.muted);
+    final icon = Icon(
+      Icons.help_outline_rounded,
+      size: 19,
+      color: journal.muted,
+    );
     void showInfo() =>
         showJournalInfoSheet(context, title: title, items: items);
     if (alignTrailing) {
@@ -60,14 +63,16 @@ Future<void> showJournalInfoSheet(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var i = 0; i < items.length; i++) ...[
-                if (i > 0) const SizedBox(height: 8),
+                if (i > 0) const SizedBox(height: JournalSpacing.sm),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
                       padding: EdgeInsets.only(
-                        top: ((MediaQuery.textScalerOf(sheetContext)
-                                        .scale(13.5) *
+                        top:
+                            ((MediaQuery.textScalerOf(
+                                      sheetContext,
+                                    ).scale(13.5) *
                                     1.5) -
                                 5.0) /
                             2.0,
@@ -86,9 +91,10 @@ Future<void> showJournalInfoSheet(
                       child: Text(
                         items[i],
                         style: journal.dayHeading.copyWith(
-                            color: journal.ink,
-                            height: 1.5,
-                            fontWeight: FontWeight.w400),
+                          color: journal.ink,
+                          height: 1.5,
+                          fontWeight: FontWeight.w400,
+                        ),
                       ),
                     ),
                   ],

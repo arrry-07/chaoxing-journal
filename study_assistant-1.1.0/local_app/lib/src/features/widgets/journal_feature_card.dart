@@ -37,7 +37,12 @@ class JournalFeatureCard extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 56),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 13, 12, 13),
+                padding: const EdgeInsets.fromLTRB(
+                  JournalSpacing.lg,
+                  13,
+                  JournalSpacing.md,
+                  13,
+                ),
                 child: Row(
                   children: [
                     Container(
@@ -46,12 +51,14 @@ class JournalFeatureCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: journal.sage,
                         borderRadius: JournalRadius.smBorder,
-                        border:
-                            Border.all(color: journal.sageBorder, width: 0.7),
+                        border: Border.all(
+                          color: journal.sageBorder,
+                          width: 0.7,
+                        ),
                       ),
                       child: Icon(icon, size: 20, color: effectiveAccent),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: JournalSpacing.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -67,7 +74,7 @@ class JournalFeatureCard extends StatelessWidget {
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
-                                    vertical: 2,
+                                    vertical: JournalSpacing.xxs,
                                   ),
                                   decoration: BoxDecoration(
                                     color: journal.parchment,
@@ -78,7 +85,7 @@ class JournalFeatureCard extends StatelessWidget {
                             ],
                           ),
                           if (subtitle != null && subtitle!.isNotEmpty) ...[
-                            const SizedBox(height: 2),
+                            const SizedBox(height: JournalSpacing.xxs),
                             Text(subtitle!, style: journal.metadata),
                           ],
                         ],

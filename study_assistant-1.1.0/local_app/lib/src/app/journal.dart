@@ -5,24 +5,27 @@ import 'package:flutter/material.dart';
 
 import 'package:journal_core/journal_core.dart';
 import 'journal_motion.dart';
+import 'journal_tokens.dart';
+
+export 'journal_tokens.dart';
 
 /// Unified 6-tier M3 Expressive corner radius scale (`UI-131`).
+///
+/// Preserved as a compatibility alias over [JournalRadii].
 abstract final class JournalRadius {
-  static const double xs = 6.0;
-  static const double sm = 10.0;
-  static const double md = 14.0;
-  static const double lg = 18.0;
-  static const double xl = 24.0;
-  static const double full = 999.0;
+  static const double xs = JournalRadii.xs;
+  static const double sm = JournalRadii.sm;
+  static const double md = JournalRadii.md;
+  static const double lg = JournalRadii.lg;
+  static const double xl = JournalRadii.xl;
+  static const double full = JournalRadii.full;
 
-  static const BorderRadius xsBorder = BorderRadius.all(Radius.circular(xs));
-  static const BorderRadius smBorder = BorderRadius.all(Radius.circular(sm));
-  static const BorderRadius mdBorder = BorderRadius.all(Radius.circular(md));
-  static const BorderRadius lgBorder = BorderRadius.all(Radius.circular(lg));
-  static const BorderRadius xlBorder = BorderRadius.all(Radius.circular(xl));
-  static const BorderRadius fullBorder = BorderRadius.all(
-    Radius.circular(full),
-  );
+  static const BorderRadius xsBorder = JournalRadii.xsBorder;
+  static const BorderRadius smBorder = JournalRadii.smBorder;
+  static const BorderRadius mdBorder = JournalRadii.mdBorder;
+  static const BorderRadius lgBorder = JournalRadii.lgBorder;
+  static const BorderRadius xlBorder = JournalRadii.xlBorder;
+  static const BorderRadius fullBorder = JournalRadii.fullBorder;
 }
 
 class Journal {
@@ -1172,14 +1175,14 @@ class JournalLayout {
 
   static double subpageBottomPadding(
     BuildContext context, [
-    double base = 24.0,
+    double base = JournalSpacing.xxl,
   ]) => base + MediaQuery.paddingOf(context).bottom;
 
   static EdgeInsets subpagePadding(
     BuildContext context, {
-    double horizontal = 16.0,
+    double horizontal = JournalSpacing.lg,
     double top = 10.0,
-    double bottom = 24.0,
+    double bottom = JournalSpacing.xxl,
   }) => EdgeInsets.fromLTRB(
     horizontal,
     top,
@@ -1192,7 +1195,7 @@ class JournalLayout {
 
   static Duration motionDuration(
     BuildContext context, [
-    Duration normal = const Duration(milliseconds: 180),
+    Duration normal = JournalDurations.normal,
   ]) => JournalMotion.duration(context, normal);
 }
 
@@ -1243,7 +1246,10 @@ class JournalHeading extends StatelessWidget {
                     ),
                   ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+          if (trailing != null) ...[
+            const SizedBox(width: JournalSpacing.sm),
+            trailing!,
+          ],
         ],
       ),
     );

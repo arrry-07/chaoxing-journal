@@ -55,10 +55,7 @@ class JournalFloatingBackButton extends StatelessWidget {
                       color: journal.sheetElevated.withValues(
                         alpha: journal.isDark ? 0.88 : 0.92,
                       ),
-                      border: Border.all(
-                        color: journal.cardBorder,
-                        width: 0.8,
-                      ),
+                      border: Border.all(color: journal.cardBorder, width: 0.8),
                       boxShadow: shadowOpacity <= 0.005
                           ? null
                           : [
@@ -120,8 +117,8 @@ class JournalFloatingActionCapsule extends StatelessWidget {
     final fg = !isEnabled
         ? journal.muted
         : active
-            ? journal.accent
-            : journal.ink;
+        ? journal.accent
+        : journal.ink;
 
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final iconOnly = textScale >= 1.5 && icon != null;
@@ -179,7 +176,7 @@ class JournalFloatingActionCapsule extends StatelessWidget {
                           constraints: const BoxConstraints(minHeight: 42),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: 8,
+                            vertical: JournalSpacing.sm,
                           ),
                           decoration: BoxDecoration(
                             color: bg,
@@ -247,16 +244,15 @@ class JournalFloatingDetailHeader extends StatelessWidget {
 
   /// Dynamic top padding for scrollable bodies below this floating header,
   /// expanding smoothly with larger text scale factors (`UI-031`).
-  static double contentTopPadding(
-    BuildContext context, {
-    double extra = 8.0,
-  }) {
+  static double contentTopPadding(BuildContext context, {double extra = 8.0}) {
     final topInset = MediaQuery.paddingOf(context).top;
     final scaledBar = math.max(
       56.0,
       48.0 +
-          (MediaQuery.textScalerOf(context).scale(16.5) - 16.5)
-              .clamp(0.0, 24.0),
+          (MediaQuery.textScalerOf(context).scale(16.5) - 16.5).clamp(
+            0.0,
+            24.0,
+          ),
     );
     return topInset + scaledBar + extra;
   }
@@ -286,7 +282,10 @@ class JournalFloatingDetailHeader extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 56),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: JournalSpacing.xs,
+              ),
               child: Row(
                 children: [
                   JournalFloatingBackButton(
@@ -295,7 +294,7 @@ class JournalFloatingDetailHeader extends StatelessWidget {
                     scrollProgress: p,
                     onPressed: onBack,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   Expanded(
                     child: IgnorePointer(
                       child: ExcludeSemantics(
@@ -315,7 +314,7 @@ class JournalFloatingDetailHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   if (trailing != null)
                     Flexible(
                       flex: 0,
@@ -335,16 +334,15 @@ class JournalFloatingDetailHeader extends StatelessWidget {
     );
 
     final backdropColor = journal.paper.withValues(alpha: 0.96 * p);
-    final borderColor =
-        journal.divider.withValues(alpha: journal.divider.a * p);
+    final borderColor = journal.divider.withValues(
+      alpha: journal.divider.a * p,
+    );
 
     final Widget backdropLayer = IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: backdropColor,
-          border: Border(
-            bottom: BorderSide(color: borderColor, width: 0.6),
-          ),
+          border: Border(bottom: BorderSide(color: borderColor, width: 0.6)),
         ),
         child: const SizedBox.expand(),
       ),

@@ -282,10 +282,7 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
       _idleTimer?.cancel();
       _idleTimer = null;
       if (widget.syncTickListenable == null) {
-        _syncTimer ??= Timer(
-          const Duration(milliseconds: 180),
-          _onInternalSyncTick,
-        );
+        _syncTimer ??= Timer(JournalDurations.normal, _onInternalSyncTick);
       } else {
         _syncTimer?.cancel();
         _syncTimer = null;
@@ -314,7 +311,7 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
     setState(() {
       _internalSyncTick = (_internalSyncTick + 1) & 0x3fffffff;
     });
-    _syncTimer = Timer(const Duration(milliseconds: 180), _onInternalSyncTick);
+    _syncTimer = Timer(JournalDurations.normal, _onInternalSyncTick);
   }
 
   void _scheduleIdleTimerIfNeeded() {
@@ -415,7 +412,7 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
     _BuddyActionKind.petSquint => const Duration(milliseconds: 620),
     _BuddyActionKind.grabbedFlail => const Duration(milliseconds: 560),
     _BuddyActionKind.tsunderePuff => const Duration(milliseconds: 520),
-    _BuddyActionKind.landing => const Duration(milliseconds: 280),
+    _BuddyActionKind.landing => JournalDurations.sheetEnter,
   };
 
   void _startAction(_BuddyActionKind kind, Duration duration) {

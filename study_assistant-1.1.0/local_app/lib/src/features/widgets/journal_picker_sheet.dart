@@ -268,7 +268,12 @@ class _JournalPickerSheetBodyState<T>
             if (index > 0)
               Divider(height: 0.6, thickness: 0.6, color: journal.divider),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+              padding: const EdgeInsets.fromLTRB(
+                JournalSpacing.lg,
+                10,
+                JournalSpacing.lg,
+                JournalSpacing.xs,
+              ),
               child: Text(opt.group!, style: journal.dayHeading),
             ),
           ],
@@ -320,7 +325,7 @@ class _JournalPickerSheetBodyState<T>
                             size: 20,
                             color: selected ? journal.accent : journal.ink,
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: JournalSpacing.md),
                         ],
                         Expanded(
                           child: Column(
@@ -342,7 +347,7 @@ class _JournalPickerSheetBodyState<T>
                               ),
                               if (opt.subtitle != null &&
                                   opt.subtitle!.isNotEmpty) ...[
-                                const SizedBox(height: 2),
+                                const SizedBox(height: JournalSpacing.xxs),
                                 Text(
                                   opt.subtitle!,
                                   maxLines: 2,
@@ -366,7 +371,9 @@ class _JournalPickerSheetBodyState<T>
                         ],
                         if (selected)
                           Padding(
-                            padding: const EdgeInsets.only(left: 8),
+                            padding: const EdgeInsets.only(
+                              left: JournalSpacing.sm,
+                            ),
                             child: Icon(
                               Icons.check_rounded,
                               size: 20,
@@ -390,7 +397,9 @@ class _JournalPickerSheetBodyState<T>
         child: filtered.isEmpty
             ? (scrollableFallback
                   ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: JournalSpacing.xl,
+                      ),
                       child: Text(
                         widget.emptyText,
                         textAlign: TextAlign.center,
@@ -490,7 +499,7 @@ class _JournalPickerSheetBodyState<T>
           },
         ),
       ],
-      const SizedBox(height: 12),
+      const SizedBox(height: JournalSpacing.md),
     ];
 
     final noticeWidget = hasNotice
@@ -537,13 +546,18 @@ class _JournalPickerSheetBodyState<T>
                 decoration: BoxDecoration(
                   color: journal.sheetElevated,
                   borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(24),
+                    top: JournalRadii.xlRadius,
                   ),
                   border: Border(
                     top: BorderSide(color: journal.cardBorder, width: 0.8),
                   ),
                 ),
-                padding: EdgeInsets.fromLTRB(18, 12, 18, bottomPad),
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  JournalSpacing.md,
+                  18,
+                  bottomPad,
+                ),
                 child: LayoutBuilder(
                   builder: (context, innerConstraints) {
                     final scrollableFallback =
@@ -568,7 +582,7 @@ class _JournalPickerSheetBodyState<T>
                             SliverToBoxAdapter(
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                  vertical: 20,
+                                  vertical: JournalSpacing.xl,
                                 ),
                                 child: Text(
                                   widget.emptyText,
@@ -697,8 +711,8 @@ class JournalFilterPill extends StatelessWidget {
                 onTap: onTap,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                    horizontal: JournalSpacing.md,
+                    vertical: JournalSpacing.sm,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -723,7 +737,7 @@ class JournalFilterPill extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: JournalSpacing.xxs),
                       Icon(
                         Icons.keyboard_arrow_down_rounded,
                         size: 17,

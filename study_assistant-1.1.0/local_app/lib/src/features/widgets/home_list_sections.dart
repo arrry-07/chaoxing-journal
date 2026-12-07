@@ -119,7 +119,11 @@ class HomeDayHeading extends StatelessWidget {
     return Semantics(
       header: true,
       child: Padding(
-        padding: EdgeInsets.only(top: top, bottom: bottom, left: 2),
+        padding: EdgeInsets.only(
+          top: top,
+          bottom: bottom,
+          left: JournalSpacing.xxs,
+        ),
         child: Row(
           children: [
             SizedBox.square(
@@ -134,14 +138,17 @@ class HomeDayHeading extends StatelessWidget {
             const SizedBox(width: 6),
             Flexible(child: labelWidget),
             if (badge != null) ...[
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: JournalSpacing.xxs,
+                ),
                 decoration: BoxDecoration(
                   color: tone == HomeDayHeadingTone.overdue
                       ? journal.overdueSkyBg
                       : journal.sage,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: JournalRadii.smBorder,
                 ),
                 child: Text(
                   badge!,
@@ -180,7 +187,7 @@ class HomeOverdueGroupHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final baseStyle = journal.label.copyWith(color: journal.overdueSky);
-    const radius = BorderRadius.all(Radius.circular(10));
+    const radius = JournalRadii.smBorder;
     return Semantics(
       container: true,
       button: true,
@@ -190,7 +197,11 @@ class HomeOverdueGroupHeading extends StatelessWidget {
       // The top margin lines the row up with a day heading; left/right keep
       // the 48dp touch target inside the list padding.
       child: Padding(
-        padding: EdgeInsets.only(top: top, left: 2, right: 2),
+        padding: EdgeInsets.only(
+          top: top,
+          left: JournalSpacing.xxs,
+          right: JournalSpacing.xxs,
+        ),
         child: Material(
           type: MaterialType.transparency,
           borderRadius: radius,
@@ -276,7 +287,10 @@ class HomeUpcomingExamStrip extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.md,
+                vertical: JournalSpacing.sm,
+              ),
               child: ExcludeSemantics(
                 child: Row(
                   children: [
@@ -285,7 +299,7 @@ class HomeUpcomingExamStrip extends StatelessWidget {
                       size: 16,
                       color: inExamView ? journal.accent : journal.muted,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: JournalSpacing.sm),
                     Expanded(
                       child: Text(
                         upcomingExam.label,
@@ -349,7 +363,7 @@ class HomeRecoveryHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Icon(Icons.filter_alt_rounded, size: 17, color: journal.muted),
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               Expanded(
                 child: Wrap(
                   spacing: 6,
@@ -371,7 +385,7 @@ class HomeRecoveryHeader extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               TextButton(
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
@@ -379,7 +393,7 @@ class HomeRecoveryHeader extends StatelessWidget {
                   minimumSize: const Size(48, 40),
                   tapTargetSize: MaterialTapTargetSize.padded,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
+                    horizontal: JournalSpacing.sm,
                     vertical: 6,
                   ),
                 ),
@@ -389,7 +403,7 @@ class HomeRecoveryHeader extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: JournalSpacing.xs),
         Divider(height: 1, thickness: 0.8, color: journal.rule),
       ],
     );
@@ -414,7 +428,10 @@ class HomeEmptyStateCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 18),
       child: JournalGroupedCard(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
+        padding: const EdgeInsets.symmetric(
+          horizontal: JournalSpacing.xl,
+          vertical: 30,
+        ),
         children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -464,13 +481,19 @@ Widget _buildHomeHeaderActionButton(
   key: key,
   enableFeedback: enableFeedback,
   tooltip: tooltip,
-  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+  padding: const EdgeInsets.symmetric(
+    horizontal: JournalSpacing.xs,
+    vertical: JournalSpacing.xs,
+  ),
   iconSize: 21,
   constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
   style: IconButton.styleFrom(
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     minimumSize: const Size(48, 48),
-    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+    padding: const EdgeInsets.symmetric(
+      horizontal: JournalSpacing.xs,
+      vertical: JournalSpacing.xs,
+    ),
     highlightColor: journal.stateLayerPressed,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
   ),
@@ -570,7 +593,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
             onTap: onOpenAgenda,
             icon: const Icon(Icons.checklist_rounded),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: JournalSpacing.xs),
         ],
         buildAction(
           label: '刷新',
@@ -594,7 +617,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
               : const Icon(Icons.sync_rounded),
         ),
         if (!recoveryActive) ...[
-          const SizedBox(width: 4),
+          const SizedBox(width: JournalSpacing.xs),
           buildAction(
             key: const ValueKey('home-sound-toggle'),
             label: '音效',
@@ -607,7 +630,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
             onTap: onToggleSound,
           ),
         ],
-        const SizedBox(width: 4),
+        const SizedBox(width: JournalSpacing.xs),
         Builder(
           builder: (moreContext) => buildAction(
             key: const ValueKey('home-more-menu'),
@@ -668,7 +691,7 @@ class HomeTitleHeaderRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: titleStage),
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               Padding(
                 padding: EdgeInsets.only(top: roofHeadroom),
                 child: actionsRow,
@@ -875,7 +898,9 @@ class HomeSyncStatusRow extends StatelessWidget {
                       : 48,
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: JournalSpacing.xxs,
+                  ),
                   child: syncBusyWithBuddy
                       ? ValueListenableBuilder<int>(
                           valueListenable: controller.syncTick,
@@ -1015,7 +1040,7 @@ class HomeSyncStatusRow extends StatelessWidget {
                   opacity: coverStatus ? 0.0 : 1.0,
                   duration: JournalLayout.motionDuration(
                     context,
-                    const Duration(milliseconds: 120),
+                    JournalDurations.fast,
                   ),
                   child: statusControl,
                 ),
@@ -1071,7 +1096,7 @@ class HomeTodayPlanBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 6, bottom: 4),
+      padding: const EdgeInsets.only(top: 6, bottom: JournalSpacing.xs),
       child: JournalGroupedCard(
         backgroundColor: Color.lerp(
           journal.sheet,
@@ -1089,7 +1114,7 @@ class HomeTodayPlanBanner extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
-                    vertical: 8,
+                    vertical: JournalSpacing.sm,
                   ),
                   child: Row(
                     children: [
@@ -1098,7 +1123,7 @@ class HomeTodayPlanBanner extends StatelessWidget {
                         size: 18,
                         color: journal.ink,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: JournalSpacing.sm),
                       Expanded(
                         child: Text(
                           '今日计划 · 已完成$doneCount/$totalCount',
@@ -1135,7 +1160,10 @@ class HomeSyncProgressBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      padding: const EdgeInsets.only(
+        top: JournalSpacing.sm,
+        bottom: JournalSpacing.xs,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1247,7 +1275,7 @@ List<Widget> buildHomeSliverActions(
         onTap: onOpenAgenda,
         icon: const Icon(Icons.checklist_rounded),
       ),
-      const SizedBox(width: 4),
+      const SizedBox(width: JournalSpacing.xs),
     ],
     _buildHomeHeaderActionButton(
       journal,
@@ -1272,7 +1300,7 @@ List<Widget> buildHomeSliverActions(
           : const Icon(Icons.sync_rounded),
     ),
     if (!recoveryActive) ...[
-      const SizedBox(width: 4),
+      const SizedBox(width: JournalSpacing.xs),
       _buildHomeHeaderActionButton(
         journal,
         key: const ValueKey('home-sliver-sound-toggle'),
@@ -1286,7 +1314,7 @@ List<Widget> buildHomeSliverActions(
         ),
       ),
     ],
-    const SizedBox(width: 4),
+    const SizedBox(width: JournalSpacing.xs),
     Builder(
       builder: (moreContext) => _buildHomeHeaderActionButton(
         journal,
@@ -1462,7 +1490,7 @@ class HomeHeaderSection extends StatelessWidget {
           onToggleSound: onToggleSound,
           onOpenMoreMenu: onOpenMoreMenu,
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: JournalSpacing.xxs),
         if (speechCoveringListenable != null)
           ValueListenableBuilder<bool>(
             valueListenable: speechCoveringListenable!,
@@ -1515,7 +1543,7 @@ class HomeHeaderSection extends StatelessWidget {
             count: recoveryItemCount,
             onExit: onExitRecoveryScope,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: JournalSpacing.sm),
         ],
         if (plans.isNotEmpty)
           HomeTodayPlanBanner(
@@ -1553,7 +1581,7 @@ class HomeHeaderSection extends StatelessWidget {
             alignment: Alignment.topCenter,
             child: filtersActive && singleCondition == null
                 ? Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.only(top: JournalSpacing.sm),
                     child: ActiveFilterSummaryBar(
                       query: query,
                       typeFilter: typeFilter,

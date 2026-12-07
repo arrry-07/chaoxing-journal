@@ -714,10 +714,7 @@ class _EditorState extends State<ManualEntryEditor> {
     unawaited(
       Scrollable.ensureVisible(
         target,
-        duration: JournalMotion.duration(
-          context,
-          const Duration(milliseconds: 220),
-        ),
+        duration: JournalMotion.duration(context, JournalDurations.medium),
         curve: JournalMotion.easeOut,
         alignment: 0.2,
       ),
@@ -852,7 +849,7 @@ class _EditorState extends State<ManualEntryEditor> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: JournalSpacing.lg),
               JournalPrimaryButton(
                 label: '返回',
                 onPressed: () => Navigator.of(context).maybePop(),
@@ -938,7 +935,7 @@ class _EditorState extends State<ManualEntryEditor> {
                                 });
                               },
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: JournalSpacing.sm),
                             TextFormField(
                               controller: course,
                               enabled: !busy,
@@ -970,7 +967,7 @@ class _EditorState extends State<ManualEntryEditor> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     JournalGroupedCard(
                       key: _timeSectionKey,
                       dividerIndent: 16,
@@ -1004,8 +1001,8 @@ class _EditorState extends State<ManualEntryEditor> {
                             alignment: Alignment.centerLeft,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
+                                horizontal: JournalSpacing.sm,
+                                vertical: JournalSpacing.xxs,
                               ),
                               child: TextButton(
                                 onPressed: busy
@@ -1068,7 +1065,7 @@ class _EditorState extends State<ManualEntryEditor> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     JournalGroupedCard(
                       padding: const EdgeInsets.all(14),
                       children: [
@@ -1092,7 +1089,7 @@ class _EditorState extends State<ManualEntryEditor> {
                                     : null;
                               },
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             TextFormField(
                               controller: note,
                               enabled: !busy,
@@ -1107,7 +1104,7 @@ class _EditorState extends State<ManualEntryEditor> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     ManualAttachmentPickerSection(
                       attachments: _attachments,
                       service: widget.store.manualAttachmentService,
@@ -1133,14 +1130,14 @@ class _EditorState extends State<ManualEntryEditor> {
                           ),
                         ),
                       ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: JournalSpacing.lg),
                     JournalPrimaryButton(
                       loading: busy,
                       label: busy ? '正在保存…' : '保存个人安排',
                       onPressed: busy ? null : save,
                     ),
                     if (_entry != null) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: JournalSpacing.sm),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,

@@ -207,13 +207,13 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: JournalSpacing.md),
               ],
               const JournalCalloutBanner(
                 icon: Icons.lock_rounded,
                 message: '账号凭据保存在本机安全存储中，同步时直连超星学习通并更新提醒。',
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: JournalSpacing.md),
               JournalGroupedCard(
                 dividerIndent: 16,
                 children: [
@@ -251,7 +251,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: JournalSpacing.md),
                         Divider(
                           height: 1,
                           thickness: 0.7,
@@ -260,7 +260,9 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                         const SizedBox(height: 10),
                         if (lastSyncAt == null)
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
+                            padding: const EdgeInsets.only(
+                              bottom: JournalSpacing.xs,
+                            ),
                             child: Text(
                               '尚无完整同步记录',
                               style: journal.metadata.copyWith(
@@ -294,7 +296,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             style: journal.metadata,
                           ),
                         if (detailLines.isNotEmpty) ...[
-                          const SizedBox(height: 8),
+                          const SizedBox(height: JournalSpacing.sm),
                           DecoratedBox(
                             decoration: BoxDecoration(
                               color: journal.parchment,
@@ -303,7 +305,7 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
-                                vertical: 8,
+                                vertical: JournalSpacing.sm,
                               ),
                               child: Text(
                                 detailLines.join('\n'),
@@ -333,16 +335,18 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: JournalSpacing.md),
               if (store.syncReport.skippedEndedCourses > 0) ...[
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: JournalSpacing.xs,
+                  ),
                   child: Text(
                     '已跳过 ${store.syncReport.skippedEndedCourses} 门已结课课程',
                     style: journal.caption.copyWith(color: journal.subtle),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
               ],
               JournalPrimaryButton(
                 icon: Icons.sync_rounded,
@@ -415,7 +419,12 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                             : _saveBackgroundCheckEnabled,
                       ),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                        padding: const EdgeInsets.fromLTRB(
+                          JournalSpacing.lg,
+                          JournalSpacing.xs,
+                          JournalSpacing.lg,
+                          14,
+                        ),
                         child: JournalSegmentedControl<int>(
                           enabled:
                               !store.isLoading &&
@@ -452,7 +461,12 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 ],
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                padding: const EdgeInsets.fromLTRB(
+                  JournalSpacing.xs,
+                  6,
+                  JournalSpacing.xs,
+                  0,
+                ),
                 child: Text(
                   '后台轮询非实时推送，实际执行受系统省电与国产 ROM 策略影响。',
                   style: journal.caption.copyWith(color: journal.subtle),
@@ -463,7 +477,9 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                 children: [
                   JournalExpansionTile(
                     key: const ValueKey('sync-more-tools'),
-                    tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                    tilePadding: const EdgeInsets.symmetric(
+                      horizontal: JournalSpacing.lg,
+                    ),
                     title: Text('更多同步与诊断工具', style: journal.entryTitle),
                     subtitle: Text(
                       '深度核对本学期或复制脱敏同步诊断摘要',
@@ -471,7 +487,12 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                     ),
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                        padding: const EdgeInsets.fromLTRB(
+                          JournalSpacing.lg,
+                          JournalSpacing.xs,
+                          JournalSpacing.lg,
+                          14,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -749,7 +770,7 @@ class _SyncTimeRow extends StatelessWidget {
       label: '$label：$value',
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.only(top: 2),
+        padding: const EdgeInsets.only(top: JournalSpacing.xxs),
         // Label left, time right on one line; at very large text the time
         // moves under the label as a whole instead of breaking mid-date.
         child: Wrap(

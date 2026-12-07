@@ -283,7 +283,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
               children: [
                 if (widget.store.recoveryWarning case final warning?) ...[
                   DataRecoveryWarning(warning: warning),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: JournalSpacing.md),
                 ],
                 if (showFocusPrompt) ...[
                   JournalGroupedCard(
@@ -298,7 +298,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                             '当前查看课业：${focusedAssignment.title}',
                             style: journal.entryTitle,
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: JournalSpacing.xs),
                           Text(
                             '${focusedAssignment.courseName} · 可直接加入当天计划',
                             style: journal.metadata,
@@ -321,10 +321,15 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: JournalSpacing.md),
                 ],
                 JournalGroupedCard(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(
+                    JournalSpacing.lg,
+                    JournalSpacing.md,
+                    JournalSpacing.lg,
+                    JournalSpacing.md,
+                  ),
                   children: [
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -370,7 +375,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   summaryText,
-                                  const SizedBox(height: 8),
+                                  const SizedBox(height: JournalSpacing.sm),
                                   dateButton,
                                 ],
                               );
@@ -378,7 +383,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                             return Row(
                               children: [
                                 Expanded(child: summaryText),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: JournalSpacing.sm),
                                 Flexible(child: dateButton),
                               ],
                             );
@@ -393,11 +398,11 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: JournalSpacing.md),
                 if (plans.isEmpty)
                   JournalGroupedCard(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
+                      horizontal: JournalSpacing.lg,
                       vertical: 22,
                     ),
                     children: [
@@ -434,14 +439,16 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                                   ? journal.sage.withValues(alpha: 0.35)
                                   : Colors.transparent,
                               child: Padding(
-                                padding: const EdgeInsets.only(bottom: 4),
+                                padding: const EdgeInsets.only(
+                                  bottom: JournalSpacing.xs,
+                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     CheckboxListTile(
                                       contentPadding:
                                           const EdgeInsets.symmetric(
-                                            horizontal: 12,
+                                            horizontal: JournalSpacing.md,
                                           ),
                                       enableFeedback: false,
                                       value: effectiveDone,
@@ -499,7 +506,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                                     ),
                                     Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
+                                        horizontal: JournalSpacing.md,
                                       ),
                                       child: Align(
                                         alignment: Alignment.centerLeft,
@@ -660,7 +667,7 @@ class _DailyPlanState extends State<DailyPlanScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: JournalSpacing.md),
                 JournalPrimaryButton(
                   icon: Icons.add_rounded,
                   label: '添加作业到计划',
@@ -691,7 +698,7 @@ class _PlannerSectionHeader extends StatelessWidget {
         child: Row(
           children: [
             Icon(icon, size: 19, color: journal.ink),
-            const SizedBox(width: 8),
+            const SizedBox(width: JournalSpacing.sm),
             Expanded(child: Text(title, style: journal.section)),
           ],
         ),
@@ -929,7 +936,12 @@ class _PlannerSheetState extends State<_PlannerSheet> {
 
     Widget header(JournalSheetGrabWrapper wrapGrabArea) => wrapGrabArea(
       Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 16, 8),
+        padding: const EdgeInsets.fromLTRB(
+          JournalSpacing.xl,
+          JournalSpacing.md,
+          JournalSpacing.lg,
+          JournalSpacing.sm,
+        ),
         child: JournalModalSheetHeader(
           title: '安排学习时间',
           closeTooltip: '关闭安排学习时间',
@@ -941,7 +953,12 @@ class _PlannerSheetState extends State<_PlannerSheet> {
     Widget footer() => SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+        padding: const EdgeInsets.fromLTRB(
+          JournalSpacing.xl,
+          10,
+          JournalSpacing.xl,
+          14,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -992,7 +1009,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
             decoration: BoxDecoration(
               color: journal.sheetElevated,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(24),
+                top: JournalRadii.xlRadius,
               ),
               border: Border(
                 top: BorderSide(color: journal.cardBorder, width: 0.8),
@@ -1007,7 +1024,12 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                   child: ListView(
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                    padding: const EdgeInsets.fromLTRB(
+                      JournalSpacing.xl,
+                      JournalSpacing.lg,
+                      JournalSpacing.xl,
+                      JournalSpacing.xxl,
+                    ),
                     children: [
                       if (compact) header(wrapGrabArea),
                       if (compact) Divider(height: 0.6, color: journal.divider),
@@ -1016,7 +1038,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                         title: '选择作业',
                       ),
                       Text('目标日期：${widget.day}', style: journal.metadata),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: JournalSpacing.sm),
                       if (candidates.isEmpty)
                         JournalGroupedCard(
                           padding: const EdgeInsets.all(14),
@@ -1052,7 +1074,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                         '示例：今天有 60 分钟，两份作业预计各 30 分钟，可生成安排后再确认。',
                         style: journal.metadata,
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: JournalSpacing.md),
                       if (selectedAssignments.isEmpty)
                         Text('勾选作业后可填写预计耗时。', style: journal.metadata)
                       else
@@ -1087,12 +1109,12 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                                   '当天可用时间 ${currentPreview.budgetMinutes} 分钟',
                                   style: journal.time,
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: JournalSpacing.xs),
                                 Text(
                                   '已有未完成计划占用 ${currentPreview.existingMinutes} 分钟',
                                   style: journal.metadata,
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: JournalSpacing.xs),
                                 Text(
                                   currentPreview.remainingMinutes == null
                                       ? '已有计划耗时未确认，剩余可用时间暂不能确定'
@@ -1100,7 +1122,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                                   style: journal.entryTitle,
                                 ),
                                 if (currentPreview.suggested.isNotEmpty) ...[
-                                  const SizedBox(height: 12),
+                                  const SizedBox(height: JournalSpacing.md),
                                   Text('自动纳入', style: journal.dayHeading),
                                   for (final item in currentPreview.suggested)
                                     CheckboxListTile(
@@ -1131,7 +1153,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
                                     ),
                                 ],
                                 if (currentPreview.manual.isNotEmpty) ...[
-                                  const SizedBox(height: 12),
+                                  const SizedBox(height: JournalSpacing.md),
                                   Text('需要人工处理', style: journal.dayHeading),
                                   for (final item in currentPreview.manual)
                                     ListTile(
@@ -1189,7 +1211,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
     }
     return CheckboxListTile(
       key: ValueKey('planning-candidate-${assignment.id}'),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: JournalSpacing.md),
       value: chosen,
       onChanged: saving
           ? null
@@ -1216,9 +1238,9 @@ class _PlannerSheetState extends State<_PlannerSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(assignment.title, style: journal.entryTitle),
-        const SizedBox(height: 2),
+        const SizedBox(height: JournalSpacing.xxs),
         Text(assignment.courseName, style: journal.metadata),
-        const SizedBox(height: 8),
+        const SizedBox(height: JournalSpacing.sm),
         TextField(
           key: ValueKey('planning-estimate-${assignment.id}'),
           controller: estimates[assignment.id],

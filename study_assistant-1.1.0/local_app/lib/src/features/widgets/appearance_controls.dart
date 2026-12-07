@@ -40,7 +40,12 @@ class AppearanceControls extends StatelessWidget {
       dividerIndent: 52,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          padding: const EdgeInsets.fromLTRB(
+            JournalSpacing.lg,
+            JournalSpacing.md,
+            JournalSpacing.lg,
+            14,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -57,7 +62,8 @@ class AppearanceControls extends StatelessWidget {
                             i < JournalThemeMode.values.length;
                             i++
                           ) ...[
-                            if (i > 0) const SizedBox(height: 8),
+                            if (i > 0)
+                              const SizedBox(height: JournalSpacing.sm),
                             _ThemeSwatch(
                               mode: JournalThemeMode.values[i],
                               systemDark: systemDark,
@@ -239,10 +245,10 @@ class _ThemeSwatch extends StatelessWidget {
                     child: Row(
                       children: [
                         SizedBox(width: 56, height: 40, child: preview),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: JournalSpacing.md),
                         Expanded(child: Text(label, style: labelStyle)),
                         if (selected) ...[
-                          const SizedBox(width: 8),
+                          const SizedBox(width: JournalSpacing.sm),
                           _SelectedBadge(journal: journal),
                         ],
                       ],

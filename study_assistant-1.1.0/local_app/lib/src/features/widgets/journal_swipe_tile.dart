@@ -400,7 +400,9 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
+                                        const SizedBox(
+                                          width: JournalSpacing.sm,
+                                        ),
                                       ],
                                       AnimatedScale(
                                         scale: iconScale,
@@ -421,7 +423,9 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
                                         ),
                                       ),
                                       if (showingRight) ...[
-                                        const SizedBox(width: 8),
+                                        const SizedBox(
+                                          width: JournalSpacing.sm,
+                                        ),
                                         Text(
                                           activeAction.label,
                                           style: journal.pillLabel.copyWith(

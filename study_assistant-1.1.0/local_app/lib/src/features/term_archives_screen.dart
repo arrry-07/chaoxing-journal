@@ -42,7 +42,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                       '将当前账号本机作业、个人笔记、计划与手动安排存为只读快照，原记录保持不变。',
                       style: Journal.of(dialogContext).metadata,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     TextField(
                       controller: name,
                       maxLength: 80,
@@ -170,7 +170,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                 '个人资料链接会保留并纳入加密备份。',
               ],
             ),
-            SizedBox(width: 4),
+            SizedBox(width: JournalSpacing.xs),
           ],
         ),
         body: ListView(
@@ -188,7 +188,12 @@ class _ArchivesState extends State<TermArchivesScreen> {
                 children: [
                   for (final term in terms)
                     ListTile(
-                      contentPadding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+                      contentPadding: const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        6,
+                        JournalSpacing.sm,
+                        6,
+                      ),
                       title: Text(term.label, style: journal.entryTitle),
                       subtitle: Text(
                         '${manualTime(term.createdAt)} · ${term.rows.length} 份作业 · ${term.entries.length} 项安排',
@@ -216,7 +221,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                 ],
               ),
             if (message != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: JournalSpacing.md),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -235,7 +240,7 @@ class _ArchivesState extends State<TermArchivesScreen> {
                 ),
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: JournalSpacing.md),
             JournalPrimaryButton(
               icon: Icons.inventory_2_rounded,
               label: '保存当前学期快照',
@@ -245,7 +250,9 @@ class _ArchivesState extends State<TermArchivesScreen> {
             ),
             const SizedBox(height: 10),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.xs,
+              ),
               child: Text(
                 '只读快照不作提交证明，最多保留 12 份，且不含作业链接与本地文件关联。',
                 style: journal.metaCompact,
@@ -285,7 +292,7 @@ class TermArchiveDetail extends StatelessWidget {
                 padding: JournalLayout.subpagePadding(context),
                 children: [
                   JournalGroupedCard(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(JournalSpacing.lg),
                     children: [
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -295,14 +302,14 @@ class TermArchiveDetail extends StatelessWidget {
                             '只读快照 · ${manualTime(term.createdAt)}',
                             style: journal.entryTitle,
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: JournalSpacing.sm),
                           Text(
                             '作业 ${term.rows.length} 份 · 已完成 ${term.rows.where((r) => r.completed).length} 份 · 提交未知 ${term.rows.where((r) => r.status == 'unknown').length} 份',
                             style: journal.metadata.copyWith(
                               color: journal.ink,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: JournalSpacing.xs),
                           Text(
                             '个人安排 ${term.entries.length} 项 · 计划 ${term.plans.length} 项 · 预计总计 $estimatedMinutes 分钟',
                             style: journal.metadata.copyWith(
@@ -318,13 +325,13 @@ class TermArchiveDetail extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: JournalSpacing.md),
                   JournalGroupedCard(
                     title: '作业与个人笔记（${term.rows.length}）',
                     children: term.rows.isEmpty
                         ? [
                             Padding(
-                              padding: const EdgeInsets.all(16),
+                              padding: const EdgeInsets.all(JournalSpacing.lg),
                               child: Text('无作业记录', style: journal.metadata),
                             ),
                           ]
@@ -332,7 +339,7 @@ class TermArchiveDetail extends StatelessWidget {
                             for (final row in term.rows)
                               JournalExpansionTile(
                                 tilePadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
+                                  horizontal: JournalSpacing.lg,
                                 ),
                                 title: Text(
                                   row.title,
@@ -349,9 +356,9 @@ class TermArchiveDetail extends StatelessWidget {
                                 children: [
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                      16,
+                                      JournalSpacing.lg,
                                       0,
-                                      16,
+                                      JournalSpacing.lg,
                                       14,
                                     ),
                                     child: Column(
@@ -376,7 +383,7 @@ class TermArchiveDetail extends StatelessWidget {
                                         for (final step in row.note.steps)
                                           Padding(
                                             padding: const EdgeInsets.only(
-                                              top: 4,
+                                              top: JournalSpacing.xs,
                                             ),
                                             child: Text(
                                               '${step.done ? '已勾选' : '未勾选'} · ${step.text}',
@@ -398,7 +405,7 @@ class TermArchiveDetail extends StatelessWidget {
                                             row.note.links.isEmpty)
                                           Padding(
                                             padding: const EdgeInsets.only(
-                                              top: 4,
+                                              top: JournalSpacing.xs,
                                             ),
                                             child: Text(
                                               '无个人笔记',
@@ -413,15 +420,15 @@ class TermArchiveDetail extends StatelessWidget {
                           ],
                   ),
                   if (term.entries.isNotEmpty) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     JournalGroupedCard(
                       title: '个人安排（${term.entries.length}）',
                       children: [
                         for (final entry in term.entries)
                           ListTile(
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 4,
+                              horizontal: JournalSpacing.lg,
+                              vertical: JournalSpacing.xs,
                             ),
                             title: Text(
                               '${entry.kind == 'exam' ? '考试' : '待办'} · ${entry.title}',
@@ -442,15 +449,15 @@ class TermArchiveDetail extends StatelessWidget {
                     ),
                   ],
                   if (term.plans.isNotEmpty) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     JournalGroupedCard(
                       title: '计划记录（${term.plans.length}）',
                       children: [
                         for (final plan in term.plans)
                           ListTile(
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 2,
+                              horizontal: JournalSpacing.lg,
+                              vertical: JournalSpacing.xxs,
                             ),
                             title: Text(
                               term.rows

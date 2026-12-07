@@ -236,7 +236,10 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
   Widget _pill(String text, {required Color bg, required Color fg}) {
     final journal = Journal.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(
+        horizontal: JournalSpacing.sm,
+        vertical: 3,
+      ),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(8),
@@ -310,7 +313,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                       () => _spec = _spec.copyWith(category: category),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                 ],
               ],
             ),
@@ -365,7 +368,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                   decoration: InputDecoration(
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
+                      horizontal: JournalSpacing.md,
                       vertical: 11,
                     ),
                     hintText: '搜索标题或课程',
@@ -420,7 +423,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     searchField,
-                    const SizedBox(height: 8),
+                    const SizedBox(height: JournalSpacing.sm),
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: coursePill,
@@ -431,7 +434,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
               return Row(
                 children: [
                   Expanded(child: searchField),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 168),
                     child: coursePill,
@@ -441,7 +444,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
             },
           ),
           if (_spec.category == LocalRecordCategory.coursework) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -454,7 +457,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                         () => _spec = _spec.copyWith(status: status),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: JournalSpacing.sm),
                   ],
                 ],
               ),
@@ -462,10 +465,10 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
           ],
           const SizedBox(height: 10),
           Padding(
-            padding: const EdgeInsets.only(left: 2),
+            padding: const EdgeInsets.only(left: JournalSpacing.xxs),
             child: Text('${result.count} 条记录', style: journal.metadata),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: JournalSpacing.sm),
           if (result.count == 0)
             JournalGroupedCard(
               padding: const EdgeInsets.all(18),
@@ -489,7 +492,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                         (_spec.query.isNotEmpty ||
                             _spec.status != LocalRecordStatusFilter.all ||
                             _spec.courseKey != null)) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: JournalSpacing.sm),
                       TextButton(
                         style: TextButton.styleFrom(padding: EdgeInsets.zero),
                         onPressed: () => _clearSearch(resetFilters: true),
@@ -590,7 +593,10 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
     return InkWell(
       onTap: () => _openDetail(context, a.id),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: JournalSpacing.md,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -603,7 +609,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                   Text(title, style: journal.entryTitle),
                   if (a.courseName.trim().isNotEmpty &&
                       a.title.trim().isNotEmpty) ...[
-                    const SizedBox(height: 2),
+                    const SizedBox(height: JournalSpacing.xxs),
                     Text(
                       '${a.courseName.trim()} · ${_sourceLabel(a.source)}',
                       style: journal.metadata,
@@ -650,7 +656,10 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
     return InkWell(
       onTap: () => _openDetail(context, primary.id),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: JournalSpacing.md,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final stackLocalDone =
@@ -685,7 +694,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                             Text(title, style: journal.entryTitle),
                             if (courseName.isNotEmpty &&
                                 primary.title.trim().isNotEmpty) ...[
-                              const SizedBox(height: 2),
+                              const SizedBox(height: JournalSpacing.xxs),
                               Text(
                                 showClass
                                     ? '$courseName · 班级 ${primary.clazzId}'
@@ -719,10 +728,10 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                                   ),
                               ],
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: JournalSpacing.xs),
                             Text(timeText, style: journal.metadata),
                             if (stackLocalDone && localDoneAction != null) ...[
-                              const SizedBox(height: 4),
+                              const SizedBox(height: JournalSpacing.xs),
                               localDoneAction,
                             ],
                           ],
@@ -732,7 +741,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                   ),
                 ),
                 if (isHiddenTab) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   TextButton(
                     onPressed: widget.store.isLoading
                         ? null
@@ -744,11 +753,11 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                   ),
                 ] else ...[
                   if (!stackLocalDone && localDoneAction != null) ...[
-                    const SizedBox(width: 8),
+                    const SizedBox(width: JournalSpacing.sm),
                     localDoneAction,
                     const SizedBox(width: 6),
                   ] else ...[
-                    const SizedBox(width: 8),
+                    const SizedBox(width: JournalSpacing.sm),
                   ],
                   Icon(
                     Icons.chevron_right_rounded,
@@ -782,10 +791,10 @@ class _LocalDoneActionButton extends StatelessWidget {
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 34),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: JournalSpacing.sm),
         tapTargetSize: MaterialTapTargetSize.padded,
         visualDensity: VisualDensity.standard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: JournalRadii.smBorder),
         backgroundColor: localDone ? journal.parchment : journal.sheet,
         foregroundColor: localDone ? journal.muted : journal.primaryFill,
         textStyle: journal.metaCompact.copyWith(

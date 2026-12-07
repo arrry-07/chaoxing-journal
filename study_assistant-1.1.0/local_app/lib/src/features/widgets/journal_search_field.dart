@@ -44,28 +44,22 @@ class JournalSearchField extends StatelessWidget {
         labelText: labelText,
         hintText: hintText,
         hintStyle: journal.metadata.copyWith(color: journal.subtle),
-        prefixIcon: Icon(
-          Icons.search_rounded,
-          size: 20,
-          color: journal.muted,
-        ),
+        prefixIcon: Icon(Icons.search_rounded, size: 20, color: journal.muted),
         suffixIcon: query.isNotEmpty
             ? IconButton(
                 tooltip: clearTooltip,
                 enableFeedback: false,
-                icon: Icon(
-                  Icons.close_rounded,
-                  size: 18,
-                  color: journal.muted,
-                ),
+                icon: Icon(Icons.close_rounded, size: 18, color: journal.muted),
                 onPressed: onClear,
               )
             : null,
         filled: true,
         fillColor: journal.parchment,
         isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: JournalSpacing.md,
+        ),
         border: OutlineInputBorder(
           borderRadius: JournalRadius.mdBorder,
           borderSide: BorderSide(color: journal.controlBorder, width: 1.0),

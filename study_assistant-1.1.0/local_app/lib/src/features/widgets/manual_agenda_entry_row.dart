@@ -72,7 +72,7 @@ class ManualAgendaEntryRow extends StatelessWidget {
           onTap: busy ? null : onTap,
           onLongPress: busy ? null : onLongPress,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 10, 12, 10),
+            padding: const EdgeInsets.fromLTRB(6, 10, JournalSpacing.md, 10),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -108,7 +108,7 @@ class ManualAgendaEntryRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: JournalSpacing.xs),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -123,7 +123,7 @@ class ManualAgendaEntryRow extends StatelessWidget {
                               )
                             : journal.entryTitle,
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: JournalSpacing.xs),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
@@ -151,7 +151,7 @@ class ManualAgendaEntryRow extends StatelessWidget {
                         ],
                       ),
                       if (!entry.done && entry.note.trim().isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: JournalSpacing.xs),
                         Text(
                           entry.note.trim(),
                           maxLines: JournalLayout.isLargeText(context) ? 2 : 1,

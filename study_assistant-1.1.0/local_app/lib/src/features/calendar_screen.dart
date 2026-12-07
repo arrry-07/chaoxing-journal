@@ -1189,7 +1189,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 40),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: JournalSpacing.xs,
+                      ),
                       child: Row(
                         children: [
                           Expanded(
@@ -1200,7 +1202,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                               ),
                             ),
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: JournalSpacing.xs),
                           Icon(
                             Icons.chevron_right_rounded,
                             size: 20,
@@ -1219,7 +1221,12 @@ class _CalendarScreenState extends State<CalendarScreen>
             );
 
       final calendarCard = JournalGroupedCard(
-        padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+        padding: const EdgeInsets.fromLTRB(
+          JournalSpacing.sm,
+          JournalSpacing.sm,
+          JournalSpacing.sm,
+          6,
+        ),
         children: [
           Column(
             children: [
@@ -1253,7 +1260,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                           child: Material(
                             type: MaterialType.transparency,
                             child: InkWell(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: JournalRadii.mdBorder,
                               onTap: _goToday,
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
@@ -1265,11 +1272,11 @@ class _CalendarScreenState extends State<CalendarScreen>
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 9,
-                                      vertical: 4,
+                                      vertical: JournalSpacing.xs,
                                     ),
                                     decoration: BoxDecoration(
                                       color: journal.parchment,
-                                      borderRadius: BorderRadius.circular(14),
+                                      borderRadius: JournalRadii.mdBorder,
                                       border: Border.all(
                                         color: journal.controlBorder,
                                         width: 0.8,
@@ -1303,7 +1310,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                     child: Material(
                       type: MaterialType.transparency,
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: JournalRadii.mdBorder,
                         onTap: selectWholeMonth,
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(
@@ -1315,13 +1322,13 @@ class _CalendarScreenState extends State<CalendarScreen>
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 9,
-                                vertical: 4,
+                                vertical: JournalSpacing.xs,
                               ),
                               decoration: BoxDecoration(
                                 color: selected == null
                                     ? journal.sage
                                     : journal.parchment,
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: JournalRadii.mdBorder,
                                 border: Border.all(
                                   color: selected == null
                                       ? journal.sageBorder
@@ -1393,9 +1400,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   previous,
-                                  const SizedBox(width: 2),
+                                  const SizedBox(width: JournalSpacing.xxs),
                                   label,
-                                  const SizedBox(width: 2),
+                                  const SizedBox(width: JournalSpacing.xxs),
                                   next,
                                 ],
                               ),
@@ -1403,12 +1410,12 @@ class _CalendarScreenState extends State<CalendarScreen>
                           ),
                         ),
                         if (todayPill != null) ...[
-                          const SizedBox(width: 4),
+                          const SizedBox(width: JournalSpacing.xs),
                           todayPill,
                         ],
-                        const SizedBox(width: 4),
+                        const SizedBox(width: JournalSpacing.xs),
                         monthPill,
-                        const SizedBox(width: 2),
+                        const SizedBox(width: JournalSpacing.xxs),
                         infoBtn,
                       ],
                     );
@@ -1442,14 +1449,16 @@ class _CalendarScreenState extends State<CalendarScreen>
                         ),
                       ),
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
+                        padding: const EdgeInsets.only(
+                          bottom: JournalSpacing.xs,
+                        ),
                         child: label,
                       ),
                     ],
                   );
                 },
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: JournalSpacing.xs),
               ExcludeSemantics(
                 child: Row(
                   children: [
@@ -1475,7 +1484,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                 endIndent: 6,
                 color: journal.divider,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: JournalSpacing.xs),
               AnimatedContainer(
                 key: const ValueKey('calendar-grid-viewport'),
                 duration: JournalMotion.duration(
@@ -1592,7 +1601,10 @@ class _CalendarScreenState extends State<CalendarScreen>
                 label: '图例：圆点作业，菱形考试，方块待办',
                 child: Padding(
                   key: const ValueKey('calendar-dot-legend'),
-                  padding: const EdgeInsets.only(top: 6, bottom: 2),
+                  padding: const EdgeInsets.only(
+                    top: 6,
+                    bottom: JournalSpacing.xxs,
+                  ),
                   child: Wrap(
                     alignment: WrapAlignment.center,
                     spacing: 14,
@@ -1708,7 +1720,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(child: heading),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: JournalSpacing.sm),
                     quickAddBtn,
                   ],
                 );
@@ -1848,7 +1860,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                   padding: agendaFailed
                       ? EdgeInsets.zero
                       : const EdgeInsets.symmetric(
-                          horizontal: 16,
+                          horizontal: JournalSpacing.lg,
                           vertical: 18,
                         ),
                   children: [
@@ -1862,7 +1874,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                             constraints: const BoxConstraints(minHeight: 48),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
+                                horizontal: JournalSpacing.lg,
                                 vertical: 14,
                               ),
                               child: Row(
@@ -1875,7 +1887,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: JournalSpacing.sm),
                                   Icon(
                                     Icons.chevron_right_rounded,
                                     size: 20,
@@ -1915,9 +1927,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(
-                        top: 20,
-                        bottom: 8,
-                        left: 2,
+                        top: JournalSpacing.xl,
+                        bottom: JournalSpacing.sm,
+                        left: JournalSpacing.xxs,
                       ),
                       child: Text('待核对课业', style: journal.section),
                     ),
@@ -1978,9 +1990,9 @@ class _CalendarScreenState extends State<CalendarScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   buildHeaderBlock(sleepOnScroll: false),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: JournalSpacing.xxs),
                   syncStatusRow,
-                  const SizedBox(height: 12),
+                  const SizedBox(height: JournalSpacing.md),
                   Expanded(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1996,7 +2008,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                             child: calendarCard,
                           ),
                         ),
-                        const SizedBox(width: 20),
+                        const SizedBox(width: JournalSpacing.xl),
                         Expanded(
                           child: CustomScrollView(
                             controller: _scrollController,
@@ -2004,8 +2016,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                               SliverToBoxAdapter(
                                 child: Padding(
                                   padding: const EdgeInsets.only(
-                                    bottom: 8,
-                                    left: 2,
+                                    bottom: JournalSpacing.sm,
+                                    left: JournalSpacing.xxs,
                                   ),
                                   child: agendaHeadingRow,
                                 ),
@@ -2043,15 +2055,15 @@ class _CalendarScreenState extends State<CalendarScreen>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       buildHeaderBlock(sleepOnScroll: true),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: JournalSpacing.xxs),
                       syncStatusRow,
-                      const SizedBox(height: 12),
+                      const SizedBox(height: JournalSpacing.md),
                       calendarCard,
                       Padding(
                         padding: const EdgeInsets.only(
                           top: 18,
-                          bottom: 8,
-                          left: 2,
+                          bottom: JournalSpacing.sm,
+                          left: JournalSpacing.xxs,
                         ),
                         child: agendaHeadingRow,
                       ),
@@ -2412,7 +2424,10 @@ class _CalendarScreenState extends State<CalendarScreen>
             height: cellHeight,
             child: Container(
               key: ValueKey('calendar-day-${date.year}-${date.month}-$day'),
-              margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1.5),
+              margin: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.xxs,
+                vertical: 1.5,
+              ),
               decoration: isBusy && !isSelected
                   ? BoxDecoration(
                       color: busyFill,
@@ -2491,7 +2506,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                         ],
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: JournalSpacing.xxs),
                     SizedBox(
                       height: 7,
                       child: markers.isEmpty
@@ -2511,7 +2526,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                                     ),
                                   ],
                                   if (hasMoreDots) ...[
-                                    const SizedBox(width: 2),
+                                    const SizedBox(width: JournalSpacing.xxs),
                                     Text(
                                       '+',
                                       key: ValueKey(
@@ -2554,25 +2569,28 @@ class _CalendarScreenState extends State<CalendarScreen>
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          padding: const EdgeInsets.symmetric(
+            horizontal: JournalSpacing.lg,
+            vertical: 11,
+          ),
           child: Row(
             children: [
               Icon(icon, size: 19, color: color),
-              const SizedBox(width: 12),
+              const SizedBox(width: JournalSpacing.md),
               Expanded(
                 child: Text(
                   label,
                   style: journal.entryTitle.copyWith(color: color),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               Text(
                 '$count 项',
                 style: journal.metadata.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: JournalSpacing.xxs),
               Icon(Icons.chevron_right_rounded, size: 20, color: journal.muted),
             ],
           ),

@@ -383,7 +383,7 @@ class CampusWeekGrid extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,
-                    vertical: 8,
+                    vertical: JournalSpacing.sm,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -394,7 +394,7 @@ class CampusWeekGrid extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: JournalSpacing.xxs),
                       Icon(
                         Icons.expand_more_rounded,
                         size: 16,
@@ -476,7 +476,7 @@ class CampusWeekGrid extends StatelessWidget {
                 ),
               ),
               if (trailingIcon != null) ...[
-                const SizedBox(width: 2),
+                const SizedBox(width: JournalSpacing.xxs),
                 Icon(trailingIcon, size: 15, color: journal.muted),
               ],
             ],
@@ -499,7 +499,7 @@ class CampusWeekGrid extends StatelessWidget {
         SizedBox(
           width: axisWidth,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(vertical: JournalSpacing.sm),
             child: Text(
               monthLabel,
               textAlign: TextAlign.center,
@@ -523,7 +523,7 @@ class CampusWeekGrid extends StatelessWidget {
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     vertical: 7,
-                    horizontal: 2,
+                    horizontal: JournalSpacing.xxs,
                   ),
                   decoration: BoxDecoration(
                     color: isToday ? journal.sage : null,
@@ -811,7 +811,12 @@ class CampusWeekGrid extends StatelessWidget {
     context: context,
     builder: (sheetContext) => SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        padding: const EdgeInsets.fromLTRB(
+          JournalSpacing.lg,
+          JournalSpacing.md,
+          JournalSpacing.lg,
+          JournalSpacing.xl,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

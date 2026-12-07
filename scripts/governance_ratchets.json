@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline_stage": "P1-test",
+  "baseline_stage": "P1-ui",
   "assignment_store_fields_max": 156,
   "assignment_store_lib_importers_max": 37,
   "local_repository_lines_max": 2975,
@@ -39,6 +39,9 @@
   "silent_catch_underscore_max": 115,
   "raw_from_environment_outside_config": 0,
   "snapshot_named_tests": 0,
+  "ui_spacing_literals_max": 484,
+  "ui_radius_literals_max": 57,
+  "ui_duration_literals_max": 57,
   "analyzer_baseline": {
     "strict_casts_enabled": true,
     "strict_inference_issues_max": 96,

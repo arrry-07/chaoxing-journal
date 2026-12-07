@@ -537,8 +537,8 @@ class AssignmentCard extends StatelessWidget {
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(48, 48),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                    horizontal: JournalSpacing.md,
+                    vertical: JournalSpacing.sm,
                   ),
                   backgroundColor: journal.parchment,
                   side: BorderSide.none,
@@ -835,7 +835,7 @@ class AssignmentCard extends StatelessWidget {
           enableFeedback: enableTapFeedback,
           onTap: onCardTap,
           onLongPress: previewOnly ? null : onLongPress,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: JournalRadii.smBorder,
           child: Padding(
             padding: EdgeInsets.symmetric(vertical: verticalPad),
             child: inner,
@@ -888,7 +888,10 @@ class AssignmentCard extends StatelessWidget {
                     ),
                     if (hasTrailing)
                       Padding(
-                        padding: EdgeInsets.only(top: compact ? 0 : 2, left: 4),
+                        padding: EdgeInsets.only(
+                          top: compact ? 0 : 2,
+                          left: JournalSpacing.xs,
+                        ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -902,7 +905,7 @@ class AssignmentCard extends StatelessWidget {
                 if (largeText &&
                     (onOpenAssignment != null || dragHandle != null))
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: JournalSpacing.sm),
                     child: Wrap(
                       spacing: 6,
                       runSpacing: 6,

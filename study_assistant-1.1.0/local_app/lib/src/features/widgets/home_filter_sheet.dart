@@ -180,7 +180,12 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
         Widget buildHeaderWidget(JournalSheetGrabWrapper wrapGrabArea) =>
             wrapGrabArea(
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+                padding: const EdgeInsets.fromLTRB(
+                  JournalSpacing.xl,
+                  JournalSpacing.md,
+                  JournalSpacing.lg,
+                  JournalSpacing.md,
+                ),
                 child: JournalModalSheetHeader(
                   title: '搜索、筛选与排序',
                   handleKey: const ValueKey('home-filter-drag-handle'),
@@ -255,7 +260,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                 });
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: JournalSpacing.lg),
             Text('类型', style: journal.dayHeading),
             const SizedBox(height: 6),
             Wrap(
@@ -274,7 +279,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                   ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: JournalSpacing.lg),
             Text('期限', style: journal.dayHeading),
             const SizedBox(height: 6),
             Wrap(
@@ -293,7 +298,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                   ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: JournalSpacing.lg),
             HomeCourseFilterRow(
               key: const ValueKey('home-course-filter'),
               tapKey: ValueKey(
@@ -375,9 +380,9 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                 }
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: JournalSpacing.lg),
             Text('排序', style: journal.dayHeading),
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             JournalGroupedCard(
               children: [
                 RadioGroup<HomeSortOrder>(
@@ -394,7 +399,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                           key: ValueKey('sort-${order.name}'),
                           value: order,
                           contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
+                            horizontal: JournalSpacing.md,
                           ),
                           dense: true,
                           title: Text(
@@ -460,10 +465,10 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                                   headerWidget,
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                      20,
-                                      2,
-                                      20,
-                                      16,
+                                      JournalSpacing.xl,
+                                      JournalSpacing.xxs,
+                                      JournalSpacing.xl,
+                                      JournalSpacing.lg,
                                     ),
                                     child: bodyFields,
                                   ),
@@ -480,10 +485,10 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                               Flexible(
                                 child: SingleChildScrollView(
                                   padding: const EdgeInsets.fromLTRB(
-                                    20,
-                                    2,
-                                    20,
-                                    16,
+                                    JournalSpacing.xl,
+                                    JournalSpacing.xxs,
+                                    JournalSpacing.xl,
+                                    JournalSpacing.lg,
                                   ),
                                   child: bodyFields,
                                 ),
@@ -588,7 +593,7 @@ class ActiveFilterSummaryBar extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 11,
-                    vertical: 4,
+                    vertical: JournalSpacing.xs,
                   ),
                   decoration: BoxDecoration(
                     color: journal.sage,
@@ -608,7 +613,7 @@ class ActiveFilterSummaryBar extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: JournalSpacing.xs),
                       Icon(Icons.close_rounded, size: 14, color: journal.ink),
                     ],
                   ),
@@ -643,7 +648,10 @@ class ActiveFilterSummaryBar extends StatelessWidget {
           pressScale: 0.97,
           child: TextButton(
             style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.sm,
+                vertical: JournalSpacing.xs,
+              ),
               enableFeedback: false,
               minimumSize: const Size(48, 48),
               tapTargetSize: MaterialTapTargetSize.padded,

@@ -516,7 +516,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
           children: [
             if (failure != null && !showFailureNearCode) ...[
               buildFailureCard(failure),
-              const SizedBox(height: 12),
+              const SizedBox(height: JournalSpacing.md),
             ],
             if (_notice != null) ...[
               Semantics(
@@ -526,12 +526,12 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                   children: [Text(_notice!, style: journal.entryTitle)],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: JournalSpacing.md),
             ],
             if (!state.isConfigured)
               JournalGroupedCard(
                 title: '云同步服务暂未启用',
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(JournalSpacing.lg),
                 children: [
                   Text(
                     '云同步服务暂未启用或配置未就绪，本机待办不受影响。你仍可以使用「加密备份与恢复」手动迁移记录。',
@@ -542,7 +542,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
             if (state.isConfigured && state.hasRecoveryCode) ...[
               JournalGroupedCard(
                 title: state.enabled ? '同步状态' : '云同步已暂停',
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(JournalSpacing.lg),
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -566,7 +566,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                       if (state.lastResult case final result?
                           when result.conflictCount > 0 ||
                               result.deleteConflictCount > 0) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: JournalSpacing.sm),
                         Text(
                           [
                             if (result.conflictCount > 0)
@@ -578,7 +578,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         ),
                       ],
                       if (!state.enabled) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: JournalSpacing.sm),
                         Text(
                           '暂停期间的修改会在继续同步时上传；恢复码仍保留在本机。',
                           style: journal.metadata,
@@ -630,7 +630,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 JournalGroupedCard(
                   key: _codeCardKey,
                   title: '恢复码',
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(JournalSpacing.lg),
                   children: [
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -641,17 +641,17 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         ),
                         if (_revealedCode case final code?) ...[
                           if (_freshCode) ...[
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             Text(
                               '这是本次生成的恢复码。请妥善保存：换手机时需要输入；丢失后无法找回，维护者也无法解密。请勿截图分享。',
                               style: journal.metadata,
                             ),
                           ],
-                          const SizedBox(height: 12),
+                          const SizedBox(height: JournalSpacing.md),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 12,
+                              horizontal: JournalSpacing.md,
+                              vertical: JournalSpacing.md,
                             ),
                             decoration: BoxDecoration(
                               color: journal.parchment,
@@ -668,14 +668,14 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: JournalSpacing.md),
                           JournalPrimaryButton(
                             icon: Icons.copy_rounded,
                             label: '复制恢复码',
                             onPressed: _copyRecoveryCode,
                           ),
                         ] else ...[
-                          const SizedBox(height: 12),
+                          const SizedBox(height: JournalSpacing.md),
                           JournalSecondaryButton(
                             icon: Icons.vpn_key_rounded,
                             label: '查看 / 复制恢复码',
@@ -699,7 +699,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
             if (state.isConfigured && !state.hasRecoveryCode) ...[
               JournalGroupedCard(
                 title: state.enabled ? '云同步已开启' : '开启云同步',
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(JournalSpacing.lg),
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -747,7 +747,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                               : null,
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: JournalSpacing.md),
                       JournalSecondaryButton(
                         icon: Icons.cloud_download_rounded,
                         label: '恢复并同步',
@@ -778,7 +778,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
             ],
             if (locked)
               const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
+                padding: EdgeInsets.symmetric(vertical: JournalSpacing.lg),
                 child: LinearProgressIndicator(),
               ),
             if (widget.store.hasCloudCheckpointRecoveryBackup ||
@@ -787,7 +787,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 padding: const EdgeInsets.only(top: 14),
                 child: JournalGroupedCard(
                   title: '检查点恢复',
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(JournalSpacing.lg),
                   children: [
                     Text(
                       widget.store.hasCloudCheckpointRecoveryBackup
@@ -815,7 +815,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
             const SizedBox(height: 14),
             JournalGroupedCard(
               title: '同步范围与隐私',
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(JournalSpacing.lg),
               children: [
                 Text(
                   '· 同步自建待办与自建考试（含完成状态）、置顶顺序、课程学期设置，以及学习通作业和课堂活动的本机完成与手动截止。两台设备需登录同一学习通账号。\n'

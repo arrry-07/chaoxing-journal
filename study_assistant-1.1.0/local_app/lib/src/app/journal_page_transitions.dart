@@ -22,7 +22,7 @@ class JournalPageTransitionsBuilder extends PageTransitionsBuilder {
   Duration get transitionDuration => const Duration(milliseconds: 250);
 
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 220);
+  Duration get reverseTransitionDuration => JournalDurations.medium;
 
   @override
   Widget buildTransitions<T>(
@@ -54,13 +54,7 @@ class JournalPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-enum _JournalPredictiveBackPhase {
-  idle,
-  start,
-  update,
-  commit,
-  cancel,
-}
+enum _JournalPredictiveBackPhase { idle, start, update, commit, cancel }
 
 class _JournalAndroidPredictiveBackHost extends StatefulWidget {
   const _JournalAndroidPredictiveBackHost({
@@ -85,8 +79,9 @@ class _JournalAndroidPredictiveBackHost extends StatefulWidget {
 class _JournalAndroidPredictiveBackHostState
     extends State<_JournalAndroidPredictiveBackHost>
     with WidgetsBindingObserver {
-  static final ValueNotifier<bool> _neverInProgress =
-      ValueNotifier<bool>(false);
+  static final ValueNotifier<bool> _neverInProgress = ValueNotifier<bool>(
+    false,
+  );
 
   ValueNotifier<bool>? _gestureNotifier;
   bool _gestureActive = false;
@@ -288,8 +283,9 @@ class _JournalAndroidPredictiveBackHostState
           widget.route.navigator?.userGestureInProgress ?? false;
       if (!stillInGesture) {
         _phase = _JournalPredictiveBackPhase.idle;
-        WidgetsBinding.instance
-            .addPostFrameCallback((_) => _recoverStalledCommitIfNeeded());
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _recoverStalledCommitIfNeeded(),
+        );
       }
       setState(() {});
     }
@@ -304,7 +300,8 @@ class _JournalAndroidPredictiveBackHostState
     return ListenableBuilder(
       listenable: listenable,
       builder: (context, _) {
-        final inPredictiveGesture = widget.route.popGestureInProgress &&
+        final inPredictiveGesture =
+            widget.route.popGestureInProgress &&
             (_gestureActive || _phase != _JournalPredictiveBackPhase.idle);
         if (inPredictiveGesture) {
           return _JournalPredictiveBackTransition(
@@ -356,11 +353,16 @@ class _JournalPredictiveBackTransitionState
   static const double _kYPositionFactor = 0.1;
   static const double _kDeviceBorderRadius = 32.0;
   static const Curve _kCommitCurve = Curves.easeInOutCubicEmphasized;
-  static const Interval _kCommitInterval =
-      Interval(0.0, 0.8, curve: _kCommitCurve);
+  static const Interval _kCommitInterval = Interval(
+    0.0,
+    0.8,
+    curve: _kCommitCurve,
+  );
 
-  final Tween<double> _borderRadiusTween =
-      Tween<double>(begin: 0.0, end: _kDeviceBorderRadius);
+  final Tween<double> _borderRadiusTween = Tween<double>(
+    begin: 0.0,
+    end: _kDeviceBorderRadius,
+  );
   final Tween<double> _opacityTween = Tween<double>(begin: 1.0, end: 0.0);
   final Tween<double> _scaleTween = Tween<double>(begin: 1.0, end: _kMinScale);
 
@@ -379,8 +381,10 @@ class _JournalPredictiveBackTransitionState
     final currentTouchY = widget.currentBackEvent?.touchOffset?.dy ?? 0.0;
     final yShiftMax = (screenHeight / _kDivisionFactor) - _kMargin;
     final rawYShift = currentTouchY - startTouchY;
-    final easedYShift = Curves.easeOut
-            .transform(clampDouble(rawYShift.abs() / screenHeight, 0.0, 1.0)) *
+    final easedYShift =
+        Curves.easeOut.transform(
+          clampDouble(rawYShift.abs() / screenHeight, 0.0, 1.0),
+        ) *
         rawYShift.sign *
         yShiftMax;
     return clampDouble(easedYShift, -yShiftMax, yShiftMax);
@@ -389,8 +393,10 @@ class _JournalPredictiveBackTransitionState
   void _updateCurvedAnimations() {
     _curvedAnimation?.dispose();
     _curvedAnimationReversed?.dispose();
-    _curvedAnimation =
-        CurvedAnimation(parent: widget.animation, curve: _kCommitInterval);
+    _curvedAnimation = CurvedAnimation(
+      parent: widget.animation,
+      curve: _kCommitInterval,
+    );
     _curvedAnimationReversed = CurvedAnimation(
       parent: ReverseAnimation(widget.animation),
       curve: _kCommitInterval,
@@ -404,9 +410,9 @@ class _JournalPredictiveBackTransitionState
     };
     _bounceAnimation.parent = switch (widget.phase) {
       _JournalPredictiveBackPhase.commit => Tween<double>(
-          begin: 0.0,
-          end: _lastBounceAnimationValue,
-        ).animate(_curvedAnimation!),
+        begin: 0.0,
+        end: _lastBounceAnimationValue,
+      ).animate(_curvedAnimation!),
       _ => ReverseAnimation(widget.animation),
     };
     _commitAnimation.parent = switch (widget.phase) {
@@ -417,27 +423,27 @@ class _JournalPredictiveBackTransitionState
     final xShift = (screenSize.width / _kDivisionFactor) - _kMargin;
     final effectiveEdge =
         widget.currentBackEvent?.swipeEdge ?? widget.lastSwipeEdge;
-    final commitEndX = (effectiveEdge == SwipeEdge.right ? -1.0 : 1.0) *
+    final commitEndX =
+        (effectiveEdge == SwipeEdge.right ? -1.0 : 1.0) *
         screenSize.height *
         _kYPositionFactor;
-    _positionAnimation = _animation.drive(
-      switch (widget.phase) {
-        _JournalPredictiveBackPhase.commit => Tween<Offset>(
-            begin: _lastDrag,
-            end: Offset(commitEndX, 0.0),
+    _positionAnimation = _animation.drive(switch (widget.phase) {
+      _JournalPredictiveBackPhase.commit => Tween<Offset>(
+        begin: _lastDrag,
+        end: Offset(commitEndX, 0.0),
+      ),
+      _ => Tween<Offset>(
+        begin: switch (effectiveEdge) {
+          SwipeEdge.left ||
+          null => Offset(xShift, _getYShiftPosition(screenSize.height)),
+          SwipeEdge.right => Offset(
+            -xShift,
+            _getYShiftPosition(screenSize.height),
           ),
-        _ => Tween<Offset>(
-            begin: switch (effectiveEdge) {
-              SwipeEdge.left ||
-              null =>
-                Offset(xShift, _getYShiftPosition(screenSize.height)),
-              SwipeEdge.right =>
-                Offset(-xShift, _getYShiftPosition(screenSize.height)),
-            },
-            end: Offset.zero,
-          ),
-      },
-    );
+        },
+        end: Offset.zero,
+      ),
+    });
   }
 
   @override
@@ -480,14 +486,15 @@ class _JournalPredictiveBackTransitionState
             offset: switch (widget.phase) {
               _JournalPredictiveBackPhase.commit => _positionAnimation.value,
               _ => _lastDrag = Offset(
-                  _positionAnimation.value.dx,
-                  _getYShiftPosition(MediaQuery.heightOf(context)),
-                ),
+                _positionAnimation.value.dx,
+                _getYShiftPosition(MediaQuery.heightOf(context)),
+              ),
             },
             child: Opacity(
               opacity: _opacityTween.evaluate(_commitAnimation),
               child: ClipRRect(
-                borderRadius: MediaQuery.displayCornerRadiiOf(context) ??
+                borderRadius:
+                    MediaQuery.displayCornerRadiiOf(context) ??
                     BorderRadius.circular(
                       _borderRadiusTween.evaluate(_bounceAnimation),
                     ),
@@ -544,10 +551,10 @@ class _JournalParallaxPageTransitionState
   }
 
   CurvedAnimation _createCurve(Animation<double> parent) => CurvedAnimation(
-        parent: parent,
-        curve: JournalMotion.easeDrawer,
-        reverseCurve: JournalMotion.easeOut,
-      );
+    parent: parent,
+    curve: JournalMotion.easeDrawer,
+    reverseCurve: JournalMotion.easeOut,
+  );
 
   @override
   void dispose() {
@@ -560,16 +567,10 @@ class _JournalParallaxPageTransitionState
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final incomingSlide = _primary.drive(
-      Tween<Offset>(
-        begin: const Offset(1.0, 0.0),
-        end: Offset.zero,
-      ),
+      Tween<Offset>(begin: const Offset(1.0, 0.0), end: Offset.zero),
     );
     final outgoingSlide = _secondary.drive(
-      Tween<Offset>(
-        begin: Offset.zero,
-        end: const Offset(-0.22, 0.0),
-      ),
+      Tween<Offset>(begin: Offset.zero, end: const Offset(-0.22, 0.0)),
     );
 
     return SlideTransition(
@@ -585,8 +586,8 @@ class _JournalParallaxPageTransitionState
               final raw = widget.animation.value;
               final active =
                   widget.animation.status != AnimationStatus.completed &&
-                      raw > 0.0 &&
-                      raw < 1.0;
+                  raw > 0.0 &&
+                  raw < 1.0;
               if (!active) return child!;
               return DecoratedBox(
                 decoration: BoxDecoration(

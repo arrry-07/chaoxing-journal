@@ -119,7 +119,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
         type: MaterialType.transparency,
         child: InkWell(
           key: const ValueKey('manual-detail-copy-note'),
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: JournalRadii.fullBorder,
           onTap: copyNote,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
@@ -133,13 +133,13 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                 ),
                 decoration: BoxDecoration(
                   color: journal.parchment,
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: JournalRadii.fullBorder,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.copy_rounded, size: 14, color: journal.ink),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: JournalSpacing.xs),
                     Text(
                       '复制',
                       style: journal.caption.copyWith(
@@ -347,11 +347,11 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                 ? SafeArea(
                     child: Center(
                       child: Padding(
-                        padding: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(JournalSpacing.xxl),
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 420),
                           child: JournalGroupedCard(
-                            padding: const EdgeInsets.all(20),
+                            padding: const EdgeInsets.all(JournalSpacing.xl),
                             children: [
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -361,13 +361,13 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                                     style: journal.section,
                                     textAlign: TextAlign.center,
                                   ),
-                                  const SizedBox(height: 8),
+                                  const SizedBox(height: JournalSpacing.sm),
                                   Text(
                                     '该记录可能已被删除，或当前账号已切换。',
                                     style: journal.metadata,
                                     textAlign: TextAlign.center,
                                   ),
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: JournalSpacing.lg),
                                   JournalSecondaryButton(
                                     label: '返回',
                                     outlined: true,
@@ -469,7 +469,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
       ),
       children: [
         JournalGroupedCard(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(JournalSpacing.lg),
           children: [
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,7 +511,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: JournalSpacing.md),
         JournalGroupedCard(
           title: '安排详情',
           padding: EdgeInsets.zero,
@@ -565,13 +565,13 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                       key: const ValueKey('manual-detail-quiet-hours-notice'),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 11,
-                        vertical: 8,
+                        vertical: JournalSpacing.sm,
                       ),
                       decoration: BoxDecoration(
                         color: journal.ochreBg.withValues(
                           alpha: journal.isDark ? 0.65 : 0.72,
                         ),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: JournalRadii.smBorder,
                         border: Border.all(
                           color: journal.ochreBorder,
                           width: 0.7,
@@ -581,14 +581,16 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.only(top: 2),
+                            padding: const EdgeInsets.only(
+                              top: JournalSpacing.xxs,
+                            ),
                             child: Icon(
                               Icons.notifications_paused_rounded,
                               size: 16,
                               color: journal.ochre,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: JournalSpacing.sm),
                           Expanded(
                             child: Text(
                               '当前提醒时间落在夜间静音时段（23:30–07:30），且无可用白天时段；本次不会发出有声提醒，可在编辑中调整时间或关闭提醒。',
@@ -602,7 +604,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                       ),
                     ),
                   ] else if (missedWindow) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: JournalSpacing.sm),
                     Text(
                       '提前 30 分钟提醒时间已过，不会再安排本次提醒。',
                       style: journal.metadata.copyWith(color: journal.ochre),
@@ -621,11 +623,16 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
           ],
         ),
         if (entry.note.trim().isNotEmpty) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: JournalSpacing.md),
           JournalGroupedCard(
             title: '备注',
             trailing: _buildCopyNoteButton(context, journal, entry),
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            padding: const EdgeInsets.fromLTRB(
+              JournalSpacing.lg,
+              14,
+              JournalSpacing.lg,
+              JournalSpacing.lg,
+            ),
             children: [
               SelectableText(
                 entry.note.trim(),
@@ -642,7 +649,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
           attachments: entry.attachments,
           service: widget.store.manualAttachmentService,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: JournalSpacing.lg),
         JournalPrimaryButton(
           buttonKey: const ValueKey('manual-detail-toggle-done'),
           loading: _busy,
@@ -666,7 +673,10 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
               label: '编辑',
               padding: stackButtons
                   ? null
-                  : const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                  : const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: JournalSpacing.md,
+                    ),
               singleLineLabel: !stackButtons,
               onPressed: _busy ? null : () => _openEditor(context, entry),
             );
@@ -680,7 +690,10 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
               label: '删除',
               padding: stackButtons
                   ? null
-                  : const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                  : const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: JournalSpacing.md,
+                    ),
               singleLineLabel: !stackButtons,
               onPressed: _busy ? null : () => _deleteEntry(entry),
             );
@@ -725,7 +738,7 @@ class _DetailMetaRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.only(top: JournalSpacing.xxs),
           child: Icon(icon, size: 17, color: journal.muted),
         ),
         const SizedBox(width: 10),
@@ -734,7 +747,7 @@ class _DetailMetaRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(label, style: journal.metadata),
-              const SizedBox(height: 2),
+              const SizedBox(height: JournalSpacing.xxs),
               Text(
                 value,
                 style: journal.entryTitle.copyWith(fontWeight: FontWeight.w500),

@@ -323,7 +323,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 680),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: JournalSpacing.lg,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -340,7 +342,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             if (widget.campusStore case final campus?)
                               ListenableBuilder(
                                 listenable: campus,
@@ -369,7 +371,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   '长沙理工校园服务扩展槽位已预留，敬请期待后续版本',
                                 ),
                               ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             AppearanceControls(
                               store: store,
                               onMore: () {
@@ -389,7 +391,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 }
                               },
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             JournalGroupedCard(
                               title: '其他入口',
                               headerKey: const ValueKey('profile-group-其他入口'),
@@ -415,7 +417,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             JournalGroupedCard(
                               title: '同步与提醒',
                               headerKey: const ValueKey('profile-group-同步与提醒'),
@@ -435,7 +437,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             JournalGroupedCard(
                               title: '记录与备份',
                               headerKey: const ValueKey('profile-group-记录与备份'),
@@ -465,7 +467,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                             JournalGroupedCard(
                               title: '关于与更新',
                               headerKey: const ValueKey('profile-group-关于与更新'),
@@ -539,7 +541,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                           ),
                                         ),
                                       ),
-                                      const SizedBox(width: 2),
+                                      const SizedBox(width: JournalSpacing.xxs),
                                       ExcludeSemantics(
                                         child: Icon(
                                           Icons.open_in_new_rounded,
@@ -570,8 +572,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                                     ),
                                     backgroundColor: journal.sheet,
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 16,
+                                      horizontal: JournalSpacing.lg,
+                                      vertical: JournalSpacing.lg,
                                     ),
                                     shape: const RoundedRectangleBorder(
                                       borderRadius: JournalRadius.mdBorder,
@@ -678,15 +680,15 @@ class _ProfileScreenState extends State<ProfileScreen>
                           color: journal.berry,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: JournalSpacing.xs),
                       Text(
                         '· 本机账号凭据、课程作业、隐藏状态、个人计划、待办备注与文件关联\n'
                         '· 本机提醒与摘要设置、同步记录、损坏备份，以及已排程通知与桌面小组件',
                         style: journal.metadata.copyWith(color: journal.ink),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: JournalSpacing.md),
                       Text('不会影响：', style: journal.entryTitle),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: JournalSpacing.xs),
                       Text(
                         '· 学习通服务器上的课程作业不会删除，重新登录后可再次同步\n'
                         '· 自动同步间隔会保留；个人记录建议先导出加密备份',
@@ -795,8 +797,8 @@ class _ProfileScreenState extends State<ProfileScreen>
           key: const ValueKey('profile-about-dialog'),
           backgroundColor: journal.sheetElevated,
           insetPadding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 24,
+            horizontal: JournalSpacing.xxl,
+            vertical: JournalSpacing.xxl,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: JournalRadius.xlBorder,
@@ -805,7 +807,7 @@ class _ProfileScreenState extends State<ProfileScreen>
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 380),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, JournalSpacing.lg),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -829,13 +831,13 @@ class _ProfileScreenState extends State<ProfileScreen>
                           color: journal.accent,
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: JournalSpacing.md),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text('学习通课业手记', style: journal.section),
-                            const SizedBox(height: 2),
+                            const SizedBox(height: JournalSpacing.xxs),
                             Text(
                               'v${AppVersion.display}',
                               style: journal.metadata,
@@ -850,9 +852,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                     '本应用用于本地同步学习通作业提醒，账号和作业数据仅保存在本机。',
                     style: journal.metadata.copyWith(color: journal.ink),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: JournalSpacing.sm),
                   Text('维护者 arrry-07 · MIT License', style: journal.metadata),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: JournalSpacing.lg),
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
                     child: TextButton(
@@ -906,7 +908,12 @@ class _ProfileHeader extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          padding: const EdgeInsets.fromLTRB(
+            JournalSpacing.lg,
+            14,
+            JournalSpacing.lg,
+            JournalSpacing.lg,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -952,7 +959,7 @@ class _ProfileHeader extends StatelessWidget {
                             ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: JournalSpacing.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

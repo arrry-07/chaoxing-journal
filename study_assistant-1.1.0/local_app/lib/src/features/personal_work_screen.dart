@@ -171,7 +171,7 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
               children: [
                 for (var i = 0; i < labels.length; i++)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.only(bottom: JournalSpacing.md),
                     child: TextField(
                       controller: controllers[i],
                       onChanged: (_) {
@@ -364,7 +364,9 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                           Expanded(
                             child: CheckboxListTile(
                               controlAffinity: ListTileControlAffinity.leading,
-                              contentPadding: const EdgeInsets.only(left: 4),
+                              contentPadding: const EdgeInsets.only(
+                                left: JournalSpacing.xs,
+                              ),
                               value: steps[i].done,
                               onChanged: busy
                                   ? null
@@ -406,8 +408,8 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: JournalSpacing.sm,
+                          vertical: JournalSpacing.xs,
                         ),
                         child: TextButton.icon(
                           onPressed: busy || steps.length >= 50
@@ -466,8 +468,8 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: JournalSpacing.sm,
+                          vertical: JournalSpacing.xs,
                         ),
                         child: TextButton.icon(
                           onPressed: busy || links.length >= 20
@@ -501,7 +503,12 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                   dividerIndent: 16,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                      padding: const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        10,
+                        JournalSpacing.lg,
+                        6,
+                      ),
                       child: Text(
                         '仅关联本机文件，不纳入云端与加密备份。',
                         style: journal.metadata,
@@ -540,8 +547,8 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: JournalSpacing.sm,
+                          vertical: JournalSpacing.xs,
                         ),
                         child: TextButton.icon(
                           onPressed: busy || files.length >= 10

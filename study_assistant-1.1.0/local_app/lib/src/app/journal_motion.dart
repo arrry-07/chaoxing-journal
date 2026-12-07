@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:journal_core/journal_core.dart';
 import '../services/interaction_feedback_service.dart';
+import 'journal_tokens.dart';
 
 class JournalMotion {
   const JournalMotion._();
@@ -75,13 +76,11 @@ class JournalMotion {
 
   static Duration duration(
     BuildContext context, [
-    Duration normal = const Duration(milliseconds: 220),
+    Duration normal = JournalDurations.medium,
   ]) => isReducedMotion(context) ? Duration.zero : normal;
 
   static Duration themeTransitionDuration(BuildContext context) =>
-      isReducedMotion(context)
-      ? Duration.zero
-      : const Duration(milliseconds: 220);
+      isReducedMotion(context) ? Duration.zero : JournalDurations.medium;
 
   static AnimationStyle modalSheetAnimationStyle(BuildContext context) =>
       isReducedMotion(context)
@@ -89,8 +88,8 @@ class JournalMotion {
       : const AnimationStyle(
           curve: criticalCurve,
           reverseCurve: easeOut,
-          duration: Duration(milliseconds: 280),
-          reverseDuration: Duration(milliseconds: 180),
+          duration: JournalDurations.sheetEnter,
+          reverseDuration: JournalDurations.normal,
         );
 
   static SpringSimulation springFor(

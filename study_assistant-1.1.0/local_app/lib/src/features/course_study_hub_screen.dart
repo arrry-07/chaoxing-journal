@@ -247,7 +247,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         return Container(
           decoration: BoxDecoration(
             color: journal.sheetElevated,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            borderRadius: const BorderRadius.vertical(
+              top: JournalRadii.xlRadius,
+            ),
           ),
           child: DraggableScrollableSheet(
             expand: false,
@@ -354,7 +356,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                       '本机已读状态仅保存在当前设备手记，不修改学习通平台状态。',
                       style: journal.metadata,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: JournalSpacing.lg),
                     Wrap(
                       spacing: 10,
                       runSpacing: 8,
@@ -662,7 +664,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                             if (widget.store.recoveryWarning
                                 case final warning?) ...[
                               DataRecoveryWarning(warning: warning),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: JournalSpacing.md),
                             ],
                             _StudyHubTabBar(
                               tab: _tab,
@@ -674,7 +676,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                                 setState(() => _tab = next);
                               },
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: JournalSpacing.md),
                           ],
                         ),
                         if (_tab == 'notices')
@@ -708,7 +710,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           hintText: '搜索标题、正文或发布人',
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
+            horizontal: JournalSpacing.md,
             vertical: 11,
           ),
           prefixIcon: const Icon(Icons.search_rounded, size: 19),
@@ -878,7 +880,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildNoticeSearch(),
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 Align(alignment: Alignment.centerLeft, child: scopePill),
               ],
             );
@@ -886,7 +888,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           return Row(
             children: [
               Expanded(child: _buildNoticeSearch()),
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 180),
                 child: scopePill,
@@ -895,7 +897,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           );
         },
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: JournalSpacing.sm),
       Wrap(
         spacing: 8,
         runSpacing: 6,
@@ -920,7 +922,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           ),
         ],
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: JournalSpacing.md),
       if (showCourseSlice) ...[
         _buildCourseSliceCard(
           context,
@@ -928,7 +930,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           _selectedCourseKey!,
           catalogByKey[_selectedCourseKey],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: JournalSpacing.md),
       ],
     ];
 
@@ -960,7 +962,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         ),
       if (systemFiltered.isNotEmpty)
         SliverPadding(
-          padding: const EdgeInsets.only(top: 12),
+          padding: const EdgeInsets.only(top: JournalSpacing.md),
           sliver: SliverToBoxAdapter(
             child: _buildSystemRemindersCard(
               context,
@@ -1047,7 +1049,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
       dividerIndent: 16,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          padding: const EdgeInsets.fromLTRB(
+            JournalSpacing.lg,
+            JournalSpacing.md,
+            JournalSpacing.sm,
+            JournalSpacing.md,
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1058,7 +1065,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                     Text(title, style: journal.section),
                     if (courseMeta != null &&
                         courseMeta.teacherNames.isNotEmpty) ...[
-                      const SizedBox(height: 4),
+                      const SizedBox(height: JournalSpacing.xs),
                       Text(
                         '教师：${courseMeta.teacherLabel}',
                         maxLines: JournalLayout.isLargeText(context) ? null : 2,
@@ -1068,7 +1075,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                         style: journal.metadata,
                       ),
                     ],
-                    const SizedBox(height: 4),
+                    const SizedBox(height: JournalSpacing.xs),
                     Text(
                       [
                         if (termEntry != null) termEntry.stateLabel,
@@ -1093,7 +1100,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         ),
         if (sliceItems.isEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+            padding: const EdgeInsets.fromLTRB(
+              JournalSpacing.lg,
+              10,
+              JournalSpacing.lg,
+              14,
+            ),
             child: Text('本机暂无该班级的已缓存作业或考试记录', style: journal.metadata),
           )
         else ...[
@@ -1107,7 +1119,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               },
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
+                  horizontal: JournalSpacing.lg,
                   vertical: 11,
                 ),
                 child: Row(
@@ -1122,12 +1134,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: journal.entryTitle,
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: JournalSpacing.xxs),
                           Text(formatSliceTime(item), style: journal.metadata),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: JournalSpacing.sm),
                     Icon(
                       Icons.chevron_right_rounded,
                       size: 20,
@@ -1141,7 +1153,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
             Align(
               alignment: Alignment.centerLeft,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+                padding: const EdgeInsets.fromLTRB(
+                  JournalSpacing.sm,
+                  JournalSpacing.xxs,
+                  JournalSpacing.sm,
+                  6,
+                ),
                 child: TextButton(
                   key: const ValueKey('course-hub-slice-expand'),
                   onPressed: () => setState(
@@ -1226,7 +1243,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     return InkWell(
       onTap: () => _openNoticeDetail(notice),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        padding: const EdgeInsets.symmetric(
+          horizontal: JournalSpacing.lg,
+          vertical: 13,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1244,11 +1264,11 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                   ),
                 ),
                 if (!notice.localRead) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 7,
-                      vertical: 2,
+                      vertical: JournalSpacing.xxs,
                     ),
                     decoration: BoxDecoration(
                       color: journal.slateBg,
@@ -1262,7 +1282,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 ],
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: JournalSpacing.xs),
             Text(
               [
                 notice.courseName,
@@ -1319,7 +1339,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const LinearProgressIndicator(semanticsLabel: '正在读取章节进度'),
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 Text(
                   widget.store.chapterSyncProgressText ?? '正在读取章节进度…',
                   style: journal.metadata,
@@ -1334,8 +1354,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         children: [
           SwitchListTile(
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 2,
+              horizontal: JournalSpacing.lg,
+              vertical: JournalSpacing.xxs,
             ),
             title: Text('仅看待完成任务点小节', style: journal.entryTitle),
             value: _pendingChaptersOnly,
@@ -1347,7 +1367,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         const SizedBox(height: 10),
         JournalGroupedCard(
           backgroundColor: journal.berryBg,
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(JournalSpacing.md),
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1357,7 +1377,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                   size: 18,
                   color: journal.berry,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: JournalSpacing.sm),
                 Expanded(
                   child: Text(
                     widget.store.error!,
@@ -1369,7 +1389,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           ],
         ),
       ],
-      const SizedBox(height: 12),
+      const SizedBox(height: JournalSpacing.md),
     ];
 
     return [
@@ -1474,7 +1494,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               else
                 ListTile(
                   dense: true,
-                  contentPadding: const EdgeInsets.fromLTRB(26, 2, 12, 2),
+                  contentPadding: const EdgeInsets.fromLTRB(
+                    26,
+                    JournalSpacing.xxs,
+                    JournalSpacing.md,
+                    JournalSpacing.xxs,
+                  ),
                   title: Text(
                     '${node.code} ${node.title}',
                     style: journal.entryTitle.copyWith(
