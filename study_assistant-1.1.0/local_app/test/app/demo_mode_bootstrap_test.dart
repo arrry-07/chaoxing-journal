@@ -93,6 +93,8 @@ void main() {
 
         expect(demo.assignmentStore.isAuthenticated, isTrue);
         expect(demo.assignmentStore.assignments, isNotEmpty);
+        expect(demo.assignmentStore.syncReport.phase, SyncPhase.success);
+        expect(demo.assignmentStore.syncReport.issues, isEmpty);
         expect(
           demo.assignmentStore.findAssignment(
             DemoDataCatalog.primaryAssignmentId,

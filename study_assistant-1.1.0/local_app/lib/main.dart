@@ -70,7 +70,9 @@ Future<DemoAppContext> assembleDemoAppContext(
   resetDemoMemoryPreferences(
     data.buildInitialPrefs(themeModeOverride: themeModeOverride),
   );
-  DateTime clock() => data.clockNow;
+  var activeNow =
+      data.syncReport?.lastFullSuccessAt ?? data.lastSyncAt ?? data.clockNow;
+  DateTime clock() => activeNow;
 
   final sessionStore = DemoSecureSessionStore(
     account: data.authenticated ? data.account : null,
@@ -154,8 +156,10 @@ Future<DemoAppContext> assembleDemoAppContext(
         data.account!,
       );
     }
+    activeNow = data.clockNow;
     await assignmentStore.restoreSession();
   }
+  activeNow = data.clockNow;
   await campusStore.restore();
 
   final updateService = DemoAppUpdateService(now: clock);
