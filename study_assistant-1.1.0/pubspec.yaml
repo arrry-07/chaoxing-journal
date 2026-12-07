@@ -9,3 +9,4 @@ workspace:
   - packages/journal_core
   - packages/chaoxing_client
   - packages/campus_client
+  - packages/journal_data

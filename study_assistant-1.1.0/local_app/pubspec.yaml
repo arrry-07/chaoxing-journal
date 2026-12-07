@@ -19,6 +19,8 @@ dependencies:
     path: ../packages/chaoxing_client
   journal_core:
     path: ../packages/journal_core
+  journal_data:
+    path: ../packages/journal_data
   crypto: ^3.0.7
   cryptography: ^2.7.0
   dio: ^5.7.0

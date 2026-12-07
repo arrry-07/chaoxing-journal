@@ -15,6 +15,7 @@ void main() {
     'journal_core': Directory('${packagesDir.path}/journal_core'),
     'chaoxing_client': Directory('${packagesDir.path}/chaoxing_client'),
     'campus_client': Directory('${packagesDir.path}/campus_client'),
+    'journal_data': Directory('${packagesDir.path}/journal_data'),
   };
   final workspaceLibDirs = <String, Directory>{
     'local_app': libDir,
@@ -237,6 +238,7 @@ void main() {
       'journal_core': <String>{},
       'chaoxing_client': {'journal_core'},
       'campus_client': {'journal_core'},
+      'journal_data': {'journal_core'},
     };
     final internalPkgNames = {
       'study_assistant_mobile',

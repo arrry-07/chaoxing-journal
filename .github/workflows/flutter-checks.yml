@@ -355,7 +355,7 @@ jobs:
         env:
           TZ: UTC
         run: |
-          for pkg in packages/journal_core packages/chaoxing_client packages/campus_client; do
+          for pkg in packages/journal_core packages/chaoxing_client packages/campus_client packages/journal_data; do
             echo "==> $pkg (analyze + UTC dart test)"
             (cd "$pkg" && dart analyze lib test && dart test)
           done
@@ -366,6 +366,7 @@ jobs:
             echo "Testing pure package deadlines in $timezone"
             (cd packages/journal_core && TZ="$timezone" dart test test/assignment_query_test.dart test/home_manual_timeline_test.dart)
             (cd packages/chaoxing_client && TZ="$timezone" dart test test/chaoxing_api_parser_test.dart test/signed_deadline_anchor_test.dart)
+            (cd packages/journal_data && TZ="$timezone" dart test)
           done
 
   flutter-app-tests:

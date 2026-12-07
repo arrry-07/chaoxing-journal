@@ -227,7 +227,7 @@ class VerifyLocalGateTests(unittest.TestCase):
         names = [p.name for p in mod._discover_pure_packages(ws)]
         self.assertEqual(
             names,
-            ["campus_client", "chaoxing_client", "journal_core"],
+            ["campus_client", "chaoxing_client", "journal_core", "journal_data"],
         )
 
 
