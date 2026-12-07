@@ -763,7 +763,9 @@ void main() {
   testWidgets('inline background check switch and interval chips persist', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 240});
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 240,
+    );
     final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
@@ -843,7 +845,7 @@ Future<void> _pumpRestoredReport(
   List<SyncIssue> issues,
 ) async {
   final report = SyncReport(phase: SyncPhase.partial, issues: issues);
-  TestStorageSeeder.seedRaw({'sync_report_v1': jsonEncode(report.toJson())});
+  await TestStorageSeeder.seedThroughRepositories(syncReport: report);
   final store = JournalTestHarness.createStore(
     sessionStore: FakeSecureSessionStore(account: 'student'),
     notificationService: FakeNotificationService(),

@@ -175,9 +175,9 @@ void main() {
       );
 
       // Existing legacy default [1440, 180, 30] must remain untouched across restore.
-      TestStorageSeeder.seedRaw({
-        'reminder_offsets_minutes': ['1440', '180', '30'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        reminderOffsetsMinutes: const [1440, 180, 30],
+      );
       final legacyStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),

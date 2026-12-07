@@ -14,7 +14,7 @@
   "method_channel_invokes_max": 37,
   "mock_initial_values_calls_max": 101,
   "business_ui_mock_initial_values_calls_max": 0,
-  "business_ui_seed_raw_calls_max": 127,
+  "business_ui_seed_raw_calls_max": 29,
   "mock_initial_values_allowlist": [
     "study_assistant-1.1.0/local_app/test/guards/ui_design_system_guard_test.dart",
     "study_assistant-1.1.0/local_app/test/platform/backup_service_test.dart",

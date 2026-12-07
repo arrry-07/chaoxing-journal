@@ -344,13 +344,9 @@ void main() {
     test(
       'stale background sync tail after cross-engine account switch cannot pollute change log, sync metadata, or widget snapshot',
       () async {
-        TestStorageSeeder.seedRaw({
-          'assignment_changes_v1': jsonEncode({
-            'version': 1,
-            'initialized': true,
-            'events': const [],
-          }),
-        });
+        await TestStorageSeeder.seedThroughRepositories(
+          initializeEmptyAssignmentChanges: true,
+        );
         final gateway = _FakeGateway();
         final widgetSnapshot = _RecordingWidgetSnapshot();
         final repo = LocalAssignmentRepository(
@@ -472,13 +468,9 @@ void main() {
         // Breakpoint 1: switch right AFTER sync_data_at is written (before sync_report_v1).
         // Breakpoint 2: switch right AFTER sync_report_v1 is written (before widget & change log).
         for (final stage in ['beforeReport', 'beforeWidgetAndChangeLog']) {
-          TestStorageSeeder.seedRaw({
-            'assignment_changes_v1': jsonEncode({
-              'version': 1,
-              'initialized': true,
-              'events': const [],
-            }),
-          });
+          await TestStorageSeeder.seedThroughRepositories(
+            initializeEmptyAssignmentChanges: true,
+          );
           final gateway = _FakeGateway();
           final widgetSnapshot = _RecordingWidgetSnapshot();
           final repo = LocalAssignmentRepository(

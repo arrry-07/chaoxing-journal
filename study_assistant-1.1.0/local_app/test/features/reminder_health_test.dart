@@ -1321,10 +1321,10 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
   testWidgets('nativeHealthFailureNeverFabricatesZeroCounts', (tester) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'legacy_assignment_schedule_cleanup_v2': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      legacyScheduleCleanupDone: true,
+    );
     final gateway = _HealthGateway()..failInspections = true;
     final store = _nativeHealthStore(InspectableNotifications(), gateway);
     addTearDown(store.dispose);
@@ -1363,10 +1363,10 @@ void main() {
   testWidgets('healthInspectionTimeoutKeepsLastResultAndIsRetryable', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'legacy_assignment_schedule_cleanup_v2': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      legacyScheduleCleanupDone: true,
+    );
     final gateway = _HealthGateway()
       ..nextHealth = nativeHealth(pendingDeadlineCount: 3, pendingNewCount: 1);
     final store = _nativeHealthStore(InspectableNotifications(), gateway);
@@ -1433,10 +1433,10 @@ void main() {
   testWidgets('unsupportedPlatformDiffersFromInspectionFailure', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'legacy_assignment_schedule_cleanup_v2': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      legacyScheduleCleanupDone: true,
+    );
     final unsupportedGateway = _HealthGateway(available: false);
     final unsupported = _nativeHealthStore(
       InspectableNotifications(),
@@ -1495,10 +1495,10 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
   testWidgets('successfulRetryClearsStaleError', (tester) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'legacy_assignment_schedule_cleanup_v2': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      legacyScheduleCleanupDone: true,
+    );
     final notifications = _FlakyHealthNotifications();
     final store = _nativeHealthStore(notifications, _HealthGateway());
     addTearDown(store.dispose);
@@ -1942,11 +1942,13 @@ void main() {
   test(
     'legacy valid personal reminder survives failed replacement and other categories stay untouched',
     () async {
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': ['1800000002'],
-        'notification_schedule_v2_active_assignments': ['2000000500'],
-        'notification_schedule_v2_active_summary': ['2000000501'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [1800000002],
+          'assignments': [2000000500],
+          'summary': [2000000501],
+        },
+      );
       final active = <int, Map<String, Object?>>{
         1800000001: {
           'id': 1800000001,
@@ -2364,9 +2366,11 @@ void main() {
     () async {
       const oldId = 701;
       const orphanId = 2000000702;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_assignments': ['$oldId'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'assignments': [oldId],
+        },
+      );
       final pending = <Map<String, Object?>>[
         {'id': oldId, 'title': 'old', 'body': '', 'payload': 'a:old'},
         {'id': orphanId, 'title': 'new', 'body': '', 'payload': 'a:new'},
@@ -2450,16 +2454,20 @@ void main() {
     () async {
       const oldManualId = 718;
       const newManualId = 2000000719;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': ['$oldManualId'],
-        'notification_schedule_v2_journal_assignments': jsonEncode({
-          'version': 2,
-          'category': 'manual',
-          'phase': 'committed',
-          'oldIds': [oldManualId],
-          'newIds': [newManualId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [oldManualId],
+        },
+        notificationJournals: const {
+          'assignments': NotificationScheduleJournal(
+            version: 2,
+            category: 'manual',
+            phase: 'committed',
+            oldIds: [oldManualId],
+            newIds: [newManualId],
+          ),
+        },
+      );
       final pending = <Map<String, Object?>>[
         {'id': oldManualId, 'title': 'old', 'body': '', 'payload': 'p:old'},
         {'id': newManualId, 'title': 'new', 'body': '', 'payload': 'p:new'},
@@ -2497,19 +2505,20 @@ void main() {
     () async {
       const oldForeignId = 730;
       const newForeignId = 2000000731;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': [
-          '$oldForeignId',
-          '$newForeignId',
-        ],
-        'notification_schedule_v2_journal_assignments': jsonEncode({
-          'version': 2,
-          'category': 'assignments',
-          'phase': 'committed',
-          'oldIds': [oldForeignId],
-          'newIds': [newForeignId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [oldForeignId, newForeignId],
+        },
+        notificationJournals: const {
+          'assignments': NotificationScheduleJournal(
+            version: 2,
+            category: 'assignments',
+            phase: 'committed',
+            oldIds: [oldForeignId],
+            newIds: [newForeignId],
+          ),
+        },
+      );
       final cancelled = <int>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -2542,15 +2551,17 @@ void main() {
     () async {
       const oldForeignId = 732;
       const newForeignId = 2000000733;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_journal_assignments': jsonEncode({
-          'version': 2,
-          'category': 'assignments',
-          'phase': 'committed',
-          'oldIds': [oldForeignId],
-          'newIds': [newForeignId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationJournals: const {
+          'assignments': NotificationScheduleJournal(
+            version: 2,
+            category: 'assignments',
+            phase: 'committed',
+            oldIds: [oldForeignId],
+            newIds: [newForeignId],
+          ),
+        },
+      );
       final cancelled = <int>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -2595,15 +2606,17 @@ void main() {
   test('startup refuses visible v2 IDs without category evidence', () async {
     const oldId = 734;
     const newId = 2000000735;
-    TestStorageSeeder.seedRaw({
-      'notification_schedule_v2_journal_assignments': jsonEncode({
-        'version': 2,
-        'category': 'assignments',
-        'phase': 'committed',
-        'oldIds': [oldId],
-        'newIds': [newId],
-      }),
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      notificationJournals: const {
+        'assignments': NotificationScheduleJournal(
+          version: 2,
+          category: 'assignments',
+          phase: 'committed',
+          oldIds: [oldId],
+          newIds: [newId],
+        ),
+      },
+    );
     final cancelled = <int>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -2636,16 +2649,20 @@ void main() {
       const oldAssignmentId = 720;
       const oldManualId = 721;
       const newAssignmentId = 2000000720;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_assignments': ['$oldAssignmentId'],
-        'notification_schedule_v2_active_manual': ['$oldManualId'],
-        'notification_schedule_v2_journal_manual': jsonEncode({
-          'version': 1,
-          'phase': 'committed',
-          'oldIds': [oldAssignmentId],
-          'newIds': [newAssignmentId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'assignments': [oldAssignmentId],
+          'manual': [oldManualId],
+        },
+        notificationJournals: const {
+          'manual': NotificationScheduleJournal(
+            version: 1,
+            phase: 'committed',
+            oldIds: [oldAssignmentId],
+            newIds: [newAssignmentId],
+          ),
+        },
+      );
       final pending = <Map<String, Object?>>[
         {
           'id': oldAssignmentId,
@@ -2694,15 +2711,19 @@ void main() {
     () async {
       const oldId = 724;
       const newId = 2000000725;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': ['$newId'],
-        'notification_schedule_v2_journal_manual': jsonEncode({
-          'version': 1,
-          'phase': 'committed',
-          'oldIds': [oldId],
-          'newIds': [newId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [newId],
+        },
+        notificationJournals: const {
+          'manual': NotificationScheduleJournal(
+            version: 1,
+            phase: 'committed',
+            oldIds: [oldId],
+            newIds: [newId],
+          ),
+        },
+      );
       final cancelled = <int>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -2736,9 +2757,11 @@ void main() {
     () async {
       const oldId = 722;
       const deliveredOrphanId = 2000000723;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_assignments': ['$oldId'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'assignments': [oldId],
+        },
+      );
       final pending = <Map<String, Object?>>[
         {'id': oldId, 'title': 'old', 'body': '', 'payload': 'a:old'},
       ];
@@ -2784,12 +2807,11 @@ void main() {
       const failedId = 913;
       const succeedingId = 914;
       const pendingId = 915;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': [
-          '$failedId',
-          '$succeedingId',
-        ],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [failedId, succeedingId],
+        },
+      );
       final attempted = <int>[];
       final cancelled = <int>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -3283,15 +3305,19 @@ void main() {
     () async {
       const oldId = 807;
       const stagedId = 2000000807;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_assignments': ['$oldId'],
-        'notification_schedule_v2_journal_assignments': jsonEncode({
-          'version': 1,
-          'phase': 'staging',
-          'oldIds': [oldId],
-          'newIds': [stagedId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'assignments': [oldId],
+        },
+        notificationJournals: const {
+          'assignments': NotificationScheduleJournal(
+            version: 1,
+            phase: 'staging',
+            oldIds: [oldId],
+            newIds: [stagedId],
+          ),
+        },
+      );
       final active = <int, Map<Object?, Object?>>{
         oldId: {'id': oldId, 'title': 'old', 'body': '', 'payload': 'a:old'},
         stagedId: {
@@ -3574,11 +3600,10 @@ void main() {
   test(
     'AssignmentStore one-time v3 migration upgrades v1/v2 per account without overwriting explicit downgrade',
     () async {
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'deadline_notification_channel_v1':
-            LocalNotificationService.assignmentV2Channel,
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        deadlineChannelId: LocalNotificationService.assignmentV2Channel,
+      );
       final session = f.Session()..account = 'A';
       final gateway = _Channel4CGateway();
       final storeA = JournalTestHarness.createStore(

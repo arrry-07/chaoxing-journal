@@ -180,7 +180,9 @@ void main() {
     test(
       'automatic restriction $status/$retryAfter stops later requests and survives manual success',
       () async {
-        TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 60});
+        await TestStorageSeeder.seedThroughRepositories(
+          autoSyncIntervalMinutes: 60,
+        );
         var now = DateTime(2026, 11, 11, 10);
         final requests = <String>[];
         final waits = <Duration>[];
@@ -783,7 +785,9 @@ void main() {
   test(
     'background 429 persists across restore and allows manual retry',
     () async {
-      TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 60});
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 60,
+      );
       var now = DateTime(2026, 11, 11, 10);
       final client = _RestrictedClient(
         const SyncIssue(
@@ -833,7 +837,9 @@ void main() {
   );
 
   test('thrown 9010 holds daytime polling until the next morning', () async {
-    TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 60});
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 60,
+    );
     final client = _RestrictedClient(
       const SyncIssue(SyncIssueKind.verificationRequired, '9010'),
       throws: true,
@@ -867,9 +873,9 @@ void main() {
   test(
     'failed reminder write keeps old offsets and schedules unchanged',
     () async {
-      TestStorageSeeder.seedRaw({
-        'reminder_offsets_minutes': ['1440'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        reminderOffsetsMinutes: const [1440],
+      );
       final notificationService = _RecordingNotificationService();
       final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
@@ -896,7 +902,9 @@ void main() {
   test(
     'failed background interval write keeps old value in memory and on disk',
     () async {
-      TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 30});
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 30,
+      );
       final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
@@ -1033,19 +1041,15 @@ void main() {
     () async {
       final attempted = DateTime.now().subtract(const Duration(minutes: 5));
       final dataSaved = DateTime.now().subtract(const Duration(minutes: 2));
-      TestStorageSeeder.seedRaw({
-        'sync_attempt_at': attempted.toUtc().toIso8601String(),
-        'sync_data_at': dataSaved.toUtc().toIso8601String(),
-        'sync_report_v1': jsonEncode({
-          'phase': 'running',
-          'attemptedAt': attempted.toUtc().toIso8601String(),
-          'lastDataSuccessAt': null,
-          'lastFullSuccessAt': null,
-          'succeededCourses': 1,
-          'failedCourses': 0,
-          'issues': [],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        syncAttemptAt: attempted,
+        syncDataAt: dataSaved,
+        syncReport: SyncReport(
+          phase: SyncPhase.running,
+          attemptedAt: attempted,
+          succeededCourses: 1,
+        ),
+      );
       final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
@@ -1168,19 +1172,17 @@ void main() {
     'newer durable full-sync timestamp downgrades stale success report and persists repair',
     () async {
       final previous = DateTime.now().subtract(const Duration(days: 1));
-      TestStorageSeeder.seedRaw({
-        'sync_attempt_at': previous.toUtc().toIso8601String(),
-        'sync_data_at': previous.toUtc().toIso8601String(),
-        'sync_report_v1': jsonEncode(
-          SyncReport(
-            phase: SyncPhase.success,
-            attemptedAt: previous,
-            lastDataSuccessAt: previous,
-            lastFullSuccessAt: previous,
-            succeededCourses: 1,
-          ).toJson(),
+      await TestStorageSeeder.seedThroughRepositories(
+        syncAttemptAt: previous,
+        syncDataAt: previous,
+        syncReport: SyncReport(
+          phase: SyncPhase.success,
+          attemptedAt: previous,
+          lastDataSuccessAt: previous,
+          lastFullSuccessAt: previous,
+          succeededCourses: 1,
         ),
-      });
+      );
       final repository = LocalAssignmentRepository();
       await repository.mergeAndSave([
         _assignment(deadlineAt: DateTime.now().add(const Duration(days: 2))),
@@ -1230,17 +1232,15 @@ void main() {
     'failed running-report write retains the new attempt timestamp',
     () async {
       final previousAttempt = DateTime.now().subtract(const Duration(days: 1));
-      TestStorageSeeder.seedRaw({
-        'sync_attempt_at': previousAttempt.toUtc().toIso8601String(),
-        'sync_report_v1': jsonEncode(
-          SyncReport(
-            phase: SyncPhase.success,
-            attemptedAt: previousAttempt,
-            lastDataSuccessAt: previousAttempt,
-            lastFullSuccessAt: previousAttempt,
-          ).toJson(),
+      await TestStorageSeeder.seedThroughRepositories(
+        syncAttemptAt: previousAttempt,
+        syncReport: SyncReport(
+          phase: SyncPhase.success,
+          attemptedAt: previousAttempt,
+          lastDataSuccessAt: previousAttempt,
+          lastFullSuccessAt: previousAttempt,
         ),
-      });
+      );
       final client = _QueuedChaoxingClient([[]]);
       final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
@@ -1640,11 +1640,11 @@ void main() {
         lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
         issues: const [SyncIssue(SyncIssueKind.network, 'timeout')],
       );
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 173,
-        'sync_report_v1': jsonEncode(staleReport.toJson()),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 173,
+        syncReport: staleReport,
+      );
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
         [_assignment(deadlineAt: now.add(const Duration(days: 2)))],
@@ -1697,11 +1697,11 @@ void main() {
         lastDataSuccessAt: now.subtract(const Duration(hours: 3)),
         issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
       );
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 174,
-        'sync_report_v1': jsonEncode(networkReport.toJson()),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 174,
+        syncReport: networkReport,
+      );
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
       ]);
@@ -1733,11 +1733,11 @@ void main() {
         lastDataSuccessAt: now.subtract(const Duration(hours: 3)),
         issues: const [SyncIssue(SyncIssueKind.verificationRequired, '9010')],
       );
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 174,
-        'sync_report_v1': jsonEncode(verifyReport.toJson()),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 174,
+        syncReport: verifyReport,
+      );
       final blockedStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
@@ -1765,11 +1765,11 @@ void main() {
         lastDataSuccessAt: lateNight.subtract(const Duration(hours: 6)),
         issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
       );
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 173,
-        'sync_report_v1': jsonEncode(staleReport.toJson()),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 173,
+        syncReport: staleReport,
+      );
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: lateNight.add(const Duration(days: 1)))],
         [_assignment(deadlineAt: lateNight.add(const Duration(days: 2)))],
@@ -1802,11 +1802,11 @@ void main() {
       expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
 
       // Pure-network foreground retry also runs during 00:00-08:00 after cooldown.
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 174,
-        'sync_report_v1': jsonEncode(staleReport.toJson()),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 174,
+        syncReport: staleReport,
+      );
       final retryStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
@@ -1880,18 +1880,16 @@ void main() {
       ]);
 
       // 1. authExpired must never auto-retry.
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 174,
-        'sync_report_v1': jsonEncode(
-          SyncReport(
-            phase: SyncPhase.failed,
-            attemptedAt: now.subtract(const Duration(minutes: 10)),
-            lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
-            issues: const [SyncIssue(SyncIssueKind.authExpired, 'expired')],
-          ).toJson(),
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 174,
+        syncReport: SyncReport(
+          phase: SyncPhase.failed,
+          attemptedAt: now.subtract(const Duration(minutes: 10)),
+          lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+          issues: const [SyncIssue(SyncIssueKind.authExpired, 'expired')],
         ),
-      });
+      );
       final authStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
@@ -1908,22 +1906,17 @@ void main() {
       expect(authPrefs.getInt('last_launched_app_version_code_v1'), 174);
 
       // 2. Active server backoff blocks both upgrade and pure-network auto-retry.
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 173,
-        'background_server_backoff_until_v1': now
-            .add(const Duration(hours: 2))
-            .toUtc()
-            .toIso8601String(),
-        'sync_report_v1': jsonEncode(
-          SyncReport(
-            phase: SyncPhase.failed,
-            attemptedAt: now.subtract(const Duration(minutes: 10)),
-            lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
-            issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
-          ).toJson(),
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 173,
+        serverBackoffUntil: now.add(const Duration(hours: 2)),
+        syncReport: SyncReport(
+          phase: SyncPhase.failed,
+          attemptedAt: now.subtract(const Duration(minutes: 10)),
+          lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+          issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
         ),
-      });
+      );
       final backoffStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
@@ -1938,21 +1931,15 @@ void main() {
       expect(client.fetchCount, 0);
 
       // 3. Interrupted running report deserialized with synthetic network issue must not auto-retry.
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 174,
-        'sync_report_v1': jsonEncode({
-          'phase': 'running',
-          'attemptedAt': now
-              .subtract(const Duration(minutes: 10))
-              .toUtc()
-              .toIso8601String(),
-          'lastDataSuccessAt': now
-              .subtract(const Duration(hours: 2))
-              .toUtc()
-              .toIso8601String(),
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 174,
+        syncReport: SyncReport(
+          phase: SyncPhase.running,
+          attemptedAt: now.subtract(const Duration(minutes: 10)),
+          lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+        ),
+      );
       final interruptedStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
@@ -1976,18 +1963,16 @@ void main() {
     'account logout clears pending upgrade flag and blocks stale upgrade refresh',
     () async {
       final now = DateTime(2026, 12, 6, 16, 0);
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 173,
-        'sync_report_v1': jsonEncode(
-          SyncReport(
-            phase: SyncPhase.failed,
-            attemptedAt: now.subtract(const Duration(minutes: 10)),
-            lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
-            issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
-          ).toJson(),
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 173,
+        syncReport: SyncReport(
+          phase: SyncPhase.failed,
+          attemptedAt: now.subtract(const Duration(minutes: 10)),
+          lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+          issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
         ),
-      });
+      );
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
       ]);
@@ -2015,10 +2000,10 @@ void main() {
     'scheduled foreground sync crossing midnight while awaiting lease is blocked by execution clock',
     () async {
       var clockNow = DateTime(2026, 12, 6, 23, 59);
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 60,
-        'last_launched_app_version_code_v1': 174,
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 60,
+        lastLaunchedAppVersionCode: 174,
+      );
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: clockNow.add(const Duration(days: 1)))],
       ]);
@@ -2051,18 +2036,16 @@ void main() {
     'upgrade refresh blocked mid-flight by 9010 verificationRequired does not stamp new app version',
     () async {
       final now = DateTime(2026, 12, 6, 16, 0);
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'last_launched_app_version_code_v1': 173,
-        'sync_report_v1': jsonEncode(
-          SyncReport(
-            phase: SyncPhase.failed,
-            attemptedAt: now.subtract(const Duration(minutes: 10)),
-            lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
-            issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
-          ).toJson(),
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        lastLaunchedAppVersionCode: 173,
+        syncReport: SyncReport(
+          phase: SyncPhase.failed,
+          attemptedAt: now.subtract(const Duration(minutes: 10)),
+          lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
+          issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
         ),
-      });
+      );
       final client = _RestrictedClient(
         const SyncIssue(SyncIssueKind.verificationRequired, '需要滑块验证 9010'),
         throws: true,

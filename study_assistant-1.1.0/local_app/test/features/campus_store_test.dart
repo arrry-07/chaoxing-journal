@@ -68,14 +68,20 @@ void main() {
           ),
         ],
       );
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({
-          'owner': AccountIdentity.hash(_student),
-          'data': {
-            'schedule': {'at': 0, 'payload': schedule.toJson()},
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+          datasets: {
+            CampusSource.schedule: (
+              at: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+              data: schedule,
+            ),
           },
-        }),
-      });
+        ),
+      );
       final store = CampusStore(credentials: credentials);
       addTearDown(store.dispose);
       await store.restore();
@@ -128,20 +134,23 @@ void main() {
         const CampusCredentials(studentId: _student, password: 'fixture'),
       );
       const grade = CampusEntry(id: _id, title: '测试课程');
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({
-          'owner': AccountIdentity.hash(_student),
-          'gradeDetails': {
-            _id: {'期末': '88'},
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+          gradeDetails: {
+            _id: const {'期末': '88'},
           },
-          'data': {
-            'grades': {
-              'at': 0,
-              'payload': const CampusDataset(entries: [grade]).toJson(),
-            },
+          datasets: {
+            CampusSource.grades: (
+              at: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+              data: const CampusDataset(entries: [grade]),
+            ),
           },
-        }),
-      });
+        ),
+      );
       final store = CampusStore(
         credentials: credentials,
         createHttp: () => throw StateError('Cache should not open the network'),
@@ -200,18 +209,20 @@ void main() {
       final credentials = _Credentials(
         const CampusCredentials(studentId: _student, password: 'fixture'),
       );
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({
-          'epoch': 4,
-          'owner': AccountIdentity.hash(_student),
-          'data': {
-            'exams': {
-              'at': now.millisecondsSinceEpoch,
-              'payload': CampusDataset(entries: [upcoming]).toJson(),
-            },
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 4,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+          datasets: {
+            CampusSource.exams: (
+              at: now,
+              data: CampusDataset(entries: [upcoming]),
+            ),
           },
-        }),
-      });
+        ),
+      );
       final first = CampusStore(
         credentials: credentials,
         writeNotifications: (_, {required clearVisible}) async =>
@@ -249,9 +260,14 @@ void main() {
       final credentials = _Credentials(
         const CampusCredentials(studentId: _student, password: 'fixture'),
       );
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+        ),
+      );
       var authed = false;
       var casLoginAttempts = 0;
       final accessHeader =
@@ -398,9 +414,14 @@ void main() {
       final credentials = _Credentials(
         const CampusCredentials(studentId: _student, password: 'fixture'),
       );
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+        ),
+      );
       var authed = false;
       var renewals = 0;
       const timetableHtml = '''
@@ -510,29 +531,37 @@ void main() {
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
       );
       addTearDown(store.dispose);
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+        ),
+      );
       await store.restore();
       expect(await store.refresh(CampusSource.grades), isTrue);
       final entries = store.data(CampusSource.grades)!.entries;
       final mathId = entries.first.id;
       final linearId = entries.last.id;
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({
-          'owner': AccountIdentity.hash(_student),
-          'gradeDetails': {
-            mathId: {'期末': '85'},
-            linearId: {'期末': '90'},
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+          gradeDetails: {
+            mathId: const {'期末': '85'},
+            linearId: const {'期末': '90'},
           },
-          'data': {
-            'grades': {
-              'at': 0,
-              'payload': store.data(CampusSource.grades)!.toJson(),
-            },
+          datasets: {
+            CampusSource.grades: (
+              at: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+              data: store.data(CampusSource.grades)!,
+            ),
           },
-        }),
-      });
+        ),
+      );
       final reopened = CampusStore(
         credentials: credentials,
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
@@ -593,9 +622,14 @@ void main() {
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
       );
       addTearDown(store.dispose);
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+        ),
+      );
       await store.restore();
       expect(await store.refresh(CampusSource.grades), isTrue);
       final mathId = store.data(CampusSource.grades)!.entries.single.id;
@@ -631,14 +665,20 @@ void main() {
         '{"datas":{"pageInfo":{"totalCount":null},"courseId":"162"}}',
         '{"datas":{"pageInfo":{"totalCount":""},"courseId":"162"}}',
       ]) {
-        TestStorageSeeder.seedRaw({
-          _storage: jsonEncode({
-            'owner': AccountIdentity.hash(_student),
-            'data': {
-              'mooc': {'at': 0, 'payload': existing.toJson()},
+        await TestStorageSeeder.seedThroughRepositories(
+          campusSnapshot: CampusLocalSnapshot(
+            epoch: 0,
+            owner: AccountIdentity.hash(_student),
+            unbindingPending: false,
+            showSchedule: true,
+            datasets: {
+              CampusSource.mooc: (
+                at: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+                data: existing,
+              ),
             },
-          }),
-        });
+          ),
+        );
         final adapter = FixtureDioAdapter.request((request) {
           if (request.uri.path.endsWith('/sso_login.jsp')) {
             return ResponseBody.fromString('ok', 200);
@@ -743,22 +783,24 @@ void main() {
           CampusEntry(id: 'elec-1', title: '东苑15栋 509', subtitle: '288.79 度'),
         ],
       );
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({
-          'owner': AccountIdentity.hash(_student),
-          'showSchedule': true,
-          'data': {
-            'schedule': {
-              'at': DateTime.utc(2026, 12, 6, 12, 8).millisecondsSinceEpoch,
-              'payload': scheduleData.toJson(),
-            },
-            'electricity': {
-              'at': DateTime.utc(2026, 12, 6, 12, 12).millisecondsSinceEpoch,
-              'payload': powerData.toJson(),
-            },
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+          datasets: {
+            CampusSource.schedule: (
+              at: DateTime.utc(2026, 12, 6, 12, 8),
+              data: scheduleData,
+            ),
+            CampusSource.electricity: (
+              at: DateTime.utc(2026, 12, 6, 12, 12),
+              data: powerData,
+            ),
           },
-        }),
-      });
+        ),
+      );
       final campus = CampusStore(
         credentials: _Credentials(
           const CampusCredentials(studentId: _student, password: 'fixture'),
@@ -869,21 +911,24 @@ void main() {
           ),
         ],
       );
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({
-          'owner': AccountIdentity.hash(_student),
-          'data': {
-            'schedule': {
-              'at': DateTime.utc(2026, 12, 6, 12).millisecondsSinceEpoch,
-              'payload': scheduleData.toJson(),
-            },
-            'physics': {
-              'at': DateTime.utc(2026, 12, 6, 12).millisecondsSinceEpoch,
-              'payload': labData.toJson(),
-            },
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+          datasets: {
+            CampusSource.schedule: (
+              at: DateTime.utc(2026, 12, 6, 12),
+              data: scheduleData,
+            ),
+            CampusSource.physics: (
+              at: DateTime.utc(2026, 12, 6, 12),
+              data: labData,
+            ),
           },
-        }),
-      });
+        ),
+      );
       final campus = CampusStore(
         credentials: _Credentials(
           const CampusCredentials(studentId: _student, password: 'fixture'),
@@ -932,9 +977,14 @@ void main() {
   testWidgets(
     'unbound dorm electricity error is shown even before any dorm or cache exists',
     (tester) async {
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+        ),
+      );
       final adapter = FixtureDioAdapter.request((request) {
         throw DioException(
           requestOptions: request,
@@ -1025,17 +1075,20 @@ void main() {
           ),
         ],
       );
-      TestStorageSeeder.seedRaw({
-        _storage: jsonEncode({
-          'owner': AccountIdentity.hash(_student),
-          'data': {
-            'schedule': {
-              'at': DateTime.utc(2026, 12, 6, 12).millisecondsSinceEpoch,
-              'payload': scheduleData.toJson(),
-            },
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+          datasets: {
+            CampusSource.schedule: (
+              at: DateTime.utc(2026, 12, 6, 12),
+              data: scheduleData,
+            ),
           },
-        }),
-      });
+        ),
+      );
       final campus = CampusStore(
         credentials: _Credentials(
           const CampusCredentials(studentId: _student, password: 'fixture'),

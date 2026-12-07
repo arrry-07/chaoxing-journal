@@ -168,9 +168,11 @@ void main() {
       test(
         'initialize creates personal_schedule_v3 first without dropping legacy alarms, then migrateLegacyManualChannelIfNeeded reschedules onto v3 before retiring personal_schedule and personal_schedule_v2',
         () async {
-          TestStorageSeeder.seedRaw({
-            'notification_schedule_v2_active_manual': ['2000000101'],
-          });
+          await TestStorageSeeder.seedThroughRepositories(
+            notificationActiveIds: const {
+              'manual': [2000000101],
+            },
+          );
           final calls = <MethodCall>[];
           final events = <String>[];
           var throwOnDelete = true;

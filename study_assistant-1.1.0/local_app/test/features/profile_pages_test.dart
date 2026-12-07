@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -182,12 +181,12 @@ void main() {
   testWidgets('same-name classes remain separate and follow choice persists', (
     t,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'course_refs': jsonEncode([
+    await TestStorageSeeder.seedThroughRepositories(
+      courses: [
         for (final c in ['2', '3'])
-          {'courseId': '1', 'clazzId': c, 'name': '概率论与数理统计'},
-      ]),
-    });
+          CourseRef(courseId: '1', clazzId: c, name: '概率论与数理统计'),
+      ],
+    );
     final s = JournalTestHarness.createStore(
       sessionStore: _Session(),
       notificationService: FakeNotificationService(),

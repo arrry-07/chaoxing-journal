@@ -41,10 +41,10 @@ void main() {
   testWidgets(
     'reminder switch tracks align with the adjacent delete and status controls',
     (tester) async {
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'reminder_offsets_minutes': ['30', '45'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        reminderOffsetsMinutes: const [30, 45],
+      );
       tester.view
         ..devicePixelRatio = 1
         ..physicalSize = const Size(360, 900);
@@ -350,7 +350,9 @@ void main() {
   testWidgets(
     'daytime checks offer low, medium and off with a battery shortcut',
     (tester) async {
-      TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 360});
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 360,
+      );
       final permission = _ScriptedPermissionSettingsService();
       final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
@@ -560,9 +562,9 @@ void main() {
   test(
     'a false write result is confirmed by reloaded durable content',
     () async {
-      TestStorageSeeder.seedRaw({
-        'reminder_offsets_minutes': ['30'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        reminderOffsetsMinutes: const [30],
+      );
       final prefs = await SharedPreferences.getInstance();
       SharedPreferencesStorePlatform.instance = _PersistThenReportFalseStore({
         for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
@@ -579,9 +581,9 @@ void main() {
   test(
     'a false write result with unchanged durable value fails explicitly',
     () async {
-      TestStorageSeeder.seedRaw({
-        'reminder_offsets_minutes': ['30'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        reminderOffsetsMinutes: const [30],
+      );
       final prefs = await SharedPreferences.getInstance();
       _installFailingStore(prefs, {'flutter.reminder_offsets_minutes'});
 
@@ -603,9 +605,9 @@ void main() {
   test(
     'a false write result with partial durable mismatch is rejected',
     () async {
-      TestStorageSeeder.seedRaw({
-        'reminder_offsets_minutes': ['30'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        reminderOffsetsMinutes: const [30],
+      );
       final prefs = await SharedPreferences.getInstance();
       SharedPreferencesStorePlatform
           .instance = _PersistAlternateThenReportFalseStore(
@@ -623,9 +625,9 @@ void main() {
   );
 
   test('reload failure reports an uncertain persistence result', () async {
-    TestStorageSeeder.seedRaw({
-      'reminder_offsets_minutes': ['30'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      reminderOffsetsMinutes: const [30],
+    );
     final prefs = await SharedPreferences.getInstance();
     SharedPreferencesStorePlatform.instance = _ReloadFailingWriteStore({
       for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
@@ -644,10 +646,10 @@ void main() {
   });
 
   test('failed reminder persistence does not trigger new scheduling', () async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['30'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [30],
+    );
     final notifications = _NoopNotificationService();
     final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
@@ -667,10 +669,10 @@ void main() {
   });
 
   test('confirmed false result saves rules and triggers scheduling', () async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['30'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [30],
+    );
     final notifications = _NoopNotificationService();
     final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
@@ -742,12 +744,10 @@ void main() {
   testWidgets('reminder screen rejects a 33rd rule before adding it', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': [
-        for (var value = 1; value <= 32; value++) '$value',
-      ],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: [for (var value = 1; value <= 32; value++) value],
+    );
     final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
@@ -845,10 +845,10 @@ void main() {
   testWidgets('normal bounded reminder rule toggle saves immediately', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['1440', '180', '30'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [1440, 180, 30],
+    );
     final notifications = _NoopNotificationService();
     final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
@@ -881,10 +881,10 @@ void main() {
   testWidgets('confirmed unchanged durable write reports save success', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['1440'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [1440],
+    );
     final service = _NoopNotificationService();
     final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
@@ -921,10 +921,10 @@ void main() {
   testWidgets(
     'reminder scheduling failure reports both saved and schedule failure warning',
     (tester) async {
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'reminder_offsets_minutes': ['1440'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        reminderOffsetsMinutes: const [1440],
+      );
       final service = _NoopNotificationService();
       final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
@@ -973,10 +973,10 @@ void main() {
   });
 
   testWidgets('ruleControlsLockedWhileSavePending', (tester) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['30', '45'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [30, 45],
+    );
     final store = _GatedRuleStore();
     addTearDown(store.dispose);
     await store.restoreSession();
@@ -1085,10 +1085,10 @@ void main() {
   testWidgets('immediate settings persist independently of reminder rules', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['30'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [30],
+    );
     final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
@@ -1227,10 +1227,10 @@ void main() {
       expect(find.text('当前：推荐冲刺'), findsOneWidget);
 
       // 2. Existing user [1440, 180, 30] is preserved without auto-rewrite.
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'reminder_offsets_minutes': ['1440', '180', '30'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        reminderOffsetsMinutes: const [1440, 180, 30],
+      );
       final existingStore = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
@@ -1688,10 +1688,10 @@ void main() {
 }
 
 Future<AssignmentStore> _launchApp(WidgetTester tester, String location) async {
-  TestStorageSeeder.seedRaw({
-    'auto_sync_interval_minutes': 0,
-    'reminder_offsets_minutes': ['30'],
-  });
+  await TestStorageSeeder.seedThroughRepositories(
+    autoSyncIntervalMinutes: 0,
+    reminderOffsetsMinutes: const [30],
+  );
   final store = _LaunchStore();
   addTearDown(store.dispose);
   await store.restoreSession();
@@ -1708,10 +1708,10 @@ Future<AssignmentStore> _launchApp(WidgetTester tester, String location) async {
 }
 
 Future<_GatedRuleStore> _gatedStore() async {
-  TestStorageSeeder.seedRaw({
-    'auto_sync_interval_minutes': 0,
-    'reminder_offsets_minutes': ['30'],
-  });
+  await TestStorageSeeder.seedThroughRepositories(
+    autoSyncIntervalMinutes: 0,
+    reminderOffsetsMinutes: const [30],
+  );
   final store = _GatedRuleStore();
   await store.restoreSession();
   return store;

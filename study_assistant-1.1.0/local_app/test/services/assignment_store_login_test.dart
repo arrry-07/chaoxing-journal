@@ -256,9 +256,9 @@ void main() {
   test(
     'foreground preview respects the account course-follow filter',
     () async {
-      TestStorageSeeder.seedRaw({
-        'unfollowed_courses': ['1:2'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        unfollowedCourses: const {'1:2'},
+      );
       final client = _PreviewSyncClient();
       final session = _MemorySessionStore()
         ..account = 'student'

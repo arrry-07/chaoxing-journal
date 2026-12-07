@@ -430,7 +430,10 @@ void main() {
   );
 
   test('queued cloud fuse check cannot roll back a saved notebook', () async {
-    TestStorageSeeder.seedRaw({ownerKey: a, 'notebook_v1': book('old')});
+    await TestStorageSeeder.seedThroughRepositories(
+      activeAccount: 'A',
+      notebook: StudyNotebook(entries: [_entry('old')]),
+    );
     final repo = LocalAssignmentRepository();
     await repo.activateAccount('A');
     final original = SharedPreferencesStorePlatform.instance;

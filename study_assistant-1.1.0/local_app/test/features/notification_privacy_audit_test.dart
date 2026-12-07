@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -119,7 +117,9 @@ void main() {
   test(
     'account switch cancels delivered legacy private notifications',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final active = <Map<String, Object?>>[
         {
           'id': 730001,
@@ -180,7 +180,9 @@ void main() {
   test(
     'active notification read failure keeps the old account selected',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(notifications, (call) async {
             switch (call.method) {
@@ -222,7 +224,9 @@ void main() {
   test(
     'first login also clears private notifications left from an old session',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final active = <Map<String, Object?>>[
         {
           'id': 730002,
@@ -278,7 +282,9 @@ void main() {
   test(
     'logout performs full privacy cleanup when details are enabled',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final active = <Map<String, Object?>>[
         {
           'id': 730003,
@@ -338,7 +344,9 @@ void main() {
   test(
     'logout performs full privacy cleanup when details are hidden',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': false});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: false,
+      );
       final notifications = _RecordingNotifications();
       final store = JournalTestHarness.createStore(
         sessionStore: _Session(),
@@ -359,7 +367,9 @@ void main() {
   );
 
   test('same-account reauthentication preserves existing reminders', () async {
-    TestStorageSeeder.seedRaw({'notification_details_v1': true});
+    await TestStorageSeeder.seedThroughRepositories(
+      showNotificationDetails: true,
+    );
     final notifications = _RecordingNotifications()..showDetails = true;
     final session = _Session();
     final store = JournalTestHarness.createStore(
@@ -385,7 +395,9 @@ void main() {
   test(
     'cleanup failure blocks account replacement and remains retryable',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final notifications = _RecordingNotifications()
         ..showDetails = true
         ..failCleanup = true;
@@ -417,7 +429,9 @@ void main() {
   test(
     'logout completes after cleanup failure and retries after restart',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final session = _Session();
       final failing = _RecordingNotifications()
         ..showDetails = true
@@ -459,10 +473,10 @@ void main() {
   test(
     'test deadline notification leaks no coursework details and channel resets on logout',
     () async {
-      TestStorageSeeder.seedRaw({
-        'notification_details_v1': true,
-        'auto_sync_interval_minutes': 0,
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+        autoSyncIntervalMinutes: 0,
+      );
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       FlutterLocalNotificationsPlatform.instance =
           AndroidFlutterLocalNotificationsPlugin();
@@ -582,19 +596,22 @@ void main() {
         endAt: DateTime.utc(2030, 12, 10, 4),
         eventKind: CampusEventKind.exam,
       );
-      TestStorageSeeder.seedRaw({
-        'notification_details_v1': false,
-        'notification_privacy_cleanup_pending_v1': true,
-        'csust_campus_local_v1': jsonEncode({
-          'owner': AccountIdentity.hash(student),
-          'data': {
-            'exams': {
-              'at': 0,
-              'payload': CampusDataset(entries: [exam]).toJson(),
-            },
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: false,
+        privacyCleanupPending: true,
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(student),
+          unbindingPending: false,
+          showSchedule: true,
+          datasets: {
+            CampusSource.exams: (
+              at: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+              data: CampusDataset(entries: [exam]),
+            ),
           },
-        }),
-      });
+        ),
+      );
       final recorder = _RecordingNotifications()..failCleanup = true;
       var campusCleanups = 0;
       final replanned = <({int count, bool clearVisible})>[];

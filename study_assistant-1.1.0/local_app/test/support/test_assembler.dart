@@ -1,9 +1,16 @@
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/local/native_shared_prefs_adapter.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_campus_cache_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_device_settings_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_notification_ledger_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_personal_state_direct_writes_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_sync_metadata_repository.dart';
 import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
 import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
@@ -16,6 +23,8 @@ import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart
 
 import 'fakes/test_fakes.dart';
 
+export 'package:journal_data/journal_data.dart'
+    show CampusLocalSnapshot, NotificationScheduleJournal;
 export 'fakes/test_fakes.dart';
 
 /// Centralized storage seeder for business and UI tests.
@@ -97,6 +106,141 @@ abstract final class TestStorageSeeder {
       ...extra,
     };
     seedRaw(values);
+  }
+
+  /// Resets in-memory [SharedPreferences] to empty and populates domain state
+  /// strictly through production repository interfaces (zero raw key maps).
+  static Future<void> seedThroughRepositories({
+    String? activeAccount,
+    StudyNotebook? notebook,
+    List<CourseRef>? courses,
+    Set<String>? unfollowedCourses,
+    BackgroundCheckSettings? backgroundCheck,
+    int? autoSyncIntervalMinutes,
+    List<int>? reminderOffsetsMinutes,
+    String? deadlineChannelId,
+    bool markDeadlineChannelV3AutoMigrated = false,
+    bool? showNotificationDetails,
+    bool notificationPrivacyVerifiedHidden = false,
+    bool? privacyCleanupPending,
+    bool legacyScheduleCleanupDone = false,
+    int? lastLaunchedAppVersionCode,
+    DateTime? syncAttemptAt,
+    DateTime? syncDataAt,
+    SyncReport? syncReport,
+    DateTime? serverBackoffUntil,
+    bool initializeEmptyAssignmentChanges = false,
+    CampusLocalSnapshot? campusSnapshot,
+    Map<String, List<int>>? notificationActiveIds,
+    Map<String, NotificationScheduleJournal>? notificationJournals,
+  }) async {
+    empty();
+    final repo = LocalAssignmentRepository();
+    if (activeAccount != null) {
+      await repo.activateAccount(activeAccount);
+    }
+    if (notebook != null) {
+      if (activeAccount == null) {
+        throw ArgumentError('activeAccount is required when seeding notebook');
+      }
+      await repo.saveNotebook(notebook, activeAccount);
+    }
+    if (courses != null) {
+      await repo.saveCourses(courses);
+    }
+    if (unfollowedCourses != null) {
+      final personal = SharedPrefsPersonalStateDirectWritesRepository(
+        repository: repo,
+      );
+      await personal.saveUnfollowedCourses(unfollowedCourses, null);
+    }
+    final reminderDirect = SharedPrefsReminderSettingsDirectWritesRepository(
+      repository: repo,
+    );
+    if (backgroundCheck != null) {
+      await reminderDirect.saveBackgroundCheck(backgroundCheck);
+    } else if (autoSyncIntervalMinutes != null) {
+      await reminderDirect.saveBackgroundCheck(
+        BackgroundCheckSettings(
+          enabled: autoSyncIntervalMinutes != 0,
+          intervalMinutes: autoSyncIntervalMinutes == 0
+              ? DaytimeCheckPolicy.defaultIntervalMinutes
+              : autoSyncIntervalMinutes,
+          notificationListenerEnabled: false,
+          newAssignmentReminderEnabled: true,
+          migratedFromLegacy: true,
+        ),
+      );
+    }
+    if (reminderOffsetsMinutes != null) {
+      await reminderDirect.saveOffsetsMinutes(reminderOffsetsMinutes);
+    }
+    if (deadlineChannelId != null) {
+      await reminderDirect.saveDeadlineChannelSelection(
+        deadlineChannelId,
+        null,
+        markV3AutoMigrated: markDeadlineChannelV3AutoMigrated,
+      );
+    }
+    final device = SharedPrefsDeviceSettingsRepository(repository: repo);
+    if (showNotificationDetails != null) {
+      await device.saveNotificationDetailsSetting(
+        showDetails: showNotificationDetails,
+        verifiedHidden: notificationPrivacyVerifiedHidden,
+      );
+    }
+    if (privacyCleanupPending != null) {
+      await device.setPrivacyCleanupPending(privacyCleanupPending);
+    }
+    if (legacyScheduleCleanupDone) {
+      await device.markLegacyScheduleCleanupDone();
+    }
+    if (lastLaunchedAppVersionCode != null) {
+      await device.saveLastLaunchedVersionCode(lastLaunchedAppVersionCode);
+    }
+    final syncMeta = SharedPrefsSyncMetadataRepository(repository: repo);
+    if (syncAttemptAt != null) {
+      await syncMeta.saveSyncAttemptAt(syncAttemptAt);
+    }
+    if (syncDataAt != null) {
+      await syncMeta.saveSyncDataAt(syncDataAt);
+    }
+    if (syncReport != null) {
+      await syncMeta.saveSyncReport(syncReport);
+    }
+    if (serverBackoffUntil != null) {
+      await syncMeta.updateServerBackoff(
+        candidateUntil: serverBackoffUntil,
+        inMemoryBackoffUntil: () => null,
+        clock: () => serverBackoffUntil.subtract(const Duration(seconds: 1)),
+      );
+    }
+    if (initializeEmptyAssignmentChanges) {
+      await syncMeta.recordAndLoadAssignmentChanges(
+        const <Assignment>[],
+        const <Assignment>[],
+        const <String>{},
+        completeSync: true,
+      );
+    }
+    if (campusSnapshot != null) {
+      await const SharedPrefsCampusCacheRepository().saveCampusLocalSnapshot(
+        campusSnapshot,
+      );
+    }
+    if (notificationActiveIds != null || notificationJournals != null) {
+      const ledger = SharedPrefsNotificationLedgerRepository();
+      if (notificationActiveIds != null) {
+        for (final entry in notificationActiveIds.entries) {
+          await ledger.writeActiveIds(entry.key, entry.value);
+        }
+      }
+      if (notificationJournals != null) {
+        for (final entry in notificationJournals.entries) {
+          await ledger.writeJournal(entry.key, entry.value);
+        }
+      }
+    }
   }
 
   /// Single sanctioned entrypoint for seeding raw in-memory [SharedPreferences]

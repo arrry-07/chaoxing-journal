@@ -42,14 +42,15 @@ void main() {
   );
 
   test('notification signal outside the window reports skip reason', () async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'background_check_enabled_v1': false,
-      'background_check_interval_minutes_v1': 240,
-      'notification_listener_enabled_v1': true,
-      'new_assignment_reminder_enabled_v1': true,
-      'background_check_legacy_migration_v1': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      backgroundCheck: const BackgroundCheckSettings(
+        enabled: false,
+        intervalMinutes: 240,
+        notificationListenerEnabled: true,
+        newAssignmentReminderEnabled: true,
+        migratedFromLegacy: true,
+      ),
+    );
     final gateway = _FakeGateway();
     final client = _ClientQueue([[]]);
     final store = _store(
@@ -74,14 +75,15 @@ void main() {
   test(
     'notification signal cannot read remotely before native authorization',
     () async {
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'background_check_enabled_v1': true,
-        'background_check_interval_minutes_v1': 240,
-        'notification_listener_enabled_v1': true,
-        'new_assignment_reminder_enabled_v1': true,
-        'background_check_legacy_migration_v1': true,
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        backgroundCheck: const BackgroundCheckSettings(
+          enabled: true,
+          intervalMinutes: 240,
+          notificationListenerEnabled: true,
+          newAssignmentReminderEnabled: true,
+          migratedFromLegacy: true,
+        ),
+      );
       final gateway = _FakeGateway()
         ..remoteAuthorization = NotificationRemoteAuthorization.outsideWindow;
       final client = _ClientQueue([[]]);
@@ -112,14 +114,15 @@ void main() {
   );
 
   test('granted remote authorization is visible in the sync result', () async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'background_check_enabled_v1': true,
-      'background_check_interval_minutes_v1': 240,
-      'notification_listener_enabled_v1': true,
-      'new_assignment_reminder_enabled_v1': true,
-      'background_check_legacy_migration_v1': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      backgroundCheck: const BackgroundCheckSettings(
+        enabled: true,
+        intervalMinutes: 240,
+        notificationListenerEnabled: true,
+        newAssignmentReminderEnabled: true,
+        migratedFromLegacy: true,
+      ),
+    );
     final gateway = _FakeGateway()
       ..remoteAuthorization = NotificationRemoteAuthorization.granted;
     final client = _ClientQueue([[]]);
@@ -149,14 +152,15 @@ void main() {
   test(
     'lease wait crossing midnight preserves outside-window reason',
     () async {
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'background_check_enabled_v1': true,
-        'background_check_interval_minutes_v1': 240,
-        'notification_listener_enabled_v1': true,
-        'new_assignment_reminder_enabled_v1': true,
-        'background_check_legacy_migration_v1': true,
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        backgroundCheck: const BackgroundCheckSettings(
+          enabled: true,
+          intervalMinutes: 240,
+          notificationListenerEnabled: true,
+          newAssignmentReminderEnabled: true,
+          migratedFromLegacy: true,
+        ),
+      );
       var now = DateTime(2026, 11, 17, 23, 59);
       final gateway = _FakeGateway()
         ..onAcquire = () {
@@ -407,17 +411,15 @@ void main() {
     final today = DateTime.now();
     final now = DateTime(today.year, today.month, today.day, 12, 13);
     final previous = now.subtract(const Duration(days: 2));
-    TestStorageSeeder.seedRaw({
-      'sync_report_v1': jsonEncode(
-        SyncReport(
-          phase: SyncPhase.success,
-          attemptedAt: previous,
-          lastCurrentSuccessAt: previous,
-          lastFullSuccessAt: previous,
-          lastDataSuccessAt: previous,
-        ).toJson(),
+    await TestStorageSeeder.seedThroughRepositories(
+      syncReport: SyncReport(
+        phase: SyncPhase.success,
+        attemptedAt: previous,
+        lastCurrentSuccessAt: previous,
+        lastFullSuccessAt: previous,
+        lastDataSuccessAt: previous,
       ),
-    });
+    );
     final assignment = _assignment('peer', null);
     final writer = _store(
       gateway: _FakeGateway(),
@@ -658,7 +660,9 @@ void main() {
   });
 
   test('nativePrivacyFailureKeepsCleanupPending', () async {
-    TestStorageSeeder.seedRaw({'notification_details_v1': true});
+    await TestStorageSeeder.seedThroughRepositories(
+      showNotificationDetails: true,
+    );
     final gateway = _FakeGateway();
     final store = _store(gateway: gateway, client: _ClientQueue([[]]));
     addTearDown(store.dispose);
@@ -675,7 +679,9 @@ void main() {
   });
 
   test('logoutRetriesNativeCleanupAfterIdentityRemoved', () async {
-    TestStorageSeeder.seedRaw({'notification_details_v1': true});
+    await TestStorageSeeder.seedThroughRepositories(
+      showNotificationDetails: true,
+    );
     final session = _MemorySessionStore();
     final gateway = _FakeGateway();
     final store = _store(
@@ -710,7 +716,9 @@ void main() {
   });
 
   test('nativeSwitchFailureNeverCommitsNewIdentity', () async {
-    TestStorageSeeder.seedRaw({'notification_details_v1': true});
+    await TestStorageSeeder.seedThroughRepositories(
+      showNotificationDetails: true,
+    );
     final gateway = _FakeGateway();
     final session = _MemorySessionStore();
     final client = _LoginClient();
@@ -856,13 +864,15 @@ void main() {
   test(
     'background observation skips quiet daytime coalesce and records outsideWindow as deferred with stable key',
     () async {
-      TestStorageSeeder.seedRaw({
-        'background_check_enabled_v1': true,
-        'background_check_interval_minutes_v1': 240,
-        'notification_listener_enabled_v1': true,
-        'new_assignment_reminder_enabled_v1': true,
-        'background_check_legacy_migration_v1': true,
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        backgroundCheck: const BackgroundCheckSettings(
+          enabled: true,
+          intervalMinutes: 240,
+          notificationListenerEnabled: true,
+          newAssignmentReminderEnabled: true,
+          migratedFromLegacy: true,
+        ),
+      );
       final gateway = _FakeGateway();
       // The repository records lastSync with the real clock. Keep the injected
       // daytime clock on the current local date so a UTC date rollover cannot
@@ -1112,7 +1122,9 @@ void main() {
   test(
     'B1: native privacy cleanup runs once until details are re-enabled',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': false});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: false,
+      );
       final gateway1 = _FakeGateway();
       final store1 = _store(gateway: gateway1, client: _ClientQueue([[]]));
       addTearDown(store1.dispose);
@@ -1142,7 +1154,9 @@ void main() {
   test(
     'H2: logout retains reminder history cleanup failure warning in store error',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final gateway = _FakeGateway()..failFinishLogout = true;
       final notifications = _NoopNotificationService()..showDetails = true;
       final store = JournalTestHarness.createStore(
@@ -1171,7 +1185,9 @@ void main() {
   test(
     'H3: cross-account login rollback preserves old history and same-account rollback re-enables session',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final gateway = _FakeGateway();
       final session = _MemorySessionStore()
         ..account = 'acct-old'
@@ -1220,7 +1236,9 @@ void main() {
   test(
     'H6: skipped manual reschedule under privacy pending records cancelFailed not cancelled',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final gateway = _FakeGateway();
       final notifications = _NoopNotificationService()..showDetails = true;
       final store = JournalTestHarness.createStore(
@@ -1395,13 +1413,15 @@ void main() {
       final anchor = DateTime.now().toUtc();
       final now = DateTime.utc(anchor.year, anchor.month, anchor.day, 2);
       final daytimeClock = todayAt(10).add(const Duration(days: 1));
-      TestStorageSeeder.seedRaw({
-        'background_check_enabled_v1': true,
-        'background_check_interval_minutes_v1': 240,
-        'notification_listener_enabled_v1': false,
-        'new_assignment_reminder_enabled_v1': true,
-        'background_check_legacy_migration_v1': true,
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        backgroundCheck: const BackgroundCheckSettings(
+          enabled: true,
+          intervalMinutes: 240,
+          notificationListenerEnabled: false,
+          newAssignmentReminderEnabled: true,
+          migratedFromLegacy: true,
+        ),
+      );
       final repo = LocalAssignmentRepository(
         backgroundReminderGateway: _FakeGateway(),
       );
