@@ -323,17 +323,21 @@ def measure_metrics(
 
     mock_initial_values = 0
     business_ui_mock_initial_values = 0
+    business_ui_seed_raw = 0
     snapshot_tests = 0
     repo_resolved = repo.resolve()
     for d in test_dirs:
         for f in d.rglob("*.dart"):
             text = f.read_text(encoding="utf-8")
+            code_only = _strip_comments_and_strings(text)
             calls = len(re.findall(r"\bsetMockInitialValues\s*\(", text))
             mock_initial_values += calls
-            if calls:
+            seed_raw_calls = len(re.findall(r"\bseedRaw\s*\(", code_only))
+            if calls or seed_raw_calls:
                 rel = f.resolve().relative_to(repo_resolved).as_posix()
                 if rel not in allowlist:
                     business_ui_mock_initial_values += calls
+                    business_ui_seed_raw += seed_raw_calls
             if f.name.endswith("_test.dart") and SNAPSHOT_TEST_RE.search(f.name):
                 snapshot_tests += 1
 
@@ -347,6 +351,7 @@ def measure_metrics(
         "method_channel_invokes": method_channel_invokes,
         "mock_initial_values_calls": mock_initial_values,
         "business_ui_mock_initial_values_calls": business_ui_mock_initial_values,
+        "business_ui_seed_raw_calls": business_ui_seed_raw,
         "silent_catch_underscore": silent_catch_underscore,
         "raw_from_environment_outside_config": raw_from_env,
         "snapshot_named_tests": snapshot_tests,
@@ -380,13 +385,30 @@ def evaluate_ratchets(
         if actual > limit:
             failures.append(f"{metric_key}: actual {actual} > max {limit} ({limit_key})")
 
-    if "business_ui_mock_initial_values_calls_max" in config:
+    if "business_ui_mock_initial_values_calls_max" not in config:
+        failures.append(
+            "Missing ratchet threshold: business_ui_mock_initial_values_calls_max"
+        )
+    else:
         actual_biz = metrics.get("business_ui_mock_initial_values_calls", 0)
         limit_biz = int(config["business_ui_mock_initial_values_calls_max"])
         if actual_biz > limit_biz:
             failures.append(
                 f"business_ui_mock_initial_values_calls: actual {actual_biz} > max {limit_biz} "
                 "(business_ui_mock_initial_values_calls_max; use TestStorageSeeder instead of raw setMockInitialValues)"
+            )
+
+    if "business_ui_seed_raw_calls_max" not in config:
+        failures.append(
+            "Missing ratchet threshold: business_ui_seed_raw_calls_max"
+        )
+    else:
+        actual_seed_raw = metrics.get("business_ui_seed_raw_calls", 0)
+        limit_seed_raw = int(config["business_ui_seed_raw_calls_max"])
+        if actual_seed_raw > limit_seed_raw:
+            failures.append(
+                f"business_ui_seed_raw_calls: actual {actual_seed_raw} > max {limit_seed_raw} "
+                "(business_ui_seed_raw_calls_max; replace seedRaw with semantic seeding once P2 repository interfaces land)"
             )
 
     if "prefs_reload_calls_min" in config:

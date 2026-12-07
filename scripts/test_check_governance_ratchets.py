@@ -44,6 +44,8 @@ class GovernanceRatchetsTests(unittest.TestCase):
             "method_channel_ctors_max": 2,
             "method_channel_invokes_max": 4,
             "mock_initial_values_calls_max": 10,
+            "business_ui_mock_initial_values_calls_max": 0,
+            "business_ui_seed_raw_calls_max": 5,
             "silent_catch_underscore_max": 5,
             "raw_from_environment_outside_config": 0,
             "snapshot_named_tests": 0,
@@ -57,6 +59,8 @@ class GovernanceRatchetsTests(unittest.TestCase):
             "method_channel_ctors": 2,
             "method_channel_invokes": 4,
             "mock_initial_values_calls": 10,
+            "business_ui_mock_initial_values_calls": 0,
+            "business_ui_seed_raw_calls": 5,
             "silent_catch_underscore": 5,
             "raw_from_environment_outside_config": 0,
             "snapshot_named_tests": 0,
@@ -118,6 +122,7 @@ class GovernanceRatchetsTests(unittest.TestCase):
                 "method_channel_invokes_max": 0,
                 "mock_initial_values_calls_max": 2,
                 "business_ui_mock_initial_values_calls_max": 0,
+                "business_ui_seed_raw_calls_max": 0,
                 "silent_catch_underscore_max": 0,
                 "raw_from_environment_outside_config": 0,
                 "snapshot_named_tests": 0,
@@ -125,6 +130,54 @@ class GovernanceRatchetsTests(unittest.TestCase):
             failures = mod.evaluate_ratchets(metrics, cfg)
             self.assertEqual(len(failures), 1)
             self.assertIn("business_ui_mock_initial_values_calls", failures[0])
+
+    def test_business_ui_seed_raw_ratchet_counts_outside_allowlist_and_ignores_comments(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            app_test = repo / "study_assistant-1.1.0" / "local_app" / "test"
+            (app_test / "support").mkdir(parents=True)
+            (app_test / "features").mkdir(parents=True)
+            (app_test / "support" / "test_assembler.dart").write_text(
+                "abstract final class TestStorageSeeder { static void seedRaw(Map<String, Object> v) {} static void empty() => seedRaw({}); }\n",
+                encoding="utf-8",
+            )
+            (app_test / "features" / "home_ui_test.dart").write_text(
+                "// TestStorageSeeder.seedRaw({'ignored': true});\n"
+                "const note = 'seedRaw(ignored)';\n"
+                "void main() {\n"
+                "  TestStorageSeeder.seedRaw({'k': 1});\n"
+                "  TestStorageSeeder.seedRaw({'k': 2});\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            allowlist = {
+                "study_assistant-1.1.0/local_app/test/support/test_assembler.dart",
+            }
+            metrics = mod.measure_metrics(repo, mock_initial_values_allowlist=allowlist)
+            self.assertEqual(metrics["business_ui_seed_raw_calls"], 2)
+
+            cfg = {
+                "assignment_store_fields_max": 0,
+                "assignment_store_lib_importers_max": 0,
+                "local_repository_lines_max": 0,
+                "shared_preferences_lib_files_max": 0,
+                "prefs_reload_calls_min": 0,
+                "prefs_reload_calls_max": 0,
+                "method_channel_ctors_max": 0,
+                "method_channel_invokes_max": 0,
+                "mock_initial_values_calls_max": 0,
+                "business_ui_mock_initial_values_calls_max": 0,
+                "business_ui_seed_raw_calls_max": 2,
+                "silent_catch_underscore_max": 0,
+                "raw_from_environment_outside_config": 0,
+                "snapshot_named_tests": 0,
+            }
+            self.assertEqual(mod.evaluate_ratchets(metrics, cfg), [])
+
+            tighter = dict(cfg, business_ui_seed_raw_calls_max=1)
+            failures = mod.evaluate_ratchets(metrics, tighter)
+            self.assertEqual(len(failures), 1)
+            self.assertIn("business_ui_seed_raw_calls", failures[0])
 
     def test_cli_fails_when_config_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
