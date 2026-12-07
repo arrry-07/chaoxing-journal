@@ -60,6 +60,15 @@ typedef ChaoxingSessionVerifier =
 
 typedef ChaoxingDebugLogger = void Function(String message);
 
+bool _defaultDebugDiagnostics() {
+  var assertionsEnabled = false;
+  assert(() {
+    assertionsEnabled = true;
+    return true;
+  }());
+  return assertionsEnabled || BuildEnvConfig.perfDiagnostics;
+}
+
 class ChaoxingLocalClient {
   // The signed work list is the desktop course surface, as in the reference CLI.
   static const courseUserAgent =
@@ -70,7 +79,7 @@ class ChaoxingLocalClient {
     DateTime Function()? clock,
     ChaoxingSessionVerifier? sessionVerifier,
     ChaoxingDebugLogger? debugLogger,
-    bool debugDiagnostics = false,
+    bool? debugDiagnostics,
     this.enableClassroomTasks = true,
     this.enableExams = true,
   }) : _dio =
@@ -94,7 +103,7 @@ class ChaoxingLocalClient {
        _clock = clock ?? DateTime.now,
        _sessionVerifier = sessionVerifier,
        _debugLogger = debugLogger,
-       _debugDiagnostics = debugDiagnostics;
+       _debugDiagnostics = debugDiagnostics ?? _defaultDebugDiagnostics();
 
   final Dio _dio;
   final bool enableClassroomTasks;
