@@ -16,6 +16,12 @@ import sys
 import threading
 import time
 
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+import select_affected_tests as _affected_selector  # noqa: E402
+
 DEFAULT_TEST_CASE_TIMEOUT = "30s"
 DEFAULT_QUICK_FLUTTER_TIMEOUT_SECONDS = 300
 DEFAULT_FULL_FLUTTER_TIMEOUT_SECONDS = 900
@@ -340,6 +346,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Specific Flutter test files relative to local_app",
     )
     parser.add_argument(
+        "--affected",
+        action="store_true",
+        help="Select affected pure-Dart and Flutter tests via import graph (quick mode only)",
+    )
+    parser.add_argument(
+        "--affected-base",
+        default=None,
+        help="Explicit Git baseline ref for --affected test selection",
+    )
+    parser.add_argument(
         "--skip-flutter-tests",
         action="store_true",
         help="Skip running flutter test (useful for docs/tooling-only commits)",
@@ -380,9 +396,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
-    if args.mode == "quick" and not args.tests and not args.skip_flutter_tests:
+    if args.mode == "full" and args.affected:
         print(
-            "[FAIL] Quick mode requires --tests <files>, --mode full, or explicit "
+            "[FAIL] --affected cannot be combined with --mode full "
+            "(checkpoint gates must run the full suite).",
+            file=sys.stderr,
+        )
+        return 2
+    if args.mode == "quick" and not args.tests and not args.affected and not args.skip_flutter_tests:
+        print(
+            "[FAIL] Quick mode requires --tests <files>, --affected, --mode full, or explicit "
             "--skip-flutter-tests (refusing to silently skip Flutter tests and pass).",
             file=sys.stderr,
         )
@@ -494,6 +517,87 @@ def main(argv: list[str] | None = None) -> int:
         # 7. Pure Dart package tests + Flutter tests
         if args.skip_flutter_tests:
             print("[SKIP] Dart & Flutter tests (--skip-flutter-tests)")
+        elif args.affected:
+            affected_changed = _affected_selector._git_changed_files(
+                repo,
+                args.affected_base,
+            )
+            selection = _affected_selector.select_affected_tests(
+                repo,
+                affected_changed,
+            )
+            if selection.requires_full:
+                print(
+                    "[INFO] --affected escalated to full suite: "
+                    + "; ".join(selection.reasons)
+                )
+                for pkg_dir in pure_packages:
+                    if not (pkg_dir / "test").is_dir():
+                        continue
+                    if not any((pkg_dir / "test").rglob("*_test.dart")):
+                        continue
+                    _run_step(
+                        f"Pure Dart tests ({pkg_dir.name})",
+                        [dart_cmd, "test"],
+                        pkg_dir,
+                    )
+                flutter_timeout = (
+                    args.flutter_timeout
+                    if args.flutter_timeout is not None
+                    else DEFAULT_FULL_FLUTTER_TIMEOUT_SECONDS
+                )
+                flutter_concurrency = _resolve_flutter_concurrency(
+                    args.concurrency,
+                    is_full_suite=True,
+                )
+                _run_flutter_step(
+                    "Full Flutter test suite (escalated by --affected)",
+                    _build_flutter_test_cmd(
+                        flutter_cmd,
+                        (),
+                        test_case_timeout=args.test_case_timeout,
+                        concurrency=flutter_concurrency,
+                    ),
+                    app_dir,
+                    timeout_seconds=flutter_timeout,
+                )
+            else:
+                for pkg_name, pkg_tests in selection.pure_package_tests.items():
+                    pkg_dir = workspace_dir / "packages" / pkg_name
+                    if pkg_tests and pkg_dir.is_dir():
+                        _run_step(
+                            f"Affected pure Dart tests ({pkg_name}: {len(pkg_tests)} files)",
+                            [dart_cmd, "test", *pkg_tests],
+                            pkg_dir,
+                        )
+                selected_app_tests = sorted(
+                    {*args.tests, *selection.local_app_tests}
+                )
+                if selected_app_tests:
+                    flutter_timeout = (
+                        args.flutter_timeout
+                        if args.flutter_timeout is not None
+                        else DEFAULT_QUICK_FLUTTER_TIMEOUT_SECONDS
+                    )
+                    flutter_concurrency = _resolve_flutter_concurrency(
+                        args.concurrency,
+                        is_full_suite=False,
+                    )
+                    _run_flutter_step(
+                        f"Affected Flutter tests ({len(selected_app_tests)} files)",
+                        _build_flutter_test_cmd(
+                            flutter_cmd,
+                            selected_app_tests,
+                            test_case_timeout=args.test_case_timeout,
+                            concurrency=flutter_concurrency,
+                        ),
+                        app_dir,
+                        timeout_seconds=flutter_timeout,
+                    )
+                elif not selection.pure_package_tests:
+                    print("[SKIP] Dart & Flutter tests (0 affected tests for changed files)")
+                else:
+                    print("[SKIP] Flutter tests (0 affected local_app tests)")
         elif args.tests or args.mode == "full":
             if pure_packages and (
                 args.mode == "full"

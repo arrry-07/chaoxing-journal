@@ -77,7 +77,15 @@ class VerifyLocalGateTests(unittest.TestCase):
             exit_code = mod.main([])
         self.assertEqual(exit_code, 2)
         self.assertIn("--tests", stderr.getvalue())
+        self.assertIn("--affected", stderr.getvalue())
         self.assertIn("--skip-flutter-tests", stderr.getvalue())
+
+    def test_full_mode_rejects_affected_flag(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            exit_code = mod.main(["--mode", "full", "--affected"])
+        self.assertEqual(exit_code, 2)
+        self.assertIn("--affected", stderr.getvalue())
 
     def test_allow_dev_metadata_on_dev_branch_without_dev_suffix(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
