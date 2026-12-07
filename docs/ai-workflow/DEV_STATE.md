@@ -5,9 +5,9 @@
 
 ## 2026-12-07 · Route A 治理迭代阶段 P1 界面线（演示模式、截图基线、三套刻度与组件画廊）
 
-- 已完成改动。交付离线演示模式（`BuildEnvConfig.demoMode`、`DemoDataCatalog`、14 个零网络/零原生假实现与精确单文件 `demo_memory_storage.dart` 棘轮例外，`DEMO_MODE=false` 零差异；含总控批准的 `campus_screen.dart:470` 时钟注入）；交付 13 页 × 浅/深 26 张确定性页面截图基线（基准 `e4f0808f`，CI 排除 `golden` 标签，并补 `ensureGoldenUtcTimezone()` 非 UTC 前置报错拦截）；定义 `JournalSpacing`/`JournalRadii`/`JournalDurations` 三套刻度，在 `lib/src/app/**` 与 `lib/src/features/**` 62 文件完成 841 处严格等值且保留 `const` 替换（26 张基线零重生成逐像素通过且 blob 未变），棘轮收紧至 `ui_spacing_literals_max=528`、`ui_radius_literals_max=57`、`ui_duration_literals_max=57`；新增调试/演示门控组件画廊 `/debug/gallery`（2 张基线）与[界面设计规范](../guides/界面设计规范.md)（「要 / 不要」待维护者在界面改版迭代开始时补充）。
-- 当前提交与状态。执行分支 `refactor/p1-ui-foundation`（起跑基线 `origin/dev @ 074ebfc9`），已完成阶段 A–E 与时区保护及隔离 AVD `cx-journal-iso35` 演示模式断网启动留证；待完成 `codex/gpt-6.2-sol (xhigh)` 跨厂商独立复审、已恢复 `rw` 的保数据 MuMu 覆装前后 6 图比对与最终 HEAD 全量门禁。
-- 下一步。复审 `PASS`、MuMu 覆装比对与最终全量门禁全绿后向规划总控发终报并停下（不自行推送、不删 worktree、不进 P2）。
+- 已完成改动。交付离线演示模式（`BuildEnvConfig.demoMode`、`DemoDataCatalog`、含 `DemoFeedbackSubmissionService` 的全链路离线替身、`demo_memory_storage.dart` 精确单文件例外、Gradle fail-closed 切演示包后缀 `.journal.demo`，`DEMO_MODE=false` 零差异；含总控批准的 `campus_screen.dart:470` 时钟注入与 4 页可选服务透传）；交付 13 页 × 浅/深 26 张确定性页面截图基线（基准 `e4f0808f`，CI 排除 `golden` 标签且纯守卫单测不随画廊排除，`ensureGoldenUtcTimezone()` 拦截非 UTC 及未设 `TZ` 夏令时宿主）；定义 `JournalSpacing`/`JournalRadii`/`JournalDurations` 三套刻度并在 62 文件完成 841 处严格等值保留 `const` 替换（26 张基线零重生成逐像素通过且目录树哈希 `8c6988d6` 未变），双端平衡括号 + `EdgeInsetsDirectional` 棘轮收紧至 `ui_spacing_literals_max=528`、`ui_radius_literals_max=57`、`ui_duration_literals_max=57`；新增调试/演示门控组件画廊 `/debug/gallery`（2 张基线）与[界面设计规范](../guides/界面设计规范.md)（「要 / 不要」待维护者在界面改版迭代开始时补充）。
+- 当前提交与状态。执行分支 `refactor/p1-ui-foundation`（起跑基线 `origin/dev @ 074ebfc9`，代码冻结提交 `e4933ebf`）；`codex/gpt-6.2-sol (xhigh)` 第二轮跨厂商只读增量复审已 `PASS`（首轮 4 P1 + 1 P2 全关，0 P0/0 P1，记录 3 项非阻断 P2 顺延：冲突 `DEMO_MODE` 重复传参、Windows 显式 `TZ=UTC` 夹具偏移 `+01:00`、棘轮不识别 `1e2`/`Radius.elliptical`）；已从 `e4933ebf` 重打双包：普通双 ABI 原签包 SHA-256 `3cd26a42198cbcbcdd9281850666526989f8144d7b9cc8fae5c9fcd4ed1cee1b`（验签全过且两 ABI `libapp.so` 无画廊/演示标识），演示 x64 包 SHA-256 `a289c5f19b7bb7958acec3aba49f05491706c4fd9a4a6d7012128b33a6a0d071`（包名 `.journal.demo`，已被正式校验脚本拒绝）；隔离 AVD `cx-journal-iso35` 演示包断网启动与 3 图复核通过并已关闭；MuMu 只读体检正常（`firstInstallTime=2026-11-04 19:05:10`、`/data rw`、数据完整），随后虚拟机在隔离 AVD 运行期间退出，**保数据设备覆装前后比对尚未完成、待补**。
+- 下一步。在本次文档提交后的最终 HEAD 完成四项门禁并核对相对 `e4933ebf` 的零代码差异，随后向规划总控发阶段报告并待命等待保数据设备覆装比对指令（不自行推送、不删 worktree、不进 P2）。
 
 ## 2026-12-07 · Route A 治理迭代阶段 P1 测试线（测试装配、跨语言向量与校园夹具）
 
