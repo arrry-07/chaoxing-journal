@@ -3,6 +3,12 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-07 · Route A 治理迭代阶段 P2 存储收口（第一部分进行中：P2.2 停机交接）
+
+- 已完成改动。新建零 Flutter 纯 Dart 包 `packages/journal_data`（登记工作区、守卫、门禁单测与三时区 CI，`pubspec.lock` 零改动），下沉 4 个存储异常类与 `CloudSyncSettings` 并在 `local_assignment_repository.dart` 原位 `export ... show`；新增单一 `@visibleForTesting` 访问口 `storageKeyListsForTest` 与 57/2/4/6/10 独立金样测试；按总控「甲 / 乙」边界落盘 5 个甲类主接口（挂接 `LocalAssignmentRepository` `implements`、不透明云快照经 `covariant` 收窄保持基线三处云写方法零改动、1 行无句柄转发 `runSerializedSideEffect`）、8 个乙类窄接口/跨界端口及零 `package:test` 依赖的契约夹具 `StorageContractHarness`。按总控裁决将 `local_repository_lines_max` 由 `2975` 调至精确实际值 `3054`（分解：`2975` P1 基线 `−19` 类型下沉 `+17` 只读访问口 `+12` 接口挂接代码 `+69` 满足 `flutter analyze` `annotate_overrides` 必需的 `@override` = `3054`，未加 `ignore_for_file`），此后从 `3054` 起只降不升（凡降行提交同步压低上限至当时实际行数），生产读写路径与调用方零变化。
+- 当前提交与状态。执行分支 `refactor/p2-storage-consolidation`（起跑基线 `origin/dev @ 2ec3dad9`），已完成 Step 0（`edb7f8ed`）、P2.1（`88471448`）与 P2.2（本笔提交，工作区干净）；`journal_data` `dart analyze` 0 issues / `dart test` 5/5 通过，`local_app` 全量 `dart analyze` 0 error，定向门禁与全部 16 项棘轮绿灯（`local_repository_lines=3054`、`shared_preferences_lib_files=14`、`prefs_reload_calls=30`）。
+- 下一步。由总控在当前 worktree 开接力线程续做 P2.3 两层契约测试 + 逐条改坏验红 + 问题 b 判定 → 第一次跨厂商复审 → 最终门禁与推送 `origin/dev`。
+
 ## 2026-12-07 · Route A 治理迭代阶段 P1 界面线（演示模式、截图基线、三套刻度与组件画廊）
 
 - 已完成改动。交付离线演示模式（`BuildEnvConfig.demoMode`、`DemoDataCatalog`、含 `DemoFeedbackSubmissionService` 的全链路离线替身、`demo_memory_storage.dart` 精确单文件例外、Gradle fail-closed 切演示包后缀 `.journal.demo`，`DEMO_MODE=false` 零差异；含总控批准的 `campus_screen.dart:470` 时钟注入与 4 页可选服务透传）；交付 13 页 × 浅/深 26 张确定性页面截图基线（基准 `e4f0808f`，CI 排除 `golden` 标签且纯守卫单测不随画廊排除，`ensureGoldenUtcTimezone()` 拦截非 UTC 及未设 `TZ` 夏令时宿主）；定义 `JournalSpacing`/`JournalRadii`/`JournalDurations` 三套刻度并在 62 文件完成 841 处严格等值保留 `const` 替换（26 张基线零重生成逐像素通过且目录树哈希 `8c6988d6` 未变），双端平衡括号 + `EdgeInsetsDirectional` 棘轮收紧至 `ui_spacing_literals_max=528`、`ui_radius_literals_max=57`、`ui_duration_literals_max=57`；新增调试/演示门控组件画廊 `/debug/gallery`（2 张基线）与[界面设计规范](../guides/界面设计规范.md)（「要 / 不要」待维护者在界面改版迭代开始时补充）。
@@ -26,12 +32,6 @@
 - 已完成改动。交付登录/校园服务/同步状态/16 节防遮挡周课表视觉升级（首页与底栏完整保留 `v2.3.0` 视觉与跨 Tab 一致高度）、升级后自动前台快刷与纯网络冷却重试、更新通道全历史版本直达最新版（手动重查、冷启动/手动双源并查、`UPDATE_MANIFEST_URL` 共存优先权、自动双清单同步），并经实机质检拦截根治长理周日首列课表/校历错位 1 天与旧缓存一次性幂等迁移。
 - 当前提交与状态。正式包与注解 Tag `v2.4.0`（`cbe442ee`）绑定 PR #102/#103 合入 `main` 的 `a77bf3a6f663a18bdfa75e5b546cb00bcc6457d2`，APK `chaoxing-journal-2.4.0.apk`（`71,461,809` B，SHA-256 `302be76d06e78ff2568f3100052e8d19a5a417b3fa6e0e8b78301349f3f864d0`）；GPT-6.2-Sol 跨厂商复审通过，PR/main/Tag CI、双端保数据覆装与全部原图质检 `PASS`，Gitee 稳定+手动双清单国内主链补传与官网部署全绿。详见[正式验收记录](../reviews/2026-12-06-v2.4.0-多页视觉周课表升级与更新通道全版本直达正式发布验收记录.md)与[发布复盘](../reviews/2026-12-06-v2.4.0-发布复盘与防再犯清单.md)。
 - 下一步。后续按维护者安排推进长理功能入口便捷化与[反馈台账](../待处理体验反馈.md)既有待补证项。
-
-## 2026-12-06 · v2.3.0+173 正式发布（长理 7 项校方真实在线协议修复与并发成绩守卫）
-
-- 已完成改动。交付 WebVPN 代理版 CAS 认证与 `encrypt.js` AES-128-CBC 加密、401 映射与 `307/308` 拦截、电控 `<id>&<name>` 复合值、大物实验单页分页与防截断、MOOC 空作业严检总数及 `_gradesGeneration` 并发成绩守卫，全部 7 项校方真实在线接口真号端到端实测通过；经冻结 PR #100 合入 `main` 发布至 GitHub、Gitee 与官网，双端保数据覆装及 8 图质检 `PASS` 并释锁。
-- 当前提交与状态。正式包与注解 Tag `v2.3.0`（`b107a6fc`）绑定 `f578dc2d8ea2c4f8e25be6161b7190ac0ca317b5`，APK `chaoxing-journal-2.3.0.apk`（`71,330,133` B，SHA-256 `c6c1d41f2924f97a72c1f1dfe1dce69e3eee058a2b5af64335fd4349775872b2`）；PR/main/Tag CI、Gitee 本机补传与官网部署全绿。详见[正式验收记录](../reviews/2026-12-06-v2.3.0-长理校园真实在线协议修复与并发成绩守卫正式发布验收记录.md)与[发布复盘](../reviews/2026-12-06-v2.3.0-发布复盘与防再犯清单.md)。
-- 下一步。已并入 `2.4.0+175` 正式基线。
 
 <a id="工作流成效观察"></a>
 

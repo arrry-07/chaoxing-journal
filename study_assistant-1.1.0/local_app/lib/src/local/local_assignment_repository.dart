@@ -7,13 +7,7 @@ import 'package:flutter/foundation.dart'
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:journal_core/journal_core.dart';
-import 'package:journal_data/journal_data.dart'
-    show
-        CloudSyncSettings,
-        LocalPinMirrorWriteException,
-        LocalStorageLeaseReleaseException,
-        LocalStorageWriteException,
-        StaleSessionWriteException;
+import 'package:journal_data/journal_data.dart';
 import '../services/reminder_rule_store.dart';
 import '../services/background_reminder_gateway.dart';
 import '../services/background_check_settings.dart';
@@ -124,7 +118,7 @@ Future<String> _encodeVerifiedPayload(
 }
 
 /// A notebook and its synchronization state as observed under the write lock.
-class CloudSyncLocalSnapshot {
+class CloudSyncLocalSnapshot implements CloudSyncSnapshot {
   const CloudSyncLocalSnapshot._(
     this.notebook,
     this.settings,
@@ -132,23 +126,34 @@ class CloudSyncLocalSnapshot {
     this._settingsRaw,
   );
 
+  @override
   final StudyNotebook notebook;
+  @override
   final CloudSyncSettings settings;
   final String? _notebookRaw;
   final String? _settingsRaw;
 }
 
-class CloudSettingsLocalSnapshot {
+class CloudSettingsLocalSnapshot implements CloudSettingsSnapshot {
   const CloudSettingsLocalSnapshot._(this.pins, this.courses, this._values);
 
+  @override
   final PinnedAssignments pins;
+  @override
   final CourseTermPreferences courses;
   final Map<String, Object?> _values;
+  @override
   String? get metadataRaw =>
       _values[LocalAssignmentRepository._cloudSettingsMetaKey] as String?;
 }
 
-class LocalAssignmentRepository {
+class LocalAssignmentRepository
+    implements
+        AccountSessionRepository,
+        CourseworkRepository,
+        PersonalStateRepository,
+        CloudSyncRepository,
+        ReminderSettingsRepository {
   LocalAssignmentRepository({
     BackgroundReminderGateway backgroundReminderGateway =
         const BackgroundReminderGateway(),
@@ -167,13 +172,16 @@ class LocalAssignmentRepository {
 
   DateTime _now() => _clock();
 
+  @override
   bool crossEngineLockEnabled = false;
   int _identityConflictCount = 0;
   Set<String> _identityConflictSources = {};
   final Map<String, String> _lastVerifiedRawByKey = <String, String>{};
 
   /// Ambiguous identities retained by the most recent successful merge.
+  @override
   int get identityConflictCount => _identityConflictCount;
+  @override
   Set<String> get identityConflictSources =>
       Set.unmodifiable(_identityConflictSources);
   static const _key = 'chaoxing_journal_v2';
@@ -292,6 +300,7 @@ class LocalAssignmentRepository {
 
   static String _owner(String account) => AccountIdentity.hash(account);
 
+  @override
   Future<HomeFilters> loadHomeFilters() => _serialized(() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.get(_homeFiltersKey);
@@ -305,6 +314,7 @@ class LocalAssignmentRepository {
     await _require(prefs.setString(_homeFiltersKey, filters.encode()));
   }
 
+  @override
   Future<void> saveHomeFilters(HomeFilters filters, String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -363,9 +373,11 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<PinnedAssignments> loadPinnedAssignments(String account) =>
       runScopedWrite(_readPinnedAssignments, account: account);
 
+  @override
   Future<void> savePinnedAssignments(
     PinnedAssignments pins,
     String account, {
@@ -384,9 +396,11 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<Set<String>> loadPinnedIds(String account) async =>
       (await loadPinnedAssignments(account)).keys.toSet();
 
+  @override
   Future<void> savePinnedIds(Set<String> ids, String account) =>
       savePinnedAssignments(PinnedAssignments.fromLegacyV1(ids), account);
 
@@ -414,6 +428,7 @@ class LocalAssignmentRepository {
     await _writeVerified(prefs, _courseworkStateKey, raw, '个人课业状态保存失败');
   }
 
+  @override
   Future<LocalCourseworkState> loadCourseworkState(
     String account, {
     Future<bool> Function()? canCommit,
@@ -423,6 +438,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<void> saveCourseworkState(
     LocalCourseworkState state,
     String account,
@@ -431,6 +447,7 @@ class LocalAssignmentRepository {
     account: account,
   );
 
+  @override
   Future<LocalCourseworkState> mutateCourseworkState(
     String account, {
     required Future<bool> Function() canCommit,
@@ -484,9 +501,11 @@ class LocalAssignmentRepository {
     );
   }
 
+  @override
   Future<CourseTermPreferences> loadCourseTermPreferences(String account) =>
       runScopedWrite(_readCourseTermPreferences, account: account);
 
+  @override
   Future<void> saveCourseTermPreferences(
     CourseTermPreferences value,
     String account,
@@ -507,12 +526,14 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<SyncWatermarkState> loadSyncWatermarks(String account) =>
       runScopedWrite(
         (prefs) async => _readSyncWatermarks(prefs),
         account: account,
       );
 
+  @override
   Future<void> saveSyncWatermarks(
     SyncWatermarkState updates,
     String account, {
@@ -533,6 +554,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<void> purgeLegacyHistoricalSweepKeys(String account) =>
       runScopedWrite((prefs) async {
         for (final key in _legacyHistoricalSweepKeys) {
@@ -579,6 +601,7 @@ class LocalAssignmentRepository {
     _acknowledgedDeadlineRecoveryWarning,
   );
 
+  @override
   Future<Set<String>> loadAcknowledgedDeadlineChangeIds(String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -606,6 +629,7 @@ class LocalAssignmentRepository {
     );
   }
 
+  @override
   Future<bool> loadAllowUrgentNightBreakthrough(String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -637,6 +661,7 @@ class LocalAssignmentRepository {
   static String? normalizeDeadlineChannelId(String? raw) =>
       DeadlineChannelIds.normalizeDeadlineChannelId(raw);
 
+  @override
   Future<String?> loadDeadlineChannelId(String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -671,6 +696,7 @@ class LocalAssignmentRepository {
     throw LocalStorageWriteException('截止通知渠道保存失败：$writeError');
   }
 
+  @override
   Future<StudyNotebook> loadNotebook() => _serialized(() async {
     final p = await SharedPreferences.getInstance();
     await _recoverNotebookCheckpoint(p);
@@ -682,6 +708,7 @@ class LocalAssignmentRepository {
       _notebookRecoveryWarning,
     );
   });
+  @override
   Future<void> saveNotebook(StudyNotebook value, String account) =>
       _serialized(() async {
         final p = await SharedPreferences.getInstance();
@@ -737,6 +764,7 @@ class LocalAssignmentRepository {
     );
   }
 
+  @override
   Future<CloudSyncSettings> loadCloudSyncSettings(
     String account, {
     required Future<bool> Function() canCommit,
@@ -747,6 +775,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<CloudSyncLocalSnapshot> loadCloudSyncSnapshot(
     String account, {
     required Future<bool> Function() canCommit,
@@ -756,6 +785,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<
     ({
       CloudSyncLocalSnapshot cloud,
@@ -787,6 +817,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<(StudyNotebook, CloudSyncSettings)> saveTrackedNotebook(
     String account,
     StudyNotebook Function(StudyNotebook) update, {
@@ -834,6 +865,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<void> commitCloudSyncSnapshot(
     String account,
     CloudSyncLocalSnapshot expected,
@@ -861,6 +893,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<CloudSettingsLocalSnapshot> loadCloudSettingsSnapshot(
     String account, {
     required Future<bool> Function() canCommit,
@@ -881,6 +914,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<CloudSettingsLocalSnapshot> saveCloudSettingsProgress(
     String account,
     CloudSettingsLocalSnapshot expected,
@@ -904,6 +938,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<bool> commitCloudSettingsSnapshot(
     String account,
     CloudSettingsLocalSnapshot expected,
@@ -974,6 +1009,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<void> clearCloudSettingsMetadata(
     String account, {
     required Future<bool> Function() canCommit,
@@ -1264,6 +1300,7 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<PersonalWorkspace> loadPersonalWorkspace() => _serialized(() async {
     final p = await SharedPreferences.getInstance();
     return _readProtected(
@@ -1274,6 +1311,7 @@ class LocalAssignmentRepository {
       '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
     );
   });
+  @override
   Future<void> savePersonalWorkspace(PersonalWorkspace value, String account) =>
       _serialized(() async {
         final p = await SharedPreferences.getInstance();
@@ -1292,6 +1330,7 @@ class LocalAssignmentRepository {
         await _writeVerified(p, _personalKey, raw, '个人计划与记录保存失败');
       });
 
+  @override
   Future<({PersonalWorkspace previous, PersonalWorkspace next})>
   updatePersonalWorkspace(
     String account,
@@ -1323,6 +1362,7 @@ class LocalAssignmentRepository {
     canCommit: canCommit,
   );
 
+  @override
   Future<CourseNoticeCollection> loadCourseNotices() => _serialized(() async {
     final p = await SharedPreferences.getInstance();
     return _readProtected(
@@ -1334,6 +1374,7 @@ class LocalAssignmentRepository {
     );
   });
 
+  @override
   Future<void> saveCourseNotices(
     CourseNoticeCollection value,
     String account,
@@ -1354,6 +1395,7 @@ class LocalAssignmentRepository {
     await _writeVerified(p, _noticesKey, raw, '课程通知保存失败');
   });
 
+  @override
   Future<CourseChapterCatalog> loadCourseChapters() => _serialized(() async {
     final p = await SharedPreferences.getInstance();
     return _readProtected(
@@ -1365,6 +1407,7 @@ class LocalAssignmentRepository {
     );
   });
 
+  @override
   Future<void> saveCourseChapters(CourseChapterCatalog value, String account) =>
       _serialized(() async {
         final p = await SharedPreferences.getInstance();
@@ -1471,6 +1514,20 @@ class LocalAssignmentRepository {
     return action(prefs);
   });
 
+  @override
+  Future<T> runSerializedSideEffect<T>(
+    Future<T> Function() action, {
+    String? account,
+    Future<bool> Function()? canCommit,
+    String rejectedMessage = '账号会话已变化，旧写入已拒绝提交',
+  }) => runScopedWrite(
+    (_) => action(),
+    account: account,
+    canCommit: canCommit,
+    rejectedMessage: rejectedMessage,
+  );
+
+  @override
   Future<void> validateBackupOwner(BackupSnapshot snapshot, String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -1478,6 +1535,7 @@ class LocalAssignmentRepository {
         if (snapshot.owner != _owner(account)) throw StateError('此备份不属于当前账号');
       });
 
+  @override
   Future<BackupSnapshot> createBackupSnapshot(String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -1541,6 +1599,7 @@ class LocalAssignmentRepository {
 
   /// Restore only absent records/preferences. Imported observations must be
   /// confirmed by a real sync before they can drive submission UI or reminders.
+  @override
   Future<bool> restoreBackupSnapshot(
     BackupSnapshot snapshot,
     String account, {
@@ -1770,6 +1829,7 @@ class LocalAssignmentRepository {
 
   // Archive before switching. A durable checkpoint restores the old active
   // scope if the process stops between individual SharedPreferences writes.
+  @override
   Future<void> activateAccount(String account, {String? previousAccount}) =>
       _serialized(() async {
         recoveryWarning = null;
@@ -2030,19 +2090,25 @@ class LocalAssignmentRepository {
     publicationKeys: _publicationKeys,
     accountReloadKeys: _accountReloadKeys,
   );
+  @override
   bool get accountReloadDataNeedsRecovery =>
       _accountReloadKeys.any(_recoveryStatusByKey.containsKey);
   int _accountReloadRecoveryRevision = 0;
+  @override
   int get accountReloadRecoveryRevision => _accountReloadRecoveryRevision;
+  @override
   bool get syncCheckpointNeedsRecovery =>
       _recoveryStatusByKey.containsKey(_switchRecoveryKey);
   String? _checkpointRecoveryFingerprint;
+  @override
   String? get checkpointRecoveryFingerprint => _checkpointRecoveryFingerprint;
   String? _unverifiedRecoveryAccount;
 
+  @override
   bool hasUnverifiedCheckpointCopy(String account) =>
       _unverifiedRecoveryAccount == _owner(account);
 
+  @override
   Future<bool> cloudPushIsAllowed(
     String account, {
     required Future<bool> Function() canCommit,
@@ -2075,6 +2141,7 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies(
     String account, {
     required Future<bool> Function() canCommit,
@@ -2211,6 +2278,7 @@ class LocalAssignmentRepository {
     );
   }
 
+  @override
   Future<bool> clearCloudCheckpointRecoveryBackup(
     String account, {
     required String fingerprint,
@@ -2231,9 +2299,11 @@ class LocalAssignmentRepository {
     _refreshCheckpointRecovery(prefs, includePending: true);
     return !syncCheckpointNeedsRecovery;
   });
+  @override
   String? get recoveryWarning => _recoveryStatusByKey.isEmpty
       ? null
       : _recoveryStatusByKey.values.join('；');
+  @override
   set recoveryWarning(String? value) {
     _recoveryStatusByKey.clear();
     if (value != null && value.isNotEmpty) {
@@ -2241,6 +2311,7 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<List<CourseRef>> loadCourses({String? account}) =>
       _serialized(() => _loadCourses(account: account));
 
@@ -2279,6 +2350,7 @@ class LocalAssignmentRepository {
     return valid;
   }
 
+  @override
   Future<void> saveCourses(
     List<CourseRef> courses, {
     String? account,
@@ -2304,6 +2376,7 @@ class LocalAssignmentRepository {
     );
   });
 
+  @override
   Future<List<Assignment>> loadHiddenAssignments() => _serialized(() async {
     final state = await _read();
     return state.byId.values.where((a) => state.hidden.contains(a.id)).toList()
@@ -2358,19 +2431,24 @@ class LocalAssignmentRepository {
     return result;
   }
 
+  @override
   void dispose() {
     _backgroundReminderGateway.cancelPendingWriteReleaseRetry(_writeOwner);
   }
 
+  @override
   Future<List<Assignment>> loadJournal() =>
       _serialized(() async => (await _read()).journal);
 
+  @override
   Future<List<Assignment>> loadAssignments() =>
       _serialized(() async => (await _read()).pending);
 
+  @override
   Future<DateTime?> lastSyncAt() =>
       _serialized(() async => (await _read()).lastSync);
 
+  @override
   Future<List<Assignment>> mergeAndSave(
     List<Assignment> incoming, {
     bool completeSync = true,
@@ -2394,6 +2472,7 @@ class LocalAssignmentRepository {
     return state.pending;
   });
 
+  @override
   Future<List<Assignment>> updateCompletion(String id, bool hidden) =>
       _serialized(() async {
         final state = await _read();
@@ -2409,6 +2488,7 @@ class LocalAssignmentRepository {
   /// Applies one hide/restore operation to every source in a coursework group.
   /// The optional commit gate runs inside the serialized write transaction so
   /// an account/session change cannot partially hide a stale group.
+  @override
   Future<List<Assignment>> updateCompletionMany(
     Iterable<String> ids,
     bool hidden, {
@@ -2443,6 +2523,7 @@ class LocalAssignmentRepository {
     return includeCompleted ? state.journal : state.pending;
   }
 
+  @override
   Future<void> clear() => _serialized(() async {
     _lastVerifiedRawByKey.clear();
     final prefs = await SharedPreferences.getInstance();

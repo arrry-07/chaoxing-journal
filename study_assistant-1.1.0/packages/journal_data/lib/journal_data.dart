@@ -1,1 +1,15 @@
+export 'src/cloud_sync_snapshots.dart';
+export 'src/ports/native_shared_prefs_port.dart';
+export 'src/ports/write_lease_port.dart';
+export 'src/repositories/account_session_repository.dart';
+export 'src/repositories/campus_cache_repository.dart';
+export 'src/repositories/cloud_sync_repository.dart';
+export 'src/repositories/coursework_repository.dart';
+export 'src/repositories/device_settings_and_fence_repository.dart';
+export 'src/repositories/notification_ledger_repository.dart';
+export 'src/repositories/personal_state_direct_writes_repository.dart';
+export 'src/repositories/personal_state_repository.dart';
+export 'src/repositories/reminder_settings_direct_writes_repository.dart';
+export 'src/repositories/reminder_settings_repository.dart';
+export 'src/repositories/sync_metadata_repository.dart';
 export 'src/storage_exceptions.dart';
