@@ -5,7 +5,7 @@
 
 ## 2026-12-07 · Route A 治理迭代阶段 P1 界面线（演示模式、截图基线、三套刻度与组件画廊）
 
-- 已完成改动。交付离线演示模式（`BuildEnvConfig.demoMode`、`DemoDataCatalog`、14 个零网络/零原生假实现与精确单文件 `demo_memory_storage.dart` 棘轮例外，`DEMO_MODE=false` 零差异；含总控批准的 `campus_screen.dart:470` 时钟注入）；交付 13 页 × 浅/深 26 张确定性页面截图基线（基准 `e4f0808f`，CI 排除 `golden` 标签，并补 `ensureGoldenUtcTimezone()` 非 UTC 前置报错拦截）；定义 `JournalSpacing`/`JournalRadii`/`JournalDurations` 三套刻度，在 `lib/src/app/**` 与 `lib/src/features/**` 62 文件完成 841 处严格等值且保留 `const` 替换（26 张基线零重生成逐像素通过且 blob 未变），棘轮收紧至 `ui_spacing_literals_max=484`、`ui_radius_literals_max=57`、`ui_duration_literals_max=57`；新增调试/演示门控组件画廊 `/debug/gallery`（2 张基线）与[界面设计规范](../guides/界面设计规范.md)（「要 / 不要」待维护者在界面改版迭代开始时补充）。
+- 已完成改动。交付离线演示模式（`BuildEnvConfig.demoMode`、`DemoDataCatalog`、14 个零网络/零原生假实现与精确单文件 `demo_memory_storage.dart` 棘轮例外，`DEMO_MODE=false` 零差异；含总控批准的 `campus_screen.dart:470` 时钟注入）；交付 13 页 × 浅/深 26 张确定性页面截图基线（基准 `e4f0808f`，CI 排除 `golden` 标签，并补 `ensureGoldenUtcTimezone()` 非 UTC 前置报错拦截）；定义 `JournalSpacing`/`JournalRadii`/`JournalDurations` 三套刻度，在 `lib/src/app/**` 与 `lib/src/features/**` 62 文件完成 841 处严格等值且保留 `const` 替换（26 张基线零重生成逐像素通过且 blob 未变），棘轮收紧至 `ui_spacing_literals_max=528`、`ui_radius_literals_max=57`、`ui_duration_literals_max=57`；新增调试/演示门控组件画廊 `/debug/gallery`（2 张基线）与[界面设计规范](../guides/界面设计规范.md)（「要 / 不要」待维护者在界面改版迭代开始时补充）。
 - 当前提交与状态。执行分支 `refactor/p1-ui-foundation`（起跑基线 `origin/dev @ 074ebfc9`），已完成阶段 A–E 与时区保护及隔离 AVD `cx-journal-iso35` 演示模式断网启动留证；待完成 `codex/gpt-6.2-sol (xhigh)` 跨厂商独立复审、已恢复 `rw` 的保数据 MuMu 覆装前后 6 图比对与最终 HEAD 全量门禁。
 - 下一步。复审 `PASS`、MuMu 覆装比对与最终全量门禁全绿后向规划总控发终报并停下（不自行推送、不删 worktree、不进 P2）。
 

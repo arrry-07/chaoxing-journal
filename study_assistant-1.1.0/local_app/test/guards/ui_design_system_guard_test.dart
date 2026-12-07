@@ -1,3 +1,21 @@
+// UI design-system static/behavior guard suite.
+//
+// Note on the P1 UI scale literal ratchet (`_countUiScaleLiterals`):
+// This guard uses a balanced-parenthesis regex counter (mirroring
+// `scripts/check_governance_ratchets.py`), not a full Dart AST parser.
+// Known non-tracked forms accepted against the current repository baseline:
+// - Dynamic/arithmetic/conditional expressions inside spacing/radius/duration
+//   arguments (e.g. `bottom: pad + 16`, `vertical: compact ? 3 : 7`,
+//   `Duration(milliseconds: _pressed ? 120 : 180)`, `Radius.circular(s * 0.18)`).
+// - Indirect variables/constants or helper return values (e.g. `const g = 14.0;
+//   EdgeInsets.all(g)`).
+// - `SizedBox` with `child:` and `SizedBox.square(...)` (fixed widget sizing,
+//   not spacing gaps).
+// - Non-millisecond `Duration` units (`days`/`hours`/`minutes`/`seconds`/
+//   `microseconds`).
+// - Scientific-notation literals (`1e2`), `Radius.elliptical(...)`, or
+//   constructor tear-offs not used in this repository.
+
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show Tristate;
@@ -1501,30 +1519,37 @@ JournalGroupedCard(
         expect(JournalDurations.sheetEnter, const Duration(milliseconds: 280));
         expect(JournalDurations.slow, const Duration(milliseconds: 360));
 
-        final stripRe = RegExp(
-          r"r?'''[\s\S]*?'''|"
-          r'r?"""[\s\S]*?"""|'
-          r"r?'(?:\\.|[^'\\\n])*'|"
-          r'r?"(?:\\.|[^"\\\n])*"|'
-          r'//[^\n]*|'
-          r'/\*[\s\S]*?\*/',
+        // Counterexample assertions ensuring the scanner catches tricky forms.
+        expect(
+          _countUiScaleLiterals(
+            'final x = EdgeInsets.only(left: 8, bottom: foo());',
+          ),
+          (spacing: 1, radius: 0, duration: 0),
         );
-        final edgeInsetsRe = RegExp(
-          r'\bEdgeInsets\.(all|symmetric|only|fromLTRB)\(([^()]*)\)',
+        expect(
+          _countUiScaleLiterals('const x = SizedBox(width: 8, height: 12);'),
+          (spacing: 2, radius: 0, duration: 0),
         );
-        final allNumericRe = RegExp(r'^\s*\d+(?:\.\d+)?\s*,?\s*$');
-        final namedSpacingRe = RegExp(
-          r'\b(?:horizontal|vertical|left|top|right|bottom)\s*:\s*\d+(?:\.\d+)?(?=\s*(?:,|\)|$))',
+        expect(
+          _countUiScaleLiterals(
+            'const x = SizedBox(width: 18, height: 18, child: Icon(Icons.add));',
+          ),
+          (spacing: 0, radius: 0, duration: 0),
         );
-        final ltrbSpacingRe = RegExp(r'(?:^|,)\s*\d+(?:\.\d+)?(?=\s*(?:,|$))');
-        final sizedGapRe = RegExp(
-          r'\bSizedBox\(\s*(?:width|height)\s*:\s*\d+(?:\.\d+)?\s*,?\s*\)',
+        expect(_countUiScaleLiterals('const r = Radius.circular(.5);'), (
+          spacing: 0,
+          radius: 1,
+          duration: 0,
+        ));
+        expect(
+          _countUiScaleLiterals('const d = Duration(milliseconds: 1_000);'),
+          (spacing: 0, radius: 0, duration: 1),
         );
-        final radiusCircRe = RegExp(
-          r'\b(?:BorderRadius|Radius)\.circular\(\s*\d+(?:\.\d+)?\s*,?\s*\)',
-        );
-        final durationMsRe = RegExp(
-          r'\bDuration\(\s*milliseconds\s*:\s*\d+\s*,?\s*\)',
+        expect(
+          _countUiScaleLiterals(
+            'const p = EdgeInsetsDirectional.only(start: 16, end: 12);',
+          ),
+          (spacing: 2, radius: 0, duration: 0),
         );
 
         var spacingLiterals = 0;
@@ -1538,34 +1563,18 @@ JournalGroupedCard(
           for (final file in _dartFiles(dir)) {
             final normalized = file.path.replaceAll('\\', '/');
             if (normalized.endsWith('/journal_tokens.dart')) continue;
-            final code = file.readAsStringSync().replaceAllMapped(
-              stripRe,
-              (m) =>
-                  m.group(0)!.startsWith('//') || m.group(0)!.startsWith('/*')
-                  ? ''
-                  : '""',
-            );
-            for (final match in edgeInsetsRe.allMatches(code)) {
-              final kind = match.group(1)!;
-              final args = match.group(2)!;
-              if (kind == 'all') {
-                if (allNumericRe.hasMatch(args)) spacingLiterals++;
-              } else if (kind == 'symmetric' || kind == 'only') {
-                spacingLiterals += namedSpacingRe.allMatches(args).length;
-              } else if (kind == 'fromLTRB') {
-                spacingLiterals += ltrbSpacingRe.allMatches(args).length;
-              }
-            }
-            spacingLiterals += sizedGapRe.allMatches(code).length;
-            radiusLiterals += radiusCircRe.allMatches(code).length;
-            durationLiterals += durationMsRe.allMatches(code).length;
+            final counts = _countUiScaleLiterals(file.readAsStringSync());
+            spacingLiterals += counts.spacing;
+            radiusLiterals += counts.radius;
+            durationLiterals += counts.duration;
           }
         }
 
-        // Ratchet ceilings (post-P1 equal-value replacement; non-increasing).
+        // Ratchet ceilings (recomputed with balanced-paren + EdgeInsetsDirectional
+        // scanner; non-increasing).
         expect(
           spacingLiterals,
-          lessThanOrEqualTo(484),
+          lessThanOrEqualTo(528),
           reason:
               'Raw EdgeInsets/SizedBox spacing literals regressed above '
               'ratchet ceiling (use JournalSpacing.* tokens)',
@@ -1587,4 +1596,126 @@ JournalGroupedCard(
       },
     );
   });
+}
+
+final RegExp _uiScaleStripRe = RegExp(
+  r"r?'''[\s\S]*?'''|"
+  r'r?"""[\s\S]*?"""|'
+  r"r?'(?:\\.|[^'\\\n])*'|"
+  r'r?"(?:\\.|[^"\\\n])*"|'
+  r'//[^\n]*|'
+  r'/\*[\s\S]*?\*/',
+);
+const String _uiScaleNumLit =
+    r'(?:(?:\d[\d_]*(?:\.(?:\d[\d_]*)?)?)|(?:\.\d[\d_]*))';
+const String _uiScaleIntLit = r'\d[\d_]*';
+final RegExp _uiScaleCallStartRe = RegExp(
+  r'\b(?:EdgeInsets(?:Directional)?\.(all|symmetric|only|fromLTRB|fromSTEB)'
+  r'|SizedBox|(?:BorderRadius|Radius)\.circular|Duration)\s*\(',
+);
+final RegExp _uiScaleAllNumRe = RegExp('^$_uiScaleNumLit\$');
+final RegExp _uiScaleNamedSpacingRe = RegExp(
+  '^(?:horizontal|vertical|left|top|right|bottom|start|end)\\s*:\\s*$_uiScaleNumLit\$',
+);
+final RegExp _uiScaleSizedDimRe = RegExp(
+  '^(?:width|height)\\s*:\\s*$_uiScaleNumLit\$',
+);
+final RegExp _uiScaleSizedChildRe = RegExp(r'^child\s*:');
+final RegExp _uiScaleRadiusValRe = RegExp('^$_uiScaleNumLit\$');
+final RegExp _uiScaleDurationMsRe = RegExp(
+  '^milliseconds\\s*:\\s*$_uiScaleIntLit\$',
+);
+
+List<String> _splitTopLevelCallArgs(String argsStr) {
+  final parts = <String>[];
+  final cur = StringBuffer();
+  var paren = 0;
+  var bracket = 0;
+  var brace = 0;
+  for (var i = 0; i < argsStr.length; i++) {
+    final ch = argsStr[i];
+    if (ch == '(') {
+      paren++;
+    } else if (ch == ')') {
+      if (paren > 0) paren--;
+    } else if (ch == '[') {
+      bracket++;
+    } else if (ch == ']') {
+      if (bracket > 0) bracket--;
+    } else if (ch == '{') {
+      brace++;
+    } else if (ch == '}') {
+      if (brace > 0) brace--;
+    } else if (ch == ',' && paren == 0 && bracket == 0 && brace == 0) {
+      final item = cur.toString().trim();
+      if (item.isNotEmpty) parts.add(item);
+      cur.clear();
+      continue;
+    }
+    cur.write(ch);
+  }
+  final tail = cur.toString().trim();
+  if (tail.isNotEmpty) parts.add(tail);
+  return parts;
+}
+
+({int spacing, int radius, int duration}) _countUiScaleLiterals(String source) {
+  final code = source.replaceAllMapped(
+    _uiScaleStripRe,
+    (m) => m.group(0)!.startsWith('//') || m.group(0)!.startsWith('/*')
+        ? ''
+        : '""',
+  );
+  var spacing = 0;
+  var radius = 0;
+  var duration = 0;
+  for (final match in _uiScaleCallStartRe.allMatches(code)) {
+    final openIdx = match.end - 1;
+    var depth = 1;
+    var i = openIdx + 1;
+    while (i < code.length && depth > 0) {
+      final ch = code[i];
+      if (ch == '(') {
+        depth++;
+      } else if (ch == ')') {
+        depth--;
+      }
+      i++;
+    }
+    if (depth != 0) continue;
+    final head = match.group(0)!;
+    final args = _splitTopLevelCallArgs(code.substring(openIdx + 1, i - 1));
+    if (head.startsWith('EdgeInsets')) {
+      final kind = match.group(1)!;
+      if (kind == 'all') {
+        if (args.length == 1 && _uiScaleAllNumRe.hasMatch(args[0])) {
+          spacing++;
+        }
+      } else if (kind == 'symmetric' || kind == 'only') {
+        for (final arg in args) {
+          if (_uiScaleNamedSpacingRe.hasMatch(arg)) spacing++;
+        }
+      } else if (kind == 'fromLTRB' || kind == 'fromSTEB') {
+        for (final arg in args) {
+          if (_uiScaleAllNumRe.hasMatch(arg)) spacing++;
+        }
+      }
+    } else if (head.startsWith('SizedBox')) {
+      if (!args.any(_uiScaleSizedChildRe.hasMatch)) {
+        for (final arg in args) {
+          if (_uiScaleSizedDimRe.hasMatch(arg)) spacing++;
+        }
+      }
+    } else if (head.startsWith('BorderRadius.circular') ||
+        head.startsWith('Radius.circular')) {
+      if (args.length == 1 && _uiScaleRadiusValRe.hasMatch(args[0])) {
+        radius++;
+      }
+    } else if (head.startsWith('Duration')) {
+      for (final arg in args) {
+        if (_uiScaleDurationMsRe.hasMatch(arg)) duration++;
+      }
+    }
+  }
+  return (spacing: spacing, radius: radius, duration: duration);
 }

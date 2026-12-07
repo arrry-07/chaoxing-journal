@@ -39,7 +39,7 @@
   "silent_catch_underscore_max": 115,
   "raw_from_environment_outside_config": 0,
   "snapshot_named_tests": 0,
-  "ui_spacing_literals_max": 484,
+  "ui_spacing_literals_max": 528,
   "ui_radius_literals_max": 57,
   "ui_duration_literals_max": 57,
   "analyzer_baseline": {

@@ -1,5 +1,22 @@
 #!/usr/bin/env python3
-"""Enforce non-increasing engineering governance ratchets across the workspace."""
+"""Enforce non-increasing engineering governance ratchets across the workspace.
+
+UI scale literal counters (`ui_spacing_literals`, `ui_radius_literals`,
+`ui_duration_literals`) use a balanced-parenthesis regex scanner rather than a
+full Dart AST parser. Known non-tracked forms (accepted against current repo
+baseline):
+- Dynamic/arithmetic/conditional expressions inside spacing/radius/duration
+  arguments (e.g. `bottom: pad + 16`, `vertical: compact ? 3 : 7`,
+  `Duration(milliseconds: _pressed ? 120 : 180)`, `Radius.circular(s * 0.18)`).
+- Indirect variables/constants or helper return values (e.g. `const g = 14.0;
+  EdgeInsets.all(g)`).
+- `SizedBox` with `child:` and `SizedBox.square(...)` (fixed widget sizing, not
+  spacing gaps).
+- Non-millisecond `Duration` units (`days`/`hours`/`minutes`/`seconds`/
+  `microseconds`).
+- Scientific-notation literals (`1e2`), `Radius.elliptical(...)`, or constructor
+  tear-offs not used in this repository.
+"""
 
 from __future__ import annotations
 
@@ -29,15 +46,109 @@ _DART_STRING_OR_COMMENT_RE = re.compile(
     + r"/\*[\s\S]*?\*/"
 )
 
-_UI_EDGE_INSETS_RE = re.compile(r"\bEdgeInsets\.(all|symmetric|only|fromLTRB)\(([^()]*)\)")
-_UI_ALL_NUMERIC_RE = re.compile(r"^\s*\d+(?:\.\d+)?\s*,?\s*$")
-_UI_NAMED_SPACING_RE = re.compile(
-    r"\b(?:horizontal|vertical|left|top|right|bottom)\s*:\s*\d+(?:\.\d+)?(?=\s*(?:,|\)|$))"
+_UI_NUM_LIT = r"(?:(?:\d[\d_]*(?:\.(?:\d[\d_]*)?)?)|(?:\.\d[\d_]*))"
+_UI_INT_LIT = r"\d[\d_]*"
+_UI_CALL_START_RE = re.compile(
+    r"\b(?:EdgeInsets(?:Directional)?\.(all|symmetric|only|fromLTRB|fromSTEB)"
+    r"|SizedBox|(?:BorderRadius|Radius)\.circular|Duration)\s*\("
 )
-_UI_LTRB_SPACING_RE = re.compile(r"(?:^|,)\s*\d+(?:\.\d+)?(?=\s*(?:,|$))")
-_UI_SIZED_GAP_RE = re.compile(r"\bSizedBox\(\s*(?:width|height)\s*:\s*\d+(?:\.\d+)?\s*,?\s*\)")
-_UI_RADIUS_CIRC_RE = re.compile(r"\b(?:BorderRadius|Radius)\.circular\(\s*\d+(?:\.\d+)?\s*,?\s*\)")
-_UI_DURATION_MS_RE = re.compile(r"\bDuration\(\s*milliseconds\s*:\s*\d+\s*,?\s*\)")
+_UI_ALL_NUMERIC_RE = re.compile(rf"^{_UI_NUM_LIT}$")
+_UI_NAMED_SPACING_RE = re.compile(
+    rf"^(?:horizontal|vertical|left|top|right|bottom|start|end)\s*:\s*{_UI_NUM_LIT}$"
+)
+_UI_SIZED_DIM_RE = re.compile(rf"^(?:width|height)\s*:\s*{_UI_NUM_LIT}$")
+_UI_SIZED_CHILD_RE = re.compile(r"^child\s*:")
+_UI_RADIUS_VAL_RE = re.compile(rf"^{_UI_NUM_LIT}$")
+_UI_DURATION_MS_RE = re.compile(rf"^milliseconds\s*:\s*{_UI_INT_LIT}$")
+
+
+def _iter_balanced_call_args(
+    code: str,
+    call_start_re: re.Pattern[str],
+):
+    for match in call_start_re.finditer(code):
+        open_idx = match.end() - 1
+        depth = 1
+        i = open_idx + 1
+        n = len(code)
+        while i < n and depth > 0:
+            ch = code[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            i += 1
+        if depth == 0:
+            yield match, code[open_idx + 1 : i - 1]
+
+
+def _split_top_level_args(args_str: str) -> list[str]:
+    parts: list[str] = []
+    cur: list[str] = []
+    paren = 0
+    bracket = 0
+    brace = 0
+    for ch in args_str:
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren = max(0, paren - 1)
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            bracket = max(0, bracket - 1)
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            brace = max(0, brace - 1)
+        elif ch == "," and paren == 0 and bracket == 0 and brace == 0:
+            item = "".join(cur).strip()
+            if item:
+                parts.append(item)
+            cur = []
+            continue
+        cur.append(ch)
+    tail = "".join(cur).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def count_ui_scale_literals(source: str) -> tuple[int, int, int]:
+    """Count raw spacing, radius, and millisecond duration literals in Dart code."""
+    code_only = _strip_comments_and_strings(source)
+    spacing = 0
+    radius = 0
+    duration = 0
+    for match, args_str in _iter_balanced_call_args(code_only, _UI_CALL_START_RE):
+        head = match.group(0)
+        args = _split_top_level_args(args_str)
+        if head.startswith("EdgeInsets"):
+            kind = match.group(1)
+            if kind == "all":
+                if len(args) == 1 and _UI_ALL_NUMERIC_RE.match(args[0]):
+                    spacing += 1
+            elif kind in ("symmetric", "only"):
+                for arg in args:
+                    if _UI_NAMED_SPACING_RE.match(arg):
+                        spacing += 1
+            elif kind in ("fromLTRB", "fromSTEB"):
+                for arg in args:
+                    if _UI_ALL_NUMERIC_RE.match(arg):
+                        spacing += 1
+        elif head.startswith("SizedBox"):
+            if not any(_UI_SIZED_CHILD_RE.match(arg) for arg in args):
+                for arg in args:
+                    if _UI_SIZED_DIM_RE.match(arg):
+                        spacing += 1
+        elif head.startswith(("BorderRadius.circular", "Radius.circular")):
+            if len(args) == 1 and _UI_RADIUS_VAL_RE.match(args[0]):
+                radius += 1
+        elif head.startswith("Duration"):
+            for arg in args:
+                if _UI_DURATION_MS_RE.match(arg):
+                    duration += 1
+    return spacing, radius, duration
 
 
 def _strip_comments(source: str) -> str:
@@ -376,19 +487,10 @@ def measure_metrics(
         for f in ui_dir.rglob("*.dart"):
             if f.name == "journal_tokens.dart":
                 continue
-            code_only = _strip_comments_and_strings(f.read_text(encoding="utf-8"))
-            for match in _UI_EDGE_INSETS_RE.finditer(code_only):
-                kind, args = match.group(1), match.group(2)
-                if kind == "all":
-                    if _UI_ALL_NUMERIC_RE.match(args):
-                        ui_spacing_literals += 1
-                elif kind in ("symmetric", "only"):
-                    ui_spacing_literals += len(_UI_NAMED_SPACING_RE.findall(args))
-                elif kind == "fromLTRB":
-                    ui_spacing_literals += len(_UI_LTRB_SPACING_RE.findall(args))
-            ui_spacing_literals += len(_UI_SIZED_GAP_RE.findall(code_only))
-            ui_radius_literals += len(_UI_RADIUS_CIRC_RE.findall(code_only))
-            ui_duration_literals += len(_UI_DURATION_MS_RE.findall(code_only))
+            sp, rad, dur = count_ui_scale_literals(f.read_text(encoding="utf-8"))
+            ui_spacing_literals += sp
+            ui_radius_literals += rad
+            ui_duration_literals += dur
 
     return {
         "assignment_store_fields": store_fields,

@@ -302,6 +302,40 @@ class GovernanceRatchetsTests(unittest.TestCase):
             self.assertTrue(any("ui_spacing_literals" in f for f in failures))
             self.assertTrue(any("ui_duration_literals" in f for f in failures))
 
+    def test_ui_scale_counter_catches_nested_parens_multi_sizedbox_leading_dot_and_digit_sep(self) -> None:
+        # 1. EdgeInsets with nested call in sibling arg still counts literal sibling.
+        self.assertEqual(
+            mod.count_ui_scale_literals("final x = EdgeInsets.only(left: 8, bottom: foo());"),
+            (1, 0, 0),
+        )
+        # 2. Multi-dimension spacer SizedBox counts both width and height; child-bearing box is widget sizing.
+        self.assertEqual(
+            mod.count_ui_scale_literals("const x = SizedBox(width: 8, height: 12);"),
+            (2, 0, 0),
+        )
+        self.assertEqual(
+            mod.count_ui_scale_literals("const x = SizedBox(width: 18, height: 18, child: Icon(Icons.add));"),
+            (0, 0, 0),
+        )
+        # 3. Leading-dot decimal radius literal.
+        self.assertEqual(
+            mod.count_ui_scale_literals("const r = Radius.circular(.5);"),
+            (0, 1, 0),
+        )
+        # 4. Underscore digit separator in millisecond duration literal.
+        self.assertEqual(
+            mod.count_ui_scale_literals("const d = Duration(milliseconds: 1_000);"),
+            (0, 0, 1),
+        )
+        # 5. EdgeInsetsDirectional spacing literals present in repo are tracked.
+        self.assertEqual(
+            mod.count_ui_scale_literals(
+                "const p = EdgeInsetsDirectional.only(start: 16, end: 12);\n"
+                "const q = EdgeInsetsDirectional.fromSTEB(16, 2, 12, 2);\n"
+            ),
+            (6, 0, 0),
+        )
+
     def test_cli_fails_when_config_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(mod.main(["--repo", tmp]), 1)
