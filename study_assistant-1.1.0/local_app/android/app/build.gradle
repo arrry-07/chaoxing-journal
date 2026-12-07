@@ -1,3 +1,8 @@
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.Properties
 import java.io.FileInputStream
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -13,6 +18,37 @@ def keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
+
+def isDemoModeBuild = false
+if (project.hasProperty("dart-defines")) {
+    def rawDartDefines = project.property("dart-defines")?.toString() ?: ""
+    if (!rawDartDefines.trim().isEmpty()) {
+        rawDartDefines.split(",").each { encodedEntry ->
+            def token = encodedEntry.trim()
+            if (token.isEmpty()) {
+                return
+            }
+            try {
+                def bytes = Base64.decoder.decode(token)
+                def decoded = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString()
+                if (decoded == "DEMO_MODE=true") {
+                    isDemoModeBuild = true
+                }
+            } catch (IllegalArgumentException | CharacterCodingException e) {
+                throw new GradleException(
+                    "Failed to decode Gradle property 'dart-defines' entry '${token}'. " +
+                        "Refusing to fall back to non-demo applicationId.",
+                    e,
+                )
+            }
+        }
+    }
+}
+def resolvedAppIdSuffix = isDemoModeBuild ? ".journal.demo" : ".journal"
 
 android {
     namespace = "com.example.studyassistant"
@@ -50,13 +86,13 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix ".journal"
+            applicationIdSuffix resolvedAppIdSuffix
         }
         release {
             // The public 1.6.2 experience channel uses the .journal identity.
             // Keep the Release applicationId identical so existing installs can
             // receive the GitHub update without uninstalling or losing data.
-            applicationIdSuffix ".journal"
+            applicationIdSuffix resolvedAppIdSuffix
             signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

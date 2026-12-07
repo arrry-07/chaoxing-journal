@@ -302,6 +302,27 @@ void main() {
     expect(gradle, isNot(contains('lib/armeabi-v7a/libdartjni.so')));
   });
 
+  test(
+    'DEMO_MODE=true builds isolate Android applicationIdSuffix to .journal.demo and fail closed on invalid dart-defines',
+    () {
+      final gradle = File('android/app/build.gradle').readAsStringSync();
+
+      expect(gradle, contains('project.hasProperty("dart-defines")'));
+      expect(gradle, contains('decoded == "DEMO_MODE=true"'));
+      expect(
+        gradle,
+        contains(
+          'def resolvedAppIdSuffix = isDemoModeBuild ? ".journal.demo" : ".journal"',
+        ),
+      );
+      expect(
+        'applicationIdSuffix resolvedAppIdSuffix'.allMatches(gradle).length,
+        2,
+      );
+      expect(gradle, contains('throw new GradleException('));
+    },
+  );
+
   test('Android update inspection requires a supported Flutter engine', () {
     final mainActivity = File(
       'android/app/src/main/kotlin/com/example/studyassistant/MainActivity.kt',
