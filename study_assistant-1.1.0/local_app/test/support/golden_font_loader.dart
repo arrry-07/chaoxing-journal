@@ -17,38 +17,75 @@ const Set<String> _acceptedUtcTzNames = <String>{
   'Z',
 };
 
+/// Fixed demo instant (`2026-10-15T14:30:00+08:00` == `2026-10-15T06:30:00Z`)
+/// used to detect DST-observing non-UTC hosts (such as `Europe/London` in winter)
+/// whose current offset happens to be `+00:00` while fixture dates shift to `+01:00`.
+final DateTime kGoldenFixtureUtcInstant = DateTime.utc(2026, 10, 15, 6, 30);
+
 /// Validates that golden tests run under a UTC process timezone (`offset == 0`)
 /// and not under an explicit non-UTC `TZ` value (which Windows UCRT silently
-/// parses as offset `0`).
+/// parses as offset `0`) or an unset-`TZ` DST-observing host (such as
+/// `Europe/London` in winter, where `DateTime.now()` has offset `0` but the
+/// demo fixture date `2026-10-15T06:30Z` shifts to `+01:00`).
+///
+/// Note on Windows UCRT: even under explicit `TZ=UTC`, Windows UCRT still adds
+/// host DST offsets to historical dates inside the host's DST window; therefore
+/// seasonal probe offsets are enforced whenever `TZ` is unset or on non-Windows
+/// hosts.
 ///
 /// Returns `null` when valid, or a multi-line failure message whose first line
 /// states the `TZ=UTC` requirement and exact invocation commands.
 String? checkGoldenUtcTimezone({
   Duration? timeZoneOffset,
   String? timeZoneName,
+  Duration? fixtureTimeZoneOffset,
+  Duration? januaryTimeZoneOffset,
+  Duration? julyTimeZoneOffset,
   String? tzEnv,
+  bool? isWindows,
 }) {
   final now = DateTime.now();
   final offset = timeZoneOffset ?? now.timeZoneOffset;
   final zoneName = timeZoneName ?? now.timeZoneName;
+  final fixtureOffset =
+      fixtureTimeZoneOffset ??
+      kGoldenFixtureUtcInstant.toLocal().timeZoneOffset;
+  final janOffset =
+      januaryTimeZoneOffset ??
+      DateTime.utc(2026, 1, 15, 6, 30).toLocal().timeZoneOffset;
+  final julOffset =
+      julyTimeZoneOffset ??
+      DateTime.utc(2026, 7, 15, 6, 30).toLocal().timeZoneOffset;
   final rawTz = tzEnv ?? Platform.environment['TZ'];
   final trimmedTz = rawTz?.trim() ?? '';
+  final onWindows = isWindows ?? Platform.isWindows;
   final explicitNonUtcTz =
       trimmedTz.isNotEmpty &&
       !_acceptedUtcTzNames.contains(trimmedTz.toUpperCase());
+  final checkSeasonalOffsets = trimmedTz.isEmpty || !onWindows;
+  final seasonalNonZero =
+      checkSeasonalOffsets &&
+      (fixtureOffset != Duration.zero ||
+          janOffset != Duration.zero ||
+          julOffset != Duration.zero);
 
-  if (offset == Duration.zero && !explicitNonUtcTz) {
+  if (offset == Duration.zero && !explicitNonUtcTz && !seasonalNonZero) {
     return null;
   }
 
   final formattedOffset = _formatUtcOffset(offset);
+  final formattedFixtureOffset = _formatUtcOffset(fixtureOffset);
+  final formattedJanOffset = _formatUtcOffset(janOffset);
+  final formattedJulOffset = _formatUtcOffset(julOffset);
   final tzDetail = trimmedTz.isEmpty ? '<unset>' : trimmedTz;
   return 'Golden tests require TZ=UTC. Run with PowerShell: '
       "\$env:TZ = 'UTC'; flutter test --no-pub test/goldens/ "
       'or Git Bash: TZ=UTC flutter test --no-pub test/goldens/ '
       '(full gate: TZ=UTC python scripts/verify_local_gate.py --mode full).\n'
       'Detected process timezone offset: $formattedOffset '
-      '(timeZoneName: "$zoneName", TZ: $tzDetail).\n'
+      '(timeZoneName: "$zoneName", TZ: $tzDetail, '
+      'fixture 2026-10-15T06:30Z offset: $formattedFixtureOffset, '
+      'Jan/Jul offsets: $formattedJanOffset/$formattedJulOffset).\n'
       'Refusing to execute or update golden baselines outside UTC so '
       'host-local `.toLocal()` timestamps and quiet-hour windows cannot '
       'produce false diffs or overwrite committed PNG baselines.';

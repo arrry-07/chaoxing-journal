@@ -24,13 +24,17 @@ void main() {
 
   group('Component gallery route gating & baselines', () {
     test(
-      'UTC timezone guard rejects non-UTC offsets and explicit non-UTC TZ values',
+      'UTC timezone guard rejects non-UTC offsets, explicit non-UTC TZ values, and unset-TZ DST hosts',
       () {
         expect(
           checkGoldenUtcTimezone(
             timeZoneOffset: Duration.zero,
             timeZoneName: 'UTC',
+            fixtureTimeZoneOffset: Duration.zero,
+            januaryTimeZoneOffset: Duration.zero,
+            julyTimeZoneOffset: Duration.zero,
             tzEnv: 'UTC',
+            isWindows: false,
           ),
           isNull,
         );
@@ -38,7 +42,24 @@ void main() {
           checkGoldenUtcTimezone(
             timeZoneOffset: Duration.zero,
             timeZoneName: 'UTC',
+            fixtureTimeZoneOffset: Duration.zero,
+            januaryTimeZoneOffset: Duration.zero,
+            julyTimeZoneOffset: Duration.zero,
             tzEnv: '',
+            isWindows: false,
+          ),
+          isNull,
+        );
+        // Explicit TZ=UTC on Windows is allowed even when UCRT adds host DST to Oct 15.
+        expect(
+          checkGoldenUtcTimezone(
+            timeZoneOffset: Duration.zero,
+            timeZoneName: 'PST',
+            fixtureTimeZoneOffset: const Duration(hours: 1),
+            januaryTimeZoneOffset: Duration.zero,
+            julyTimeZoneOffset: const Duration(hours: 1),
+            tzEnv: 'UTC',
+            isWindows: true,
           ),
           isNull,
         );
@@ -46,7 +67,11 @@ void main() {
         final nonZeroFailure = checkGoldenUtcTimezone(
           timeZoneOffset: const Duration(hours: -8),
           timeZoneName: 'PST',
+          fixtureTimeZoneOffset: const Duration(hours: -7),
+          januaryTimeZoneOffset: const Duration(hours: -8),
+          julyTimeZoneOffset: const Duration(hours: -7),
           tzEnv: '',
+          isWindows: true,
         );
         expect(nonZeroFailure, isNotNull);
         expect(nonZeroFailure!.split('\n').first, contains('TZ=UTC'));
@@ -55,11 +80,33 @@ void main() {
         final explicitTzFailure = checkGoldenUtcTimezone(
           timeZoneOffset: Duration.zero,
           timeZoneName: 'CST',
+          fixtureTimeZoneOffset: Duration.zero,
+          januaryTimeZoneOffset: Duration.zero,
+          julyTimeZoneOffset: Duration.zero,
           tzEnv: 'Asia/Shanghai',
+          isWindows: true,
         );
         expect(explicitTzFailure, isNotNull);
         expect(explicitTzFailure!.split('\n').first, contains('TZ=UTC'));
         expect(explicitTzFailure, contains('Asia/Shanghai'));
+
+        // Winter Europe/London host with unset TZ: now is +00:00 but fixture
+        // 2026-10-15T06:30Z shifts to BST (+01:00). Must fail fast.
+        final winterLondonFailure = checkGoldenUtcTimezone(
+          timeZoneOffset: Duration.zero,
+          timeZoneName: 'GMT',
+          fixtureTimeZoneOffset: const Duration(hours: 1),
+          januaryTimeZoneOffset: Duration.zero,
+          julyTimeZoneOffset: const Duration(hours: 1),
+          tzEnv: '',
+          isWindows: false,
+        );
+        expect(winterLondonFailure, isNotNull);
+        expect(winterLondonFailure!.split('\n').first, contains('TZ=UTC'));
+        expect(
+          winterLondonFailure,
+          contains('2026-10-15T06:30Z offset: +01:00'),
+        );
       },
     );
 
