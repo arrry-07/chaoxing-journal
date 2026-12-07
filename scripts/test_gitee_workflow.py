@@ -32,7 +32,7 @@ class GiteeWorkflowTests(unittest.TestCase):
         self.assertIn("type: boolean", self.text)
         self.assertIn("default: false", self.text)
 
-    def test_release_event_runs_two_step_index_then_auto_mirror(self) -> None:
+    def test_release_event_runs_index_only_and_leaves_apk_mirror_to_local_or_dispatch(self) -> None:
         self.assertIn(
             "MODE: ${{ github.event_name == 'release' && 'index' "
             "|| inputs.mode || 'index' }}",
@@ -49,29 +49,22 @@ class GiteeWorkflowTests(unittest.TestCase):
         )
         index_pos = self.text.index("Publish baseline Gitee index on release")
         sdk_pos = self.text.index("Install APK verification tools")
-        mirror_pos = self.text.index(
-            "Mirror latest APK to Gitee and switch primary URL"
-        )
-        self.assertLess(index_pos, sdk_pos)
-        self.assertLess(sdk_pos, mirror_pos)
         manual_pos = self.text.index("Synchronize Gitee distribution (manual dispatch)")
+        self.assertLess(index_pos, sdk_pos)
+        self.assertLess(sdk_pos, manual_pos)
         index_section = self.text[index_pos:sdk_pos]
-        mirror_section = self.text[mirror_pos:manual_pos]
         manual_section = self.text[manual_pos:]
         self.assertIn("--mode index", index_section)
         self.assertIn("--promote-stable", index_section)
-        self.assertIn("--mode latest", mirror_section)
-        self.assertIn("--promote-stable", mirror_section)
-        self.assertIn("--upload-missing", mirror_section)
-        self.assertIn("--upload-retries 0", mirror_section)
-        self.assertIn("--upload-timeout 240", mirror_section)
+        self.assertNotIn("--upload-missing", index_section)
+        self.assertNotIn("Mirror latest APK to Gitee and switch primary URL", self.text)
         self.assertNotIn("--upload-retries 0", manual_section)
 
-    def test_android_apk_tools_installed_for_release_and_non_index_dispatch(
+    def test_android_apk_tools_installed_only_for_non_index_manual_dispatch(
         self,
     ) -> None:
         self.assertIn(
-            "if: ${{ github.event_name == 'release' || inputs.mode != 'index' }}",
+            "if: ${{ github.event_name != 'release' && inputs.mode != 'index' }}",
             self.text,
         )
         self.assertIn('if [[ "$MODE" != "index" ]]', self.text)

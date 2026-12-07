@@ -3,6 +3,12 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-07 · Route A 治理迭代阶段 P0（工程地基与检查点 C0）
+
+- 已完成改动。完成 P0.1 三项丢弃式可行性试验（`pigeon 30.0.0` 无界面引擎 `ExpPigeonHeadlessTest` 在隔离 AVD `cx-journal-iso35` 通过且不入 P0 锁；`pub workspace` 纯 `dart test` 2.07s 对比 `flutter test` 3.50s；`strict-casts` 19 处清零启用、`strict-inference` 96 处记入棘轮基线）；集中 13 处 `fromEnvironment` 入 `BuildEnvConfig`；建立根 `pub workspace` 并机械抽离 `journal_core`/`chaoxing_client`/`campus_client` 三个零 Flutter 纯包；下沉 `study_assistant_app.dart` 与 `app_router.dart`、删除 2 个死组件并改造 3 个读源码测试（含 `PermissionSettingsIntents.kt` JVM 单测）；重组全部 230 个测试文件并清零快照命名豁免；落地 `check_governance_ratchets.py`（接入本地门禁与 CI）、5+1 并行 CI 与 fail-closed 单次 `run_id/run_attempt` Tag 复用（保留 14 项跨三时区测试）、Gitee `release` 仅跑 Step A 索引（默认本机 `--local-apk` 镜像）及首轮文档瘦身。按裁决 G7 将既有基线问题 a（前台外部同步陈旧，P1）、c（通知 Worker 引擎启动失败消费尝试，P1）、d（两处写败未驱逐插件缓存，P2）记入[反馈台账](../待处理体验反馈.md)顺延不修。
+- 当前提交与状态。执行分支 `governance/p0-foundation`（基于 `dev @ 2dfa633a`），待完成 C0 全量 `TZ=UTC` 门禁、Android `--local-fast`、MuMu 保数据覆装验收、`gpt-6.2-sol` 跨厂商只读复审 `PASS` 后推入 `origin/dev`。[治理执行方案摘要](../plans/2026-12-07-v2.4.1-工程治理与架构重构执行方案.md)
+- 下一步。停在 C0 向规划总控汇报（P0.0 英文路径迁移待维护者到场配合），不擅自进入 P1 或 Stage 2。
+
 ## 2026-12-06 · v2.4.0+175 正式发布（多页视觉与 16 节周课表、升级自动快刷与全版本直达更新）
 
 - 已完成改动。交付登录/校园服务/同步状态/16 节防遮挡周课表视觉升级（首页与底栏完整保留 `v2.3.0` 视觉与跨 Tab 一致高度）、升级后自动前台快刷与纯网络冷却重试、更新通道全历史版本直达最新版（手动重查、冷启动/手动双源并查、`UPDATE_MANIFEST_URL` 共存优先权、自动双清单同步），并经实机质检拦截根治长理周日首列课表/校历错位 1 天与旧缓存一次性幂等迁移。

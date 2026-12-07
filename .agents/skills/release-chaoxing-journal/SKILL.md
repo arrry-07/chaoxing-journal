@@ -67,20 +67,19 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   docs via `dev` into a normal PR (never push directly to `main` and never add
   `[skip ci]` to a PR targeting `main`).
 - Treat GitHub Release as mandatory for every formal package. Every published
-  Release triggers the repository's two-step progressive Gitee sync: Step A
-  updates the small index within seconds, and Step B makes one bounded upload
-  attempt (`--mode latest --promote-stable --upload-missing --upload-retries 0 --upload-timeout 240`
-  plus low-speed abort) to automatically mirror the verified APK to Gitee Release
-  and switch both manifests to Gitee primary + GitHub backup after
-  anonymous full redownload verification. Disclose this coupled effect before
-  publishing if the user restricts distribution to GitHub. An explicit exclusion
-  of any Gitee write requires resolving that conflict before publication.
-  Separate manual index writes or `--promote-stable` runs require authorization;
-  if the first automatic Step B attempt stalls or times out, inspect remote
-  asset state and switch immediately to local `--mode latest --local-apk <verified-apk> --upload-missing`
-  (which disables Windows GCM prompts) or web upload + `workflow_dispatch(mode=latest)`
-  with stable promotion enabled for either recovery route. Never upload or redownload
-  every historical package.
+  Release automatically triggers Step A (`--mode index --promote-stable`) in
+  GitHub Actions to advance both Gitee manifests to the GitHub APK URL within
+  seconds without cross-border APK upload. By default, mirror the verified APK
+  to Gitee Release from the local machine via
+  `--mode latest --local-apk <verified-apk> --upload-missing --promote-stable`
+  (which disables Windows GCM prompts and switches both manifests to Gitee
+  primary + GitHub backup after anonymous full redownload verification), or use
+  explicit `workflow_dispatch(mode=latest, promote_stable=true)` when running
+  from CI. Disclose this coupled index effect before publishing if the user
+  restricts distribution to GitHub. An explicit exclusion of any Gitee write
+  requires resolving that conflict before publication. Separate manual index
+  writes or `--promote-stable` runs require authorization. Never upload or
+  redownload every historical package.
 - When infrastructure retries produce no new evidence, diagnose the current
   state before changing method or reporting a blocker. Retry counts are not
   permission to bypass a required gate; external-write timeouts require an

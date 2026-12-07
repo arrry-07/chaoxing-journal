@@ -154,13 +154,13 @@ hints, not identity. Confirm the role before every install.
   signature before publication.
 - Publish without overwriting older Releases. Verify `releases/latest` and the
   applicable update path and anonymous full asset download after publication.
-  Follow the published-release workflow through the Gitee index and bounded
-  single-attempt automatic APK mirror (`--upload-retries 0 --upload-timeout 240`
-  plus low-speed abort). If that first automatic Step B attempt stalls or times
-  out, check remote release/asset state and immediately switch to local
-  `--mode latest --local-apk <verified-apk> --upload-missing --promote-stable` (which disables Windows GCM
-  credential prompts via `-c credential.helper=` and `GCM_INTERACTIVE=never`)
-  or web upload + `workflow_dispatch` with `mode=latest` and `promote_stable=true`.
+  Follow the published-release workflow through Step A (`--mode index --promote-stable`),
+  which updates both Gitee manifests to the GitHub URL within seconds. Then
+  mirror the identical verified APK from the local machine by default using
+  `--mode latest --local-apk <verified-apk> --upload-missing --promote-stable`
+  (which disables Windows GCM credential prompts via `-c credential.helper=` and
+  `GCM_INTERACTIVE=never`), or upload via Gitee web UI / `workflow_dispatch`
+  with `mode=latest` and `promote_stable=true`.
   Check both public indexes for the same version and links, and check the mirror's
   anonymous full-download size and SHA-256 against the final APK. Cite matching
   run evidence when available. Record failures or pending steps separately from
@@ -179,6 +179,24 @@ hints, not identity. Confirm the role before every install.
 - Record the release review status in the final delivery report: note that the
   final-HEAD PR review record is reused by default, or include fact-checked
   findings if an extra release audit was explicitly run.
+
+## L9 数据库函数指纹预检
+
+双方在隔离库用同一份[采集 SQL](../../../../scripts/l9_catalog.sql)、`search_path = pg_catalog, public` 与 UTF-8 在只读事务导出 JSON（对函数完整定义与正文将 CRLF 转 LF 后算 MD5，保留签名、CRLF 标记及 `anon/authenticated/service_role/PUBLIC` 四项 EXECUTE 权限；路径不符或旧快照缺字段须重采）。在仓库根目录运行（设好 `$referencePort`、`$candidatePort` 与空目录 `$evidenceDir`；在线取证另按 L9 授权）：
+
+```powershell
+$env:PGCLIENTENCODING = 'UTF8'
+$collect = @('-XqAtw', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'feedback_test',
+  '-c', 'BEGIN READ ONLY', '-c', 'SET LOCAL search_path = pg_catalog, public', '-f', 'scripts/l9_catalog.sql', '-c', 'ROLLBACK')
+psql @collect -p $referencePort -o "$evidenceDir/reference.json"
+if ($LASTEXITCODE -ne 0) { throw '参考快照采集失败' }
+psql @collect -p $candidatePort -o "$evidenceDir/candidate.json"
+if ($LASTEXITCODE -ne 0) { throw '候选快照采集失败' }
+node scripts/compare_l9_catalog.mjs "$evidenceDir/reference.json" "$evidenceDir/candidate.json"
+if ($LASTEXITCODE -ne 0) { throw 'L9 预检未通过' }
+```
+
+[离线对比入口](../../../../scripts/compare_l9_catalog.mjs)同时校验 CHECK 约束、扩展位置、迁移账本与 `recent_hashes` 列。合成回归在独立回环 PG16 建空库 `l9_catalog_test`，设 `L9_TEST_PGPORT` 后运行 `node --test supabase/tests/l9_catalog_test.mjs`。
 
 ## Lessons from v2.4.0
 
@@ -270,13 +288,14 @@ See the [release retrospective](../../../../docs/archive/reviews/2026-12-03-v1.9
   and rechecking the asset ID and state. Keep the draft and checksum asset.
   Retry the same APK through a verified network path and require GitHub's
   digest plus an authenticated full download before publication.
-- Automatic `release: published` Step B now executes one bounded upload attempt
-  (`--upload-retries 0 --upload-timeout 240` plus low-speed abort) before
-  handing off to local `--mode latest --local-apk` fallback. `publish_manifests` also clears
-  `credential.helper` and sets `GCM_INTERACTIVE=never` to prevent Windows Git
-  Credential Manager hangs; if a manifest push still stalls externally, confirm
-  the attachment and public index first and run `workflow_dispatch(mode=latest)`
-  to verify the existing asset and switch the manual index.
+- `release: published` now runs index-only Step A (`--mode index --promote-stable`)
+  and skips cross-border Actions APK upload by default; the publisher runs local
+  `--mode latest --local-apk <verified-apk> --upload-missing --promote-stable`
+  (where `publish_manifests` clears `credential.helper` and sets
+  `GCM_INTERACTIVE=never` to prevent Windows Git Credential Manager hangs).
+  If a manifest push still stalls externally, confirm the attachment and public
+  index first and run `workflow_dispatch(mode=latest)` to verify the existing
+  asset and switch the manifests.
 
 ## Lessons from v1.97.0
 
