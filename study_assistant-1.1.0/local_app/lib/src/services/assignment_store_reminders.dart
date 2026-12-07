@@ -63,21 +63,12 @@ extension _AssignmentStoreReminders on AssignmentStore {
         if (!_isSessionCurrent(snap)) return;
       }
       try {
-        await _runScopedWrite(snap, (prefs) async {
-          if (value) {
-            await prefs.remove(AssignmentStore._privacyVerifiedHiddenKey);
-          }
-          if (!await prefs.setBool('notification_details_v1', value)) {
-            throw StateError('通知隐私设置未能保存');
-          }
-          if (!value) {
-            await _writeBoolPreferenceAndVerify(
-              prefs,
-              AssignmentStore._privacyVerifiedHiddenKey,
-              true,
-            );
-          }
-        });
+        await _deviceSettings.saveNotificationDetailsSetting(
+          showDetails: value,
+          verifiedHidden: !value,
+          account: snap.authenticated ? snap.account : null,
+          canCommit: _scopedWriteGateFor(snap),
+        );
       } on StaleSessionWriteException {
         return;
       }
@@ -155,12 +146,10 @@ extension _AssignmentStoreReminders on AssignmentStore {
       await _markReminderMutationPending();
       if (!_isSessionCurrent(snap)) return;
       try {
-        await _runScopedWrite(
-          snap,
-          (prefs) => repository.writeAllowUrgentNightBreakthroughInPrefs(
-            prefs,
-            enabled,
-          ),
+        await _reminderSettingsDirectWrites.saveAllowUrgentNightBreakthrough(
+          enabled,
+          snap.authenticated ? snap.account : null,
+          canCommit: _scopedWriteGateFor(snap),
         );
       } on StaleSessionWriteException {
         return;
@@ -191,13 +180,12 @@ extension _AssignmentStoreReminders on AssignmentStore {
       await _markReminderMutationPending();
       if (!_isSessionCurrent(snap)) return;
       try {
-        await _runScopedWrite(snap, (prefs) async {
-          await repository.writeDeadlineChannelIdInPrefs(prefs, normalized);
-          await prefs.setBool(
-            AssignmentStore._deadlineChannelV3AutoMigratedKey,
-            true,
-          );
-        });
+        await _reminderSettingsDirectWrites.saveDeadlineChannelSelection(
+          normalized,
+          snap.authenticated ? snap.account : null,
+          markV3AutoMigrated: true,
+          canCommit: _scopedWriteGateFor(snap),
+        );
       } on StaleSessionWriteException {
         return;
       }
@@ -332,7 +320,6 @@ extension _AssignmentStoreReminders on AssignmentStore {
         epoch <= 0) {
       return;
     }
-    final prefs = await SharedPreferences.getInstance();
     try {
       final control = await backgroundReminderGateway.getReminderHistoryControl(
         accountHash: accountHash,
@@ -350,12 +337,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
             .finishReminderHistoryLogout(token);
         generation = finished.historyGeneration;
       }
-      final pendingRequest = prefs.getString(
-        AssignmentStore._historyPurgeRequestKey,
-      );
-      final pendingGeneration = prefs.getInt(
-        AssignmentStore._historyPurgeGenerationKey,
-      );
+      final pendingPurge = await _deviceSettings.loadHistoryPurgeIntent();
+      final pendingRequest = pendingPurge.requestId;
+      final pendingGeneration = pendingPurge.generation;
       if (pendingRequest != null && pendingRequest.isNotEmpty) {
         final expected = pendingGeneration == null || pendingGeneration <= 0
             ? generation
@@ -379,8 +363,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
                 sessionEpoch: epoch,
               )).historyGeneration;
         }
-        await prefs.remove(AssignmentStore._historyPurgeRequestKey);
-        await prefs.remove(AssignmentStore._historyPurgeGenerationKey);
+        await _deviceSettings.clearHistoryPurgeIntent();
       }
       generation = await backgroundReminderGateway.enableReminderHistorySession(
         accountHash: accountHash,
@@ -408,7 +391,6 @@ extension _AssignmentStoreReminders on AssignmentStore {
       return null;
     }
     final requestId = 'logout-${_clock().microsecondsSinceEpoch}-$_generation';
-    final prefs = await SharedPreferences.getInstance();
     try {
       final control = await backgroundReminderGateway.getReminderHistoryControl(
         accountHash: accountHash,
@@ -420,13 +402,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
             .finishReminderHistoryLogout(control.purgeToken!);
         generation = finished.historyGeneration;
       } else if (control.purgePending) {
-        await prefs.setString(
-          AssignmentStore._historyPurgeRequestKey,
-          requestId,
-        );
-        await prefs.setInt(
-          AssignmentStore._historyPurgeGenerationKey,
-          generation,
+        await _deviceSettings.saveHistoryPurgeIntent(
+          requestId: requestId,
+          generation: generation,
         );
         return null;
       }
@@ -460,14 +438,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
     int? generation,
   }) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        AssignmentStore._historyPurgeRequestKey,
-        requestId ?? 'logout-${_clock().microsecondsSinceEpoch}-$_generation',
-      );
-      await prefs.setInt(
-        AssignmentStore._historyPurgeGenerationKey,
-        generation ?? _reminderHistoryGeneration,
+      await _deviceSettings.saveHistoryPurgeIntent(
+        requestId:
+            requestId ??
+            'logout-${_clock().microsecondsSinceEpoch}-$_generation',
+        generation: generation ?? _reminderHistoryGeneration,
       );
     } catch (_) {
       // The logout path already reports the unconfirmed native cleanup.
@@ -732,7 +707,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
       try {
         await SyncTimingRecorder.measure(
           SyncTimingStage.widgetAndChanges,
-          () => _runScopedWrite(snap, (_) async {
+          () => _runSerializedSideEffect(snap, () async {
             widgetSnapshotService.clock = _clock;
             widgetSnapshotService.courseworkState = effectiveCoursework;
             widgetSnapshotService.termCatalog = activeCatalog;
@@ -765,7 +740,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
       try {
         await SyncTimingRecorder.measure(
           SyncTimingStage.widgetAndChanges,
-          () => _runScopedWrite(snap, (_) {
+          () => _runSerializedSideEffect(snap, () {
             widgetSnapshotService.clock = _clock;
             widgetSnapshotService.courseworkState = effectiveCoursework;
             widgetSnapshotService.termCatalog = activeCatalog;
@@ -1137,15 +1112,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
   }
 
   Future<void> _mirrorLegacyCleanupMarker() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(AssignmentStore._legacyScheduleCleanupKey) == true) {
-      return;
-    }
-    if (!await _writeBoolPreferenceAndVerify(
-      prefs,
-      AssignmentStore._legacyScheduleCleanupKey,
-      true,
-    )) {
+    if (!await _deviceSettings.markLegacyScheduleCleanupDone()) {
       _warningBuckets.addServiceWarning('旧作业提醒已清理，但本机完成标记未能保存；不影响原生迁移状态');
     }
   }
@@ -1350,14 +1317,8 @@ extension _AssignmentStoreReminders on AssignmentStore {
       }
       if (_pendingNativeCleanupAccounts.isEmpty) {
         await _persistPrivacyCleanupPending(false);
-        final prefs = await SharedPreferences.getInstance();
-        if (_manageBackgroundSchedule &&
-            prefs.getBool('notification_details_v1') == false) {
-          await _writeBoolPreferenceAndVerify(
-            prefs,
-            AssignmentStore._privacyVerifiedHiddenKey,
-            true,
-          );
+        if (_manageBackgroundSchedule) {
+          await _deviceSettings.markPrivacyVerifiedHiddenIfDetailsDisabled();
         }
         _privacyCleanupPending = false;
       } else {
@@ -1378,64 +1339,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
     }
   }
 
-  Future<void> _persistPrivacyCleanupPending(bool pending) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (pending) {
-      if (prefs.getBool(AssignmentStore._privacyCleanupPendingKey) != true) {
-        final saved = await prefs.setBool(
-          AssignmentStore._privacyCleanupPendingKey,
-          true,
-        );
-        if (!saved) {
-          await prefs.reload();
-          if (prefs.getBool(AssignmentStore._privacyCleanupPendingKey) !=
-              true) {
-            throw StateError('通知隐私待清理状态未能保存');
-          }
-        }
-      }
-      return;
-    }
-    final removed = await prefs.remove(
-      AssignmentStore._privacyCleanupPendingKey,
-    );
-    if (!removed) {
-      await prefs.reload();
-      if (prefs.getBool(AssignmentStore._privacyCleanupPendingKey) == true) {
-        throw StateError('通知隐私待清理状态未能清除');
-      }
-    }
-  }
+  Future<void> _persistPrivacyCleanupPending(bool pending) =>
+      _deviceSettings.setPrivacyCleanupPending(pending);
 
-  Future<void> _persistNativeCleanupAccounts() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (_pendingNativeCleanupAccounts.isEmpty) {
-      final removed = await prefs.remove(
-        AssignmentStore._nativeCleanupAccountsKey,
-      );
-      if (!removed) {
-        await prefs.reload();
-        if (prefs.getStringList(AssignmentStore._nativeCleanupAccountsKey) !=
-            null) {
-          throw StateError('旧账号原生提醒清理目标未能清除');
-        }
-      }
-      return;
-    }
-    final values = _pendingNativeCleanupAccounts.toList()..sort();
-    if (!await prefs.setStringList(
-      AssignmentStore._nativeCleanupAccountsKey,
-      values,
-    )) {
-      await prefs.reload();
-      if (!listEquals(
-        prefs.getStringList(AssignmentStore._nativeCleanupAccountsKey),
-        values,
-      )) {
-        throw StateError('旧账号原生提醒清理目标未能保存');
-      }
-    }
-  }
+  Future<void> _persistNativeCleanupAccounts() => _deviceSettings
+      .savePendingNativeCleanupAccounts(_pendingNativeCleanupAccounts);
 
   String _privacyCleanupMessage(Object error) =>
       notificationService.lastWarning ??

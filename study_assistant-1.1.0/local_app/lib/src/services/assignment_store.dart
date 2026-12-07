@@ -8,12 +8,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart'
     show MissingPluginException, PlatformException;
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/app_version.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import '../local/local_assignment_repository.dart';
 import '../local/native_shared_prefs_adapter.dart';
+import '../local/shared_prefs_device_settings_repository.dart';
+import '../local/shared_prefs_personal_state_direct_writes_repository.dart';
 import '../local/shared_prefs_reminder_settings_direct_writes_repository.dart';
 import '../local/shared_prefs_sync_metadata_repository.dart';
 import 'local_notification_service.dart';
@@ -113,20 +114,7 @@ enum _CloudSyncAction { sync, newKey, recovery, resume }
 class AssignmentStore extends ChangeNotifier {
   static const defaultAutoSyncIntervalMinutes =
       DaytimeCheckPolicy.defaultIntervalMinutes;
-  static const _serverBackoffKey = 'background_server_backoff_until_v1';
-  static const _lastLaunchedAppVersionCodeKey =
-      'last_launched_app_version_code_v1';
   static const _networkRetryCooldown = Duration(minutes: 2);
-  static const _privacyCleanupPendingKey =
-      'notification_privacy_cleanup_pending_v1';
-  static const _privacyVerifiedHiddenKey =
-      'notification_privacy_verified_hidden_v1';
-  static const _nativeCleanupAccountsKey = 'native_account_cleanup_pending_v1';
-  static const _legacyScheduleCleanupKey =
-      'legacy_assignment_schedule_cleanup_v2';
-  static const _historyPurgeRequestKey = 'reminder_history_purge_request_v1';
-  static const _historyPurgeGenerationKey =
-      'reminder_history_purge_generation_v1';
 
   AssignmentStore({
     required this.sessionStore,
@@ -140,8 +128,10 @@ class AssignmentStore extends ChangeNotifier {
     BackgroundReminderGateway backgroundReminderGateway =
         const BackgroundReminderGateway(),
     NativeSharedPrefsPort nativeSharedPrefs = const NativeSharedPrefsAdapter(),
+    PersonalStateDirectWritesRepository? personalStateDirectWrites,
     ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
     SyncMetadataRepository? syncMetadata,
+    DeviceSettingsAndFenceRepository? deviceSettings,
     bool manageBackgroundSchedule = true,
     this.nativeLeaseOwner,
     this.notificationRemoteStart,
@@ -184,6 +174,11 @@ class AssignmentStore extends ChangeNotifier {
        _settingsCloudSync = SettingsCloudSyncEngine(
          cloudSettingsTransport ?? SupabaseCloudSettingsTransport(),
        ) {
+    _personalStateDirectWrites =
+        personalStateDirectWrites ??
+        SharedPrefsPersonalStateDirectWritesRepository(
+          repository: this.repository,
+        );
     _reminderSettingsDirectWrites =
         reminderSettingsDirectWrites ??
         SharedPrefsReminderSettingsDirectWritesRepository(
@@ -192,6 +187,9 @@ class AssignmentStore extends ChangeNotifier {
     _syncMetadata =
         syncMetadata ??
         SharedPrefsSyncMetadataRepository(repository: this.repository);
+    _deviceSettings =
+        deviceSettings ??
+        SharedPrefsDeviceSettingsRepository(repository: this.repository);
     this.chaoxingClient.onVerificationProbe = _recordVerificationProbe;
   }
 
@@ -225,9 +223,11 @@ class AssignmentStore extends ChangeNotifier {
   final ChaoxingLocalClient chaoxingClient;
   final BackgroundReminderGateway backgroundReminderGateway;
   final NativeSharedPrefsPort _nativeSharedPrefs;
+  late final PersonalStateDirectWritesRepository _personalStateDirectWrites;
   late final ReminderSettingsDirectWritesRepository
   _reminderSettingsDirectWrites;
   late final SyncMetadataRepository _syncMetadata;
+  late final DeviceSettingsAndFenceRepository _deviceSettings;
   final bool _manageBackgroundSchedule;
   final String? nativeLeaseOwner;
   final NotificationRemoteStartContext? notificationRemoteStart;
@@ -550,8 +550,6 @@ class AssignmentStore extends ChangeNotifier {
   DateTime? _lastSyncAt;
   List<int> _reminderOffsetsMinutes = ReminderRulePolicy.defaultOffsetsMinutes;
   bool _allowUrgentDeadlineNightBreakthrough = false;
-  static const _deadlineChannelV3AutoMigratedKey =
-      LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey;
   String _deadlineChannelId = LocalNotificationService.assignmentV3Channel;
   bool _migratedDeadlineChannelToV3ThisRestore = false;
   BackgroundCheckSettings _backgroundCheckSettings =
@@ -1256,71 +1254,24 @@ class AssignmentStore extends ChangeNotifier {
     };
   }
 
-  Future<T> _runScopedWrite<T>(
+  Future<T> _runSerializedSideEffect<T>(
     _SessionSnapshot snap,
-    Future<T> Function(SharedPreferences prefs) action, {
+    Future<T> Function() action, {
     String rejectedMessage = '账号会话已变化，旧写入已拒绝提交',
-  }) => repository.runScopedWrite(
+  }) => repository.runSerializedSideEffect(
     action,
     account: snap.authenticated ? snap.account : null,
     canCommit: _scopedWriteGateFor(snap),
     rejectedMessage: rejectedMessage,
   );
 
-  Future<bool> _writeScopedPreferenceAndVerify(
-    String key,
-    String value, {
-    _SessionSnapshot? session,
-  }) => _runScopedWrite(
-    session ?? _captureSession(),
-    (prefs) => _writePreferenceAndVerify(prefs, key, value),
-  );
-
-  Future<void> _persistSyncReport({_SessionSnapshot? session}) async {
-    final encoded = jsonEncode(syncReport.toJson());
-    if (!await _writeScopedPreferenceAndVerify(
-      'sync_report_v1',
-      encoded,
-      session: session,
-    )) {
-      throw StateError('同步结果未能保存');
-    }
-  }
-
-  Future<bool> _writePreferenceAndVerify(
-    SharedPreferences prefs,
-    String key,
-    String value,
-  ) async {
-    try {
-      if (await prefs.setString(key, value)) return true;
-    } catch (_) {
-      // Verify below: a platform write can fail after the durable value changed.
-    }
-    try {
-      await prefs.reload();
-      return prefs.getString(key) == value;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<bool> _writeBoolPreferenceAndVerify(
-    SharedPreferences prefs,
-    String key,
-    bool value,
-  ) async {
-    try {
-      if (await prefs.setBool(key, value)) return true;
-    } catch (_) {
-      // Verify the durable value; the plugin can fail after updating memory.
-    }
-    try {
-      await prefs.reload();
-      return prefs.getBool(key) == value;
-    } catch (_) {
-      return false;
-    }
+  Future<void> _persistSyncReport({_SessionSnapshot? session}) {
+    final snap = session ?? _captureSession();
+    return _syncMetadata.saveSyncReport(
+      syncReport,
+      account: snap.authenticated ? snap.account : null,
+      canCommit: _scopedWriteGateFor(snap),
+    );
   }
 
   String _friendlyError(Object error) {

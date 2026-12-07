@@ -1,12 +1,19 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'local_assignment_repository.dart';
 
 /// [SharedPreferences]-backed implementation of
 /// [DeviceSettingsAndFenceRepository].
 class SharedPrefsDeviceSettingsRepository
     implements DeviceSettingsAndFenceRepository {
-  const SharedPrefsDeviceSettingsRepository();
+  const SharedPrefsDeviceSettingsRepository({
+    LocalAssignmentRepository? repository,
+  }) : _repository = repository;
+
+  final LocalAssignmentRepository? _repository;
 
   static const String _displayPreferencesPref =
       StorageKeyRegistry.displayPreferencesV1;
@@ -89,23 +96,128 @@ class SharedPrefsDeviceSettingsRepository
     required bool verifiedHidden,
     String? account,
     Future<bool> Function()? canCommit,
-  }) => throw UnimplementedError('Wired in P2.5c');
+  }) {
+    final repo = _repository;
+    if (repo == null) {
+      throw StateError(
+        'SharedPrefsDeviceSettingsRepository requires a '
+        'LocalAssignmentRepository for saveNotificationDetailsSetting',
+      );
+    }
+    return repo.runScopedWrite(
+      (prefs) async {
+        if (showDetails) {
+          await prefs.remove(_privacyVerifiedHiddenPref);
+        }
+        if (!await prefs.setBool(_notificationDetailsPref, showDetails)) {
+          throw StateError('通知隐私设置未能保存');
+        }
+        if (!showDetails && verifiedHidden) {
+          await _writeBoolPreferenceAndVerify(
+            prefs,
+            _privacyVerifiedHiddenPref,
+            true,
+          );
+        }
+      },
+      account: account,
+      canCommit: canCommit,
+    );
+  }
 
   @override
-  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled() =>
-      throw UnimplementedError('Wired in P2.5c');
+  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_notificationDetailsPref) == false) {
+      await _writeBoolPreferenceAndVerify(
+        prefs,
+        _privacyVerifiedHiddenPref,
+        true,
+      );
+    }
+  }
 
   @override
-  Future<void> setPrivacyCleanupPending(bool pending) =>
-      throw UnimplementedError('Wired in P2.5c');
+  Future<void> setPrivacyCleanupPending(bool pending) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (pending) {
+      if (prefs.getBool(_privacyCleanupPendingPref) != true) {
+        final saved = await prefs.setBool(_privacyCleanupPendingPref, true);
+        if (!saved) {
+          await prefs.reload();
+          if (prefs.getBool(_privacyCleanupPendingPref) != true) {
+            throw StateError('通知隐私待清理状态未能保存');
+          }
+        }
+      }
+      return;
+    }
+    final removed = await prefs.remove(_privacyCleanupPendingPref);
+    if (!removed) {
+      await prefs.reload();
+      if (prefs.getBool(_privacyCleanupPendingPref) == true) {
+        throw StateError('通知隐私待清理状态未能清除');
+      }
+    }
+  }
 
   @override
-  Future<void> savePendingNativeCleanupAccounts(Set<String> accountHashes) =>
-      throw UnimplementedError('Wired in P2.5c');
+  Future<void> savePendingNativeCleanupAccounts(
+    Set<String> accountHashes,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (accountHashes.isEmpty) {
+      final removed = await prefs.remove(_nativeCleanupAccountsPref);
+      if (!removed) {
+        await prefs.reload();
+        if (prefs.getStringList(_nativeCleanupAccountsPref) != null) {
+          throw StateError('旧账号原生提醒清理目标未能清除');
+        }
+      }
+      return;
+    }
+    final values = accountHashes.toList()..sort();
+    if (!await prefs.setStringList(_nativeCleanupAccountsPref, values)) {
+      await prefs.reload();
+      if (!listEquals(
+        prefs.getStringList(_nativeCleanupAccountsPref),
+        values,
+      )) {
+        throw StateError('旧账号原生提醒清理目标未能保存');
+      }
+    }
+  }
 
   @override
-  Future<bool> markLegacyScheduleCleanupDone() =>
-      throw UnimplementedError('Wired in P2.5c');
+  Future<bool> markLegacyScheduleCleanupDone() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_legacyScheduleCleanupPref) == true) {
+      return true;
+    }
+    return _writeBoolPreferenceAndVerify(
+      prefs,
+      _legacyScheduleCleanupPref,
+      true,
+    );
+  }
+
+  Future<bool> _writeBoolPreferenceAndVerify(
+    SharedPreferences prefs,
+    String key,
+    bool value,
+  ) async {
+    try {
+      if (await prefs.setBool(key, value)) return true;
+    } catch (_) {
+      // Verify the durable value; the plugin can fail after updating memory.
+    }
+    try {
+      await prefs.reload();
+      return prefs.getBool(key) == value;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<({String? requestId, int? generation})>

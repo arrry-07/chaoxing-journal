@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +17,13 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
   final LocalAssignmentRepository _repository;
 
   static const String _changesPref = StorageKeyRegistry.assignmentChangesV1;
+  static const String _serverBackoffPref =
+      StorageKeyRegistry.backgroundServerBackoffUntilV1;
+  static const String _syncAttemptAtPref = StorageKeyRegistry.syncAttemptAt;
+  static const String _syncDataAtPref = StorageKeyRegistry.syncDataAt;
+  static const String _syncReportPref = StorageKeyRegistry.syncReportV1;
+  static const String _switchPref = StorageKeyRegistry.journalAccountSwitch;
+  static const String _ownerPref = StorageKeyRegistry.journalAccountOwner;
 
   static ({bool initialized, List<AssignmentChange> events}) _decodeStored(
     String? raw,
@@ -97,51 +105,242 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
   }
 
   @override
-  Future<DateTime?> reloadServerBackoff() =>
-      throw UnimplementedError('Wired in P2.5c');
+  Future<DateTime?> reloadServerBackoff() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return DateTime.tryParse(
+      prefs.getString(_serverBackoffPref) ?? '',
+    )?.toLocal();
+  }
 
   @override
-  Future<SyncMetadataSnapshot> loadSyncMetadata([String? account]) =>
-      throw UnimplementedError('Wired in P2.5c');
+  Future<SyncMetadataSnapshot> loadSyncMetadata([String? account]) async {
+    final prefs = await SharedPreferences.getInstance();
+    final lastSyncAttemptAt = DateTime.tryParse(
+      prefs.getString(_syncAttemptAtPref) ?? '',
+    )?.toLocal();
+    final rawSyncDataAt = DateTime.tryParse(
+      prefs.getString(_syncDataAtPref) ?? '',
+    );
+    final rawReport = prefs.getString(_syncReportPref);
+    Map<String, dynamic>? reportJson;
+    var reportDamaged = false;
+    if (rawReport != null) {
+      try {
+        final decoded = jsonDecode(rawReport);
+        if (decoded is Map<String, dynamic>) {
+          reportJson = decoded;
+        } else {
+          reportDamaged = true;
+        }
+      } on FormatException catch (error) {
+        debugPrint(
+          '[AssignmentStore] restoreSyncReportJson: ${error.runtimeType}',
+        );
+        reportDamaged = true;
+      }
+    }
+    SyncReport? parsedReport;
+    Object? rawReportPhase;
+    if (reportJson != null) {
+      try {
+        parsedReport = SyncReport.fromJson(reportJson);
+        rawReportPhase = reportJson['phase'];
+      } on FormatException catch (error) {
+        debugPrint('[AssignmentStore] restoreSyncReport: ${error.runtimeType}');
+        reportDamaged = true;
+      } on TypeError catch (error) {
+        debugPrint('[AssignmentStore] restoreSyncReport: ${error.runtimeType}');
+        reportDamaged = true;
+      } on ArgumentError catch (error) {
+        debugPrint('[AssignmentStore] restoreSyncReport: ${error.runtimeType}');
+        reportDamaged = true;
+      }
+    }
+    return (
+      lastSyncAttemptAt: lastSyncAttemptAt,
+      rawSyncDataAt: rawSyncDataAt,
+      report: parsedReport,
+      rawReportPhase: rawReportPhase,
+      reportDamaged: reportDamaged,
+    );
+  }
 
   @override
   Future<void> saveSyncReport(
     SyncReport report, {
     String? account,
     Future<bool> Function()? canCommit,
-  }) => throw UnimplementedError('Wired in P2.5c');
+  }) async {
+    final encoded = jsonEncode(report.toJson());
+    if (!await _writeScopedStringPreferenceAndVerify(
+      _syncReportPref,
+      encoded,
+      account: account,
+      canCommit: canCommit,
+    )) {
+      throw StateError('同步结果未能保存');
+    }
+  }
 
   @override
   Future<bool> saveSyncAttemptAt(
     DateTime at, {
     String? account,
     Future<bool> Function()? canCommit,
-  }) => throw UnimplementedError('Wired in P2.5c');
+  }) => _writeScopedStringPreferenceAndVerify(
+    _syncAttemptAtPref,
+    at.toUtc().toIso8601String(),
+    account: account,
+    canCommit: canCommit,
+  );
 
   @override
   Future<bool> saveSyncDataAt(
     DateTime at, {
     String? account,
     Future<bool> Function()? canCommit,
-  }) => throw UnimplementedError('Wired in P2.5c');
+  }) => _writeScopedStringPreferenceAndVerify(
+    _syncDataAtPref,
+    at.toUtc().toIso8601String(),
+    account: account,
+    canCommit: canCommit,
+  );
 
   @override
   Future<DateTime?> updateServerBackoff({
     required DateTime? candidateUntil,
-    required DateTime? inMemoryBackoffUntil,
+    required DateTime? Function() inMemoryBackoffUntil,
     required DateTime Function() clock,
     String? account,
     Future<bool> Function()? canCommit,
-  }) => throw UnimplementedError('Wired in P2.5c');
+  }) => _repository.runScopedWrite(
+    (prefs) async {
+      final saved = DateTime.tryParse(
+        prefs.getString(_serverBackoffPref) ?? '',
+      )?.toLocal();
+      final now = clock();
+      var until = candidateUntil;
+      for (final existing in [
+        saved,
+        inMemoryBackoffUntil(),
+      ].whereType<DateTime>()) {
+        if (existing.isAfter(until ?? now)) until = existing;
+      }
+      if (until == null) {
+        if (prefs.containsKey(_serverBackoffPref)) {
+          await prefs.remove(_serverBackoffPref);
+        }
+      } else if (until != saved) {
+        final value = until.toUtc().toIso8601String();
+        if (!await _writeStringPreferenceAndVerify(
+          prefs,
+          _serverBackoffPref,
+          value,
+        )) {
+          throw StateError('后台检查退避未能保存');
+        }
+      }
+      return until;
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
   @override
-  Future<ExternalSyncTimestamps> loadExternalSyncTimestamps(String account) =>
-      throw UnimplementedError('Wired in P2.5c');
+  Future<ExternalSyncTimestamps> loadExternalSyncTimestamps(
+    String account,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final switchPresent = prefs.containsKey(_switchPref);
+    final owner = prefs.getString(_ownerPref);
+    final ownerMatches =
+        owner == null || owner == AccountIdentity.hash(account);
+    return (
+      switchCheckpointPresent: switchPresent,
+      ownerMatches: ownerMatches,
+      syncAttemptAt: DateTime.tryParse(
+        prefs.getString(_syncAttemptAtPref) ?? '',
+      )?.toLocal(),
+      syncDataAt: DateTime.tryParse(
+        prefs.getString(_syncDataAtPref) ?? '',
+      )?.toLocal(),
+    );
+  }
 
   @override
   Future<PersistedSyncReportReload?> reloadPersistedSyncReport(
-    String account,
-  ) => throw UnimplementedError('Wired in P2.5c');
+    String account, {
+    bool Function()? isSessionCurrent,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if ((isSessionCurrent != null && !isSessionCurrent()) ||
+        prefs.containsKey(_switchPref)) {
+      return null;
+    }
+    final owner = prefs.getString(_ownerPref);
+    if (owner != null && owner != AccountIdentity.hash(account)) {
+      return null;
+    }
+    final syncAttemptAt = DateTime.tryParse(
+      prefs.getString(_syncAttemptAtPref) ?? '',
+    )?.toLocal();
+    final serverBackoffUntil = DateTime.tryParse(
+      prefs.getString(_serverBackoffPref) ?? '',
+    )?.toLocal();
+    SyncReport? report;
+    try {
+      final rawReport = prefs.getString(_syncReportPref);
+      if (rawReport != null) {
+        final decoded = jsonDecode(rawReport);
+        if (decoded is Map<String, dynamic>) {
+          report = SyncReport.fromJson(decoded);
+        }
+      }
+    } on FormatException catch (error) {
+      debugPrint('[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
+    } on TypeError catch (error) {
+      debugPrint('[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
+    } on ArgumentError catch (error) {
+      debugPrint('[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
+    }
+    return (
+      report: report,
+      syncAttemptAt: syncAttemptAt,
+      serverBackoffUntil: serverBackoffUntil,
+    );
+  }
+
+  Future<bool> _writeScopedStringPreferenceAndVerify(
+    String key,
+    String value, {
+    String? account,
+    Future<bool> Function()? canCommit,
+  }) => _repository.runScopedWrite(
+    (prefs) => _writeStringPreferenceAndVerify(prefs, key, value),
+    account: account,
+    canCommit: canCommit,
+  );
+
+  Future<bool> _writeStringPreferenceAndVerify(
+    SharedPreferences prefs,
+    String key,
+    String value,
+  ) async {
+    try {
+      if (await prefs.setString(key, value)) return true;
+    } catch (_) {
+      // Verify below: a platform write can fail after the durable value changed.
+    }
+    try {
+      await prefs.reload();
+      return prefs.getString(key) == value;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<List<AssignmentChange>> loadAssignmentChanges([String? account]) =>

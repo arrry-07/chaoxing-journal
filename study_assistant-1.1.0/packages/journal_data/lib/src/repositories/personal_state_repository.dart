@@ -55,8 +55,9 @@ abstract interface class PersonalStateRepository {
 
   Future<void> saveCourseTermPreferences(
     CourseTermPreferences value,
-    String account,
-  );
+    String account, {
+    Future<bool> Function()? canCommit,
+  });
 
   Future<StudyNotebook> loadNotebook();
 

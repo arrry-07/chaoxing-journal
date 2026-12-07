@@ -63,7 +63,7 @@ abstract interface class SyncMetadataRepository {
 
   Future<DateTime?> updateServerBackoff({
     required DateTime? candidateUntil,
-    required DateTime? inMemoryBackoffUntil,
+    required DateTime? Function() inMemoryBackoffUntil,
     required DateTime Function() clock,
     String? account,
     Future<bool> Function()? canCommit,
@@ -71,7 +71,10 @@ abstract interface class SyncMetadataRepository {
 
   Future<ExternalSyncTimestamps> loadExternalSyncTimestamps(String account);
 
-  Future<PersistedSyncReportReload?> reloadPersistedSyncReport(String account);
+  Future<PersistedSyncReportReload?> reloadPersistedSyncReport(
+    String account, {
+    bool Function()? isSessionCurrent,
+  });
 
   Future<List<AssignmentChange>> loadAssignmentChanges([String? account]);
 

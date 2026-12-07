@@ -3,9 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart'
     show debugPrint, listEquals, visibleForTesting;
-
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import '../services/background_reminder_gateway.dart';
@@ -455,12 +453,13 @@ class LocalAssignmentRepository
   @override
   Future<void> saveCourseTermPreferences(
     CourseTermPreferences value,
-    String account,
-  ) => _serialized(() async {
-    final prefs = await SharedPreferences.getInstance();
-    _checkOwner(prefs, account);
-    await writeCourseTermPreferencesInPrefs(prefs, value);
-  });
+    String account, {
+    Future<bool> Function()? canCommit,
+  }) => runScopedWrite(
+    (prefs) => writeCourseTermPreferencesInPrefs(prefs, value),
+    account: account,
+    canCommit: canCommit,
+  );
 
   SyncWatermarkState _readSyncWatermarks(SharedPreferences prefs) {
     final raw = prefs.get(_syncWatermarkKey);

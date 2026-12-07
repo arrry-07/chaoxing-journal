@@ -9,7 +9,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
       _error,
       repository.recoveryWarning,
       ..._warningBuckets.serviceWarnings,
-      ..._recoveryWarnings
+      ..._recoveryWarnings,
     ].whereType<String>().where((s) => s.isNotEmpty).toSet();
     return messages.isEmpty ? null : messages.join('；');
   }
@@ -47,7 +47,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
 
   CourseworkDeadline? _effectiveDeadlineFor(Assignment assignment) =>
       CourseworkDeadline.resolveEntry(
-          assignment, this.courseworkEntryFor(assignment));
+        assignment,
+        this.courseworkEntryFor(assignment),
+      );
 
   DateTime? _manualDeadlineFor(Assignment assignment) =>
       this.courseworkEntryFor(assignment)?.manualDeadlineAt;
@@ -87,10 +89,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
       _authenticated && pinnedAssignments.containsAny(_pinAliases(assignment));
 
   Future<bool> _togglePin(Assignment assignment) => _togglePinKey(
-        AssignmentStore.pinKeyOf(assignment),
-        _pinAliases(assignment),
-        () => this.canTogglePin(assignment),
-      );
+    AssignmentStore.pinKeyOf(assignment),
+    _pinAliases(assignment),
+    () => this.canTogglePin(assignment),
+  );
 
   bool _isManualPinned(ManualEntry entry) =>
       _authenticated &&
@@ -125,22 +127,30 @@ extension _AssignmentStorePersonal on AssignmentStore {
       this.follows(key) && this.termCatalog.isActiveOrRecalled(key);
 
   List<CourseworkGroup> get _localRecordGroups =>
-      _localRecordGroupsCache ??= List.unmodifiable(AssignmentGrouping.group(
-        [..._assignments, ..._hiddenAssignments],
-        hiddenIds:
-            _hiddenAssignments.map((assignment) => assignment.id).toSet(),
-      ));
+      _localRecordGroupsCache ??= List.unmodifiable(
+        AssignmentGrouping.group(
+          [..._assignments, ..._hiddenAssignments],
+          hiddenIds: _hiddenAssignments
+              .map((assignment) => assignment.id)
+              .toSet(),
+        ),
+      );
 
   List<CourseworkGroup> get _courseworkGroups =>
-      _courseworkGroupsCache ??= List.unmodifiable(AssignmentGrouping.group(
-        AssignmentQuery.scope([..._assignments, ..._hiddenAssignments], {})
-            .where((assignment) =>
-                assignment.courseKey == null ||
-                this.isCourseActive(assignment.courseKey!))
-            .toList(),
-        hiddenIds:
-            _hiddenAssignments.map((assignment) => assignment.id).toSet(),
-      ));
+      _courseworkGroupsCache ??= List.unmodifiable(
+        AssignmentGrouping.group(
+          AssignmentQuery.scope([..._assignments, ..._hiddenAssignments], {})
+              .where(
+                (assignment) =>
+                    assignment.courseKey == null ||
+                    this.isCourseActive(assignment.courseKey!),
+              )
+              .toList(),
+          hiddenIds: _hiddenAssignments
+              .map((assignment) => assignment.id)
+              .toSet(),
+        ),
+      );
 
   List<Assignment> get _courseAssignments =>
       _courseworkSourcesCache ??= List.unmodifiable([
@@ -208,25 +218,26 @@ extension _AssignmentStorePersonal on AssignmentStore {
   }
 
   Set<String> _effectiveHiddenAssignmentIds() => {
-        for (final item in _hiddenAssignments) item.id,
-        for (final group in this.hiddenCourseworkGroups)
-          for (final source in group.sources) source.id,
-      };
+    for (final item in _hiddenAssignments) item.id,
+    for (final group in this.hiddenCourseworkGroups)
+      for (final source in group.sources) source.id,
+  };
 
-  List<CourseworkGroup> get _hiddenCourseworkGroups => List.unmodifiable(
-        this.localRecordGroups.where((group) => group.hidden),
-      );
+  List<CourseworkGroup> get _hiddenCourseworkGroups =>
+      List.unmodifiable(this.localRecordGroups.where((group) => group.hidden));
 
   List<CourseworkGroup> get _localCourseTaskGroups => List.unmodifiable(
-        this.localRecordGroups.where(
-              (group) => !group.hidden && group.primary.hasCourseTaskIdentity,
-            ),
-      );
+    this.localRecordGroups.where(
+      (group) => !group.hidden && group.primary.hasCourseTaskIdentity,
+    ),
+  );
 
   CourseworkGroup? _courseworkGroupFor(String assignmentId) => this
       .localRecordGroups
-      .where((group) =>
-          group.sources.any((assignment) => assignment.id == assignmentId))
+      .where(
+        (group) =>
+            group.sources.any((assignment) => assignment.id == assignmentId),
+      )
       .firstOrNull;
 
   Assignment? _findAssignment(String assignmentId) {
@@ -394,10 +405,12 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (!refreshAll &&
         (_pinsNeedSave || _pinned.keys.any(ManualEntry.isManualKey))) {
       final remaining = {for (final entry in notebook.entries) entry.id};
-      await _prunePins(knownRemovedManual: {
-        for (final entry in previous.entries)
-          if (!remaining.contains(entry.id)) entry.id,
-      });
+      await _prunePins(
+        knownRemovedManual: {
+          for (final entry in previous.entries)
+            if (!remaining.contains(entry.id)) entry.id,
+        },
+      );
     }
     if (!_isSessionCurrent(session)) return;
     final manualSucceeded = await _afterAssignmentsChanged(
@@ -449,13 +462,14 @@ extension _AssignmentStorePersonal on AssignmentStore {
       saved = true;
       final summarySettingsChanged =
           previous.summaryEnabled != personal.summaryEnabled ||
-              previous.summaryHour != personal.summaryHour ||
-              previous.summaryMinute != personal.summaryMinute;
+          previous.summaryHour != personal.summaryHour ||
+          previous.summaryMinute != personal.summaryMinute;
       final plansChanged = AssignmentPersonalStateCoordinator.dailyPlansChanged(
         previous.plans,
         personal.plans,
       );
-      final needSummary = summarySettingsChanged ||
+      final needSummary =
+          summarySettingsChanged ||
           ((previous.summaryEnabled || personal.summaryEnabled) &&
               plansChanged);
       if (needSummary) {
@@ -517,8 +531,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
           )) {
         return;
       }
-      final next =
-          _courseNotices.markAllLocalRead(noticeIds: noticeIds?.toSet());
+      final next = _courseNotices.markAllLocalRead(
+        noticeIds: noticeIds?.toSet(),
+      );
       await repository.saveCourseNotices(next, account);
       if (!_isSessionStateCurrent(
         epoch: epoch,
@@ -562,8 +577,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
           .firstOrNull;
       final linkedId =
           currentNotice?.linkedManualEntryId ?? notice.linkedManualEntryId;
-      final existing =
-          notebook.entries.where((e) => e.id == linkedId).firstOrNull;
+      final existing = notebook.entries
+          .where((e) => e.id == linkedId)
+          .firstOrNull;
       if (existing != null) {
         created = existing;
         return;
@@ -573,8 +589,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       final rawTitle = '[课程通知] ${notice.title}';
-      final entryTitle =
-          rawTitle.length > 200 ? rawTitle.substring(0, 200) : rawTitle;
+      final entryTitle = rawTitle.length > 200
+          ? rawTitle.substring(0, 200)
+          : rawTitle;
       final entryCourse = notice.courseName == '通知中心' ? '' : notice.courseName;
       final entryNote = notice.summary.length > 500
           ? notice.summary.substring(0, 500)
@@ -591,8 +608,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
         remind: true,
         updatedAt: _clock(),
       );
-      final nextNotebook = await _saveLocalNotebook(session,
-          (current) => current.withEntries([...current.entries, entry]));
+      final nextNotebook = await _saveLocalNotebook(
+        session,
+        (current) => current.withEntries([...current.entries, entry]),
+      );
       if (!_isSessionStateCurrent(
         epoch: epoch,
         account: account,
@@ -656,8 +675,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
           .firstOrNull;
       final linkedId =
           currentNode?.linkedManualEntryId ?? node.linkedManualEntryId;
-      final existing =
-          notebook.entries.where((e) => e.id == linkedId).firstOrNull;
+      final existing = notebook.entries
+          .where((e) => e.id == linkedId)
+          .firstOrNull;
       if (existing != null) {
         created = existing;
         return;
@@ -667,8 +687,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
         return;
       }
       final rawTitle = '[章节任务点] ${node.code} ${node.title}';
-      final entryTitle =
-          rawTitle.length > 200 ? rawTitle.substring(0, 200) : rawTitle;
+      final entryTitle = rawTitle.length > 200
+          ? rawTitle.substring(0, 200)
+          : rawTitle;
       final entryNote = node.state == ChapterTaskState.pendingPoints
           ? '待完成任务点：${node.pendingPoints} 个'
           : '';
@@ -685,8 +706,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
         minutes: minutes.clamp(0, 1440),
         updatedAt: _clock(),
       );
-      final nextNotebook = await _saveLocalNotebook(session,
-          (current) => current.withEntries([...current.entries, entry]));
+      final nextNotebook = await _saveLocalNotebook(
+        session,
+        (current) => current.withEntries([...current.entries, entry]),
+      );
       if (!_isSessionStateCurrent(
         epoch: epoch,
         account: account,
@@ -732,28 +755,16 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (!snap.authenticated || snap.account == null) return false;
     var nextSet = <String>{..._acknowledgedDeadlineChangeIds, normalized};
     try {
-      await _runScopedWrite(snap, (prefs) async {
-        final durable =
-            await repository.readAcknowledgedDeadlineChangeIdsInPrefs(prefs);
-        final merged = <String>{
-          ..._acknowledgedDeadlineChangeIds,
-          ...durable,
-        };
-        final nextOrdered = <String>[
-          normalized,
-          for (final c in changes)
-            if (merged.contains(c.effectiveChangeId) &&
-                c.effectiveChangeId != normalized)
-              c.effectiveChangeId,
-          for (final id in merged)
-            if (id != normalized) id,
-        ];
-        nextSet = nextOrdered.take(300).toSet();
-        await repository.writeAcknowledgedDeadlineChangeIdsInPrefs(
-          prefs,
-          nextOrdered,
-        );
-      });
+      await _personalStateDirectWrites.acknowledgeDeadlineChange(
+        normalizedChangeId: normalized,
+        inMemoryAcknowledgedIds: _acknowledgedDeadlineChangeIds,
+        currentChangeIds: changes.map((c) => c.effectiveChangeId),
+        account: snap.account!,
+        canCommit: _scopedWriteGateFor(snap),
+        onCommittedInLease: (committed) {
+          nextSet = committed;
+        },
+      );
     } on StaleSessionWriteException {
       return false;
     } on LocalStorageLeaseReleaseException {
@@ -830,18 +841,14 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (!snap.authenticated || snap.account == null || assignment.isExam) {
       return false;
     }
-    return _mutateCourseworkState(
-      snap,
-      (state) {
-        final current = this.findAnyAssignment(assignment.id) ?? assignment;
-        return AssignmentPersonalStateCoordinator.computeManualDeadlineState(
-          currentState: state,
-          target: current,
-          at: at,
-        );
-      },
-      leaseWarning: '手动截止状态已保存，本机写入通道释放未确认，请稍后重试其他写入',
-    );
+    return _mutateCourseworkState(snap, (state) {
+      final current = this.findAnyAssignment(assignment.id) ?? assignment;
+      return AssignmentPersonalStateCoordinator.computeManualDeadlineState(
+        currentState: state,
+        target: current,
+        at: at,
+      );
+    }, leaseWarning: '手动截止状态已保存，本机写入通道释放未确认，请稍后重试其他写入');
   }
 
   Future<bool> _setLocallyCompleted(
@@ -850,18 +857,14 @@ extension _AssignmentStorePersonal on AssignmentStore {
   ) async {
     final snap = _captureSession();
     if (!snap.authenticated || snap.account == null) return false;
-    return _mutateCourseworkState(
-      snap,
-      (state) {
-        final current = this.findAnyAssignment(assignment.id) ?? assignment;
-        return AssignmentPersonalStateCoordinator.computeLocallyCompletedState(
-          currentState: state,
-          target: current,
-          completed: completed,
-        );
-      },
-      leaseWarning: '本机完成状态已保存，本机写入通道释放未确认，请稍后重试其他写入',
-    );
+    return _mutateCourseworkState(snap, (state) {
+      final current = this.findAnyAssignment(assignment.id) ?? assignment;
+      return AssignmentPersonalStateCoordinator.computeLocallyCompletedState(
+        currentState: state,
+        target: current,
+        completed: completed,
+      );
+    }, leaseWarning: '本机完成状态已保存，本机写入通道释放未确认，请稍后重试其他写入');
   }
 
   Future<void> _reconcileCourseworkState() async {
@@ -1062,8 +1065,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
     bool requireMirror = false,
   }) async {
     try {
-      await repository.savePinnedAssignments(pins, account,
-          canCommit: canCommit);
+      await repository.savePinnedAssignments(
+        pins,
+        account,
+        canCommit: canCommit,
+      );
       return true;
     } on StaleSessionWriteException {
       return false;
@@ -1119,10 +1125,14 @@ extension _AssignmentStorePersonal on AssignmentStore {
     final generation = session.generation;
     final gate = _scopedWriteGateFor(session);
     try {
-      final persisted = await _savePins(_pinned, account, generation,
-          canCommit: () async =>
-              await gate() && repository.recoveryWarning == null,
-          requireMirror: syncing);
+      final persisted = await _savePins(
+        _pinned,
+        account,
+        generation,
+        canCommit: () async =>
+            await gate() && repository.recoveryWarning == null,
+        requireMirror: syncing,
+      );
       if (_ownsAuthenticatedSession(generation, account)) {
         if (persisted) {
           _pinsNeedSave = false;
@@ -1132,8 +1142,12 @@ extension _AssignmentStorePersonal on AssignmentStore {
         }
       }
     } catch (_, stack) {
-      assignmentStoreLogWarning?.call('storage', 'pin_prune',
-          'Pruned pins could not be saved; the snapshot is pending', stack);
+      assignmentStoreLogWarning?.call(
+        'storage',
+        'pin_prune',
+        'Pruned pins could not be saved; the snapshot is pending',
+        stack,
+      );
     }
   }
 
@@ -1155,9 +1169,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
       await _markReminderMutationPending();
       if (!_isSessionCurrent(snap)) return;
       try {
-        await _runScopedWrite(
-          snap,
-          (prefs) => repository.writeCourseTermPreferencesInPrefs(prefs, next),
+        await repository.saveCourseTermPreferences(
+          next,
+          snap.account!,
+          canCommit: _scopedWriteGateFor(snap),
         );
       } on StaleSessionWriteException {
         return;
@@ -1234,22 +1249,22 @@ extension _AssignmentStorePersonal on AssignmentStore {
       snap,
       (current) =>
           AssignmentPersonalStateCoordinator.applyBatchCourseTermUpdates(
-        current: current,
-        courseKeys: keys,
-        manualTerm: manualTerm,
-        updateManualTerm: updateManualTerm,
-        archiveMode: archiveMode,
-        blockMode: blockMode,
-      ),
+            current: current,
+            courseKeys: keys,
+            manualTerm: manualTerm,
+            updateManualTerm: updateManualTerm,
+            archiveMode: archiveMode,
+            blockMode: blockMode,
+          ),
       leaseWarning: '批量课程设置已保存，本机写入通道释放未确认，请稍后重试其他写入',
     );
     if (saved && _isSessionCurrent(snap)) {
       final cleared =
           AssignmentPersonalStateCoordinator.clearedCourseFilterIfBlocked(
-        currentFilters: homeFilters,
-        updatedCourseKeys: keys,
-        isCourseBlocked: termCatalog.isBlocked,
-      );
+            currentFilters: homeFilters,
+            updatedCourseKeys: keys,
+            isCourseBlocked: termCatalog.isBlocked,
+          );
       if (cleared != null) {
         await this.saveHomeFilters(cleared, snap.generation);
       }
@@ -1271,10 +1286,10 @@ extension _AssignmentStorePersonal on AssignmentStore {
     if (saved && _isSessionCurrent(snap)) {
       final cleared =
           AssignmentPersonalStateCoordinator.clearedCourseFilterIfBlocked(
-        currentFilters: homeFilters,
-        updatedCourseKeys: {courseKey},
-        isCourseBlocked: termCatalog.isBlocked,
-      );
+            currentFilters: homeFilters,
+            updatedCourseKeys: {courseKey},
+            isCourseBlocked: termCatalog.isBlocked,
+          );
       if (cleared != null) {
         await this.saveHomeFilters(cleared, snap.generation);
       }
@@ -1290,8 +1305,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
       (current) => AssignmentPersonalStateCoordinator.applyDismissCourseRecall(
         current: current,
         courseKey: courseKey,
-        latestRecallEventUtc:
-            termCatalog.entryFor(courseKey)?.latestRecallEventUtc,
+        latestRecallEventUtc: termCatalog
+            .entryFor(courseKey)
+            ?.latestRecallEventUtc,
         now: _clock(),
       ),
       leaseWarning: '召回忽略状态已保存，本机写入通道释放未确认，请稍后重试其他写入',
@@ -1313,18 +1329,9 @@ extension _AssignmentStorePersonal on AssignmentStore {
     final snap = _captureSession();
     display = next;
     // Serialize preference writes independently of coursework operations.
-    final write = (_displayWrites ?? Future<void>.value()).then((_) async {
-      final prefs = await SharedPreferences.getInstance();
-      final previous =
-          DisplayPreferences.decode(prefs.getString('display_preferences_v1'));
-      if (!await prefs.setString('display_preferences_v1', next.encode())) {
-        throw StateError('显示设置未能保存');
-      }
-      return (
-        rangeChanged: previous.widgetRange != next.widgetRange,
-        themeChanged: previous.themeMode != next.themeMode,
-      );
-    });
+    final write = (_displayWrites ?? Future<void>.value()).then(
+      (_) => _deviceSettings.saveDisplayPreferences(next),
+    );
     _displayWrites = write.then<void>((_) {}, onError: (Object _) {});
     _notify();
     return _finishDisplaySave(next, write, snap);
@@ -1356,19 +1363,16 @@ extension _AssignmentStorePersonal on AssignmentStore {
         coursework: effectiveCoursework,
       );
       try {
-        await _runScopedWrite(
-          snap,
-          (_) {
-            widgetSnapshotService.clock = _clock;
-            widgetSnapshotService.courseworkState = effectiveCoursework;
-            widgetSnapshotService.termCatalog = activeCatalog;
-            return widgetSnapshotService.saveAssignmentsForContext(
-              items,
-              authenticated: snap.authenticated,
-              range: next.widgetRange,
-            );
-          },
-        );
+        await _runSerializedSideEffect(snap, () {
+          widgetSnapshotService.clock = _clock;
+          widgetSnapshotService.courseworkState = effectiveCoursework;
+          widgetSnapshotService.termCatalog = activeCatalog;
+          return widgetSnapshotService.saveAssignmentsForContext(
+            items,
+            authenticated: snap.authenticated,
+            range: next.widgetRange,
+          );
+        });
       } on StaleSessionWriteException {
         // Session switched before coursework snapshot committed.
       } catch (_) {
@@ -1405,11 +1409,11 @@ extension _AssignmentStorePersonal on AssignmentStore {
         next.add(key);
       }
       try {
-        await _runScopedWrite(snap, (prefs) async {
-          if (!await prefs.setStringList('unfollowed_courses', next.toList())) {
-            throw StateError('课程关注设置未能保存，请重试');
-          }
-        });
+        await _personalStateDirectWrites.saveUnfollowedCourses(
+          next,
+          snap.authenticated ? snap.account : null,
+          canCommit: _scopedWriteGateFor(snap),
+        );
       } on StaleSessionWriteException {
         return;
       }

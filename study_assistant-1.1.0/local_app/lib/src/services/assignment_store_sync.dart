@@ -1098,22 +1098,15 @@ extension _AssignmentStoreSync on AssignmentStore {
         _disposed) {
       return false;
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
+    final external = await _syncMetadata.loadExternalSyncTimestamps(account);
     if (!_isSessionCurrent(session) || _loading) {
       return false;
     }
-    if (prefs.containsKey('journal_account_switch')) return false;
-    final owner = prefs.getString('journal_account_owner');
-    if (owner != null && owner != AccountIdentity.hash(account)) {
+    if (external.switchCheckpointPresent || !external.ownerMatches) {
       return false;
     }
-    final durableAttempt = DateTime.tryParse(
-      prefs.getString('sync_attempt_at') ?? '',
-    )?.toLocal();
-    final durableData = DateTime.tryParse(
-      prefs.getString('sync_data_at') ?? '',
-    )?.toLocal();
+    final durableAttempt = external.syncAttemptAt;
+    final durableData = external.syncDataAt;
     final attemptAdvanced =
         durableAttempt != null &&
         (_lastSyncAttemptAt == null ||
@@ -1140,40 +1133,20 @@ extension _AssignmentStoreSync on AssignmentStore {
   Future<bool> _reloadPersistedSyncReport(_SessionSnapshot session) async {
     final account = session.account;
     if (account == null || !_isSessionCurrent(session)) return false;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-    if (!_isSessionCurrent(session) ||
-        prefs.containsKey('journal_account_switch')) {
-      return false;
-    }
-    final owner = prefs.getString('journal_account_owner');
-    if (owner != null && owner != AccountIdentity.hash(account)) return false;
-
-    final nextAttempt = DateTime.tryParse(
-      prefs.getString('sync_attempt_at') ?? '',
-    )?.toLocal();
+    final reloaded = await _syncMetadata.reloadPersistedSyncReport(
+      account,
+      isSessionCurrent: () => _isSessionCurrent(session),
+    );
+    if (reloaded == null) return false;
+    final nextAttempt = reloaded.syncAttemptAt;
     if (nextAttempt != null &&
         (_lastSyncAttemptAt == null ||
             nextAttempt.isAfter(_lastSyncAttemptAt!))) {
       _lastSyncAttemptAt = nextAttempt;
     }
-    _serverBackoffUntil = DateTime.tryParse(
-      prefs.getString(AssignmentStore._serverBackoffKey) ?? '',
-    )?.toLocal();
-    try {
-      final rawReport = prefs.getString('sync_report_v1');
-      if (rawReport != null) {
-        final decoded = jsonDecode(rawReport);
-        if (decoded is Map<String, dynamic>) {
-          syncReport = SyncReport.fromJson(decoded);
-        }
-      }
-    } on FormatException catch (error) {
-      debugPrint('[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
-    } on TypeError catch (error) {
-      debugPrint('[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
-    } on ArgumentError catch (error) {
-      debugPrint('[AssignmentStore] reconcileSyncReport: ${error.runtimeType}');
+    _serverBackoffUntil = reloaded.serverBackoffUntil;
+    if (reloaded.report != null) {
+      syncReport = reloaded.report!;
     }
     return true;
   }
@@ -1184,25 +1157,20 @@ extension _AssignmentStoreSync on AssignmentStore {
       return;
     }
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getInt(
-        AssignmentStore._lastLaunchedAppVersionCodeKey,
-      );
+      final state = await _deviceSettings.loadLaunchVersionState();
+      final stored = state.versionCode;
       if (stored != null && stored < _appVersionCode) {
         _pendingVersionUpgradeRefresh = true;
       } else if (stored == null) {
         final hasPriorData =
-            prefs.containsKey('sync_report_v1') ||
+            state.hasPersistedSyncReport ||
             _assignments.isNotEmpty ||
             lastSyncAt != null;
         if (hasPriorData) {
           _pendingVersionUpgradeRefresh = true;
         } else {
           _pendingVersionUpgradeRefresh = false;
-          await prefs.setInt(
-            AssignmentStore._lastLaunchedAppVersionCodeKey,
-            _appVersionCode,
-          );
+          await _deviceSettings.saveLastLaunchedVersionCode(_appVersionCode);
         }
       } else {
         _pendingVersionUpgradeRefresh = false;
@@ -1217,11 +1185,7 @@ extension _AssignmentStoreSync on AssignmentStore {
 
   Future<void> _markCurrentAppVersionLaunched() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(
-        AssignmentStore._lastLaunchedAppVersionCodeKey,
-        _appVersionCode,
-      );
+      await _deviceSettings.saveLastLaunchedVersionCode(_appVersionCode);
     } catch (error) {
       debugPrint(
         '[AssignmentStore] markCurrentAppVersionLaunched: '
@@ -1540,10 +1504,10 @@ extension _AssignmentStoreSync on AssignmentStore {
     this._notify();
     final bool attemptMirrorSaved;
     try {
-      attemptMirrorSaved = await _writeScopedPreferenceAndVerify(
-        'sync_attempt_at',
-        attempted.toUtc().toIso8601String(),
-        session: syncSession,
+      attemptMirrorSaved = await _syncMetadata.saveSyncAttemptAt(
+        attempted,
+        account: syncSession.authenticated ? syncSession.account : null,
+        canCommit: _scopedWriteGateFor(syncSession),
       );
     } on StaleSessionWriteException {
       return;
@@ -1809,10 +1773,10 @@ extension _AssignmentStoreSync on AssignmentStore {
         : clockNow;
     final bool dataMirrorSaved;
     try {
-      dataMirrorSaved = await _writeScopedPreferenceAndVerify(
-        'sync_data_at',
-        dataSuccessAt.toUtc().toIso8601String(),
-        session: syncSession,
+      dataMirrorSaved = await _syncMetadata.saveSyncDataAt(
+        dataSuccessAt,
+        account: syncSession.authenticated ? syncSession.account : null,
+        canCommit: _scopedWriteGateFor(syncSession),
       );
     } on StaleSessionWriteException {
       return;
@@ -2177,27 +2141,13 @@ extension _AssignmentStoreSync on AssignmentStore {
       automatic: automatic,
     );
     if (update == null) return;
-    final nextBackoff = await _runScopedWrite(snap, (prefs) async {
-      const key = AssignmentStore._serverBackoffKey;
-      final saved = DateTime.tryParse(prefs.getString(key) ?? '')?.toLocal();
-      final now = _clock();
-      var until = update.until;
-      for (final existing in [
-        saved,
-        _serverBackoffUntil,
-      ].whereType<DateTime>()) {
-        if (existing.isAfter(until ?? now)) until = existing;
-      }
-      if (until == null) {
-        if (prefs.containsKey(key)) await prefs.remove(key);
-      } else if (until != saved) {
-        final value = until.toUtc().toIso8601String();
-        if (!await _writePreferenceAndVerify(prefs, key, value)) {
-          throw StateError('后台检查退避未能保存');
-        }
-      }
-      return until;
-    });
+    final nextBackoff = await _syncMetadata.updateServerBackoff(
+      candidateUntil: update.until,
+      inMemoryBackoffUntil: () => _serverBackoffUntil,
+      clock: _clock,
+      account: snap.authenticated ? snap.account : null,
+      canCommit: _scopedWriteGateFor(snap),
+    );
     if (_isSessionCurrent(snap)) {
       _serverBackoffUntil = nextBackoff;
     }

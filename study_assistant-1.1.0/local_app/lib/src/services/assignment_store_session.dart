@@ -892,8 +892,8 @@ extension _AssignmentStoreSession on AssignmentStore {
       }
       final canCommit = _cloudWriteGate(session, revision);
       try {
-        return await repository.runScopedWrite(
-          (_) async {
+        return await repository.runSerializedSideEffect(
+          () async {
             if (!_cloudHasKey) return null;
             final key = await _readCloudSyncKey(
               session.accountHash!,
@@ -1130,18 +1130,13 @@ extension _AssignmentStoreSession on AssignmentStore {
         stage(name, action, critical: true);
 
     await stage('通知隐私', () async {
-      final prefs = await SharedPreferences.getInstance();
-      final details = prefs.getBool('notification_details_v1') ?? false;
-      final cleanupPending =
-          prefs.getBool(AssignmentStore._privacyCleanupPendingKey) ?? false;
-      final verifiedHidden =
-          prefs.getBool(AssignmentStore._privacyVerifiedHiddenKey) ?? false;
+      final privacy = await _deviceSettings.loadPrivacyState();
+      final details = privacy.showDetails;
+      final cleanupPending = privacy.privacyCleanupPending;
+      final verifiedHidden = privacy.verifiedHidden;
       _pendingNativeCleanupAccounts
         ..clear()
-        ..addAll(
-          prefs.getStringList(AssignmentStore._nativeCleanupAccountsKey) ??
-              const [],
-        );
+        ..addAll(privacy.pendingNativeCleanupAccounts);
       notificationService.showDetails = details;
       _privacyCleanupPending =
           (_manageBackgroundSchedule && !details && !verifiedHidden) ||
@@ -1158,10 +1153,7 @@ extension _AssignmentStoreSession on AssignmentStore {
       }
     });
     await stage('显示设置', () async {
-      final prefs = await SharedPreferences.getInstance();
-      display = DisplayPreferences.decode(
-        prefs.getString('display_preferences_v1'),
-      );
+      display = await _deviceSettings.loadDisplayPreferences();
       if (_manageBackgroundSchedule) {
         try {
           await widgetSnapshotService.syncThemeMode(display.themeMode);
@@ -1211,10 +1203,8 @@ extension _AssignmentStoreSession on AssignmentStore {
           ? await repository.loadDeadlineChannelId(account)
           : null;
       if (_authenticated && account != null) {
-        final prefs = await SharedPreferences.getInstance();
-        final alreadyAutoMigrated =
-            prefs.getBool(AssignmentStore._deadlineChannelV3AutoMigratedKey) ??
-            false;
+        final alreadyAutoMigrated = await _reminderSettingsDirectWrites
+            .loadDeadlineChannelV3AutoMigrated(account);
         final isLegacyChannel =
             savedDeadlineChannel ==
                 LocalNotificationService.assignmentChannel ||
@@ -1223,16 +1213,12 @@ extension _AssignmentStoreSession on AssignmentStore {
         if (isLegacyChannel && !alreadyAutoMigrated) {
           final snap = _captureSession();
           try {
-            await _runScopedWrite(snap, (scopedPrefs) async {
-              await repository.writeDeadlineChannelIdInPrefs(
-                scopedPrefs,
-                LocalNotificationService.assignmentV3Channel,
-              );
-              await scopedPrefs.setBool(
-                AssignmentStore._deadlineChannelV3AutoMigratedKey,
-                true,
-              );
-            });
+            await _reminderSettingsDirectWrites.saveDeadlineChannelSelection(
+              LocalNotificationService.assignmentV3Channel,
+              snap.authenticated ? snap.account : null,
+              markV3AutoMigrated: true,
+              canCommit: _scopedWriteGateFor(snap),
+            );
             _migratedDeadlineChannelToV3ThisRestore = true;
           } on StaleSessionWriteException {
             // Session changed mid-restore; leave persisted state untouched.
@@ -1250,13 +1236,11 @@ extension _AssignmentStoreSession on AssignmentStore {
               !alreadyAutoMigrated) {
             final snap = _captureSession();
             try {
-              await _runScopedWrite(
-                snap,
-                (scopedPrefs) => scopedPrefs.setBool(
-                  AssignmentStore._deadlineChannelV3AutoMigratedKey,
-                  true,
-                ),
-              );
+              await _reminderSettingsDirectWrites
+                  .markDeadlineChannelV3AutoMigrated(
+                    snap.authenticated ? snap.account : null,
+                    canCommit: _scopedWriteGateFor(snap),
+                  );
             } on StaleSessionWriteException {
               // Session changed mid-restore; leave persisted state untouched.
             } catch (_) {
@@ -1278,66 +1262,20 @@ extension _AssignmentStoreSession on AssignmentStore {
             account: snap.authenticated ? snap.account : null,
             canCommit: _scopedWriteGateFor(snap),
           );
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.reload();
-      _serverBackoffUntil = DateTime.tryParse(
-        prefs.getString(AssignmentStore._serverBackoffKey) ?? '',
-      )?.toLocal();
+      _serverBackoffUntil = await _syncMetadata.reloadServerBackoff();
     });
     await stage('同步记录', () async {
-      final prefs = await SharedPreferences.getInstance();
-      _lastSyncAttemptAt = DateTime.tryParse(
-        prefs.getString('sync_attempt_at') ?? '',
-      )?.toLocal();
-      final dataAt = DateTime.tryParse(prefs.getString('sync_data_at') ?? '');
-      final report = prefs.getString('sync_report_v1');
-      Map<String, dynamic>? reportJson;
-      var reportDamaged = false;
-      if (report != null) {
-        try {
-          final decoded = jsonDecode(report);
-          if (decoded is Map<String, dynamic>) {
-            reportJson = decoded;
-          } else {
-            reportDamaged = true;
-          }
-        } on FormatException catch (error) {
-          debugPrint(
-            '[AssignmentStore] restoreSyncReportJson: ${error.runtimeType}',
-          );
-          reportDamaged = true;
-        }
-      }
-      if (reportJson != null) {
-        try {
-          SyncReport.fromJson(reportJson);
-        } on FormatException catch (error) {
-          debugPrint(
-            '[AssignmentStore] restoreSyncReport: ${error.runtimeType}',
-          );
-          reportJson = null;
-          reportDamaged = true;
-        } on TypeError catch (error) {
-          debugPrint(
-            '[AssignmentStore] restoreSyncReport: ${error.runtimeType}',
-          );
-          reportJson = null;
-          reportDamaged = true;
-        } on ArgumentError catch (error) {
-          debugPrint(
-            '[AssignmentStore] restoreSyncReport: ${error.runtimeType}',
-          );
-          reportJson = null;
-          reportDamaged = true;
-        }
-      }
+      final snapshot = await _syncMetadata.loadSyncMetadata(_account);
+      _lastSyncAttemptAt = snapshot.lastSyncAttemptAt;
+      final dataAt = snapshot.rawSyncDataAt;
+      final reportDamaged = snapshot.reportDamaged;
       if (reportDamaged) {
         _recoveryWarnings.add('同步记录恢复未完成：原同步报告损坏，已依据可验证的本机时间重建部分状态');
       }
       var reportNeedsRepair = reportDamaged;
-      if (reportJson != null) {
-        final rawPhase = reportJson['phase'];
-        syncReport = SyncReport.fromJson(reportJson);
+      if (snapshot.report != null) {
+        final rawPhase = snapshot.rawReportPhase;
+        syncReport = snapshot.report!;
         final reportAttempt = syncReport.attemptedAt;
         if (reportAttempt != null &&
             (_lastSyncAttemptAt == null ||
@@ -1399,8 +1337,9 @@ extension _AssignmentStoreSession on AssignmentStore {
       }
     });
     await stage('课程关注', () async {
-      final prefs = await SharedPreferences.getInstance();
-      _unfollowed.addAll(prefs.getStringList('unfollowed_courses') ?? []);
+      _unfollowed.addAll(
+        await _personalStateDirectWrites.loadUnfollowedCourses(_account),
+      );
     });
     await requiredStage('课程资料', () async {
       _courses = List.unmodifiable(
@@ -2028,8 +1967,8 @@ extension _AssignmentStoreSession on AssignmentStore {
           const LocalCourseworkState.empty();
       widgetSnapshotService.termCatalog = null;
       try {
-        await repository.runScopedWrite(
-          (_) => widgetSnapshotService.saveAssignmentsForContext(
+        await repository.runSerializedSideEffect(
+          () => widgetSnapshotService.saveAssignmentsForContext(
             const [],
             authenticated: false,
             range: display.widgetRange,
