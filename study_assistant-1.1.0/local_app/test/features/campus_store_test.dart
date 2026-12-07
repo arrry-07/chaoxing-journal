@@ -8,7 +8,6 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
 import 'package:study_assistant_mobile/src/features/campus_screen.dart';
 import 'package:campus_client/campus_client.dart';
-import 'package:journal_data/journal_data.dart';
 import 'package:study_assistant_mobile/src/local/shared_prefs_campus_cache_repository.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
 import 'package:journal_core/journal_core.dart';

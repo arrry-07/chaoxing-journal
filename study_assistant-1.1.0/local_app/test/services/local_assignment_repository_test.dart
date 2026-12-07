@@ -10,7 +10,6 @@ import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/services/assignment_change_log.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:journal_data/journal_data.dart';
 
 import '../support/core_test_fakes.dart' as core_fakes;
 import '../support/test_assembler.dart';
