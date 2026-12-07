@@ -1,105 +1,20 @@
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
+
+import '../local/reminder_and_background_prefs_codec.dart';
 
 export 'package:journal_core/journal_core.dart' show BackgroundCheckSettings;
 
 class BackgroundCheckSettingsStore {
-  static const _enabledKey = 'background_check_enabled_v1';
-  static const _intervalKey = 'background_check_interval_minutes_v1';
-  static const _listenerKey = 'notification_listener_enabled_v1';
-  static const _newAssignmentKey = 'new_assignment_reminder_enabled_v1';
-  static const legacyIntervalKey = 'auto_sync_interval_minutes';
-  static const legacyMigrationKey = 'background_check_legacy_migration_v1';
+  static const legacyIntervalKey = StorageKeyRegistry.autoSyncIntervalMinutes;
+  static const legacyMigrationKey =
+      StorageKeyRegistry.backgroundCheckLegacyMigrationV1;
 
   const BackgroundCheckSettingsStore();
 
-  Future<BackgroundCheckSettings> loadAndMigrate({
-    SharedPreferences? prefs,
-  }) async {
-    final p = prefs ?? await SharedPreferences.getInstance();
-    if (prefs == null) await p.reload();
-    final migrated = p.getBool(legacyMigrationKey) == true;
-    final hasNewInterval = p.containsKey(_intervalKey);
+  Future<BackgroundCheckSettings> loadAndMigrate() =>
+      ReminderAndBackgroundPrefsCodec.loadAndMigrateUnlocked();
 
-    if (!migrated || !hasNewInterval) {
-      final legacy = p.get(legacyIntervalKey);
-      final enabled = legacy is! int || legacy != 0;
-      final interval = _readInterval(legacy);
-      await _writeVerified(p, _enabledKey, enabled);
-      await _writeVerified(p, _intervalKey, interval);
-      if (!p.containsKey(_listenerKey)) {
-        await _writeVerified(p, _listenerKey, false);
-      }
-      if (!p.containsKey(_newAssignmentKey)) {
-        await _writeVerified(p, _newAssignmentKey, true);
-      }
-      await _writeVerified(p, legacyMigrationKey, true);
-      // Keep the legacy value for backup/older-client compatibility.
-      await _writeVerified(p, legacyIntervalKey, enabled ? interval : 0);
-      return BackgroundCheckSettings(
-        enabled: enabled,
-        intervalMinutes: interval,
-        notificationListenerEnabled: p.getBool(_listenerKey) ?? false,
-        newAssignmentReminderEnabled: p.getBool(_newAssignmentKey) ?? true,
-        migratedFromLegacy: !migrated,
-      );
-    }
-
-    return BackgroundCheckSettings(
-      enabled: p.getBool(_enabledKey) ?? true,
-      intervalMinutes: _readInterval(p.get(_intervalKey)),
-      notificationListenerEnabled: p.getBool(_listenerKey) ?? false,
-      newAssignmentReminderEnabled: p.getBool(_newAssignmentKey) ?? true,
-      migratedFromLegacy: false,
-    );
-  }
-
-  static int _readInterval(Object? raw) =>
-      DaytimeCheckPolicy.normalizeIntervalMinutes(
-        raw is int ? raw : DaytimeCheckPolicy.defaultIntervalMinutes,
-      );
-
-  Future<void> save(
-    BackgroundCheckSettings settings, {
-    SharedPreferences? prefs,
-  }) async {
-    final p = prefs ?? await SharedPreferences.getInstance();
-    final interval = DaytimeCheckPolicy.normalizeIntervalMinutes(
-      settings.intervalMinutes,
-    );
-    await _writeVerified(p, _enabledKey, settings.enabled);
-    await _writeVerified(p, _intervalKey, interval);
-    await _writeVerified(p, _listenerKey, settings.notificationListenerEnabled);
-    await _writeVerified(
-      p,
-      _newAssignmentKey,
-      settings.newAssignmentReminderEnabled,
-    );
-    await _writeVerified(p, legacyMigrationKey, true);
-    await _writeVerified(p, legacyIntervalKey, settings.enabled ? interval : 0);
-  }
-
-  static Future<void> _writeVerified(
-    SharedPreferences prefs,
-    String key,
-    Object value,
-  ) async {
-    bool saved;
-    try {
-      saved = switch (value) {
-        bool item => await prefs.setBool(key, item),
-        int item => await prefs.setInt(key, item),
-        _ => throw ArgumentError.value(value, 'value'),
-      };
-    } catch (_) {
-      saved = false;
-    }
-    if (saved) return;
-    await prefs.reload();
-    final durable = prefs.get(key);
-    if (durable != value) {
-      throw StateError('后台检查设置未能保存，请重试');
-    }
-  }
+  Future<void> save(BackgroundCheckSettings settings) =>
+      ReminderAndBackgroundPrefsCodec.saveBackgroundCheckUnlocked(settings);
 }

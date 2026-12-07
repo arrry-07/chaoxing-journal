@@ -103,9 +103,10 @@ extension _AssignmentStoreReminders on AssignmentStore {
       if (!_isSessionCurrent(snap)) return;
       final List<int> normalized;
       try {
-        normalized = await _runScopedWrite(
-          snap,
-          (_) => reminderRuleStore.saveOffsetsMinutes(offsetsMinutes),
+        normalized = await _reminderSettingsDirectWrites.saveOffsetsMinutes(
+          offsetsMinutes,
+          account: snap.authenticated ? snap.account : null,
+          canCommit: _scopedWriteGateFor(snap),
         );
       } on StaleSessionWriteException {
         return;
@@ -127,9 +128,10 @@ extension _AssignmentStoreReminders on AssignmentStore {
       if (!_isSessionCurrent(snap)) return;
       final next = transform(_backgroundCheckSettings);
       try {
-        await _runScopedWrite(
-          snap,
-          (prefs) => backgroundCheckSettingsStore.save(next, prefs: prefs),
+        await _reminderSettingsDirectWrites.saveBackgroundCheck(
+          next,
+          account: snap.authenticated ? snap.account : null,
+          canCommit: _scopedWriteGateFor(snap),
         );
       } on StaleSessionWriteException {
         return;
@@ -174,8 +176,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
   }
 
   Future<bool> _saveDeadlineChannelId(String channelId) async {
-    final normalized =
-        LocalAssignmentRepository.normalizeDeadlineChannelId(channelId);
+    final normalized = LocalAssignmentRepository.normalizeDeadlineChannelId(
+      channelId,
+    );
     if (normalized == null) {
       _error = '未知的截止提醒通知渠道';
       _notify();
@@ -188,19 +191,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
       await _markReminderMutationPending();
       if (!_isSessionCurrent(snap)) return;
       try {
-        await _runScopedWrite(
-          snap,
-          (prefs) async {
-            await repository.writeDeadlineChannelIdInPrefs(
-              prefs,
-              normalized,
-            );
-            await prefs.setBool(
-              AssignmentStore._deadlineChannelV3AutoMigratedKey,
-              true,
-            );
-          },
-        );
+        await _runScopedWrite(snap, (prefs) async {
+          await repository.writeDeadlineChannelIdInPrefs(prefs, normalized);
+          await prefs.setBool(
+            AssignmentStore._deadlineChannelV3AutoMigratedKey,
+            true,
+          );
+        });
       } on StaleSessionWriteException {
         return;
       }
@@ -220,11 +217,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
   }) async {
     final decision =
         AssignmentReminderCoordinator.evaluateTestDeadlineNotification(
-      now: _clock(),
-      authenticated: _authenticated,
-      deadlineChannelId: _deadlineChannelId,
-      activeDeadlineChannelId: activeDeadlineChannelId,
-    );
+          now: _clock(),
+          authenticated: _authenticated,
+          deadlineChannelId: _deadlineChannelId,
+          activeDeadlineChannelId: activeDeadlineChannelId,
+        );
     if (decision.quietHoursOutcome != null) {
       return decision.quietHoursOutcome!;
     }
@@ -286,10 +283,10 @@ extension _AssignmentStoreReminders on AssignmentStore {
     final stage = isOutsideWindow
         ? 'deferred'
         : result.skipped
-            ? 'blocked'
-            : result.success
-                ? 'scheduled'
-                : 'unconfirmed';
+        ? 'blocked'
+        : result.success
+        ? 'scheduled'
+        : 'unconfirmed';
     final reasonCode =
         result.skipReason ?? (result.success ? null : 'backgroundCheckFailed');
     final logicalKey = trigger == BackgroundSyncTrigger.notificationSignal
@@ -300,11 +297,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
         ? 'bg:${trigger.name}:${backgroundSignalVersion ?? 0}:$owner:$stage:${reasonCode ?? ''}'
         : null;
     try {
-      final context =
-          await backgroundReminderGateway.acquireReminderObservationContext(
-        accountHash: accountHash,
-        sessionEpoch: epoch,
-      );
+      final context = await backgroundReminderGateway
+          .acquireReminderObservationContext(
+            accountHash: accountHash,
+            sessionEpoch: epoch,
+          );
       await backgroundReminderGateway.appendReminderObservation(
         context: context,
         observation: ReminderObservation(
@@ -349,26 +346,28 @@ extension _AssignmentStoreReminders on AssignmentStore {
           _warningBuckets.addServiceWarning('提醒记录仍在清理，当前记录功能暂不可用');
           return;
         }
-        final finished =
-            await backgroundReminderGateway.finishReminderHistoryLogout(token);
+        final finished = await backgroundReminderGateway
+            .finishReminderHistoryLogout(token);
         generation = finished.historyGeneration;
       }
-      final pendingRequest =
-          prefs.getString(AssignmentStore._historyPurgeRequestKey);
-      final pendingGeneration =
-          prefs.getInt(AssignmentStore._historyPurgeGenerationKey);
+      final pendingRequest = prefs.getString(
+        AssignmentStore._historyPurgeRequestKey,
+      );
+      final pendingGeneration = prefs.getInt(
+        AssignmentStore._historyPurgeGenerationKey,
+      );
       if (pendingRequest != null && pendingRequest.isNotEmpty) {
         final expected = pendingGeneration == null || pendingGeneration <= 0
             ? generation
             : pendingGeneration;
         try {
-          final started =
-              await backgroundReminderGateway.beginReminderHistoryLogout(
-            expectedHistoryGeneration: expected,
-            requestId: pendingRequest,
-            accountHash: accountHash,
-            sessionEpoch: epoch,
-          );
+          final started = await backgroundReminderGateway
+              .beginReminderHistoryLogout(
+                expectedHistoryGeneration: expected,
+                requestId: pendingRequest,
+                accountHash: accountHash,
+                sessionEpoch: epoch,
+              );
           final finished = await backgroundReminderGateway
               .finishReminderHistoryLogout(started.purgeToken);
           generation = finished.historyGeneration;
@@ -376,10 +375,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
           if (error.code != 'stale_history_generation') rethrow;
           generation =
               (await backgroundReminderGateway.getReminderHistoryControl(
-            accountHash: accountHash,
-            sessionEpoch: epoch,
-          ))
-                  .historyGeneration;
+                accountHash: accountHash,
+                sessionEpoch: epoch,
+              )).historyGeneration;
         }
         await prefs.remove(AssignmentStore._historyPurgeRequestKey);
         await prefs.remove(AssignmentStore._historyPurgeGenerationKey);
@@ -432,15 +430,16 @@ extension _AssignmentStoreReminders on AssignmentStore {
         );
         return null;
       }
-      final started =
-          await backgroundReminderGateway.beginReminderHistoryLogout(
-        expectedHistoryGeneration: generation,
-        requestId: requestId,
-        accountHash: accountHash,
-        sessionEpoch: sessionEpoch,
+      final started = await backgroundReminderGateway
+          .beginReminderHistoryLogout(
+            expectedHistoryGeneration: generation,
+            requestId: requestId,
+            accountHash: accountHash,
+            sessionEpoch: sessionEpoch,
+          );
+      await backgroundReminderGateway.finishReminderHistoryLogout(
+        started.purgeToken,
       );
-      await backgroundReminderGateway
-          .finishReminderHistoryLogout(started.purgeToken);
       _reminderHistoryReady = false;
       _reminderHistoryGeneration = 0;
       return null;
@@ -498,7 +497,8 @@ extension _AssignmentStoreReminders on AssignmentStore {
       }
     }
     var manualRescheduleSucceeded = false;
-    final fullRefresh = updateAssignmentReminders &&
+    final fullRefresh =
+        updateAssignmentReminders &&
         updateSummary &&
         updateManual &&
         updateWidget;
@@ -531,8 +531,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
         ? _courseworkState
         : const LocalCourseworkState.empty();
     notificationService.courseworkState = effectiveCoursework;
-    notificationService.planAssignmentsById =
-        snap.authenticated ? dailyPlanAssignmentLookup : const {};
+    notificationService.planAssignmentsById = snap.authenticated
+        ? dailyPlanAssignmentLookup
+        : const {};
     notificationService.allowUrgentNightBreakthrough =
         snap.authenticated && _allowUrgentDeadlineNightBreakthrough;
     notificationService.activeDeadlineChannelId = snap.authenticated
@@ -549,11 +550,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
           if (!controlsApplied) {
             // Fail closed: publishing a plan while showDetails/schedule settings
             // were not applied would activate the previous native settings.
-            unawaited(_logRecorder.recordWarning(
-              tag: 'reminder',
-              code: 'deadline_schedule_failed',
-              message: 'Background reminder controls were not applied',
-            ));
+            unawaited(
+              _logRecorder.recordWarning(
+                tag: 'reminder',
+                code: 'deadline_schedule_failed',
+                message: 'Background reminder controls were not applied',
+              ),
+            );
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.deadline,
               _backgroundWarning ?? '后台提醒设置未能应用，本次未更新提醒计划',
@@ -575,12 +578,14 @@ extension _AssignmentStoreReminders on AssignmentStore {
                 );
               }
             } catch (error, stack) {
-              unawaited(_logRecorder.recordError(
-                tag: 'reminder',
-                code: 'deadline_schedule_failed',
-                message: 'Native deadline reminder scheduling failed',
-                stackTrace: stack,
-              ));
+              unawaited(
+                _logRecorder.recordError(
+                  tag: 'reminder',
+                  code: 'deadline_schedule_failed',
+                  message: 'Native deadline reminder scheduling failed',
+                  stackTrace: stack,
+                ),
+              );
               _warningBuckets.addBucketWarning(
                 ReminderWarningBucket.deadline,
                 '后台作业提醒状态未能更新：$error',
@@ -597,23 +602,27 @@ extension _AssignmentStoreReminders on AssignmentStore {
               ),
             );
           } catch (_, stack) {
-            unawaited(_logRecorder.recordError(
-              tag: 'reminder',
-              code: 'deadline_schedule_failed',
-              message: 'Deadline reminder scheduling failed',
-              stackTrace: stack,
-            ));
+            unawaited(
+              _logRecorder.recordError(
+                tag: 'reminder',
+                code: 'deadline_schedule_failed',
+                message: 'Deadline reminder scheduling failed',
+                stackTrace: stack,
+              ),
+            );
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.deadline,
               '提醒安排失败，请检查通知权限后重试',
             );
           }
           if (notificationService.lastWarning != null) {
-            unawaited(_logRecorder.recordWarning(
-              tag: 'reminder',
-              code: 'deadline_schedule_failed',
-              message: 'Deadline reminder scheduling returned warning',
-            ));
+            unawaited(
+              _logRecorder.recordWarning(
+                tag: 'reminder',
+                code: 'deadline_schedule_failed',
+                message: 'Deadline reminder scheduling returned warning',
+              ),
+            );
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.deadline,
               notificationService.lastWarning!,
@@ -632,23 +641,27 @@ extension _AssignmentStoreReminders on AssignmentStore {
             ),
           );
           if (notificationService.lastWarning != null) {
-            unawaited(_logRecorder.recordWarning(
-              tag: 'reminder',
-              code: 'summary_schedule_failed',
-              message: 'Summary reminder scheduling returned warning',
-            ));
+            unawaited(
+              _logRecorder.recordWarning(
+                tag: 'reminder',
+                code: 'summary_schedule_failed',
+                message: 'Summary reminder scheduling returned warning',
+              ),
+            );
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.summary,
               notificationService.lastWarning!,
             );
           }
         } catch (error, stack) {
-          unawaited(_logRecorder.recordError(
-            tag: 'reminder',
-            code: 'summary_schedule_failed',
-            message: 'Summary reminder scheduling failed',
-            stackTrace: stack,
-          ));
+          unawaited(
+            _logRecorder.recordError(
+              tag: 'reminder',
+              code: 'summary_schedule_failed',
+              message: 'Summary reminder scheduling failed',
+              stackTrace: stack,
+            ),
+          );
           final detail = notificationService.lastWarning ?? error.toString();
           _warningBuckets.addBucketWarning(
             ReminderWarningBucket.summary,
@@ -665,29 +678,34 @@ extension _AssignmentStoreReminders on AssignmentStore {
         try {
           await SyncTimingRecorder.measure(
             SyncTimingStage.remindersPlugin,
-            () => notificationService
-                .rescheduleManual(_authenticated ? notebook.entries : []),
+            () => notificationService.rescheduleManual(
+              _authenticated ? notebook.entries : [],
+            ),
           );
           manualRescheduleSucceeded = !notificationService.lastScheduleOutcomes
               .any((item) => item.stage == 'scheduleFailed');
           if (notificationService.lastWarning != null) {
-            unawaited(_logRecorder.recordWarning(
-              tag: 'reminder',
-              code: 'manual_schedule_failed',
-              message: 'Personal reminder scheduling returned warning',
-            ));
+            unawaited(
+              _logRecorder.recordWarning(
+                tag: 'reminder',
+                code: 'manual_schedule_failed',
+                message: 'Personal reminder scheduling returned warning',
+              ),
+            );
             _warningBuckets.addBucketWarning(
               ReminderWarningBucket.manual,
               '个人日程：${notificationService.lastWarning!}',
             );
           }
         } catch (error, stack) {
-          unawaited(_logRecorder.recordError(
-            tag: 'reminder',
-            code: 'manual_schedule_failed',
-            message: 'Personal reminder scheduling failed',
-            stackTrace: stack,
-          ));
+          unawaited(
+            _logRecorder.recordError(
+              tag: 'reminder',
+              code: 'manual_schedule_failed',
+              message: 'Personal reminder scheduling failed',
+              stackTrace: stack,
+            ),
+          );
           manualRescheduleSucceeded = false;
           final detail = notificationService.lastWarning ?? error.toString();
           _warningBuckets.addBucketWarning(
@@ -714,27 +732,24 @@ extension _AssignmentStoreReminders on AssignmentStore {
       try {
         await SyncTimingRecorder.measure(
           SyncTimingStage.widgetAndChanges,
-          () => _runScopedWrite(
-            snap,
-            (_) async {
-              widgetSnapshotService.clock = _clock;
-              widgetSnapshotService.courseworkState = effectiveCoursework;
-              widgetSnapshotService.termCatalog = activeCatalog;
-              await widgetSnapshotService.saveAssignmentsForContext(
-                widgetItems,
-                authenticated: snap.authenticated,
-                range: display.widgetRange,
-              );
-              if (_widgetThemeSyncPending && !_disposed) {
-                try {
-                  await widgetSnapshotService.syncThemeMode(display.themeMode);
-                  _widgetThemeSyncPending = false;
-                } on MissingPluginException {
-                  _widgetThemeSyncPending = false;
-                }
+          () => _runScopedWrite(snap, (_) async {
+            widgetSnapshotService.clock = _clock;
+            widgetSnapshotService.courseworkState = effectiveCoursework;
+            widgetSnapshotService.termCatalog = activeCatalog;
+            await widgetSnapshotService.saveAssignmentsForContext(
+              widgetItems,
+              authenticated: snap.authenticated,
+              range: display.widgetRange,
+            );
+            if (_widgetThemeSyncPending && !_disposed) {
+              try {
+                await widgetSnapshotService.syncThemeMode(display.themeMode);
+                _widgetThemeSyncPending = false;
+              } on MissingPluginException {
+                _widgetThemeSyncPending = false;
               }
-            },
-          ),
+            }
+          }),
         );
       } on StaleSessionWriteException {
         return manualRescheduleSucceeded;
@@ -750,19 +765,16 @@ extension _AssignmentStoreReminders on AssignmentStore {
       try {
         await SyncTimingRecorder.measure(
           SyncTimingStage.widgetAndChanges,
-          () => _runScopedWrite(
-            snap,
-            (_) {
-              widgetSnapshotService.clock = _clock;
-              widgetSnapshotService.courseworkState = effectiveCoursework;
-              widgetSnapshotService.termCatalog = activeCatalog;
-              return widgetSnapshotService.saveAssignmentsForContext(
-                widgetItems,
-                authenticated: true,
-                range: display.widgetRange,
-              );
-            },
-          ),
+          () => _runScopedWrite(snap, (_) {
+            widgetSnapshotService.clock = _clock;
+            widgetSnapshotService.courseworkState = effectiveCoursework;
+            widgetSnapshotService.termCatalog = activeCatalog;
+            return widgetSnapshotService.saveAssignmentsForContext(
+              widgetItems,
+              authenticated: true,
+              range: display.widgetRange,
+            );
+          }),
         );
       } on StaleSessionWriteException {
         return manualRescheduleSucceeded;
@@ -796,16 +808,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
     final epoch = _nativeSessionEpoch;
     if (accountHash == null || epoch <= 0) return;
     try {
-      final context =
-          await backgroundReminderGateway.acquireReminderObservationContext(
-        accountHash: accountHash,
-        sessionEpoch: epoch,
-      );
-      final result =
-          await backgroundReminderGateway.recordReminderScheduleOutcome(
-        context: context,
-        outcomes: outcomes,
-      );
+      final context = await backgroundReminderGateway
+          .acquireReminderObservationContext(
+            accountHash: accountHash,
+            sessionEpoch: epoch,
+          );
+      final result = await backgroundReminderGateway
+          .recordReminderScheduleOutcome(context: context, outcomes: outcomes);
       if (result.warning != null) {
         _warningBuckets.addServiceWarning(result.warning!);
       }
@@ -828,11 +837,11 @@ extension _AssignmentStoreReminders on AssignmentStore {
     }
     final outcomes =
         AssignmentReminderCoordinator.buildManualCancellationOutcomes(
-      previous: previous,
-      current: current,
-      rescheduleSucceeded: rescheduleSucceeded,
-      now: _clock(),
-    );
+          previous: previous,
+          current: current,
+          rescheduleSucceeded: rescheduleSucceeded,
+          now: _clock(),
+        );
     await _recordPluginScheduleOutcomes(outcomes);
   }
 
@@ -843,10 +852,7 @@ extension _AssignmentStoreReminders on AssignmentStore {
         accountHash == null ||
         _nativeSessionEpoch <= 0 ||
         _reminderHistoryGeneration <= 0) {
-      throw const ReminderHistoryException(
-        'history_unavailable',
-        '提醒记录当前不可用',
-      );
+      throw const ReminderHistoryException('history_unavailable', '提醒记录当前不可用');
     }
     return ReminderObservationContext(
       accountHash: accountHash,
@@ -861,14 +867,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
     int? beforeId,
     String? category,
     List<ReminderSubjectRef> subjectRefs = const [],
-  }) =>
-      backgroundReminderGateway.listReminderHistory(
-        context: _historyReadContext(),
-        snapshotMaxId: snapshotMaxId,
-        beforeId: beforeId,
-        category: category,
-        subjectRefs: subjectRefs,
-      );
+  }) => backgroundReminderGateway.listReminderHistory(
+    context: _historyReadContext(),
+    snapshotMaxId: snapshotMaxId,
+    beforeId: beforeId,
+    category: category,
+    subjectRefs: subjectRefs,
+  );
 
   Future<ReminderSubjectEvidence> _inspectReminderSubjects(
     List<ReminderSubjectRef> refs,
@@ -909,37 +914,33 @@ extension _AssignmentStoreReminders on AssignmentStore {
   Future<ReminderExplanation> _explainReminder({
     required String kind,
     required String id,
-  }) =>
-      AssignmentReminderCoordinator.explainReminder(
-        kind: kind,
-        id: id,
-        now: _clock(),
-        authenticated: _authenticated,
-        nativeReminderAvailable: _nativeReminderAvailable,
-        accountHash: _accountHash,
-        nativeSessionEpoch: _nativeSessionEpoch,
-        personal: personal,
-        notebook: notebook,
-        lastSyncAt: _lastSyncAt,
-        courseAssignments: courseAssignments,
-        hiddenAssignmentIds: _effectiveHiddenAssignmentIds(),
-        unfollowedCourseKeys: _unfollowed,
-        reminderOffsetsMinutes: _reminderOffsetsMinutes,
-        newAssignmentReminderEnabled:
-            _backgroundCheckSettings.newAssignmentReminderEnabled,
-        courseworkState: _courseworkState,
-        allowUrgentNightBreakthrough: _allowUrgentDeadlineNightBreakthrough,
-        courseworkGroupFor: this.courseworkGroupFor,
-        findAssignment: this.findAssignment,
-        inspectHealth: notificationService.inspectHealth,
-        readScheduleEvidence: notificationService.readScheduleEvidence,
-        inspectSubjects: this.inspectReminderSubjects,
-        loadPlanState: (accountHash, sessionEpoch) =>
-            backgroundReminderGateway.loadPlanState(
-          accountHash: accountHash,
-          sessionEpoch: sessionEpoch,
-        ),
-      );
+  }) => AssignmentReminderCoordinator.explainReminder(
+    kind: kind,
+    id: id,
+    now: _clock(),
+    authenticated: _authenticated,
+    nativeReminderAvailable: _nativeReminderAvailable,
+    accountHash: _accountHash,
+    nativeSessionEpoch: _nativeSessionEpoch,
+    personal: personal,
+    notebook: notebook,
+    lastSyncAt: _lastSyncAt,
+    courseAssignments: courseAssignments,
+    hiddenAssignmentIds: _effectiveHiddenAssignmentIds(),
+    unfollowedCourseKeys: _unfollowed,
+    reminderOffsetsMinutes: _reminderOffsetsMinutes,
+    newAssignmentReminderEnabled:
+        _backgroundCheckSettings.newAssignmentReminderEnabled,
+    courseworkState: _courseworkState,
+    allowUrgentNightBreakthrough: _allowUrgentDeadlineNightBreakthrough,
+    courseworkGroupFor: this.courseworkGroupFor,
+    findAssignment: this.findAssignment,
+    inspectHealth: notificationService.inspectHealth,
+    readScheduleEvidence: notificationService.readScheduleEvidence,
+    inspectSubjects: this.inspectReminderSubjects,
+    loadPlanState: (accountHash, sessionEpoch) => backgroundReminderGateway
+        .loadPlanState(accountHash: accountHash, sessionEpoch: sessionEpoch),
+  );
 
   Future<void> _retryReminderRecovery() {
     final generation = _generation;
@@ -969,8 +970,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
         _allowUrgentDeadlineNightBreakthrough;
     notificationService.courseworkState = _courseworkState;
     try {
-      await notificationService
-          .migrateLegacyManualChannelIfNeeded(notebook.entries);
+      await notificationService.migrateLegacyManualChannelIfNeeded(
+        notebook.entries,
+      );
     } catch (error) {
       if (!_isSessionCurrent(snap)) return;
       _warningBuckets.addBucketWarning(
@@ -1000,8 +1002,8 @@ extension _AssignmentStoreReminders on AssignmentStore {
         canRetireLegacyDeadline = legacyAssignmentVerified;
       } else {
         try {
-          canRetireLegacyDeadline =
-              await notificationService.isLegacyAssignmentMigrationComplete();
+          canRetireLegacyDeadline = await notificationService
+              .isLegacyAssignmentMigrationComplete();
         } catch (_) {
           canRetireLegacyDeadline = false;
         }
@@ -1022,12 +1024,14 @@ extension _AssignmentStoreReminders on AssignmentStore {
                 );
                 if (!_isSessionCurrent(snap)) return false;
                 if (notificationService.lastDeadlineScheduleFailed) {
-                  unawaited(_logRecorder.recordWarning(
-                    tag: 'reminder',
-                    code: 'deadline_schedule_failed',
-                    message:
-                        'Legacy channel upgrade deadline reschedule incomplete',
-                  ));
+                  unawaited(
+                    _logRecorder.recordWarning(
+                      tag: 'reminder',
+                      code: 'deadline_schedule_failed',
+                      message:
+                          'Legacy channel upgrade deadline reschedule incomplete',
+                    ),
+                  );
                   final reason = notificationService.lastWarning ?? '截止提醒重排未完成';
                   _warningBuckets.addBucketWarning(
                     ReminderWarningBucket.deadline,
@@ -1042,12 +1046,14 @@ extension _AssignmentStoreReminders on AssignmentStore {
     } catch (error, stack) {
       if (!_isSessionCurrent(snap)) return;
       if (deadlineRescheduledForV3) {
-        unawaited(_logRecorder.recordError(
-          tag: 'reminder',
-          code: 'deadline_schedule_failed',
-          message: 'Legacy channel upgrade deadline reschedule failed',
-          stackTrace: stack,
-        ));
+        unawaited(
+          _logRecorder.recordError(
+            tag: 'reminder',
+            code: 'deadline_schedule_failed',
+            message: 'Legacy channel upgrade deadline reschedule failed',
+            stackTrace: stack,
+          ),
+        );
         _warningBuckets.addBucketWarning(
           ReminderWarningBucket.deadline,
           '截止提醒渠道升级重排未完成：$error',
@@ -1065,20 +1071,24 @@ extension _AssignmentStoreReminders on AssignmentStore {
             offsetsMinutes: _reminderOffsetsMinutes,
           );
           if (notificationService.lastWarning != null) {
-            unawaited(_logRecorder.recordWarning(
-              tag: 'reminder',
-              code: 'deadline_schedule_failed',
-              message: 'Legacy channel upgrade deadline reschedule warning',
-            ));
+            unawaited(
+              _logRecorder.recordWarning(
+                tag: 'reminder',
+                code: 'deadline_schedule_failed',
+                message: 'Legacy channel upgrade deadline reschedule warning',
+              ),
+            );
           }
         } catch (error, stack) {
           if (!_isSessionCurrent(snap)) return;
-          unawaited(_logRecorder.recordError(
-            tag: 'reminder',
-            code: 'deadline_schedule_failed',
-            message: 'Legacy channel upgrade deadline reschedule failed',
-            stackTrace: stack,
-          ));
+          unawaited(
+            _logRecorder.recordError(
+              tag: 'reminder',
+              code: 'deadline_schedule_failed',
+              message: 'Legacy channel upgrade deadline reschedule failed',
+              stackTrace: stack,
+            ),
+          );
           _warningBuckets.addBucketWarning(
             ReminderWarningBucket.deadline,
             '截止提醒渠道升级重排未完成：$error',
@@ -1099,24 +1109,28 @@ extension _AssignmentStoreReminders on AssignmentStore {
       }
       await notificationService.removeLegacyAssignmentSchedules();
       if (!await notificationService.isLegacyAssignmentMigrationComplete()) {
-        unawaited(_logRecorder.recordWarning(
-          tag: 'reminder',
-          code: 'deadline_schedule_failed',
-          message:
-              'Legacy assignment migration verification remained incomplete',
-        ));
+        unawaited(
+          _logRecorder.recordWarning(
+            tag: 'reminder',
+            code: 'deadline_schedule_failed',
+            message:
+                'Legacy assignment migration verification remained incomplete',
+          ),
+        );
         _warningBuckets.addServiceWarning('旧作业提醒迁移未完成，已暂缓原生提醒计划');
         return false;
       }
       await _mirrorLegacyCleanupMarker();
       return true;
     } catch (error, stack) {
-      unawaited(_logRecorder.recordError(
-        tag: 'reminder',
-        code: 'deadline_schedule_failed',
-        message: 'Legacy assignment migration verification failed',
-        stackTrace: stack,
-      ));
+      unawaited(
+        _logRecorder.recordError(
+          tag: 'reminder',
+          code: 'deadline_schedule_failed',
+          message: 'Legacy assignment migration verification failed',
+          stackTrace: stack,
+        ),
+      );
       _warningBuckets.addServiceWarning('旧作业提醒迁移尚未完成：$error');
       return false;
     }
@@ -1164,9 +1178,10 @@ extension _AssignmentStoreReminders on AssignmentStore {
       baselinedSources: state.baselinedSources,
       completedSourceKeys: (syncCompleted && allowSourceBaselineUpdate)
           ? {
-              for (final source in (_lastSyncSourceResults.isNotEmpty
-                  ? _lastSyncSourceResults
-                  : chaoxingClient.sourceResults))
+              for (final source
+                  in (_lastSyncSourceResults.isNotEmpty
+                      ? _lastSyncSourceResults
+                      : chaoxingClient.sourceResults))
                 if (source.phase == SyncSourcePhase.success) source.source,
             }
           : const {},
@@ -1191,11 +1206,13 @@ extension _AssignmentStoreReminders on AssignmentStore {
     );
     _backgroundWarning = result.warning;
     if (result.warning != null) {
-      unawaited(_logRecorder.recordWarning(
-        tag: 'reminder',
-        code: 'deadline_schedule_failed',
-        message: 'Native reminder plan returned warning',
-      ));
+      unawaited(
+        _logRecorder.recordWarning(
+          tag: 'reminder',
+          code: 'deadline_schedule_failed',
+          message: 'Native reminder plan returned warning',
+        ),
+      );
       _warningBuckets.addServiceWarning(result.warning!);
     }
   }
@@ -1319,8 +1336,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
           // delivery cleanup alone is not enough to retry a failed logout.
           await backgroundReminderGateway.clearActiveAccount(target);
         }
-        await backgroundReminderGateway
-            .cancelAssignmentDeliveryKeepEvents(target);
+        await backgroundReminderGateway.cancelAssignmentDeliveryKeepEvents(
+          target,
+        );
         if (pendingAccount && _pendingNativeCleanupAccounts.remove(target)) {
           pendingChanged = true;
         }
@@ -1378,8 +1396,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
       }
       return;
     }
-    final removed =
-        await prefs.remove(AssignmentStore._privacyCleanupPendingKey);
+    final removed = await prefs.remove(
+      AssignmentStore._privacyCleanupPendingKey,
+    );
     if (!removed) {
       await prefs.reload();
       if (prefs.getBool(AssignmentStore._privacyCleanupPendingKey) == true) {
@@ -1391,8 +1410,9 @@ extension _AssignmentStoreReminders on AssignmentStore {
   Future<void> _persistNativeCleanupAccounts() async {
     final prefs = await SharedPreferences.getInstance();
     if (_pendingNativeCleanupAccounts.isEmpty) {
-      final removed =
-          await prefs.remove(AssignmentStore._nativeCleanupAccountsKey);
+      final removed = await prefs.remove(
+        AssignmentStore._nativeCleanupAccountsKey,
+      );
       if (!removed) {
         await prefs.reload();
         if (prefs.getStringList(AssignmentStore._nativeCleanupAccountsKey) !=

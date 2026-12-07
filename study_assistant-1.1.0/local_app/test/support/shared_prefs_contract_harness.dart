@@ -541,7 +541,7 @@ class BaselineReminderDirectWritesAdapter
   @override
   Future<void> saveAllowUrgentNightBreakthrough(
     bool enabled,
-    String account, {
+    String? account, {
     Future<bool> Function()? canCommit,
   }) => _repository.runScopedWrite(
     (SharedPreferences prefs) =>
@@ -553,7 +553,7 @@ class BaselineReminderDirectWritesAdapter
   @override
   Future<void> saveDeadlineChannelSelection(
     String channelId,
-    String account, {
+    String? account, {
     bool markV3AutoMigrated = false,
     Future<bool> Function()? canCommit,
   }) => _repository.runScopedWrite(
@@ -574,7 +574,7 @@ class BaselineReminderDirectWritesAdapter
   );
 
   @override
-  Future<bool> loadDeadlineChannelV3AutoMigrated(String account) async {
+  Future<bool> loadDeadlineChannelV3AutoMigrated([String? account]) async {
     // Match production `assignment_store_session.dart:1134-1137`: read the
     // current SharedPreferences cache directly without entering runScopedWrite
     // (no reload or checkpoint recovery side-effects).
@@ -587,7 +587,7 @@ class BaselineReminderDirectWritesAdapter
 
   @override
   Future<void> markDeadlineChannelV3AutoMigrated(
-    String account, {
+    String? account, {
     Future<bool> Function()? canCommit,
   }) => _repository.runScopedWrite(
     (SharedPreferences prefs) async {
@@ -628,7 +628,7 @@ class BaselineReminderDirectWritesAdapter
       return _reminderRuleStore.clear();
     }
     return _repository.runScopedWrite(
-      (SharedPreferences prefs) => _reminderRuleStore.clear(prefs: prefs),
+      (_) => _reminderRuleStore.clear(),
       canCommit: canCommit,
     );
   }
@@ -637,18 +637,11 @@ class BaselineReminderDirectWritesAdapter
   Future<BackgroundCheckSettings> loadAndMigrateBackgroundCheck({
     String? account,
     Future<bool> Function()? canCommit,
-    bool reloadIfUnlocked = true,
-  }) {
-    if (!reloadIfUnlocked || account != null || canCommit != null) {
-      return _repository.runScopedWrite(
-        (SharedPreferences prefs) =>
-            _backgroundCheckSettingsStore.loadAndMigrate(prefs: prefs),
-        account: account,
-        canCommit: canCommit,
-      );
-    }
-    return _backgroundCheckSettingsStore.loadAndMigrate();
-  }
+  }) => _repository.runScopedWrite(
+    (_) => _backgroundCheckSettingsStore.loadAndMigrate(),
+    account: account,
+    canCommit: canCommit,
+  );
 
   @override
   Future<void> saveBackgroundCheck(
@@ -660,8 +653,7 @@ class BaselineReminderDirectWritesAdapter
       return _backgroundCheckSettingsStore.save(settings);
     }
     return _repository.runScopedWrite(
-      (SharedPreferences prefs) =>
-          _backgroundCheckSettingsStore.save(settings, prefs: prefs),
+      (_) => _backgroundCheckSettingsStore.save(settings),
       account: account,
       canCommit: canCommit,
     );

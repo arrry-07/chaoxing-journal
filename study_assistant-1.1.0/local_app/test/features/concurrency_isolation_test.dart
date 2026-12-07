@@ -11,10 +11,10 @@ import 'package:study_assistant_mobile/src/features/course_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/course_study_hub_screen.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_change_log.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/background_check_settings.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
@@ -1510,8 +1510,12 @@ void main() {
         () async {
           TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 60});
           final gateway = _FakeGateway();
+          final repo = LocalAssignmentRepository(
+            backgroundReminderGateway: gateway,
+          );
           var leaseHeldDuringMigration = false;
           final settingsStore = _LeaseObservingBackgroundSettingsStore(
+            repository: repo,
             onLoadAndMigrate: () {
               if (gateway.activeWriteDepth > 0) {
                 leaseHeldDuringMigration = true;
@@ -1520,10 +1524,8 @@ void main() {
           );
           final store = JournalTestHarness.createStore(
             sessionStore: _MemSessionStore(account: 'account-a'),
-            repository: LocalAssignmentRepository(
-              backgroundReminderGateway: gateway,
-            ),
-            backgroundCheckSettingsStore: settingsStore,
+            repository: repo,
+            reminderSettingsDirectWrites: settingsStore,
             notificationService: _NoopNotifications(),
             widgetSnapshotService: _RecordingWidgetSnapshot(),
             backgroundReminderGateway: gateway,
@@ -1936,17 +1938,20 @@ class _GatedActivateRepository extends LocalAssignmentRepository {
 }
 
 class _LeaseObservingBackgroundSettingsStore
-    extends BackgroundCheckSettingsStore {
+    extends SharedPrefsReminderSettingsDirectWritesRepository {
   const _LeaseObservingBackgroundSettingsStore({
+    required super.repository,
     required this.onLoadAndMigrate,
   });
 
   final void Function() onLoadAndMigrate;
 
   @override
-  Future<BackgroundCheckSettings> loadAndMigrate({SharedPreferences? prefs}) {
+  Future<BackgroundCheckSettings> loadAndMigrateInPrefs(
+    SharedPreferences prefs,
+  ) {
     onLoadAndMigrate();
-    return super.loadAndMigrate(prefs: prefs);
+    return super.loadAndMigrateInPrefs(prefs);
   }
 }
 

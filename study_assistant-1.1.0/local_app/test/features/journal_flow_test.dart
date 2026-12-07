@@ -8,6 +8,7 @@ import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dar
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
@@ -98,7 +99,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(ProfileScreen), findsOneWidget);
     expect(store.backgroundCheckIntervalMinutes, 240);
-    expect(await store.reminderRuleStore.loadOffsetsMinutes(), contains(10));
+    expect(
+      await SharedPrefsReminderSettingsDirectWritesRepository(
+        repository: store.repository,
+      ).loadOffsetsMinutes(),
+      contains(10),
+    );
     await t.ensureVisible(find.widgetWithText(JournalGroupTile, '提醒与通知'));
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(JournalGroupTile, '提醒与通知'));

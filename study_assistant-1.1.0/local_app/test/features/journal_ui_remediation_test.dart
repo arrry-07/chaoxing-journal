@@ -1,4 +1,5 @@
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -13,8 +14,9 @@ import 'package:study_assistant_mobile/src/features/login_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
@@ -159,7 +161,11 @@ void main() {
   testWidgets('failed reminder save preserves selection and allows retry', (
     t,
   ) async {
-    final s = _store(rules: _FailOnceRuleStore());
+    final repo = LocalAssignmentRepository();
+    final s = _store(
+      repository: repo,
+      reminderSettingsDirectWrites: _FailOnceRuleStore(repository: repo),
+    );
     addTearDown(s.dispose);
     await s.restoreSession();
     await t.pumpWidget(
@@ -311,13 +317,17 @@ void main() {
   });
 }
 
-AssignmentStore _store({_Session? session, ReminderRuleStore? rules}) =>
-    JournalTestHarness.createStore(
-      sessionStore: session ?? _Session(),
-      reminderRuleStore: rules,
-      notificationService: FakeNotificationService(),
-      widgetSnapshotService: FakeWidgetSnapshotService(),
-    );
+AssignmentStore _store({
+  _Session? session,
+  LocalAssignmentRepository? repository,
+  ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
+}) => JournalTestHarness.createStore(
+  sessionStore: session ?? _Session(),
+  repository: repository,
+  reminderSettingsDirectWrites: reminderSettingsDirectWrites,
+  notificationService: FakeNotificationService(),
+  widgetSnapshotService: FakeWidgetSnapshotService(),
+);
 
 final _assignment = Assignment(
   id: 'cx:work:1:2:3',
@@ -344,14 +354,25 @@ class _Session extends SecureSessionStore {
   }
 }
 
-class _FailOnceRuleStore extends ReminderRuleStore {
+class _FailOnceRuleStore
+    extends SharedPrefsReminderSettingsDirectWritesRepository {
+  _FailOnceRuleStore({required super.repository});
+
   bool _failed = false;
   @override
-  Future<List<int>> saveOffsetsMinutes(List<int> offsetsMinutes) async {
+  Future<List<int>> saveOffsetsMinutes(
+    List<int> offsetsMinutes, {
+    String? account,
+    Future<bool> Function()? canCommit,
+  }) async {
     if (!_failed) {
       _failed = true;
       throw StateError('synthetic storage failure');
     }
-    return super.saveOffsetsMinutes(offsetsMinutes);
+    return super.saveOffsetsMinutes(
+      offsetsMinutes,
+      account: account,
+      canCommit: canCommit,
+    );
   }
 }

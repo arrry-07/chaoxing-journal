@@ -1,16 +1,16 @@
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/local/native_shared_prefs_adapter.dart';
 import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
 import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/background_check_settings.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/manual_attachment_service.dart';
-import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
@@ -171,10 +171,10 @@ class JournalTestHarness {
     ManualAttachmentService? manualAttachmentService,
     LocalAssignmentRepository? repository,
     ChaoxingLocalClient? chaoxingClient,
-    ReminderRuleStore? reminderRuleStore,
     BackgroundReminderGateway? backgroundReminderGateway,
-    BackgroundCheckSettingsStore backgroundCheckSettingsStore =
-        const BackgroundCheckSettingsStore(),
+    NativeSharedPrefsPort nativeSharedPrefs = const NativeSharedPrefsAdapter(),
+    ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
+    SyncMetadataRepository? syncMetadata,
     bool manageBackgroundSchedule = true,
     String? nativeLeaseOwner,
     NotificationRemoteStartContext? notificationRemoteStart,
@@ -195,10 +195,11 @@ class JournalTestHarness {
     manualAttachmentService: manualAttachmentService,
     repository: repository,
     chaoxingClient: chaoxingClient ?? this.chaoxingClient,
-    reminderRuleStore: reminderRuleStore,
     backgroundReminderGateway:
         backgroundReminderGateway ?? this.backgroundReminderGateway,
-    backgroundCheckSettingsStore: backgroundCheckSettingsStore,
+    nativeSharedPrefs: nativeSharedPrefs,
+    reminderSettingsDirectWrites: reminderSettingsDirectWrites,
+    syncMetadata: syncMetadata,
     manageBackgroundSchedule: manageBackgroundSchedule,
     nativeLeaseOwner: nativeLeaseOwner,
     notificationRemoteStart: notificationRemoteStart,
@@ -224,11 +225,11 @@ class JournalTestHarness {
     ManualAttachmentService? manualAttachmentService,
     LocalAssignmentRepository? repository,
     ChaoxingLocalClient? chaoxingClient,
-    ReminderRuleStore? reminderRuleStore,
     BackgroundReminderGateway backgroundReminderGateway =
         const BackgroundReminderGateway(),
-    BackgroundCheckSettingsStore backgroundCheckSettingsStore =
-        const BackgroundCheckSettingsStore(),
+    NativeSharedPrefsPort nativeSharedPrefs = const NativeSharedPrefsAdapter(),
+    ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
+    SyncMetadataRepository? syncMetadata,
     bool manageBackgroundSchedule = true,
     String? nativeLeaseOwner,
     NotificationRemoteStartContext? notificationRemoteStart,
@@ -249,9 +250,10 @@ class JournalTestHarness {
     manualAttachmentService: manualAttachmentService,
     repository: repository,
     chaoxingClient: chaoxingClient,
-    reminderRuleStore: reminderRuleStore,
     backgroundReminderGateway: backgroundReminderGateway,
-    backgroundCheckSettingsStore: backgroundCheckSettingsStore,
+    nativeSharedPrefs: nativeSharedPrefs,
+    reminderSettingsDirectWrites: reminderSettingsDirectWrites,
+    syncMetadata: syncMetadata,
     manageBackgroundSchedule: manageBackgroundSchedule,
     nativeLeaseOwner: nativeLeaseOwner,
     notificationRemoteStart: notificationRemoteStart,

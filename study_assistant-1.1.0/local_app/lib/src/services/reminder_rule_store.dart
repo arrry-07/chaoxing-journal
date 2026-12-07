@@ -1,70 +1,26 @@
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
+
+import '../local/reminder_and_background_prefs_codec.dart';
 
 export 'package:journal_core/journal_core.dart'
     show ReminderFrequencyPreset, ReminderRulePolicy;
 
 class ReminderRuleStore {
   static const defaultOffsetsMinutes = ReminderRulePolicy.defaultOffsetsMinutes;
-  static const _key = 'reminder_offsets_minutes';
 
   static ReminderFrequencyPreset? matchPreset(Iterable<int> offsets) =>
       ReminderRulePolicy.matchPreset(offsets);
 
-  Future<List<int>> loadOffsetsMinutes({SharedPreferences? prefs}) async {
-    final store = prefs ?? await SharedPreferences.getInstance();
-    return normalizeStoredOffsets(
-      store
-          .getStringList(_key)
-          ?.map((item) => int.tryParse(item))
-          .whereType<int>()
-          .toList(),
-    );
-  }
+  Future<List<int>> loadOffsetsMinutes() =>
+      ReminderAndBackgroundPrefsCodec.loadOffsetsMinutesUnlocked();
 
-  Future<List<int>> saveOffsetsMinutes(List<int> offsetsMinutes) async {
-    if (offsetsMinutes.any(
-      (item) => item < 1 || item > ReminderRuleLimits.maxOffsetMinutes,
-    )) {
-      throw ArgumentError.value(
+  Future<List<int>> saveOffsetsMinutes(List<int> offsetsMinutes) =>
+      ReminderAndBackgroundPrefsCodec.saveOffsetsMinutesUnlocked(
         offsetsMinutes,
-        'offsetsMinutes',
-        '提醒时间必须为 1 至 525600 分钟',
       );
-    }
-    final normalized = normalizeOffsets(offsetsMinutes);
-    if (normalized.length > ReminderRuleLimits.maxRuleCount) {
-      throw ArgumentError.value(
-        offsetsMinutes,
-        'offsetsMinutes',
-        '最多保存 32 条提醒规则',
-      );
-    }
-    final prefs = await SharedPreferences.getInstance();
-    final expected = normalized.map((item) => item.toString()).toList();
-    final saved = await prefs.setStringList(_key, expected);
-    if (!saved) {
-      try {
-        await prefs.reload();
-      } catch (_) {
-        throw StateError('提醒设置保存结果无法确认，请稍后重试');
-      }
-      final persisted = prefs.getStringList(_key);
-      if (persisted == null ||
-          persisted.length != expected.length ||
-          Iterable<int>.generate(
-            expected.length,
-          ).any((index) => persisted[index] != expected[index])) {
-        throw StateError('提醒设置未能保存，请重试');
-      }
-    }
-    return normalized;
-  }
 
-  Future<void> clear({SharedPreferences? prefs}) async {
-    final p = prefs ?? await SharedPreferences.getInstance();
-    await p.remove(_key);
-  }
+  Future<void> clear() =>
+      ReminderAndBackgroundPrefsCodec.clearOffsetsUnlocked();
 
   static List<int> normalizeOffsets(List<int>? offsetsMinutes) =>
       ReminderRulePolicy.normalizeOffsets(offsetsMinutes);

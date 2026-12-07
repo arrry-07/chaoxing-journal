@@ -8,9 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
-import '../services/reminder_rule_store.dart';
 import '../services/background_reminder_gateway.dart';
-import '../services/background_check_settings.dart';
+import 'reminder_and_background_prefs_codec.dart' as bg_codec;
 import 'package:chaoxing_client/chaoxing_client.dart';
 
 export 'package:journal_data/journal_data.dart'
@@ -1490,8 +1489,8 @@ class LocalAssignmentRepository
           throw StateError('检测到本机数据恢复警告，当前数据不完整，已阻止导出。原始损坏数据仍保留在本机。');
         }
         final state = await _read();
-        final backgroundSettings = await const BackgroundCheckSettingsStore()
-            .loadAndMigrate();
+        final bg = await bg_codec
+            .ReminderAndBackgroundPrefsCodec.loadAndMigrateUnlocked();
         final snapshot = BackupSnapshot.create(
           owner: _owner(account),
           createdAt: _now(),
@@ -1502,10 +1501,9 @@ class LocalAssignmentRepository
           unfollowed:
               (prefs.getStringList(StorageKeyRegistry.unfollowedCourses) ?? [])
                   .toSet(),
-          reminderOffsets: await ReminderRuleStore().loadOffsetsMinutes(),
-          autoSyncIntervalMinutes: backgroundSettings.enabled
-              ? backgroundSettings.intervalMinutes
-              : 0,
+          reminderOffsets: await bg_codec
+              .ReminderAndBackgroundPrefsCodec.loadOffsetsMinutesUnlocked(),
+          autoSyncIntervalMinutes: bg.enabled ? bg.intervalMinutes : 0,
           notebook: await _readProtected(
             prefs,
             _notebookKey,

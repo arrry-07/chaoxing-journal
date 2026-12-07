@@ -1,4 +1,5 @@
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -12,14 +13,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../app/app_version.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import '../local/local_assignment_repository.dart';
+import '../local/native_shared_prefs_adapter.dart';
+import '../local/shared_prefs_reminder_settings_direct_writes_repository.dart';
+import '../local/shared_prefs_sync_metadata_repository.dart';
 import 'local_notification_service.dart';
 import 'manual_attachment_service.dart';
 import 'personal_file_service.dart';
-import 'reminder_rule_store.dart';
 import 'secure_session_store.dart';
 import 'widget_snapshot_service.dart';
-import 'assignment_change_log.dart';
-import 'background_check_settings.dart';
 import 'background_reminder_gateway.dart';
 import 'cloud_sync_transport.dart';
 import 'assignment_sync_coordinator.dart';
@@ -116,7 +117,6 @@ class AssignmentStore extends ChangeNotifier {
   static const _lastLaunchedAppVersionCodeKey =
       'last_launched_app_version_code_v1';
   static const _networkRetryCooldown = Duration(minutes: 2);
-  static const _notificationClickMissingKey = 'notification_click_missing_v1';
   static const _privacyCleanupPendingKey =
       'notification_privacy_cleanup_pending_v1';
   static const _privacyVerifiedHiddenKey =
@@ -137,10 +137,11 @@ class AssignmentStore extends ChangeNotifier {
     ManualAttachmentService? manualAttachmentService,
     LocalAssignmentRepository? repository,
     ChaoxingLocalClient? chaoxingClient,
-    ReminderRuleStore? reminderRuleStore,
     BackgroundReminderGateway backgroundReminderGateway =
         const BackgroundReminderGateway(),
-    this.backgroundCheckSettingsStore = const BackgroundCheckSettingsStore(),
+    NativeSharedPrefsPort nativeSharedPrefs = const NativeSharedPrefsAdapter(),
+    ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
+    SyncMetadataRepository? syncMetadata,
     bool manageBackgroundSchedule = true,
     this.nativeLeaseOwner,
     this.notificationRemoteStart,
@@ -169,7 +170,7 @@ class AssignmentStore extends ChangeNotifier {
              debugLogger: debugPrint,
              debugMode: kDebugMode,
            ),
-       reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
+       _nativeSharedPrefs = nativeSharedPrefs,
        backgroundReminderGateway = backgroundReminderGateway,
        _manageBackgroundSchedule = manageBackgroundSchedule,
        _cancelCampusDetails = cancelCampusDetails,
@@ -183,6 +184,14 @@ class AssignmentStore extends ChangeNotifier {
        _settingsCloudSync = SettingsCloudSyncEngine(
          cloudSettingsTransport ?? SupabaseCloudSettingsTransport(),
        ) {
+    _reminderSettingsDirectWrites =
+        reminderSettingsDirectWrites ??
+        SharedPrefsReminderSettingsDirectWritesRepository(
+          repository: this.repository,
+        );
+    _syncMetadata =
+        syncMetadata ??
+        SharedPrefsSyncMetadataRepository(repository: this.repository);
     this.chaoxingClient.onVerificationProbe = _recordVerificationProbe;
   }
 
@@ -214,16 +223,17 @@ class AssignmentStore extends ChangeNotifier {
   final ManualAttachmentService manualAttachmentService;
   final LocalAssignmentRepository repository;
   final ChaoxingLocalClient chaoxingClient;
-  final ReminderRuleStore reminderRuleStore;
   final BackgroundReminderGateway backgroundReminderGateway;
-  final BackgroundCheckSettingsStore backgroundCheckSettingsStore;
+  final NativeSharedPrefsPort _nativeSharedPrefs;
+  late final ReminderSettingsDirectWritesRepository
+  _reminderSettingsDirectWrites;
+  late final SyncMetadataRepository _syncMetadata;
   final bool _manageBackgroundSchedule;
   final String? nativeLeaseOwner;
   final NotificationRemoteStartContext? notificationRemoteStart;
   final int? backgroundSignalVersion;
   final bool reminderHistoryEnabled;
   final bool nativeReminderDeliveryEnabled;
-  final changeLog = AssignmentChangeLog();
   PersonalWorkspace personal = PersonalWorkspace();
   StudyNotebook notebook = StudyNotebook();
   HomeFilters homeFilters = const HomeFilters();
@@ -538,7 +548,7 @@ class AssignmentStore extends ChangeNotifier {
   String? _chaoxingDisplayName;
   String? _chaoxingAvatarUrl;
   DateTime? _lastSyncAt;
-  List<int> _reminderOffsetsMinutes = ReminderRuleStore.defaultOffsetsMinutes;
+  List<int> _reminderOffsetsMinutes = ReminderRulePolicy.defaultOffsetsMinutes;
   bool _allowUrgentDeadlineNightBreakthrough = false;
   static const _deadlineChannelV3AutoMigratedKey =
       LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey;

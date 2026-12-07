@@ -60,7 +60,6 @@ void main() {
       await adapter.saveBackgroundCheck(nextBg, account: 'adapter-student');
       final loadedBg = await adapter.loadAndMigrateBackgroundCheck(
         account: 'adapter-student',
-        reloadIfUnlocked: false,
       );
       expect(loadedBg.enabled, isTrue);
       expect(loadedBg.intervalMinutes, 60);

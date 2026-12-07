@@ -510,17 +510,16 @@ extension _AssignmentStoreSync on AssignmentStore {
             .toSet();
         return ids.isEmpty ? [a.id] : ids;
       }).toSet();
-      final (loaded, delta) = await _runScopedWrite(snap, (prefs) async {
-        final delta = await changeLog.record(
-          before,
-          after,
-          observedIds,
-          completeSync: completeSync,
-          prefs: prefs,
-          at: _clock(),
-        );
-        return (await changeLog.load(prefs: prefs), delta);
-      });
+      final (:all, :delta) = await _syncMetadata.recordAndLoadAssignmentChanges(
+        before,
+        after,
+        observedIds,
+        account: snap.authenticated ? snap.account : null,
+        completeSync: completeSync,
+        at: _clock(),
+        canCommit: _scopedWriteGateFor(snap),
+      );
+      final loaded = all;
       if (!_isSessionCurrent(snap)) return;
       if (SyncTimingRecorder.current?.acceptedChanges case final evidence?) {
         final formalIds = {

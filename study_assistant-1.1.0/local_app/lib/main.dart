@@ -23,7 +23,6 @@ import 'src/services/feedback_submission_service.dart';
 import 'src/services/interaction_feedback_service.dart';
 import 'src/services/local_notification_service.dart';
 import 'src/services/permission_settings_service.dart';
-import 'src/services/reminder_rule_store.dart';
 import 'src/services/secure_session_store.dart';
 import 'src/services/widget_snapshot_service.dart';
 
@@ -116,7 +115,6 @@ Future<DemoAppContext> assembleDemoAppContext(
     personalFileService: const DemoPersonalFileService(),
     manualAttachmentService: DemoManualAttachmentService(),
     chaoxingClient: chaoxingClient,
-    reminderRuleStore: ReminderRuleStore(),
     backgroundReminderGateway: backgroundGateway,
     manageBackgroundSchedule: false,
     reminderHistoryEnabled: false,
@@ -242,14 +240,12 @@ Future<void> main() async {
   final sessionStore = SecureSessionStore();
   final notificationService = LocalNotificationService();
   final widgetSnapshotService = WidgetSnapshotService();
-  final reminderRuleStore = ReminderRuleStore();
 
   final assignmentStore = AssignmentStore(
     sessionStore: sessionStore,
     notificationService: notificationService,
     cancelCampusDetails: notificationService.cancelCampusDetails,
     widgetSnapshotService: widgetSnapshotService,
-    reminderRuleStore: reminderRuleStore,
     reminderHistoryEnabled: true,
     nativeReminderDeliveryEnabled: true,
   );
@@ -391,7 +387,6 @@ Future<void> backgroundMain() async {
       sessionStore: SecureSessionStore(),
       notificationService: notificationService,
       widgetSnapshotService: WidgetSnapshotService(),
-      reminderRuleStore: ReminderRuleStore(),
       manageBackgroundSchedule: false,
       nativeLeaseOwner: arguments['leaseOwner'] as String?,
       notificationRemoteStart: remoteStart,
