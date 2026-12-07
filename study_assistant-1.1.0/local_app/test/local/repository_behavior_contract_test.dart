@@ -94,7 +94,9 @@ void main() {
         await harness.dispose();
       });
 
+      harness.failNextDeadlineV3MarkerWrite();
       await store.restoreSession();
+      expect(harness.deadlineV3MarkerNegativeReceipts, 1);
       final account = store.account!;
       final adapter = harness.createReminderDirectWritesAdapter();
 
