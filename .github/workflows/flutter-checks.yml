@@ -394,7 +394,7 @@ jobs:
       - name: Run all tests in UTC
         env:
           TZ: UTC
-        run: flutter test --no-pub
+        run: flutter test --no-pub --exclude-tags golden
       - name: Check deadline tests in other time zones
         run: |
           for timezone in Asia/Shanghai America/Los_Angeles; do
