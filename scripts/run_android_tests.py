@@ -980,6 +980,18 @@ def sync_workspace_mirror_incremental(
     )
 
 
+def _resolve_skip_build_root(work_dir: Path | None, app_root: Path) -> Path:
+    if work_dir is None:
+        return app_root
+    source_ws = app_root.parent
+    if _is_pub_workspace(source_ws):
+        ws_candidate = work_dir / source_ws.name / "local_app"
+        legacy_candidate = work_dir / "local_app"
+        if ws_candidate.exists() or not legacy_candidate.exists():
+            return ws_candidate
+    return work_dir / "local_app"
+
+
 def _build_root(
     work_dir: Path,
     *,
@@ -996,13 +1008,35 @@ def _build_root(
         raise ManifestError(f"--work-dir must be ASCII: {work_dir}")
     if is_workspace:
         dest_ws = work_dir / source_ws.name
-        if dest_ws.exists():
-            _safe_rmtree(dest_ws)
+        _assert_non_overlapping_paths(source_ws, dest_ws)
         dest_ws.parent.mkdir(parents=True, exist_ok=True)
         sync_workspace_mirror_incremental(source_ws, dest_ws, clean=True)
         destination = dest_ws / "local_app"
+        ensure_mirror_local_properties(
+            destination,
+            sdk_dir=sdk_dir,
+            flutter_sdk=flutter_sdk,
+        )
+        toolchain = _resolve_local_fast_toolchain(
+            sdk_dir=sdk_dir,
+            flutter_sdk=flutter_sdk,
+        )
+        pub_cmd = [
+            toolchain.flutter_cmd,
+            "--no-version-check",
+            "pub",
+            "get",
+            "--offline",
+            "--enforce-lockfile",
+        ]
+        pub_rc = _run_streaming(pub_cmd, cwd=destination, env=toolchain.env)
+        if pub_rc != 0:
+            raise ManifestError(
+                f"Workspace mirror pub get failed with exit code {pub_rc}: {destination}"
+            )
     else:
         destination = work_dir / "local_app"
+        _assert_non_overlapping_paths(source, destination)
         if destination.exists():
             _safe_rmtree(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -1718,9 +1752,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("[FAIL] Gradle build failed.", file=sys.stderr)
                 return 1
         else:
-            build_root = (
-                args.work_dir / "local_app" if args.work_dir else app_root
-            )
+            build_root = _resolve_skip_build_root(args.work_dir, app_root)
 
         app_apk = _find_apk(build_root, "app-debug.apk")
         test_apk = _find_apk(build_root, "app-debug-androidTest.apk")

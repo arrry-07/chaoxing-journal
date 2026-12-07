@@ -51,7 +51,7 @@ extension _ExamCollection on ChaoxingLocalClient {
     _QuickRefreshReads? quickReads,
   }) async {
     if (!enableExams) return const [];
-    final timing = (_debugDiagnostics || BuildEnvConfig.perfDiagnostics)
+    final timing = (_debugMode || BuildEnvConfig.perfDiagnostics)
         ? SyncTimingRecorder.current?.examReads
         : null;
     if (_verificationRequiredThisSync) {

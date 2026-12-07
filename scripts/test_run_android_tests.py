@@ -199,7 +199,10 @@ class AndroidTestRunnerTests(unittest.TestCase):
                 )
             self.assertEqual(0, code)
             self.assertTrue(seen)
-            self.assertEqual(work_dir / "local_app", seen[0])
+            self.assertEqual(
+                work_dir / "study_assistant-1.1.0" / "local_app",
+                seen[0],
+            )
 
     def test_crashed_or_empty_runs_are_execution_errors(self) -> None:
         crashed = runner.summarize_results(
@@ -1079,6 +1082,69 @@ class AndroidTestRunnerTests(unittest.TestCase):
             self.assertFalse((mirror_ws / "packages" / "journal_core" / "test").exists())
             self.assertEqual(events[1], ("gradle", mirror_ws / "local_app" / "android"))
             self.assertEqual(events[-1], ("gradle", app / "android"))
+
+    def test_build_root_refuses_overlapping_work_dir_before_deleting_source(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            repo_root = Path(raw) / "repo"
+            ws = repo_root / "study_assistant-1.1.0"
+            app = ws / "local_app"
+            (app / "lib").mkdir(parents=True)
+            (ws / "pubspec.yaml").write_text("workspace:\n  - local_app\n", encoding="utf-8")
+            (ws / "pubspec.lock").write_text("packages: {}\n", encoding="utf-8")
+            (app / "pubspec.yaml").write_text("name: local_app\nresolution: workspace\n", encoding="utf-8")
+            sentinel = app / "lib" / "keep_me.dart"
+            sentinel.write_text("const keep = true;\n", encoding="utf-8")
+
+            with mock.patch.object(runner, "local_app_root", return_value=app):
+                with self.assertRaises(runner.ManifestError):
+                    runner._build_root(repo_root, force_ascii_mirror=True)
+            # Source workspace must remain completely intact!
+            self.assertTrue(sentinel.is_file())
+            self.assertEqual("const keep = true;\n", sentinel.read_text(encoding="utf-8"))
+
+    def test_build_root_runs_pub_get_and_skip_build_resolves_workspace_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            ws = root / "repo" / "study_assistant-1.1.0"
+            app = ws / "local_app"
+            work = root / "work"
+            sdk = root / "android-sdk"
+            flutter_sdk = root / "flutter-sdk"
+            (sdk / "platforms").mkdir(parents=True)
+            (flutter_sdk / "bin").mkdir(parents=True)
+            bin_name = "flutter.bat" if sys.platform == "win32" else "flutter"
+            (flutter_sdk / "bin" / bin_name).write_text("echo ok\n", encoding="utf-8")
+            (app / "android").mkdir(parents=True)
+            (app / "lib").mkdir(parents=True)
+            (ws / "pubspec.yaml").write_text("workspace:\n  - local_app\n", encoding="utf-8")
+            (ws / "pubspec.lock").write_text("packages: {}\n", encoding="utf-8")
+            (app / "pubspec.yaml").write_text("name: local_app\nresolution: workspace\n", encoding="utf-8")
+            (app / "lib" / "main.dart").write_text("void main() {}\n", encoding="utf-8")
+
+            pub_calls: list[tuple[list[str], Path]] = []
+
+            def fake_streaming(cmd, *, cwd, env=None):  # noqa: ANN001
+                pub_calls.append((list(cmd), cwd))
+                return 0
+
+            with (
+                mock.patch.object(runner, "local_app_root", return_value=app),
+                mock.patch.object(runner, "_run_streaming", side_effect=fake_streaming),
+            ):
+                built = runner._build_root(
+                    work,
+                    sdk_dir=sdk,
+                    flutter_sdk=flutter_sdk,
+                    force_ascii_mirror=True,
+                )
+                resolved_skip = runner._resolve_skip_build_root(work, app)
+
+            expected = work / "study_assistant-1.1.0" / "local_app"
+            self.assertEqual(built, expected)
+            self.assertEqual(resolved_skip, expected)
+            self.assertEqual(len(pub_calls), 1)
+            self.assertIn("--enforce-lockfile", pub_calls[0][0])
+            self.assertEqual(pub_calls[0][1], expected)
 
 
 if __name__ == "__main__":

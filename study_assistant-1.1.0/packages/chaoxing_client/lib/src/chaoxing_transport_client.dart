@@ -165,7 +165,7 @@ extension _TransportClient on ChaoxingLocalClient {
         return response;
       }
       if (response == null || (response.statusCode ?? 0) < 300) {
-        if (_debugDiagnostics) {
+        if (_debugMode) {
           final route = uri.path
               .split('/')
               .map(
@@ -182,7 +182,7 @@ extension _TransportClient on ChaoxingLocalClient {
       }
       final location = response.headers.value('location');
       if (location == null || location.isEmpty) return null;
-      if (_debugDiagnostics) {
+      if (_debugMode) {
         final target = uri.resolve(location);
         _logDebug(
           '[SyncRedirect] legacyHttp=${target.scheme == 'http'} trusted=${target.host.endsWith('.chaoxing.com')}',
@@ -539,7 +539,7 @@ extension _TransportClient on ChaoxingLocalClient {
     );
     final challenge =
         decision.issue?.kind == SyncIssueKind.verificationRequired;
-    if (_debugDiagnostics && uri.path.contains('stucoursemiddle')) {
+    if (_debugMode && uri.path.contains('stucoursemiddle')) {
       final body = response.data is String ? response.data as String : '';
       _logDebug(
         '[SyncShape] stage=coursePage status=$status workEnc=${ChaoxingAssignmentParser.hiddenValue(body, 'workEnc') != null} captchaLibrary=${body.toLowerCase().contains('captcha')} challenge=$challenge',

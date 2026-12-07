@@ -70,8 +70,10 @@ abstract final class BuildEnvConfig {
   );
 
   /// Resolves update manifest channels while preserving the v2.4.0 coexistence
-  /// priority contract: a non-empty legacy `UPDATE_MANIFEST_URL` takes
-  /// precedence over channel-specific URLs and disables official dual-source.
+  /// priority contract: any non-empty legacy `UPDATE_MANIFEST_URL` (including a
+  /// whitespace-only override) takes precedence over channel-specific URLs and
+  /// disables official dual-source, while surrounding spaces on non-blank URLs
+  /// are trimmed.
   static UpdateManifestUrlResolution resolveUpdateManifestUrls({
     String legacyUrl = updateManifestUrl,
     String stableUrl = updateStableManifestUrl,
@@ -79,26 +81,27 @@ abstract final class BuildEnvConfig {
     required String defaultStableUrl,
     required String defaultManualUrl,
   }) {
-    final normalizedLegacy = legacyUrl.trim();
-    if (normalizedLegacy.isNotEmpty) {
+    String normalizePreservingBlankOverride(String raw) {
+      final trimmed = raw.trim();
+      return trimmed.isNotEmpty ? trimmed : raw;
+    }
+
+    if (legacyUrl.isNotEmpty) {
       return UpdateManifestUrlResolution(
-        manifestUrl: normalizedLegacy,
+        manifestUrl: normalizePreservingBlankOverride(legacyUrl),
         stableManifestUrl: '',
         manualManifestUrl: '',
         officialDualSource: false,
       );
     }
-    final normalizedStable = stableUrl.trim();
-    final normalizedManual = manualUrl.trim();
-    final hasCustomManifest =
-        normalizedStable.isNotEmpty || normalizedManual.isNotEmpty;
+    final hasCustomManifest = stableUrl.isNotEmpty || manualUrl.isNotEmpty;
     return UpdateManifestUrlResolution(
       manifestUrl: '',
       stableManifestUrl: hasCustomManifest
-          ? normalizedStable
+          ? normalizePreservingBlankOverride(stableUrl)
           : defaultStableUrl,
       manualManifestUrl: hasCustomManifest
-          ? normalizedManual
+          ? normalizePreservingBlankOverride(manualUrl)
           : defaultManualUrl,
       officialDualSource: !hasCustomManifest,
     );

@@ -167,7 +167,7 @@ class AssignmentStore extends ChangeNotifier {
              clock: clock,
              sessionVerifier: ExternalLinkService.verifySession,
              debugLogger: debugPrint,
-             debugDiagnostics: kDebugMode || BuildEnvConfig.perfDiagnostics,
+             debugMode: kDebugMode,
            ),
        reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
        backgroundReminderGateway = backgroundReminderGateway,

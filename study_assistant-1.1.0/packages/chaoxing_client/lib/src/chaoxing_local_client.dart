@@ -60,13 +60,13 @@ typedef ChaoxingSessionVerifier =
 
 typedef ChaoxingDebugLogger = void Function(String message);
 
-bool _defaultDebugDiagnostics() {
+bool _defaultDebugMode() {
   var assertionsEnabled = false;
   assert(() {
     assertionsEnabled = true;
     return true;
   }());
-  return assertionsEnabled || BuildEnvConfig.perfDiagnostics;
+  return assertionsEnabled;
 }
 
 class ChaoxingLocalClient {
@@ -79,7 +79,7 @@ class ChaoxingLocalClient {
     DateTime Function()? clock,
     ChaoxingSessionVerifier? sessionVerifier,
     ChaoxingDebugLogger? debugLogger,
-    bool? debugDiagnostics,
+    bool? debugMode,
     this.enableClassroomTasks = true,
     this.enableExams = true,
   }) : _dio =
@@ -103,14 +103,14 @@ class ChaoxingLocalClient {
        _clock = clock ?? DateTime.now,
        _sessionVerifier = sessionVerifier,
        _debugLogger = debugLogger,
-       _debugDiagnostics = debugDiagnostics ?? _defaultDebugDiagnostics();
+       _debugMode = debugMode ?? _defaultDebugMode();
 
   final Dio _dio;
   final bool enableClassroomTasks;
   final bool enableExams;
   final ChaoxingSessionVerifier? _sessionVerifier;
   final ChaoxingDebugLogger? _debugLogger;
-  final bool _debugDiagnostics;
+  final bool _debugMode;
 
   void _logDebug(String message) {
     _debugLogger?.call(message);

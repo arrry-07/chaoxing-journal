@@ -6,30 +6,61 @@ void main() {
   const defaultManual = 'https://default.example/update-manual.json';
 
   group('BuildEnvConfig.resolveUpdateManifestUrls', () {
+    test('uses official defaults only when all switches are empty', () {
+      final resolved = BuildEnvConfig.resolveUpdateManifestUrls(
+        legacyUrl: '',
+        stableUrl: '',
+        manualUrl: '',
+        defaultStableUrl: defaultStable,
+        defaultManualUrl: defaultManual,
+      );
+      expect(
+        resolved,
+        const UpdateManifestUrlResolution(
+          manifestUrl: '',
+          stableManifestUrl: defaultStable,
+          manualManifestUrl: defaultManual,
+          officialDualSource: true,
+        ),
+      );
+    });
+
     test(
-      'uses official defaults when all switches are empty or whitespace',
+      'preserves whitespace-only overrides as explicit custom/legacy values',
       () {
-        for (final (legacy, stable, manual) in const [
-          ('', '', ''),
-          ('   ', '\t', '\n '),
-        ]) {
-          final resolved = BuildEnvConfig.resolveUpdateManifestUrls(
-            legacyUrl: legacy,
-            stableUrl: stable,
-            manualUrl: manual,
-            defaultStableUrl: defaultStable,
-            defaultManualUrl: defaultManual,
-          );
-          expect(
-            resolved,
-            const UpdateManifestUrlResolution(
-              manifestUrl: '',
-              stableManifestUrl: defaultStable,
-              manualManifestUrl: defaultManual,
-              officialDualSource: true,
-            ),
-          );
-        }
+        final blankLegacy = BuildEnvConfig.resolveUpdateManifestUrls(
+          legacyUrl: '   ',
+          stableUrl: 'https://stable.example/s.json',
+          manualUrl: 'https://manual.example/m.json',
+          defaultStableUrl: defaultStable,
+          defaultManualUrl: defaultManual,
+        );
+        expect(
+          blankLegacy,
+          const UpdateManifestUrlResolution(
+            manifestUrl: '   ',
+            stableManifestUrl: '',
+            manualManifestUrl: '',
+            officialDualSource: false,
+          ),
+        );
+
+        final allBlank = BuildEnvConfig.resolveUpdateManifestUrls(
+          legacyUrl: '',
+          stableUrl: '\t',
+          manualUrl: '\n ',
+          defaultStableUrl: defaultStable,
+          defaultManualUrl: defaultManual,
+        );
+        expect(
+          allBlank,
+          const UpdateManifestUrlResolution(
+            manifestUrl: '',
+            stableManifestUrl: '\t',
+            manualManifestUrl: '\n ',
+            officialDualSource: false,
+          ),
+        );
       },
     );
 
@@ -78,12 +109,12 @@ void main() {
     });
 
     test(
-      'stable-only, manual-only, and dual custom switches trim whitespace',
+      'stable-only, manual-only, and dual custom switches trim surrounding spaces',
       () {
         final stableOnly = BuildEnvConfig.resolveUpdateManifestUrls(
-          legacyUrl: '  ',
+          legacyUrl: '',
           stableUrl: ' https://custom.example/stable.json ',
-          manualUrl: ' \t ',
+          manualUrl: '',
           defaultStableUrl: defaultStable,
           defaultManualUrl: defaultManual,
         );
@@ -99,7 +130,7 @@ void main() {
 
         final manualOnly = BuildEnvConfig.resolveUpdateManifestUrls(
           legacyUrl: '',
-          stableUrl: ' ',
+          stableUrl: '',
           manualUrl: '\nhttps://custom.example/manual.json ',
           defaultStableUrl: defaultStable,
           defaultManualUrl: defaultManual,

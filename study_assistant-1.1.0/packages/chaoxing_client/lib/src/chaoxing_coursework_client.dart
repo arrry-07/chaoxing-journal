@@ -1768,7 +1768,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
       );
     }
     final workEnc = middlePage.workEnc;
-    if (_debugDiagnostics) {
+    if (_debugMode) {
       _logDebug(
         '[SyncCourse] status=${middle?.statusCode} signed=${workEnc?.isNotEmpty == true} vue=${html.contains('/mooc2-ans-vue/')}',
       );
@@ -2099,7 +2099,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
               );
             }
           }
-          if (_debugDiagnostics) {
+          if (_debugMode) {
             _logDebug(
               '[DeadlineRead] status=${response?.statusCode} bytes=${detail.body.length} startAnchor=${startTimes.containsKey(item.id)} exact=${evidence.deadlineAt != null} noLimit=${evidence.noLimit} missingYear=${evidence.missingYear} notOpen=${evidence.notOpen} startOnly=${evidence.startOnly}',
             );
@@ -2328,7 +2328,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
           ? findWork(payload)
           : null,
     );
-    if (_debugDiagnostics) {
+    if (_debugMode) {
       _logDebug(
         '[SyncNavigation] status=${response?.statusCode} formalWorkLink=${uri != null}',
       );
@@ -2505,7 +2505,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
               ),
             );
           }
-          if (_debugDiagnostics) {
+          if (_debugMode) {
             _logDebug(
               '[SyncFormal] status=${response?.statusCode} page=$page rows=${rows.length} total=$total',
             );
