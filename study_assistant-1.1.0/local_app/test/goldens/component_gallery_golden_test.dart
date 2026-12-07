@@ -1,6 +1,3 @@
-@Tags(<String>['golden'])
-library;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -17,12 +14,7 @@ import '../support/golden_font_loader.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() async {
-    ensureGoldenUtcTimezone();
-    await loadGoldenFonts();
-  });
-
-  group('Component gallery route gating & baselines', () {
+  group('Component gallery route gating & timezone guard', () {
     test(
       'UTC timezone guard rejects non-UTC offsets, explicit non-UTC TZ values, and unset-TZ DST hosts',
       () {
@@ -128,6 +120,13 @@ void main() {
         isTrue,
       );
     });
+  });
+
+  group('Component gallery baselines (2 light/dark goldens)', () {
+    setUpAll(() async {
+      ensureGoldenUtcTimezone();
+      await loadGoldenFonts();
+    });
 
     for (final mode in const <JournalThemeMode>[
       JournalThemeMode.light,
@@ -137,7 +136,9 @@ void main() {
       final brightness = mode == JournalThemeMode.light
           ? Brightness.light
           : Brightness.dark;
-      testWidgets('component_gallery ($suffix)', (tester) async {
+      testWidgets('component_gallery ($suffix)', tags: <String>['golden'], (
+        tester,
+      ) async {
         configureGoldenViewport(tester, brightness: brightness);
 
         final demo = await assembleDemoAppContext(
