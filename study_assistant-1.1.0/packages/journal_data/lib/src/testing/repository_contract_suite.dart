@@ -1053,6 +1053,22 @@ List<String> registerRepositoryContractSuite({
       otherCompleted,
       'peer untouched coursework preserved after rollback',
     );
+    // Re-running a CAS-protected settings write against the pre-failure
+    // snapshot (`snap4`) checks all 4 settings checkpoint keys including the
+    // legacy pin compatibility mirror, catching a partial rollback that
+    // restores v2 pins while leaving the legacy pin mirror dirty.
+    final postRollbackProgress = await harness.cloudSync
+        .saveCloudSettingsProgress(
+          owner,
+          snap4,
+          '{"v":1}',
+          canCommit: _alwaysCommit,
+        );
+    _checkEqual(
+      postRollbackProgress.metadataRaw,
+      '{"v":1}',
+      'pre-failure 4-key settings CAS (including legacy pin mirror) passes after rollback',
+    );
   });
 
   // CT-10 (R1-A4 / R2-Q4 / Astra B4)
