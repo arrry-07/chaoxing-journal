@@ -17,8 +17,9 @@ void main() {
           InterceptorsWrapper(
             onRequest: (o, h) {
               calls++;
-              if (requests.isNotEmpty)
+              if (requests.isNotEmpty) {
                 expect(requests.last.isCancelled, isTrue);
+              }
               requests.add(o.cancelToken!);
               final body = StreamController<Uint8List>(
                 onListen: () {

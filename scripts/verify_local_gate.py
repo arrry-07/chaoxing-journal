@@ -69,6 +69,51 @@ def _run_step(
     print(f"[PASS] {label}")
 
 
+def _build_dart_analyze_cmd(
+    dart_cmd: str,
+    targets: Sequence[str],
+    *,
+    fatal_infos: bool = False,
+) -> list[str]:
+    cmd = [dart_cmd, "analyze"]
+    if fatal_infos:
+        cmd.append("--fatal-infos")
+    cmd.extend(targets)
+    return cmd
+
+
+def _build_analyze_steps(
+    dart_cmd: str,
+    pure_packages: Sequence[Path],
+    app_dir: Path,
+) -> list[tuple[str, list[str], Path]]:
+    steps: list[tuple[str, list[str], Path]] = []
+    for pkg_dir in pure_packages:
+        pkg_targets = [
+            sub for sub in ("lib", "test") if (pkg_dir / sub).is_dir()
+        ]
+        if pkg_targets:
+            steps.append(
+                (
+                    f"Dart static analysis ({pkg_dir.name}: {', '.join(pkg_targets)})",
+                    _build_dart_analyze_cmd(dart_cmd, pkg_targets, fatal_infos=False),
+                    pkg_dir,
+                )
+            )
+    analyze_targets = ["lib", "test"]
+    if any((app_dir / "tool").rglob("*.dart")):
+        analyze_targets.append("tool")
+    # CI runs `flutter analyze --no-pub` for local_app, which treats infos as fatal.
+    steps.append(
+        (
+            f"Dart static analysis (local_app: {', '.join(analyze_targets)})",
+            _build_dart_analyze_cmd(dart_cmd, analyze_targets, fatal_infos=True),
+            app_dir,
+        )
+    )
+    return steps
+
+
 def _build_flutter_test_cmd(
     flutter_cmd: str,
     tests: Sequence[str],
@@ -460,24 +505,10 @@ def main(argv: list[str] | None = None) -> int:
             print("[SKIP] Changed Dart format (no changed .dart files)")
 
         # 5. Dart static analysis across pure packages + local_app (never run flutter analyze in Chinese path)
-        for pkg_dir in pure_packages:
-            pkg_targets = [
-                sub for sub in ("lib", "test") if (pkg_dir / sub).is_dir()
-            ]
-            if pkg_targets:
-                _run_step(
-                    f"Dart static analysis ({pkg_dir.name}: {', '.join(pkg_targets)})",
-                    [dart_cmd, "analyze", *pkg_targets],
-                    pkg_dir,
-                )
-        analyze_targets = ["lib", "test"]
-        if any((app_dir / "tool").rglob("*.dart")):
-            analyze_targets.append("tool")
-        _run_step(
-            f"Dart static analysis (local_app: {', '.join(analyze_targets)})",
-            [dart_cmd, "analyze", *analyze_targets],
-            app_dir,
-        )
+        for label, analyze_cmd, analyze_cwd in _build_analyze_steps(
+            dart_cmd, pure_packages, app_dir
+        ):
+            _run_step(label, analyze_cmd, analyze_cwd)
 
         # 6. Python scripts compile + auto-discovered unit tests
         py_files = sorted(

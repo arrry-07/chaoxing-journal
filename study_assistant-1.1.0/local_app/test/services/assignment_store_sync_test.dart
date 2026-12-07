@@ -424,8 +424,9 @@ void main() {
         password: 'password',
       );
       client.onFetch = () {
-        if (client.fetchCount == 1)
+        if (client.fetchCount == 1) {
           throw const ChaoxingAuthenticationException();
+        }
       };
       final store = JournalTestHarness.createStore(
         sessionStore: session,

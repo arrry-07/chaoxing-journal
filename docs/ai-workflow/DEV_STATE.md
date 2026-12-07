@@ -3,9 +3,9 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
-## 2026-12-07 · Route A 治理迭代阶段 P2 存储收口（第一部分进行中：P2.2 停机交接）
+## 2026-12-07 · Route A 治理迭代阶段 P2 存储收口（第一部分进行中：分析严重度对齐与 P2.3 续做）
 
-- 已完成改动。新建零 Flutter 纯 Dart 包 `packages/journal_data`（登记工作区、守卫、门禁单测与三时区 CI，`pubspec.lock` 零改动），下沉 4 个存储异常类与 `CloudSyncSettings` 并在 `local_assignment_repository.dart` 原位 `export ... show`；新增单一 `@visibleForTesting` 访问口 `storageKeyListsForTest` 与 57/2/4/6/10 独立金样测试；按总控「甲 / 乙」边界落盘 5 个甲类主接口（挂接 `LocalAssignmentRepository` `implements`、不透明云快照经 `covariant` 收窄保持基线三处云写方法零改动、1 行无句柄转发 `runSerializedSideEffect`）、8 个乙类窄接口/跨界端口及零 `package:test` 依赖的契约夹具 `StorageContractHarness`。按总控裁决将 `local_repository_lines_max` 由 `2975` 调至精确实际值 `3054`（分解：`2975` P1 基线 `−19` 类型下沉 `+17` 只读访问口 `+12` 接口挂接代码 `+69` 满足 `flutter analyze` `annotate_overrides` 必需的 `@override` = `3054`，未加 `ignore_for_file`），此后从 `3054` 起只降不升（凡降行提交同步压低上限至当时实际行数），生产读写路径与调用方零变化。
+- 已完成改动。新建零 Flutter 纯 Dart 包 `packages/journal_data`（登记工作区、守卫、门禁单测与三时区 CI，`pubspec.lock` 零改动），下沉 4 个存储异常类与 `CloudSyncSettings` 并在 `local_assignment_repository.dart` 原位 `export ... show`；新增单一 `@visibleForTesting` 访问口 `storageKeyListsForTest` 与 57/2/4/6/10 独立金样测试；按总控「甲 / 乙」边界落盘 5 个甲类主接口（挂接 `LocalAssignmentRepository` `implements`、不透明云快照经 `covariant` 收窄保持基线三处云写方法零改动、1 行无句柄转发 `runSerializedSideEffect`）、8 个乙类窄接口/跨界端口及零 `package:test` 依赖的契约夹具 `StorageContractHarness`。按总控裁决将 `local_repository_lines_max` 由 `2975` 调至精确实际值 `3054`（分解：`2975` P1 基线 `−19` 类型下沉 `+17` 只读访问口 `+12` 接口挂接代码 `+69` `@override` = `3054`，此后只降不升），生产读写路径与调用方零变化。另对齐分析严重度：P1 搬移测试目录后格式化将 v2.4.0 原合规单行 `if` 折行在 `local_app` 产生 3 条 `curly_braces_in_flow_control_structures` info（CI `flutter analyze --no-pub` 会失败，本地门禁原 `dart analyze` 未拦截），已为三处补花括号并将本地门禁 `local_app` 分析改为 `--fatal-infos`（同步单测）。
 - 当前提交与状态。执行分支 `refactor/p2-storage-consolidation`（起跑基线 `origin/dev @ 2ec3dad9`），已完成 Step 0（`edb7f8ed`）、P2.1（`88471448`）与 P2.2（本笔提交，工作区干净）；`journal_data` `dart analyze` 0 issues / `dart test` 5/5 通过，`local_app` 全量 `dart analyze` 0 error，定向门禁与全部 16 项棘轮绿灯（`local_repository_lines=3054`、`shared_preferences_lib_files=14`、`prefs_reload_calls=30`）。
 - 下一步。由总控在当前 worktree 开接力线程续做 P2.3 两层契约测试 + 逐条改坏验红 + 问题 b 判定 → 第一次跨厂商复审 → 最终门禁与推送 `origin/dev`。
 

@@ -92,8 +92,9 @@ void main() {
             }
             active++;
             if (active > peak) peak = active;
-            if (active == 3 && !threeStarted.isCompleted)
+            if (active == 3 && !threeStarted.isCompleted) {
               threeStarted.complete();
+            }
             await release.future;
             active--;
             handler.resolve(
