@@ -1296,23 +1296,21 @@ List<String> registerRepositoryContractSuite({
   });
 
   // CT-12a (R1-A7 / R2-Q3 / Astra B4)
-  // Preconditions: manual active ID 901 + pending manual notification 901, plus delivered active notification 902 with conflicting payload/channel; assignments staging journal claims 901/2000000902.
+  // Preconditions: three independent categories each trigger exactly one v2 ownership guard without shadowing:
+  //   (1) assignments staging journal overlaps campus active ID 901 (pins :771-777);
+  //   (2) manual staging journal claims pending ID 2000000912 carrying assignments payload 'a:...' with no foreign manifest overlap (pins :837-839);
+  //   (3) summary staging journal claims active ID 2000000922 carrying 'd:...' payload on manualV3Channel with no foreign manifest overlap (pins :853-855).
   // Action: recoverPendingSchedules.
-  // Assertions: cross-category contamination rejected with zero cancellations, pending IDs intact, journal preserved, warning set.
+  // Assertions: all three contaminated journals are rejected independently with zero cancellations, pending IDs intact, all three journals preserved, and warning mentions all three causes.
   // Pinned baseline branches: local_notification_transactions.dart:771-777,837-839,853-855.
   addCase(10, (StorageContractHarness harness) async {
     final notif = harness.notifications;
+
+    // (1) Foreign active manifest overlap (:771-777)
     notif.seedPendingNotification(
-      const ContractPendingNotification(id: 901, payload: 'p:manual-owned'),
+      const ContractPendingNotification(id: 901, payload: 'a:assignment-owned'),
     );
-    notif.seedActiveNotification(
-      const ContractActiveNotification(
-        id: 2000000902,
-        payload: 'a:assignment-item',
-        channelId: NotificationSchedulePolicy.manualV3Channel,
-      ),
-    );
-    await notif.seedLedgerActiveIds('manual', const <int>[901]);
+    await notif.seedLedgerActiveIds('campus', const <int>[901]);
     await notif.seedLedgerJournal(
       'assignments',
       const NotificationScheduleJournal(
@@ -1321,6 +1319,43 @@ List<String> registerRepositoryContractSuite({
         phase: 'staging',
         oldIds: <int>[901],
         newIds: <int>[2000000902],
+      ),
+    );
+
+    // (2) Pending cross-category payload ownership mismatch (:837-839)
+    notif.seedPendingNotification(
+      const ContractPendingNotification(
+        id: 2000000912,
+        payload: 'a:assignment-owned',
+      ),
+    );
+    await notif.seedLedgerJournal(
+      'manual',
+      const NotificationScheduleJournal(
+        version: 2,
+        category: 'manual',
+        phase: 'staging',
+        oldIds: <int>[911],
+        newIds: <int>[2000000912],
+      ),
+    );
+
+    // (3) Active notification payload vs native channel conflict (:853-855)
+    notif.seedActiveNotification(
+      const ContractActiveNotification(
+        id: 2000000922,
+        payload: 'd:daily-digest',
+        channelId: NotificationSchedulePolicy.manualV3Channel,
+      ),
+    );
+    await notif.seedLedgerJournal(
+      'summary',
+      const NotificationScheduleJournal(
+        version: 2,
+        category: 'summary',
+        phase: 'staging',
+        oldIds: <int>[921],
+        newIds: <int>[2000000922],
       ),
     );
 
@@ -1333,13 +1368,37 @@ List<String> registerRepositoryContractSuite({
     );
     _check(
       notif.pendingPluginIds.contains(901),
-      'manual notification 901 preserved',
+      'foreign-manifest notification 901 preserved',
+    );
+    _check(
+      notif.pendingPluginIds.contains(2000000912),
+      'cross-category pending notification 2000000912 preserved',
     );
     _check(
       await notif.readJournal('assignments') != null,
-      'contaminated journal preserved for audit',
+      'assignments foreign-manifest contaminated journal preserved',
     );
-    _check(notif.lastWarning != null, 'warning recorded on ownership failure');
+    _check(
+      await notif.readJournal('manual') != null,
+      'manual cross-category pending journal preserved',
+    );
+    _check(
+      await notif.readJournal('summary') != null,
+      'summary payload/channel conflict journal preserved',
+    );
+    final warning = notif.lastWarning ?? '';
+    _check(
+      warning.contains('事务包含 campus 类别'),
+      'warning reports foreign active manifest overlap',
+    );
+    _check(
+      warning.contains('实际属于 assignments 通知类别'),
+      'warning reports pending cross-category payload ownership failure',
+    );
+    _check(
+      warning.contains('payload 与原生渠道归属冲突'),
+      'warning reports active payload vs native channel conflict',
+    );
   });
 
   // CT-12b (R1-A7 / R2-Q3 / Astra B4)
