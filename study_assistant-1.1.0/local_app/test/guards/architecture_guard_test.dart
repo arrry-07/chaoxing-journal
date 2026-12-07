@@ -786,6 +786,79 @@ void main() {
         }
       }
 
+      ({int pos, int line, bool isRaw, String quote, String betweenNoComments})?
+      peekConcatenatedString(int fromPos, int fromLine) {
+        var j = fromPos;
+        var jLine = fromLine;
+        var sawPlus = false;
+        final between = StringBuffer();
+        while (j < n) {
+          final ch = source[j];
+          if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+            if (ch == '\n') jLine++;
+            between.write(ch);
+            j++;
+            continue;
+          }
+          if (source.startsWith('//', j)) {
+            j += 2;
+            while (j < n && source[j] != '\n') {
+              j++;
+            }
+            continue;
+          }
+          if (source.startsWith('/*', j)) {
+            j += 2;
+            while (j < n && !source.startsWith('*/', j)) {
+              if (source[j] == '\n') {
+                jLine++;
+                between.write('\n');
+              }
+              j++;
+            }
+            if (j < n) j += 2;
+            between.write(' ');
+            continue;
+          }
+          if (!sawPlus &&
+              ch == '+' &&
+              (j + 1 >= n || (source[j + 1] != '+' && source[j + 1] != '='))) {
+            sawPlus = true;
+            between.write('+');
+            j++;
+            continue;
+          }
+          break;
+        }
+        if (j >= n) return null;
+        var nextIsRaw = false;
+        var k = j;
+        if ((source[k] == 'r' || source[k] == 'R') &&
+            k + 1 < n &&
+            (source[k + 1] == '\'' || source[k + 1] == '"')) {
+          nextIsRaw = true;
+          k++;
+        }
+        String? nextQuote;
+        if (source.startsWith("'''", k)) {
+          nextQuote = "'''";
+        } else if (source.startsWith('"""', k)) {
+          nextQuote = '"""';
+        } else if (source[k] == '\'') {
+          nextQuote = '\'';
+        } else if (source[k] == '"') {
+          nextQuote = '"';
+        }
+        if (nextQuote == null) return null;
+        return (
+          pos: k + nextQuote.length,
+          line: jLine,
+          isRaw: nextIsRaw,
+          quote: nextQuote,
+          betweenNoComments: between.toString(),
+        );
+      }
+
       void parseDart({required bool untilClosingBrace}) {
         var braceDepth = 0;
         while (i < n) {
@@ -831,64 +904,86 @@ void main() {
           }
 
           if (quote != null) {
+            var activeQuote = quote;
+            var activeRaw = isRaw;
             final startLine = line;
-            final multiline = quote.length == 3;
-            if (isRaw) noComments.write('r');
-            noComments.write(quote);
+            var multiline = activeQuote.length == 3;
+            if (activeRaw) noComments.write('r');
+            noComments.write(activeQuote);
             noStrings.write('""');
-            i += quote.length;
+            i += activeQuote.length;
             final seg = StringBuffer();
-            while (i < n) {
-              if (source.startsWith(quote, i)) {
-                noComments.write(quote);
-                i += quote.length;
-                break;
-              }
-              final ch = source[i];
-              if (!multiline && ch == '\n') {
-                break;
-              }
-              if (!isRaw && ch == '\\') {
-                noComments.write('\\');
-                var nextIdx = i + 1;
-                final decoded = decodeEscape(i + 1, (nxt) => nextIdx = nxt);
-                if (nextIdx <= n) {
-                  noComments.write(source.substring(i + 1, nextIdx));
+            while (true) {
+              while (i < n) {
+                if (source.startsWith(activeQuote, i)) {
+                  noComments.write(activeQuote);
+                  i += activeQuote.length;
+                  break;
                 }
-                seg.write(decoded);
-                i = nextIdx;
-                continue;
-              }
-              if (!isRaw && ch == '\$' && i + 1 < n) {
-                final nextCh = source[i + 1];
-                if (nextCh == '{') {
-                  segments.add((line: startLine, text: seg.toString()));
-                  seg.clear();
-                  noComments.write('\${');
-                  noStrings.write(' ');
-                  i += 2;
-                  parseDart(untilClosingBrace: true);
-                  noComments.write('}');
-                  noStrings.write(' ""');
-                  continue;
-                } else if (RegExp(r'[A-Za-z_]').hasMatch(nextCh)) {
-                  segments.add((line: startLine, text: seg.toString()));
-                  seg.clear();
-                  noComments.write('\$');
-                  i++;
-                  while (i < n && RegExp(r'[A-Za-z0-9_]').hasMatch(source[i])) {
-                    noComments.write(source[i]);
-                    noStrings.write(source[i]);
-                    i++;
+                final ch = source[i];
+                if (!multiline && ch == '\n') {
+                  break;
+                }
+                if (!activeRaw && ch == '\\') {
+                  noComments.write('\\');
+                  var nextIdx = i + 1;
+                  final decoded = decodeEscape(i + 1, (nxt) => nextIdx = nxt);
+                  if (nextIdx <= n) {
+                    noComments.write(source.substring(i + 1, nextIdx));
                   }
-                  noStrings.write(' ""');
+                  seg.write(decoded);
+                  i = nextIdx;
                   continue;
                 }
+                if (!activeRaw && ch == '\$' && i + 1 < n) {
+                  final nextCh = source[i + 1];
+                  if (nextCh == '{') {
+                    segments.add((line: startLine, text: seg.toString()));
+                    seg.clear();
+                    noComments.write('\${');
+                    noStrings.write(' ');
+                    i += 2;
+                    parseDart(untilClosingBrace: true);
+                    noComments.write('}');
+                    noStrings.write(' ""');
+                    continue;
+                  } else if (RegExp(r'[A-Za-z_]').hasMatch(nextCh)) {
+                    segments.add((line: startLine, text: seg.toString()));
+                    seg.clear();
+                    noComments.write('\$');
+                    i++;
+                    while (i < n &&
+                        RegExp(r'[A-Za-z0-9_]').hasMatch(source[i])) {
+                      noComments.write(source[i]);
+                      noStrings.write(source[i]);
+                      i++;
+                    }
+                    noStrings.write(' ""');
+                    continue;
+                  }
+                }
+                if (ch == '\n') line++;
+                noComments.write(ch);
+                seg.write(ch);
+                i++;
               }
-              if (ch == '\n') line++;
-              noComments.write(ch);
-              seg.write(ch);
-              i++;
+              final chained = peekConcatenatedString(i, line);
+              if (chained == null) {
+                break;
+              }
+              noComments.write(chained.betweenNoComments);
+              for (var c = 0; c < chained.betweenNoComments.length; c++) {
+                if (chained.betweenNoComments[c] == '\n') {
+                  noStrings.write('\n');
+                }
+              }
+              if (chained.isRaw) noComments.write('r');
+              noComments.write(chained.quote);
+              i = chained.pos;
+              line = chained.line;
+              activeRaw = chained.isRaw;
+              activeQuote = chained.quote;
+              multiline = activeQuote.length == 3;
             }
             segments.add((line: startLine, text: seg.toString()));
             continue;
@@ -921,6 +1016,731 @@ void main() {
       );
     }
 
+    List<String> splitTopLevelCallArgs(String argsSource) {
+      final result = <String>[];
+      final current = StringBuffer();
+      var paren = 0;
+      var bracket = 0;
+      var brace = 0;
+      var i = 0;
+      final n = argsSource.length;
+      while (i < n) {
+        final ch = argsSource[i];
+        if (ch == '\'' || ch == '"') {
+          String quote = ch;
+          if (argsSource.startsWith("'''", i)) {
+            quote = "'''";
+          } else if (argsSource.startsWith('"""', i)) {
+            quote = '"""';
+          }
+          current.write(quote);
+          i += quote.length;
+          while (i < n) {
+            if (argsSource.startsWith(quote, i)) {
+              current.write(quote);
+              i += quote.length;
+              break;
+            }
+            if (argsSource[i] == '\\' && i + 1 < n) {
+              current.write(argsSource[i]);
+              current.write(argsSource[i + 1]);
+              i += 2;
+              continue;
+            }
+            current.write(argsSource[i]);
+            i++;
+          }
+          continue;
+        }
+        if (ch == '(') {
+          paren++;
+        } else if (ch == ')') {
+          if (paren > 0) paren--;
+        } else if (ch == '[') {
+          bracket++;
+        } else if (ch == ']') {
+          if (bracket > 0) bracket--;
+        } else if (ch == '{') {
+          brace++;
+        } else if (ch == '}') {
+          if (brace > 0) brace--;
+        } else if (ch == ',' && paren == 0 && bracket == 0 && brace == 0) {
+          result.add(current.toString().trim());
+          current.clear();
+          i++;
+          continue;
+        }
+        current.write(ch);
+        i++;
+      }
+      final tail = current.toString().trim();
+      if (tail.isNotEmpty) {
+        result.add(tail);
+      }
+      return result;
+    }
+
+    String? extractBalancedDelimited(
+      String text,
+      int openIndex,
+      String openCh,
+      String closeCh,
+    ) {
+      if (openIndex < 0 ||
+          openIndex >= text.length ||
+          text[openIndex] != openCh) {
+        return null;
+      }
+      var depth = 0;
+      var i = openIndex;
+      final n = text.length;
+      while (i < n) {
+        final ch = text[i];
+        if (ch == '\'' || ch == '"') {
+          String quote = ch;
+          if (text.startsWith("'''", i)) {
+            quote = "'''";
+          } else if (text.startsWith('"""', i)) {
+            quote = '"""';
+          }
+          i += quote.length;
+          while (i < n) {
+            if (text.startsWith(quote, i)) {
+              i += quote.length;
+              break;
+            }
+            if (text[i] == '\\' && i + 1 < n) {
+              i += 2;
+              continue;
+            }
+            i++;
+          }
+          continue;
+        }
+        if (ch == openCh) {
+          depth++;
+        } else if (ch == closeCh) {
+          depth--;
+          if (depth == 0) {
+            return text.substring(openIndex + 1, i);
+          }
+        }
+        i++;
+      }
+      return null;
+    }
+
+    String? extractBalancedCallArgs(String text, int openParenIndex) =>
+        extractBalancedDelimited(text, openParenIndex, '(', ')');
+
+    int lineOfOffset(String text, int offset) {
+      var line = 1;
+      for (var i = 0; i < offset && i < text.length; i++) {
+        if (text[i] == '\n') line++;
+      }
+      return line;
+    }
+
+    List<String> detectStorageCallKeyViolations(
+      String relPath,
+      String codeWithoutComments,
+    ) {
+      final violations = <String>[];
+
+      // 1) Identify SharedPreferences-typed variables & callback handles.
+      final prefsVars = <String>{};
+      for (final m in RegExp(
+        r'\bSharedPreferences\??\s+([A-Za-z_]\w*)\b',
+      ).allMatches(codeWithoutComments)) {
+        prefsVars.add(m.group(1)!);
+      }
+      for (final m in RegExp(
+        r'\b([A-Za-z_]\w*)\s*=\s*(?:[A-Za-z_]\w*\s*\?\?\s*)?await\s+SharedPreferences\.getInstance\s*\(',
+      ).allMatches(codeWithoutComments)) {
+        prefsVars.add(m.group(1)!);
+      }
+      for (final m in RegExp(
+        r'SharedPreferences\.getInstance\s*\(\s*\)\s*\.then\s*\(\s*\(\s*(?:SharedPreferences\s+)?([A-Za-z_]\w*)\s*\)',
+      ).allMatches(codeWithoutComments)) {
+        prefsVars.add(m.group(1)!);
+      }
+      for (final m in RegExp(
+        r'\b_?runScopedWrite(?:<[^>]+>)?\s*\((?:[^()]*,\s*)?\(\s*(?:SharedPreferences\s+)?([A-Za-z_]\w*)\s*\)',
+      ).allMatches(codeWithoutComments)) {
+        prefsVars.add(m.group(1)!);
+      }
+
+      const externalRegistryAliases = <String>{
+        'LocalAssignmentRepository.allowUrgentNightBreakthroughKey',
+        'LocalAssignmentRepository.deadlineNotificationChannelKey',
+        'LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey',
+        'AssignmentChangeLog.key',
+      };
+
+      bool evalRegistryKeyExpr(
+        String rawExpr,
+        Set<String> activeIds,
+        Set<String> activeFns,
+      ) {
+        var expr = rawExpr.trim();
+        while (expr.startsWith('(') && expr.endsWith(')')) {
+          final inner = extractBalancedCallArgs(expr, 0);
+          if (inner != null && inner.length == expr.length - 2) {
+            expr = inner.trim();
+          } else {
+            break;
+          }
+        }
+        if (expr.isEmpty) return false;
+        if (externalRegistryAliases.contains(expr)) return true;
+        if (RegExp(r'^StorageKeyRegistry\.[A-Za-z_]\w*$').hasMatch(expr)) {
+          return true;
+        }
+        final registryCall = RegExp(
+          r'^StorageKeyRegistry\.(singleRecoveryBackupOf|historyRecoveryBackupsOf)\s*\(([\s\S]+)\)$',
+        ).firstMatch(expr);
+        if (registryCall != null) {
+          final innerArg = registryCall
+              .group(2)!
+              .trim()
+              .replaceFirst(RegExp(r',\s*$'), '');
+          return evalRegistryKeyExpr(innerArg, activeIds, activeFns);
+        }
+        if (activeIds.contains(expr)) return true;
+        final fnCall = RegExp(
+          r'^([A-Za-z_]\w*)\s*\(([\s\S]*)\)$',
+        ).firstMatch(expr);
+        if (fnCall != null && activeFns.contains(fnCall.group(1)!)) {
+          return true;
+        }
+        if ((expr.startsWith('\'') && expr.endsWith('\'')) ||
+            (expr.startsWith('"') && expr.endsWith('"'))) {
+          final body = expr.substring(1, expr.length - 1);
+          final interp = RegExp(
+            r'^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})',
+          ).firstMatch(body);
+          if (interp != null) {
+            final prefixId = interp.group(1) ?? interp.group(2)!;
+            return activeIds.contains(prefixId);
+          }
+          return false;
+        }
+        return false;
+      }
+
+      bool evalRegistryCollectionExpr(
+        String rawExpr,
+        Set<String> activeIds,
+        Set<String> activeCollections,
+        Set<String> activeFns,
+      ) {
+        final expr = rawExpr.trim();
+        if (expr.isEmpty) return false;
+        if (expr.startsWith('StorageKeyRegistry.')) return true;
+        if (activeCollections.contains(expr) || activeIds.contains(expr)) {
+          return true;
+        }
+        if (expr.startsWith('[') && expr.endsWith(']')) {
+          final elems = splitTopLevelCallArgs(
+            expr.substring(1, expr.length - 1),
+          );
+          return elems.isNotEmpty &&
+              elems.every((e) => evalRegistryKeyExpr(e, activeIds, activeFns));
+        }
+        if (expr.contains('?') && expr.contains(':')) {
+          final q = expr.indexOf('?');
+          final c = expr.lastIndexOf(':');
+          if (q < c) {
+            final left = expr.substring(q + 1, c).trim();
+            final right = expr.substring(c + 1).trim();
+            return (left == 'raw.keys' ||
+                    evalRegistryCollectionExpr(
+                      left,
+                      activeIds,
+                      activeCollections,
+                      activeFns,
+                    )) &&
+                (right == 'raw.keys' ||
+                    evalRegistryCollectionExpr(
+                      right,
+                      activeIds,
+                      activeCollections,
+                      activeFns,
+                    ));
+          }
+        }
+        if (RegExp(r'^[A-Za-z_]\w*\.(?:where|take|skip)\s*\(').hasMatch(expr)) {
+          final recv = expr.split('.').first.trim();
+          return evalRegistryCollectionExpr(
+            recv,
+            activeIds,
+            activeCollections,
+            activeFns,
+          );
+        }
+        return false;
+      }
+
+      // 2) File-wide static/top-level constant & arrow-helper provenance.
+      final allVarDecls = <String, List<String>>{};
+      for (final m in RegExp(
+        r'\b(?:static\s+)?(?:const|final|var|String)\s+(?:(?:List|Set|Iterable)<String>\s+|String\s+)?([A-Za-z_]\w*)\s*=\s*([^;]+);',
+      ).allMatches(codeWithoutComments)) {
+        allVarDecls
+            .putIfAbsent(m.group(1)!, () => <String>[])
+            .add(m.group(2)!.trim());
+      }
+
+      final arrowFns = <String, String>{};
+      for (final m in RegExp(
+        r'\bString\s+([A-Za-z_]\w*)\s*\([^)]*\)\s*=>\s*([^;]+);',
+      ).allMatches(codeWithoutComments)) {
+        arrowFns[m.group(1)!] = m.group(2)!.trim();
+      }
+
+      final baseRegistryIds = <String>{};
+      final baseRegistryCollections = <String>{};
+      final baseRegistryFns = <String>{};
+      var baseChanged = true;
+      while (baseChanged) {
+        baseChanged = false;
+        for (final entry in allVarDecls.entries) {
+          final id = entry.key;
+          if (!baseRegistryIds.contains(id) &&
+              entry.value.isNotEmpty &&
+              entry.value.every(
+                (rhs) =>
+                    evalRegistryKeyExpr(rhs, baseRegistryIds, baseRegistryFns),
+              )) {
+            baseRegistryIds.add(id);
+            baseChanged = true;
+          }
+          if (!baseRegistryCollections.contains(id) &&
+              entry.value.isNotEmpty &&
+              entry.value.every(
+                (rhs) => evalRegistryCollectionExpr(
+                  rhs,
+                  baseRegistryIds,
+                  baseRegistryCollections,
+                  baseRegistryFns,
+                ),
+              )) {
+            baseRegistryCollections.add(id);
+            baseChanged = true;
+          }
+        }
+        for (final entry in arrowFns.entries) {
+          if (!baseRegistryFns.contains(entry.key) &&
+              evalRegistryKeyExpr(
+                entry.value,
+                baseRegistryIds,
+                baseRegistryFns,
+              )) {
+            baseRegistryFns.add(entry.key);
+            baseChanged = true;
+          }
+        }
+      }
+
+      // 3) Parse function/method scopes so local variables (`final key = ...`)
+      //    are validated per-method without cross-method name collisions.
+      final fnScopes =
+          <
+            ({
+              String name,
+              int bodyOffset,
+              String body,
+              List<({String name, bool isKeyParam})> params,
+              Set<String> validKeyParams,
+            })
+          >[];
+      final declCallOffsets = <int>{};
+      final fnHeaderPattern = RegExp(
+        r'\b(?:Future<[^>()]+>|void|bool|int|String\??|Object\??|[A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*\(',
+      );
+      for (final m in fnHeaderPattern.allMatches(codeWithoutComments)) {
+        final fnName = m.group(1)!;
+        if (const <String>{
+          'if',
+          'for',
+          'while',
+          'switch',
+          'catch',
+          'return',
+          'await',
+          'throw',
+          'new',
+          'const',
+        }.contains(fnName)) {
+          continue;
+        }
+        final openParenIdx = m.end - 1;
+        final rawParams = extractBalancedCallArgs(
+          codeWithoutComments,
+          openParenIdx,
+        );
+        if (rawParams == null) continue;
+        final afterParen = openParenIdx + rawParams.length + 2;
+        var cursor = afterParen;
+        while (cursor < codeWithoutComments.length &&
+            RegExp(r'\s').hasMatch(codeWithoutComments[cursor])) {
+          cursor++;
+        }
+        if (cursor < codeWithoutComments.length &&
+            codeWithoutComments.startsWith('async', cursor)) {
+          cursor += 5;
+          if (cursor < codeWithoutComments.length &&
+              codeWithoutComments[cursor] == '*') {
+            cursor++;
+          }
+          while (cursor < codeWithoutComments.length &&
+              RegExp(r'\s').hasMatch(codeWithoutComments[cursor])) {
+            cursor++;
+          }
+        }
+        String? body;
+        var bodyOffset = cursor;
+        if (cursor < codeWithoutComments.length &&
+            codeWithoutComments[cursor] == '{') {
+          final inner = extractBalancedDelimited(
+            codeWithoutComments,
+            cursor,
+            '{',
+            '}',
+          );
+          if (inner == null) continue;
+          body = inner;
+          bodyOffset = cursor + 1;
+        } else if (cursor < codeWithoutComments.length &&
+            codeWithoutComments.startsWith('=>', cursor)) {
+          final semi = codeWithoutComments.indexOf(';', cursor + 2);
+          if (semi == -1) continue;
+          body = codeWithoutComments.substring(cursor + 2, semi);
+          bodyOffset = cursor + 2;
+        } else {
+          continue;
+        }
+
+        final nameIdx = codeWithoutComments.lastIndexOf(fnName, openParenIdx);
+        if (nameIdx >= 0) {
+          declCallOffsets.add(nameIdx);
+        }
+
+        final cleanedParams = rawParams
+            .replaceAll('{', '')
+            .replaceAll('}', '')
+            .replaceAll('[', '')
+            .replaceAll(']', '');
+        final parts = splitTopLevelCallArgs(cleanedParams);
+        final recorded = <({String name, bool isKeyParam})>[];
+        final validKeyParams = <String>{};
+        for (final part in parts) {
+          final eqIdx = part.indexOf('=');
+          final lhs = (eqIdx == -1 ? part : part.substring(0, eqIdx)).trim();
+          final defaultRhs = eqIdx == -1
+              ? null
+              : part.substring(eqIdx + 1).trim();
+          final defaultTainted =
+              defaultRhs != null &&
+              !evalRegistryKeyExpr(
+                defaultRhs,
+                baseRegistryIds,
+                baseRegistryFns,
+              );
+          final strMatch = RegExp(
+            r'(?:required\s+)?(?:final\s+)?String\??\s+([A-Za-z_]\w*)$',
+          ).firstMatch(lhs);
+          final iterMatch = RegExp(
+            r'(?:required\s+)?(?:final\s+)?(?:Iterable|List|Set)<String>\s+([A-Za-z_]\w*)$',
+          ).firstMatch(lhs);
+          if (strMatch != null) {
+            final pName = strMatch.group(1)!;
+            if (!defaultTainted) {
+              validKeyParams.add(pName);
+            }
+            recorded.add((name: pName, isKeyParam: true));
+          } else if (iterMatch != null) {
+            final pName = iterMatch.group(1)!;
+            if (!defaultTainted) {
+              validKeyParams.add(pName);
+            }
+            recorded.add((name: pName, isKeyParam: true));
+          } else {
+            final anyMatch = RegExp(r'([A-Za-z_]\w*)$').firstMatch(lhs);
+            recorded.add((name: anyMatch?.group(1) ?? '', isKeyParam: false));
+          }
+        }
+        fnScopes.add((
+          name: fnName,
+          bodyOffset: bodyOffset,
+          body: body,
+          params: recorded,
+          validKeyParams: validKeyParams,
+        ));
+      }
+
+      const uniquePrefsMethods = <String>{
+        'getBool',
+        'getInt',
+        'getDouble',
+        'getString',
+        'getStringList',
+        'setBool',
+        'setInt',
+        'setDouble',
+        'setString',
+        'setStringList',
+      };
+      const sharedAmbiguousMethods = <String>{'get', 'remove', 'containsKey'};
+      final prefsCallPattern = RegExp(
+        r'(?:([A-Za-z_]\w*)|SharedPreferences\.getInstance\s*\(\s*\)\s*\)?)\s*\.\s*(get|getBool|getInt|getDouble|getString|getStringList|setBool|setInt|setDouble|setString|setStringList|remove|containsKey)\s*\(',
+      );
+
+      final helperKeyParamIndices = <String, Set<int>>{};
+
+      void checkScope({
+        required String scopeName,
+        required String scopeBody,
+        required int scopeOffset,
+        required List<({String name, bool isKeyParam})> params,
+        required Set<String> validKeyParams,
+      }) {
+        final localIds = <String>{...baseRegistryIds, ...validKeyParams};
+        final localCollections = <String>{
+          ...baseRegistryCollections,
+          ...validKeyParams,
+        };
+        final localFns = <String>{...baseRegistryFns};
+
+        final localVarDecls = <String, List<String>>{};
+        for (final m in RegExp(
+          r'\b(?:const|final|var|String)\s+(?:(?:List|Set|Iterable)<String>\s+|String\s+)?([A-Za-z_]\w*)\s*=\s*([^;]+);',
+        ).allMatches(scopeBody)) {
+          localVarDecls
+              .putIfAbsent(m.group(1)!, () => <String>[])
+              .add(m.group(2)!.trim());
+        }
+        final localForLoops = <String, List<String>>{};
+        for (final m in RegExp(
+          r'\bfor\s*\(\s*(?:final|var|String)\s+(?:String\s+)?([A-Za-z_]\w*)\s+in\s+([^)]+)\)',
+        ).allMatches(scopeBody)) {
+          localForLoops
+              .putIfAbsent(m.group(1)!, () => <String>[])
+              .add(m.group(2)!.trim());
+        }
+
+        var changed = true;
+        while (changed) {
+          changed = false;
+          for (final entry in localVarDecls.entries) {
+            final id = entry.key;
+            if (!localIds.contains(id) &&
+                entry.value.isNotEmpty &&
+                entry.value.every(
+                  (rhs) => evalRegistryKeyExpr(rhs, localIds, localFns),
+                )) {
+              localIds.add(id);
+              changed = true;
+            }
+            if (!localCollections.contains(id) &&
+                entry.value.isNotEmpty &&
+                entry.value.every(
+                  (rhs) => evalRegistryCollectionExpr(
+                    rhs,
+                    localIds,
+                    localCollections,
+                    localFns,
+                  ),
+                )) {
+              localCollections.add(id);
+              changed = true;
+            }
+          }
+          for (final entry in localForLoops.entries) {
+            final id = entry.key;
+            if (!localIds.contains(id) &&
+                entry.value.isNotEmpty &&
+                entry.value.every(
+                  (iter) => evalRegistryCollectionExpr(
+                    iter,
+                    localIds,
+                    localCollections,
+                    localFns,
+                  ),
+                )) {
+              localIds.add(id);
+              changed = true;
+            }
+          }
+        }
+
+        for (final entry in localVarDecls.entries) {
+          if (!entry.value.every(
+            (rhs) =>
+                evalRegistryKeyExpr(rhs, localIds, localFns) ||
+                evalRegistryCollectionExpr(
+                  rhs,
+                  localIds,
+                  localCollections,
+                  localFns,
+                ),
+          )) {
+            localIds.remove(entry.key);
+          }
+        }
+
+        for (final m in prefsCallPattern.allMatches(scopeBody)) {
+          final recv = m.group(1);
+          final meth = m.group(2)!;
+          final isDirectGetInstance = recv == null;
+          final isPrefsCall =
+              uniquePrefsMethods.contains(meth) ||
+              (sharedAmbiguousMethods.contains(meth) &&
+                  (isDirectGetInstance || prefsVars.contains(recv)));
+          if (!isPrefsCall) continue;
+          final rawArgs = extractBalancedCallArgs(scopeBody, m.end - 1);
+          if (rawArgs == null) continue;
+          final args = splitTopLevelCallArgs(rawArgs);
+          if (args.isEmpty) continue;
+          final keyArg = args.first;
+          for (var idx = 0; idx < params.length; idx++) {
+            if (params[idx].isKeyParam && params[idx].name == keyArg) {
+              helperKeyParamIndices
+                  .putIfAbsent(scopeName, () => <int>{})
+                  .add(idx);
+            }
+          }
+          if (!evalRegistryKeyExpr(keyArg, localIds, localFns)) {
+            final ln = lineOfOffset(codeWithoutComments, scopeOffset + m.start);
+            final targetLabel = recv ?? 'SharedPreferences.getInstance()';
+            violations.add(
+              '$relPath:$ln: unregistered storage key expression "$keyArg" in $targetLabel.$meth(...)',
+            );
+          }
+        }
+      }
+
+      if (fnScopes.isEmpty) {
+        checkScope(
+          scopeName: '<top>',
+          scopeBody: codeWithoutComments,
+          scopeOffset: 0,
+          params: const <({String name, bool isKeyParam})>[],
+          validKeyParams: const <String>{},
+        );
+      } else {
+        for (final sc in fnScopes) {
+          checkScope(
+            scopeName: sc.name,
+            scopeBody: sc.body,
+            scopeOffset: sc.bodyOffset,
+            params: sc.params,
+            validKeyParams: sc.validKeyParams,
+          );
+        }
+      }
+
+      // 4) Check call sites of local helper functions whose `String` parameter
+      //    is forwarded into a SharedPreferences operation (transitively).
+      for (var pass = 0; pass < 2; pass++) {
+        for (final entry in Map<String, Set<int>>.of(
+          helperKeyParamIndices,
+        ).entries) {
+          final fnName = entry.key;
+          final keyParamIndices = entry.value;
+          final callPattern = RegExp('\\b${RegExp.escape(fnName)}\\s*\\(');
+          for (final sc in fnScopes) {
+            final localIds = <String>{...baseRegistryIds, ...sc.validKeyParams};
+            for (final cm in callPattern.allMatches(sc.body)) {
+              final absOffset = sc.bodyOffset + cm.start;
+              if (declCallOffsets.contains(absOffset)) continue;
+              final rawArgs = extractBalancedCallArgs(sc.body, cm.end - 1);
+              if (rawArgs == null) continue;
+              final args = splitTopLevelCallArgs(rawArgs);
+              for (final idx in keyParamIndices) {
+                if (idx >= args.length) continue;
+                final passed = args[idx];
+                for (var pIdx = 0; pIdx < sc.params.length; pIdx++) {
+                  if (sc.params[pIdx].isKeyParam &&
+                      sc.params[pIdx].name == passed) {
+                    helperKeyParamIndices
+                        .putIfAbsent(sc.name, () => <int>{})
+                        .add(pIdx);
+                  }
+                }
+                if (pass == 1 &&
+                    !evalRegistryKeyExpr(passed, localIds, baseRegistryFns)) {
+                  final ln = lineOfOffset(codeWithoutComments, absOffset);
+                  violations.add(
+                    '$relPath:$ln: unregistered storage key expression "$passed" passed to $fnName(...)',
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 5) Resolve simple multi-variable string assembly (e.g.
+      //    `const a = 'notebook_'; const b = '${a}v1';` or `a + 'v1'`).
+      final resolvedStrings = <String, String>{};
+      String? tryEvalStaticString(String rawExpr) {
+        final expr = rawExpr.trim();
+        if (resolvedStrings.containsKey(expr)) return resolvedStrings[expr];
+        if (expr.contains('+') &&
+            !expr.startsWith('\'') &&
+            !expr.startsWith('"')) {
+          final parts = expr.split('+');
+          final buf = StringBuffer();
+          for (final part in parts) {
+            final v = tryEvalStaticString(part);
+            if (v == null) return null;
+            buf.write(v);
+          }
+          return buf.toString();
+        }
+        if ((expr.startsWith('\'') && expr.endsWith('\'')) ||
+            (expr.startsWith('"') && expr.endsWith('"'))) {
+          var body = expr.substring(1, expr.length - 1);
+          var unresolved = false;
+          body = body.replaceAllMapped(
+            RegExp(r'\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))'),
+            (Match im) {
+              final ref = im.group(1) ?? im.group(2)!;
+              final val = resolvedStrings[ref];
+              if (val == null) {
+                unresolved = true;
+                return '';
+              }
+              return val;
+            },
+          );
+          return unresolved ? null : body;
+        }
+        return null;
+      }
+
+      for (var pass = 0; pass < 3; pass++) {
+        for (final entry in allVarDecls.entries) {
+          if (entry.value.length != 1) continue;
+          final val = tryEvalStaticString(entry.value.single);
+          if (val != null) {
+            resolvedStrings[entry.key] = val;
+          }
+        }
+      }
+      for (final entry in resolvedStrings.entries) {
+        final value = entry.value;
+        if (registeredKeys.contains(value)) {
+          violations.add(
+            '$relPath: assembled registered key literal "$value" in "${entry.key}"',
+          );
+        }
+      }
+
+      return violations;
+    }
+
     List<String> detectKeyLiteralViolations(String relPath, String source) {
       final lexed = lexDartSource(source);
       final found = <String>[];
@@ -949,6 +1769,9 @@ void main() {
           );
         }
       }
+      found.addAll(
+        detectStorageCallKeyViolations(relPath, lexed.codeWithoutComments),
+      );
       return found;
     }
 
@@ -967,7 +1790,15 @@ void main() {
     expect(
       detectKeyLiteralViolations(
         'synthetic.dart',
-        "// 'chaoxing_journal_v2'\n/* \"notebook_v1\" */\nconst x = 'safe';",
+        "// 'chaoxing_journal_v2'\n"
+            '/* "notebook_v1" */\n'
+            "const x = 'safe';\n"
+            'static const _k = StorageKeyRegistry.notebookV1;\n'
+            'Future<void> ok(SharedPreferences prefs, Map<String, Object?> m) async {\n'
+            "  if (m.containsKey('owner')) m.remove('alternateKey');\n"
+            "  await prefs.setString(_k, 'payload');\n"
+            "  await prefs.setString(StorageKeyRegistry.homeFiltersV1, 'payload');\n"
+            '}',
       ),
       isEmpty,
     );
@@ -980,6 +1811,19 @@ void main() {
       r"final k = 'outer ${fn('pinned_assignments_v2')}';",
       r"final k = 'journal_account_archive_$hash';",
       "const k = 'custom_slot_recovery_backup';",
+      "Future<void> p1(SharedPreferences prefs) async { await prefs.setString('notebook_' 'v1', 'v'); }",
+      "const k = 'notebook_' /* split */ \"v1\";",
+      "const k = 'notebook_' + 'v1';",
+      "Future<void> p2(SharedPreferences prefs) async { await prefs.setString('c2_unregistered_setting_v1', 'v'); }",
+      "const _u = 'c2_unregistered_setting_v1'; Future<void> p3(SharedPreferences prefs) async { await prefs.setString(_u, 'v'); }",
+      r"Future<void> p4(SharedPreferences prefs, String id) async { await prefs.setString('c2_unregistered_$id', 'v'); }",
+      "Future<void> p5(SharedPreferences prefs) async { prefs.get('c2_unregistered'); }",
+      "Future<void> p6(SharedPreferences prefs) async { await prefs.remove('c2_unregistered'); }",
+      "Future<void> p7(SharedPreferences prefs) async { prefs.containsKey('c2_unregistered'); }",
+      "Future<void> _h(SharedPreferences p, String key) => p.setString(key, 'v'); Future<void> p8(SharedPreferences p) => _h(p, 'c2_unregistered');",
+      "Future<void> p9() async { await (await SharedPreferences.getInstance()).remove('c2_unregistered'); }",
+      r"const _a = 'notebook_'; const _b = '${_a}v1';",
+      "const _a = 'notebook_'; const _b = _a + 'v1';",
     ]) {
       expect(
         detectKeyLiteralViolations('synthetic.dart', badSnippet),
