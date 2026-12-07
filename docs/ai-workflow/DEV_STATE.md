@@ -3,6 +3,12 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-07 · Route A 治理迭代阶段 P1 测试线（测试装配、跨语言向量与校园夹具）
+
+- 已完成改动。新增跨语言静音时段（44 组）与日间检查窗口（31 组）JSON 策略向量及 Dart/Kotlin 双端同源单测（含总控批准的 `android/app/build.gradle` 仅挂 `Test` 任务的 `test_vectors` 输入声明）；新增 `campus_client` 长理 11 份脱敏离线夹具与周日首列防错位回归；沉淀 `local_app/test/support/fakes/` 7 类共享替身并消除 67 文件 134 处样板替身；新增 `TestStorageSeeder`/`JournalTestHarness` 收敛 106 份测试的 `setMockInitialValues` 与 `AssignmentStore` 裸构造，棘轮收紧至 `mock_initial_values_calls_max=101`、`business_ui_mock_initial_values_calls_max=0` 并新增 `business_ui_seed_raw_calls_max=127`（这些 `seedRaw` 调用等 P2 仓储接口落地后改成语义化灌入），`lib/**` 生产代码零改动。选测器因两轮复审不收敛从测试线撤出，另开任务重做，被撤回的实现在 `3526e8b3` 和 `723d4997`；按裁决记账顺延非阻断 P2（Kotlin 侧仅验 `recomputeEarliestSlot` 而非完整列表；`daily_plan_and_calendar_swipe_test.dart` 渠道探测与 `FakeBackgroundReminderGateway` 尚未替换既有自定义网关）。
+- 当前提交与状态。执行分支 `refactor/p1-test-harness`（基于 `origin/dev @ 1f06720d`），已完成两笔整笔 `revert`（`13dfa849`、`c021ce41`）使门禁脚本逐字节回到基线；待最终 HEAD 并行完成全量 UTC、上海/洛杉矶 14 项跨时区、两条 Android 快检与 `codex/gpt-6.2-sol (xhigh)` 限定确认 `PASS` 后快进推入 `origin/dev`。
+- 下一步。停在 P1 测试线收口向规划总控汇报（不删 worktree、不进 P2、不碰界面线），后续由总控推进界面线合并与变更选测器独立重做任务。
+
 ## 2026-12-07 · Route A 治理迭代阶段 P0（工程地基与检查点 C0）
 
 - 已完成改动。完成 P0.1 三项丢弃式可行性试验（`pigeon 30.0.0` 无界面引擎 `ExpPigeonHeadlessTest` 在隔离 AVD `cx-journal-iso35` 通过且不入 P0 锁；`pub workspace` 纯 `dart test` 2.07s 对比 `flutter test` 3.50s；`strict-casts` 19 处清零启用、`strict-inference` 96 处记入棘轮基线）；集中 13 处 `fromEnvironment` 入 `BuildEnvConfig`；建立根 `pub workspace` 并机械抽离 `journal_core`/`chaoxing_client`/`campus_client` 三个零 Flutter 纯包；下沉 `study_assistant_app.dart` 与 `app_router.dart`、删除 2 个死组件并改造 3 个读源码测试（含 `PermissionSettingsIntents.kt` JVM 单测）；重组全部 230 个测试文件并清零快照命名豁免；落地 `check_governance_ratchets.py`（接入本地门禁与 CI）、5+1 并行 CI 与 fail-closed 单次 `run_id/run_attempt` Tag 复用（保留 14 项跨三时区测试）、Gitee `release` 仅跑 Step A 索引（默认本机 `--local-apk` 镜像）及首轮文档瘦身。按裁决 G7 将既有基线问题 a（P1）、c（P1）、d（P2）及按 C0 订正裁决将 `scripts/run_android_tests.py` 三项既有基线问题（英文路径 `--work-dir` 构建/`--skip-build` 取根不对称、镜像相对路径 `--work-dir` 重复前缀、`--dry-run` 路径偏差，均**随 P0.0 路径迁移处理**）记入[反馈台账](../待处理体验反馈.md)顺延。
@@ -26,12 +32,6 @@
 - 已完成改动。交付长沙理工 7 项全 HTTPS 校园服务（含官方 `/plat/` 与 `/charge-app/` 前端凭据提取）、无感化加密云同步调度与恢复副本导出、首页置顶全高包边与长按首项完成及华为大字号 2 处微调，经冻结 PR #98 合入 `main` 发布至 GitHub、Gitee 与官网；双端保数据覆盖及 10 张原图质检 `PASS`，已释放全部设备锁。
 - 当前提交与状态。正式包与注解 Tag `v2.2.0`（`c47c390e`）绑定 `7254af6b9864a90faad5a05c64bb782f606743f8`，APK `chaoxing-journal-2.2.0.apk`（`71,330,129` B，SHA-256 `cd60f7bff9831b6adadc4a37fbd752a06b7b1d2a5c0650bd1beae317891af8fe`）；PR/main/Tag CI、Gitee 国内主链补传与官网部署全绿。详见[正式验收记录](../archive/reviews/2026-12-06-v2.2.0-长理校园服务云同步与首页精修正式发布验收记录.md)与[发布复盘](../archive/reviews/2026-12-06-v2.2.0-发布复盘与防再犯清单.md)。
 - 下一步。7 项真实接口已于 `2.3.0+173` 完成真号端到端实测闭环。
-
-## 2026-12-05 · 活跃文档、规则与本地 Skill 瘦身及新鲜度门禁加固
-
-- 已完成改动。移走 9 项零引用幽灵 Skill/Agent（6 套双份 `conductor-*`、`agency-*`、`verifier.md`）与 3 项过期未跟踪残留至系统回收站，精简 `AGENTS.md`、`VALIDATION.md`、`skill-routing.md`、`DEV_STATE.md`、`docs/README.md` 与 Opt-A/Opt-B 活跃文档，修正 `README.md:102` `cryptography` 事实偏差，并在 `scripts/check_docs_freshness.py` 补齐 M1–M5 机检门禁与 11 项回归单测。
-- 当前提交与状态。Carbon 首审 `PASS`（3 项 P2 已加固）；Astra 跨厂商复审清零全部 P0/P1 并收口全部 P2 门禁边界（含嵌套多版本文件名遍历）；`83d2631b` 已实跑 UTC 全量本地门禁通过（`+2830 ~1`、13 套 Python 单测、静态分析与格式全绿），本提交仅补嵌套多版本检查与回归并复用无代码变更的 Flutter 全量结果。
-- 下一步。已并入 `2.2.0+171` 正式发布。
 
 <a id="工作流成效观察"></a>
 
