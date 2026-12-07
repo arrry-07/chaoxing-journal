@@ -340,6 +340,11 @@ List<String> registerRepositoryContractSuite({
       () => harness.personal.loadNotebook(),
       'backup write failure throws StateError on read',
     );
+    _checkEqual(
+      harness.writeFaultHitCount(LogicalWriteStep.notebookRecoveryBackupWrite),
+      1,
+      'loadNotebook must hit notebookRecoveryBackupWrite fault',
+    );
     _check(
       harness.session.recoveryWarning?.contains('恢复副本未保存') == true,
       'recoveryWarning indicates backup was not saved',
@@ -348,6 +353,11 @@ List<String> registerRepositoryContractSuite({
     await _checkThrows<StateError>(
       () => harness.personal.saveNotebook(StudyNotebook(), 'student'),
       'backup write failure blocks empty overwrite',
+    );
+    _checkEqual(
+      harness.writeFaultHitCount(LogicalWriteStep.notebookRecoveryBackupWrite),
+      1,
+      'saveNotebook must hit notebookRecoveryBackupWrite fault',
     );
     _checkEqual(
       await harness.inspectRawSlotDigest(LogicalStorageSlot.notebook),
@@ -1026,6 +1036,11 @@ List<String> registerRepositoryContractSuite({
       ),
       'mid-transaction coursework write failure throws LocalStorageWriteException',
     );
+    _checkEqual(
+      harness.writeFaultHitCount(LogicalWriteStep.cloudSettingsCourseworkWrite),
+      1,
+      'commitCloudSettingsSnapshot must reach and hit cloudSettingsCourseworkWrite fault',
+    );
     harness.clearWriteFaults();
 
     await harness.reopenRepository();
@@ -1230,6 +1245,11 @@ List<String> registerRepositoryContractSuite({
     await _checkThrows<LocalStorageWriteException>(
       () => harness.session.restoreBackupSnapshot(backup, account),
       'final courseTermPreferences write failure aborts restoreBackupSnapshot',
+    );
+    _checkEqual(
+      harness.writeFaultHitCount(LogicalWriteStep.backupCourseTermWrite),
+      1,
+      'restoreBackupSnapshot must reach and hit final backupCourseTermWrite fault',
     );
     harness.clearWriteFaults();
 

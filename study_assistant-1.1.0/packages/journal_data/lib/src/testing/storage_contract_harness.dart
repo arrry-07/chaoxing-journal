@@ -188,10 +188,15 @@ abstract interface class StorageContractHarness {
   Future<bool> hasLogicalSlot(LogicalStorageSlot slot);
 
   /// Configures the next matching logical write boundary to fail (CT-05,
-  /// CT-08, CT-09, CT-10).
+  /// CT-08, CT-09, CT-10) and resets the recorded fault hit count for [step].
   void failWritesOnStep(LogicalWriteStep step);
 
-  /// Clears any active write-step fault injection.
+  /// Returns how many times the configured write fault for [step] actually
+  /// triggered since the last [failWritesOnStep] / [clearWriteFaults], proving
+  /// a failure reached the intended persistence boundary (CT-05d, CT-09, CT-10).
+  int writeFaultHitCount(LogicalWriteStep step);
+
+  /// Clears any active write-step fault injection and recorded hit counts.
   void clearWriteFaults();
 
   /// Number of durable logical mutations attempted since construction or the

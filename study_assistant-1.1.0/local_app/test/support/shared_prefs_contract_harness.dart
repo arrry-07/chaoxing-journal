@@ -54,6 +54,7 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
 
   int writeCount = 0;
   LogicalWriteStep? _failStep;
+  final Map<LogicalWriteStep, int> _faultHitCounts = <LogicalWriteStep, int>{};
   LogicalWriteStep? _interruptStep;
   Map<String, Object>? _capturedInterruptImage;
   NotificationCommitWriteFault _commitWriteFault =
@@ -63,7 +64,14 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
 
   void failStep(LogicalWriteStep? step) {
     _failStep = step;
+    if (step == null) {
+      _faultHitCounts.clear();
+    } else {
+      _faultHitCounts[step] = 0;
+    }
   }
+
+  int faultHitCount(LogicalWriteStep step) => _faultHitCounts[step] ?? 0;
 
   void configureCommitWriteFault(NotificationCommitWriteFault fault) {
     _commitWriteFault = fault;
@@ -162,6 +170,7 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
 
     final fail = _failStep;
     if (fail != null && _matchesWriteStep(key, fail)) {
+      _faultHitCounts[fail] = (_faultHitCounts[fail] ?? 0) + 1;
       _failStep = null;
       return false;
     }
@@ -235,6 +244,7 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
     }
     final fail = _failStep;
     if (fail != null && _matchesWriteStep(key, fail)) {
+      _faultHitCounts[fail] = (_faultHitCounts[fail] ?? 0) + 1;
       _failStep = null;
       return false;
     }
@@ -754,6 +764,9 @@ class SharedPrefsContractHarness implements StorageContractHarness {
   void failWritesOnStep(LogicalWriteStep step) {
     _store.failStep(step);
   }
+
+  @override
+  int writeFaultHitCount(LogicalWriteStep step) => _store.faultHitCount(step);
 
   @override
   void clearWriteFaults() {
