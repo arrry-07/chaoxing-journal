@@ -39,8 +39,18 @@ void main() {
         showSchedule: true,
       );
       expect(empty.datasets, isEmpty);
+      expect(empty.corruptedSources, isEmpty);
       expect(empty.gradeDetails, isEmpty);
       expect(empty.dorm, isNull);
+
+      const header = CampusBindingHeader(
+        epoch: 3,
+        owner: 'hash-0',
+        unbindingPending: false,
+        showSchedule: true,
+      );
+      expect(header.epoch, 3);
+      expect(header.owner, 'hash-0');
 
       const dataset = CampusDataset(entries: <CampusEntry>[]);
       final now = DateTime.utc(2026, 12, 7);
@@ -52,10 +62,12 @@ void main() {
         datasets: <CampusSource, ({DateTime at, CampusDataset data})>{
           CampusSource.exams: (at: now, data: dataset),
         },
+        corruptedSources: const <CampusSource>{CampusSource.grades},
       );
       expect(snap.epoch, 2);
       expect(snap.unbindingPending, isTrue);
       expect(snap.datasets[CampusSource.exams]?.data, same(dataset));
+      expect(snap.corruptedSources, contains(CampusSource.grades));
     },
   );
 

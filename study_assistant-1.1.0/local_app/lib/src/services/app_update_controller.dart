@@ -2,9 +2,10 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:journal_data/journal_data.dart';
 
 import '../app/app_version.dart';
+import '../local/shared_prefs_device_settings_repository.dart';
 import 'app_update_service.dart';
 import 'external_link_service.dart';
 
@@ -18,17 +19,24 @@ enum UpdatePhase {
   ready,
   installing,
   failed,
-  cancelled
+  cancelled,
 }
 
 /// The application owns this task; a dialog only observes it.
 class AppUpdateController extends ChangeNotifier {
-  AppUpdateController({AppUpdateService? service, ExternalLinkService? links})
-      : service = service ?? AppUpdateService.withGiteeDefaults(),
-        links = links ?? ExternalLinkService();
+  AppUpdateController({
+    AppUpdateService? service,
+    ExternalLinkService? links,
+    DeviceSettingsAndFenceRepository? deviceSettingsRepository,
+  }) : service = service ?? AppUpdateService.withGiteeDefaults(),
+       links = links ?? ExternalLinkService(),
+       _deviceSettingsRepository =
+           deviceSettingsRepository ??
+           const SharedPrefsDeviceSettingsRepository();
 
   final AppUpdateService service;
   final ExternalLinkService links;
+  final DeviceSettingsAndFenceRepository _deviceSettingsRepository;
   UpdatePhase phase = UpdatePhase.idle;
   bool verificationFailed = false;
   UpdateCheckResult? result;
@@ -41,8 +49,9 @@ class AppUpdateController extends ChangeNotifier {
   bool hasShownDialog = false;
   String get transferSummary {
     final received = (receivedBytes / 1048576).toStringAsFixed(1);
-    final total =
-        totalBytes > 0 ? ' / ${(totalBytes / 1048576).toStringAsFixed(1)}' : '';
+    final total = totalBytes > 0
+        ? ' / ${(totalBytes / 1048576).toStringAsFixed(1)}'
+        : '';
     final speed = bytesPerSecond > 0
         ? ' · ${(bytesPerSecond / 1048576).toStringAsFixed(2)} MB/s'
         : '';
@@ -54,7 +63,6 @@ class AppUpdateController extends ChangeNotifier {
   bool _startupChecked = false;
   Future<void>? _startupRequest;
   bool _manualDuringStartup = false;
-  static const _ignoredVersionKey = 'update.ignoredVersion';
   String get _candidateKey => update?.versionName ?? '';
 
   /// Only cold starts check automatically. Manual checks deliberately bypass
@@ -77,8 +85,8 @@ class AppUpdateController extends ChangeNotifier {
       return false;
     }
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final ignored = prefs.getString(_ignoredVersionKey) ?? '';
+      final ignored =
+          await _deviceSettingsRepository.loadIgnoredUpdateVersion() ?? '';
       final candidate = _candidateKey;
       // Legacy builds included versionCode in the key even when GitHub tags
       // omitted it. Treat any build suffix for this display version as ignored.
@@ -95,8 +103,9 @@ class AppUpdateController extends ChangeNotifier {
     if (_disposed || update == null || busy) return false;
     final key = _candidateKey;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (await prefs.setString(_ignoredVersionKey, key)) return true;
+      if (await _deviceSettingsRepository.saveIgnoredUpdateVersion(key)) {
+        return true;
+      }
     } catch (_) {
       // Keep the prompt open so the user knows the preference was not saved.
     }
@@ -109,11 +118,11 @@ class AppUpdateController extends ChangeNotifier {
 
   AppUpdateInfo? get update => result?.update;
   bool get busy => {
-        UpdatePhase.checking,
-        UpdatePhase.downloading,
-        UpdatePhase.verifying,
-        UpdatePhase.installing
-      }.contains(phase);
+    UpdatePhase.checking,
+    UpdatePhase.downloading,
+    UpdatePhase.verifying,
+    UpdatePhase.installing,
+  }.contains(phase);
   bool get downloading =>
       phase == UpdatePhase.downloading || phase == UpdatePhase.verifying;
   double? get progress =>
@@ -144,9 +153,13 @@ class AppUpdateController extends ChangeNotifier {
     try {
       var checked = await (startup
           ? service.checkForStartup(
-              currentVersionCode: AppVersion.code, cancelToken: _cancel)
+              currentVersionCode: AppVersion.code,
+              cancelToken: _cancel,
+            )
           : service.checkConfigured(
-              currentVersionCode: AppVersion.code, cancelToken: _cancel));
+              currentVersionCode: AppVersion.code,
+              cancelToken: _cancel,
+            ));
       if (_disposed) return;
       result = checked;
       phase = checked.status == UpdateCheckStatus.available
@@ -180,23 +193,27 @@ class AppUpdateController extends ChangeNotifier {
     _emit();
     File? file;
     try {
-      file = await service.downloadApk(candidate, cancelToken: _cancel,
-          onProgress: (received, total) {
-        if (_disposed || _cancel!.isCancelled) return;
-        receivedBytes = received;
-        totalBytes = total;
-        final elapsed = watch.elapsedMilliseconds;
-        if (elapsed - speedAt >= 500) {
-          bytesPerSecond = (received - speedBytes) * 1000 / (elapsed - speedAt);
-          speedAt = elapsed;
-          speedBytes = received;
-        }
-        if (watch.elapsedMilliseconds - lastNotification >= 100 ||
-            received == total) {
-          lastNotification = watch.elapsedMilliseconds;
-          _emit();
-        }
-      });
+      file = await service.downloadApk(
+        candidate,
+        cancelToken: _cancel,
+        onProgress: (received, total) {
+          if (_disposed || _cancel!.isCancelled) return;
+          receivedBytes = received;
+          totalBytes = total;
+          final elapsed = watch.elapsedMilliseconds;
+          if (elapsed - speedAt >= 500) {
+            bytesPerSecond =
+                (received - speedBytes) * 1000 / (elapsed - speedAt);
+            speedAt = elapsed;
+            speedBytes = received;
+          }
+          if (watch.elapsedMilliseconds - lastNotification >= 100 ||
+              received == total) {
+            lastNotification = watch.elapsedMilliseconds;
+            _emit();
+          }
+        },
+      );
       if (_disposed || _cancel!.isCancelled) {
         if (await file.exists()) await file.delete();
         if (!_disposed) {
@@ -218,7 +235,8 @@ class AppUpdateController extends ChangeNotifier {
       if (file != null && await file.exists()) await file.delete();
       if (_disposed) return;
       final cancelled = _cancel?.isCancelled == true;
-      verificationFailed = !cancelled &&
+      verificationFailed =
+          !cancelled &&
           (phase == UpdatePhase.verifying || e is ApkVerificationException);
       phase = cancelled ? UpdatePhase.cancelled : UpdatePhase.failed;
       message = cancelled ? '已取消下载，可重新开始' : _error(e, '下载失败，请重试');
@@ -290,12 +308,12 @@ class AppUpdateController extends ChangeNotifier {
   }
 
   String _error(Object e, String fallback) => switch (e) {
-        StateError() => e.message.toString(),
-        DioException(type: DioExceptionType.connectionTimeout) =>
-          '连接更新服务器超时，请检查网络后重试',
-        DioException(type: DioExceptionType.receiveTimeout) => '下载响应超时，请稍后重试',
-        _ => fallback,
-      };
+    StateError() => e.message.toString(),
+    DioException(type: DioExceptionType.connectionTimeout) =>
+      '连接更新服务器超时，请检查网络后重试',
+    DioException(type: DioExceptionType.receiveTimeout) => '下载响应超时，请稍后重试',
+    _ => fallback,
+  };
 
   @override
   void dispose() {

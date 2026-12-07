@@ -1,12 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
-
-import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:campus_client/campus_client.dart';
-import '../platform/campus_credential_store.dart';
+import 'package:flutter/foundation.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
+
+import '../local/shared_prefs_campus_cache_repository.dart';
+import '../platform/campus_credential_store.dart';
 
 typedef CampusNotificationWriter =
     Future<void> Function(
@@ -17,21 +17,24 @@ typedef CampusNotificationWriter =
 class CampusStore extends ChangeNotifier {
   CampusStore({
     CampusCredentialStore credentials = const CampusCredentialStore(),
+    CampusCacheRepository? cacheRepository,
     CampusHttp Function()? createHttp,
     CampusNotificationWriter? writeNotifications,
     DateTime Function()? clock,
   }) : _credentialStore = credentials,
+       _cacheRepository =
+           cacheRepository ?? const SharedPrefsCampusCacheRepository(),
        _createHttp = createHttp ?? CampusHttp.new,
        _writeNotifications = writeNotifications,
        _clock = clock ?? DateTime.now;
 
-  static const _key = 'csust_campus_local_v1';
   static const _timely = [
     CampusSource.exams,
     CampusSource.physics,
     CampusSource.mooc,
   ];
   final CampusCredentialStore _credentialStore;
+  final CampusCacheRepository _cacheRepository;
   final CampusHttp Function() _createHttp;
   final CampusNotificationWriter? _writeNotifications;
   final DateTime Function() _clock;
@@ -92,14 +95,10 @@ class CampusStore extends ChangeNotifier {
 
   Future<void> _load() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final header = await _cacheRepository.loadCampusHeader();
       if (_closed) return;
-      final raw = prefs.getString(_key);
-      final config = raw == null
-          ? <String, dynamic>{}
-          : jsonDecode(raw) as Map<String, dynamic>;
-      _epoch = config['epoch'] as int? ?? 0;
-      _pendingUnbind = config['campusUnbindingPending'] == true;
+      _epoch = header.epoch;
+      _pendingUnbind = header.unbindingPending;
       if (_pendingUnbind) {
         await _serialize(_finishUnbind);
         return;
@@ -109,62 +108,27 @@ class CampusStore extends ChangeNotifier {
       final owner = credentials == null
           ? null
           : AccountIdentity.hash(credentials.studentId);
-      if (owner == null || owner != config['owner']) return;
+      if (owner == null || owner != header.owner) return;
       _owner = owner;
       _binding = credentials;
-      _showSchedule = config['showSchedule'] != false;
-      final cached = config['data'] as Map<String, dynamic>? ?? const {};
+      _showSchedule = header.showSchedule;
+      final snapshot = await _cacheRepository.loadCampusLocalSnapshot();
+      if (_closed || snapshot == null) return;
       for (final source in CampusSource.values) {
-        final row = cached[source.name];
-        if (row is! Map<String, dynamic>) continue;
-        try {
-          _data[source] = CampusDataset.fromJson(
-            row['payload'] as Map<String, dynamic>,
-          );
-          _updatedAt[source] = DateTime.fromMillisecondsSinceEpoch(
-            row['at'] as int,
-            isUtc: true,
-          );
-        } on Object {
+        if (snapshot.corruptedSources.contains(source)) {
           _data.remove(source);
           _errors[source] = '本机缓存无法读取，请刷新';
+        } else if (snapshot.datasets[source] case final entry?) {
+          _data[source] = entry.data;
+          _updatedAt[source] = entry.at;
         }
       }
-      if (config['gradeDetails'] case final Map<String, dynamic> snapshots) {
-        for (final entry in snapshots.entries) {
-          final fields = entry.value;
-          if (fields is Map<String, dynamic> &&
-              fields.values.every((value) => value is String)) {
-            _gradeDetails[entry.key] = Map<String, String>.unmodifiable(
-              fields.cast<String, String>(),
-            );
-          }
-        }
-      }
-      if (config['dorm'] case final Map<String, dynamic> dorm) {
-        final site = CampusCardSite.values
-            .where((site) => site.name == dorm['site'])
-            .firstOrNull;
-        if (site != null &&
-            dorm['building'] is String &&
-            dorm['room'] is String &&
-            dorm['buildingLabel'] is String &&
-            dorm['roomLabel'] is String) {
-          _dorm = (
-            site: site,
-            building: (
-              id: dorm['building'] as String,
-              label: dorm['buildingLabel'] as String,
-            ),
-            room: (
-              id: dorm['room'] as String,
-              label: dorm['roomLabel'] as String,
-            ),
-          );
-        }
+      _gradeDetails.addAll(snapshot.gradeDetails);
+      if (snapshot.dorm != null) {
+        _dorm = snapshot.dorm;
       }
     } on Object {
-      _storageIssue = '校园记录暂时无法恢复';
+      if (!_closed) _storageIssue = '校园记录暂时无法恢复';
     } finally {
       _changed();
     }
@@ -175,38 +139,22 @@ class CampusStore extends ChangeNotifier {
     CampusDorm? updateDorm,
     Map<String, Map<String, String>>? gradeDetails,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
     final dorm = updateDorm ?? _dorm;
-    final saved = await prefs.setString(
-      _key,
-      jsonEncode({
-        'epoch': _epoch,
-        'owner': _owner,
-        'campusUnbindingPending': _pendingUnbind,
-        'showSchedule': _showSchedule,
-        'gradeDetails': gradeDetails ?? _gradeDetails,
-        if (dorm != null)
-          'dorm': {
-            'site': dorm.site.name,
-            'building': dorm.building.id,
-            'buildingLabel': dorm.building.label,
-            'room': dorm.room.id,
-            'roomLabel': dorm.room.label,
-          },
-        'data': {
+    final saved = await _cacheRepository.saveCampusLocalSnapshot(
+      CampusLocalSnapshot(
+        epoch: _epoch,
+        owner: _owner,
+        unbindingPending: _pendingUnbind,
+        showSchedule: _showSchedule,
+        gradeDetails: gradeDetails ?? _gradeDetails,
+        dorm: dorm,
+        datasets: <CampusSource, ({DateTime at, CampusDataset data})>{
           for (final item in _data.entries)
             if (item.key != update?.source)
-              item.key.name: {
-                'at': _updatedAt[item.key]!.millisecondsSinceEpoch,
-                'payload': item.value.toJson(),
-              },
-          if (update != null)
-            update.source.name: {
-              'at': update.at.millisecondsSinceEpoch,
-              'payload': update.data.toJson(),
-            },
+              item.key: (at: _updatedAt[item.key]!, data: item.value),
+          if (update != null) update.source: (at: update.at, data: update.data),
         },
-      }),
+      ),
     );
     if (!saved) throw StateError('校园记录未能保存');
   }

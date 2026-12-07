@@ -695,6 +695,7 @@ class DemoAppUpdateController extends AppUpdateController {
   DemoAppUpdateController({
     AppUpdateService? service,
     ExternalLinkService? links,
+    super.deviceSettingsRepository,
   }) : super(
          service: service ?? DemoAppUpdateService(),
          links: links ?? DemoExternalLinkService(),
