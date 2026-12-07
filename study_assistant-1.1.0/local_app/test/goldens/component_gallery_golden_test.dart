@@ -18,10 +18,51 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
+    ensureGoldenUtcTimezone();
     await loadGoldenFonts();
   });
 
   group('Component gallery route gating & baselines', () {
+    test(
+      'UTC timezone guard rejects non-UTC offsets and explicit non-UTC TZ values',
+      () {
+        expect(
+          checkGoldenUtcTimezone(
+            timeZoneOffset: Duration.zero,
+            timeZoneName: 'UTC',
+            tzEnv: 'UTC',
+          ),
+          isNull,
+        );
+        expect(
+          checkGoldenUtcTimezone(
+            timeZoneOffset: Duration.zero,
+            timeZoneName: 'UTC',
+            tzEnv: '',
+          ),
+          isNull,
+        );
+
+        final nonZeroFailure = checkGoldenUtcTimezone(
+          timeZoneOffset: const Duration(hours: -8),
+          timeZoneName: 'PST',
+          tzEnv: '',
+        );
+        expect(nonZeroFailure, isNotNull);
+        expect(nonZeroFailure!.split('\n').first, contains('TZ=UTC'));
+        expect(nonZeroFailure, contains('-08:00'));
+
+        final explicitTzFailure = checkGoldenUtcTimezone(
+          timeZoneOffset: Duration.zero,
+          timeZoneName: 'CST',
+          tzEnv: 'Asia/Shanghai',
+        );
+        expect(explicitTzFailure, isNotNull);
+        expect(explicitTzFailure!.split('\n').first, contains('TZ=UTC'));
+        expect(explicitTzFailure, contains('Asia/Shanghai'));
+      },
+    );
+
     test('debug gallery route is enabled only in debug or demo builds', () {
       expect(
         isDebugGalleryRouteEnabled(debugMode: false, demoMode: false),

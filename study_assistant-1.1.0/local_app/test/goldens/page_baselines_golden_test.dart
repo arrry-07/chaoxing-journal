@@ -144,6 +144,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
+    ensureGoldenUtcTimezone();
     await loadGoldenFonts();
   });
 

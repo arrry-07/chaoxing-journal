@@ -7,6 +7,70 @@ import 'package:flutter_test/flutter_test.dart';
 const Size kGoldenLogicalSize = Size(393, 852);
 const double kGoldenDevicePixelRatio = 2.0;
 
+const Set<String> _acceptedUtcTzNames = <String>{
+  'UTC',
+  'UTC0',
+  'GMT',
+  'GMT0',
+  'ETC/UTC',
+  'ETC/GMT',
+  'Z',
+};
+
+/// Validates that golden tests run under a UTC process timezone (`offset == 0`)
+/// and not under an explicit non-UTC `TZ` value (which Windows UCRT silently
+/// parses as offset `0`).
+///
+/// Returns `null` when valid, or a multi-line failure message whose first line
+/// states the `TZ=UTC` requirement and exact invocation commands.
+String? checkGoldenUtcTimezone({
+  Duration? timeZoneOffset,
+  String? timeZoneName,
+  String? tzEnv,
+}) {
+  final now = DateTime.now();
+  final offset = timeZoneOffset ?? now.timeZoneOffset;
+  final zoneName = timeZoneName ?? now.timeZoneName;
+  final rawTz = tzEnv ?? Platform.environment['TZ'];
+  final trimmedTz = rawTz?.trim() ?? '';
+  final explicitNonUtcTz =
+      trimmedTz.isNotEmpty &&
+      !_acceptedUtcTzNames.contains(trimmedTz.toUpperCase());
+
+  if (offset == Duration.zero && !explicitNonUtcTz) {
+    return null;
+  }
+
+  final formattedOffset = _formatUtcOffset(offset);
+  final tzDetail = trimmedTz.isEmpty ? '<unset>' : trimmedTz;
+  return 'Golden tests require TZ=UTC. Run with PowerShell: '
+      "\$env:TZ = 'UTC'; flutter test --no-pub test/goldens/ "
+      'or Git Bash: TZ=UTC flutter test --no-pub test/goldens/ '
+      '(full gate: TZ=UTC python scripts/verify_local_gate.py --mode full).\n'
+      'Detected process timezone offset: $formattedOffset '
+      '(timeZoneName: "$zoneName", TZ: $tzDetail).\n'
+      'Refusing to execute or update golden baselines outside UTC so '
+      'host-local `.toLocal()` timestamps and quiet-hour windows cannot '
+      'produce false diffs or overwrite committed PNG baselines.';
+}
+
+/// Fails fast before any golden test executes (or `--update-goldens` writes)
+/// unless the process timezone is UTC.
+void ensureGoldenUtcTimezone() {
+  final failureMessage = checkGoldenUtcTimezone();
+  if (failureMessage != null) {
+    fail(failureMessage);
+  }
+}
+
+String _formatUtcOffset(Duration offset) {
+  final sign = offset.isNegative ? '-' : '+';
+  final absMinutes = offset.inMinutes.abs();
+  final hours = (absMinutes ~/ 60).toString().padLeft(2, '0');
+  final minutes = (absMinutes % 60).toString().padLeft(2, '0');
+  return '$sign$hours:$minutes';
+}
+
 bool _goldenFontsLoaded = false;
 
 /// Loads the repository's bundled WenKai typeface together with the Flutter
