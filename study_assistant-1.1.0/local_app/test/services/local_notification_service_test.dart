@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -669,127 +671,163 @@ void main() {
     );
   });
 
-  group(
-    'notification privacy, Darwin details, payload prefix and tap routing',
-    () {
-      setUp(() {
-        SharedPreferences.setMockInitialValues({});
-      });
+  group('notification privacy, Darwin details, payload prefix and tap routing', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+    });
 
-      test(
-        'defaults to private lock-screen visibility and reminder category',
-        () async {
-          final plugin = _RecordingNotificationsPlugin();
-          final now = DateTime.utc(2026, 12, 7, 2, 0);
-          final service = LocalNotificationService(
-            plugin: plugin,
-            clock: () => now,
+    test(
+      'defaults to private lock-screen visibility and reminder category',
+      () async {
+        final plugin = _RecordingNotificationsPlugin();
+        final now = DateTime.utc(2026, 12, 7, 2, 0);
+        final service = LocalNotificationService(
+          plugin: plugin,
+          clock: () => now,
+        );
+        expect(service.showDetails, isFalse);
+
+        await service.rescheduleAssignments(
+          [
+            Assignment(
+              id: 'cx:work:1:2:hw-1',
+              courseName: '计算机网络',
+              title: '实验三报告',
+              deadlineAt: now.add(const Duration(hours: 6)),
+              deadlineTrusted: true,
+              requirementsText: '',
+              status: 'pending',
+              lastSyncedAt: now,
+            ),
+          ],
+          offsetsMinutes: const [60],
+        );
+
+        expect(service.lastWarning, isNull);
+        expect(plugin.zonedSchedules, isNotEmpty);
+        for (final scheduled in plugin.zonedSchedules) {
+          expect(scheduled.body, isNot(contains('计算机网络')));
+          expect(scheduled.body, isNot(contains('实验三报告')));
+          expect(
+            scheduled.details?.android?.visibility,
+            NotificationVisibility.private,
           );
-          expect(service.showDetails, isFalse);
-
-          await service.rescheduleAssignments(
-            [
-              Assignment(
-                id: 'cx:work:1:2:hw-1',
-                courseName: '计算机网络',
-                title: '实验三报告',
-                deadlineAt: now.add(const Duration(hours: 6)),
-                deadlineTrusted: true,
-                requirementsText: '',
-                status: 'pending',
-                lastSyncedAt: now,
-              ),
-            ],
-            offsetsMinutes: const [60],
+          expect(
+            scheduled.details?.android?.category,
+            AndroidNotificationCategory.reminder,
           );
+          expect(scheduled.details?.iOS?.presentBanner, isTrue);
+          expect(scheduled.details?.iOS?.presentList, isTrue);
+          expect(
+            scheduled.details?.iOS?.interruptionLevel,
+            InterruptionLevel.active,
+          );
+          expect(
+            scheduled.payload,
+            'a:studyassistant:///assignments/${Uri.encodeComponent('cx:work:1:2:hw-1')}',
+          );
+        }
+      },
+    );
 
-          expect(service.lastWarning, isNull);
-          expect(plugin.zonedSchedules, isNotEmpty);
-          for (final scheduled in plugin.zonedSchedules) {
-            expect(scheduled.body, isNot(contains('计算机网络')));
-            expect(scheduled.body, isNot(contains('实验三报告')));
-            expect(
-              scheduled.details?.android?.visibility,
-              NotificationVisibility.private,
-            );
-            expect(
-              scheduled.details?.android?.category,
-              AndroidNotificationCategory.reminder,
-            );
-            expect(scheduled.details?.iOS?.presentBanner, isTrue);
-            expect(scheduled.details?.iOS?.presentList, isTrue);
-            expect(
-              scheduled.details?.iOS?.interruptionLevel,
-              InterruptionLevel.active,
-            );
-            expect(
-              scheduled.payload,
-              'a:studyassistant:///assignments/${Uri.encodeComponent('cx:work:1:2:hw-1')}',
-            );
-          }
-        },
-      );
+    test(
+      'cancelPrivateSchedules removes a: payloads and keeps unrelated ones',
+      () async {
+        final plugin = _RecordingNotificationsPlugin()
+          ..pending = [
+            const PendingNotificationRequest(
+              101,
+              '作业提醒',
+              '内容',
+              'a:studyassistant:///assignments/hw-1',
+            ),
+            const PendingNotificationRequest(
+              102,
+              '系统提示',
+              '内容',
+              'other:keep-me',
+            ),
+          ];
+        final service = LocalNotificationService(plugin: plugin);
+        await service.cancelPrivateSchedules();
 
-      test(
-        'cancelPrivateSchedules removes a: payloads and keeps unrelated ones',
-        () async {
-          final plugin = _RecordingNotificationsPlugin()
-            ..pending = [
-              const PendingNotificationRequest(
-                101,
-                '作业提醒',
-                '内容',
-                'a:studyassistant:///assignments/hw-1',
-              ),
-              const PendingNotificationRequest(
-                102,
-                '系统提示',
-                '内容',
-                'other:keep-me',
-              ),
-            ];
-          final service = LocalNotificationService(plugin: plugin);
-          await service.cancelPrivateSchedules();
+        expect(plugin.cancelledIds, contains(101));
+        expect(plugin.cancelledIds, isNot(contains(102)));
+      },
+    );
 
-          expect(plugin.cancelledIds, contains(101));
-          expect(plugin.cancelledIds, isNot(contains(102)));
-        },
-      );
-
-      test(
-        'initialize wires tap responses and launch details into payload handler',
-        () async {
-          final plugin = _RecordingNotificationsPlugin()
-            ..launchDetails = const NotificationAppLaunchDetails(
-              true,
-              notificationResponse: NotificationResponse(
-                notificationResponseType:
-                    NotificationResponseType.selectedNotification,
-                payload: 'a:studyassistant:///assignments/launch-1',
-              ),
-            );
-          final received = <String>[];
-          final service = LocalNotificationService(plugin: plugin);
-          await service.initialize(onPayload: received.add);
-
-          expect(received, ['studyassistant:///assignments/launch-1']);
-          expect(plugin.onTap, isNotNull);
-
-          plugin.onTap!(
-            const NotificationResponse(
+    test(
+      'initialize wires tap responses and launch details into payload handler',
+      () async {
+        final plugin = _RecordingNotificationsPlugin()
+          ..launchDetails = const NotificationAppLaunchDetails(
+            true,
+            notificationResponse: NotificationResponse(
               notificationResponseType:
                   NotificationResponseType.selectedNotification,
-              payload: 'a:studyassistant:///assignments/tap-2',
+              payload: 'a:studyassistant:///assignments/launch-1',
             ),
           );
-          expect(received, [
-            'studyassistant:///assignments/launch-1',
-            'studyassistant:///assignments/tap-2',
-          ]);
-        },
-      );
-    },
-  );
+        final received = <String>[];
+        final service = LocalNotificationService(plugin: plugin);
+        await service.initialize(onPayload: received.add);
+
+        expect(received, ['studyassistant:///assignments/launch-1']);
+        expect(plugin.onTap, isNotNull);
+
+        plugin.onTap!(
+          const NotificationResponse(
+            notificationResponseType:
+                NotificationResponseType.selectedNotification,
+            payload: 'a:studyassistant:///assignments/tap-2',
+          ),
+        );
+        expect(received, [
+          'studyassistant:///assignments/launch-1',
+          'studyassistant:///assignments/tap-2',
+        ]);
+      },
+    );
+
+    test(
+      'orphan cleanup blocks cross-category cancellation when damaged legacy journal stores version as 1.0',
+      () async {
+        const oldAssignmentId = 720;
+        const oldManualId = 721;
+        const newAssignmentId = 2000000720;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList(
+          'notification_schedule_v2_active_assignments',
+          const <String>['$oldAssignmentId'],
+        );
+        await prefs.setStringList(
+          'notification_schedule_v2_active_manual',
+          const <String>['$oldManualId'],
+        );
+        await prefs.setString(
+          'notification_schedule_v2_journal_manual',
+          jsonEncode(<String, Object>{
+            'version': 1.0,
+            'phase': 'committed',
+            'oldIds': const <int>[oldAssignmentId],
+            'newIds': const <int>[newAssignmentId],
+          }),
+        );
+        final plugin = _RecordingNotificationsPlugin()
+          ..pending = const <PendingNotificationRequest>[
+            PendingNotificationRequest(oldAssignmentId, '作业旧提醒', '', 'a:old'),
+            PendingNotificationRequest(newAssignmentId, '作业新提醒', '', 'a:new'),
+            PendingNotificationRequest(oldManualId, '个人旧提醒', '', 'p:old'),
+          ];
+
+        final service = LocalNotificationService(plugin: plugin);
+        await expectLater(service.recoverPendingSchedules(), throwsStateError);
+
+        expect(plugin.cancelledIds, isEmpty);
+        expect(await service.hasPendingScheduleRecovery(), isTrue);
+      },
+    );
+  });
 }
 
 class _RecordedSchedule {

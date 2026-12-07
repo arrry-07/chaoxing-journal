@@ -126,7 +126,7 @@ class SharedPrefsNotificationLedgerRepository
     };
     return (
       ownerCategory: owner is String ? owner : null,
-      version: version is int ? version : null,
+      version: version == 1 ? 1 : (version is int ? version : null),
       legacyIds: legacyIds,
     );
   }
