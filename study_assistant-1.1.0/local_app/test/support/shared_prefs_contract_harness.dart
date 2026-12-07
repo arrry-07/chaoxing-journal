@@ -53,8 +53,11 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
   ]) : super.withData(_deepCopyPrefsMap(initialPrefixed));
 
   int writeCount = 0;
+  int getAllCount = 0;
   LogicalWriteStep? _failStep;
   final Map<LogicalWriteStep, int> _faultHitCounts = <LogicalWriteStep, int>{};
+  bool _failNextV3MarkerWrite = false;
+  int v3MarkerNegativeReceipts = 0;
   LogicalWriteStep? _interruptStep;
   Map<String, Object>? _capturedInterruptImage;
   NotificationCommitWriteFault _commitWriteFault =
@@ -72,6 +75,13 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
   }
 
   int faultHitCount(LogicalWriteStep step) => _faultHitCounts[step] ?? 0;
+
+  /// One-shot negative-receipt fault on `deadline_channel_v3_auto_migrated_v1`
+  /// for parity verification against production `saveDeadlineChannelId`.
+  void failNextDeadlineV3MarkerWrite() {
+    _failNextV3MarkerWrite = true;
+    v3MarkerNegativeReceipts = 0;
+  }
 
   void configureCommitWriteFault(NotificationCommitWriteFault fault) {
     _commitWriteFault = fault;
@@ -151,6 +161,7 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
   Future<Map<String, Object>> getAllWithParameters(
     GetAllParameters parameters,
   ) async {
+    getAllCount++;
     if (_failNextGetAllCount > 0) {
       _failNextGetAllCount--;
       throw PlatformException(code: 'synthetic_reload_failed');
@@ -161,6 +172,13 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
     writeCount++;
+    if (_failNextV3MarkerWrite &&
+        key ==
+            '$_prefsPrefix${LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey}') {
+      _failNextV3MarkerWrite = false;
+      v3MarkerNegativeReceipts++;
+      return false;
+    }
     final interrupt = _interruptStep;
     if (interrupt != null && _matchesWriteStep(key, interrupt)) {
       _capturedInterruptImage = await snapshotAllPrefixed();
@@ -542,19 +560,13 @@ class BaselineReminderDirectWritesAdapter
     (SharedPreferences prefs) async {
       await _repository.writeDeadlineChannelIdInPrefs(prefs, channelId);
       if (markV3AutoMigrated) {
-        final saved = await prefs.setBool(
+        // Match production `assignment_store_reminders.dart:198-201` and
+        // `assignment_store_session.dart:1152-1155`: a negative receipt on the
+        // V3 migration marker does not reload or fail the channel save.
+        await prefs.setBool(
           LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey,
           true,
         );
-        if (!saved) {
-          await prefs.reload();
-          if (prefs.getBool(
-                LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey,
-              ) !=
-              true) {
-            throw const LocalStorageWriteException('截止提醒渠道迁移标记保存失败');
-          }
-        }
       }
     },
     account: account,
@@ -562,15 +574,16 @@ class BaselineReminderDirectWritesAdapter
   );
 
   @override
-  Future<bool> loadDeadlineChannelV3AutoMigrated(String account) =>
-      _repository.runScopedWrite(
-        (SharedPreferences prefs) async =>
-            prefs.getBool(
-              LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey,
-            ) ==
-            true,
-        account: account,
-      );
+  Future<bool> loadDeadlineChannelV3AutoMigrated(String account) async {
+    // Match production `assignment_store_session.dart:1134-1137`: read the
+    // current SharedPreferences cache directly without entering runScopedWrite
+    // (no reload or checkpoint recovery side-effects).
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(
+          LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey,
+        ) ??
+        false;
+  }
 
   @override
   Future<void> markDeadlineChannelV3AutoMigrated(
@@ -578,19 +591,12 @@ class BaselineReminderDirectWritesAdapter
     Future<bool> Function()? canCommit,
   }) => _repository.runScopedWrite(
     (SharedPreferences prefs) async {
-      final saved = await prefs.setBool(
+      // Match production `assignment_store_session.dart:1175-1181`: record the
+      // flag inside the scoped write without reloading or throwing on `false`.
+      await prefs.setBool(
         LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey,
         true,
       );
-      if (!saved) {
-        await prefs.reload();
-        if (prefs.getBool(
-              LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey,
-            ) !=
-            true) {
-          throw const LocalStorageWriteException('截止提醒渠道迁移标记保存失败');
-        }
-      }
     },
     account: account,
     canCommit: canCommit,
@@ -713,6 +719,21 @@ class SharedPrefsContractHarness implements StorageContractHarness {
   /// baseline repository, [ReminderRuleStore], and [BackgroundCheckSettingsStore].
   BaselineReminderDirectWritesAdapter createReminderDirectWritesAdapter() =>
       BaselineReminderDirectWritesAdapter(repository: _repo);
+
+  /// Baseline repository instance backing this harness (for side-by-side
+  /// adapter-vs-production parity tests in the host entrypoint).
+  LocalAssignmentRepository get baselineRepository => _repo;
+
+  void failNextDeadlineV3MarkerWrite() =>
+      _store.failNextDeadlineV3MarkerWrite();
+
+  int get deadlineV3MarkerNegativeReceipts => _store.v3MarkerNegativeReceipts;
+
+  int get reloadCount => _store.getAllCount;
+
+  void resetReloadCount() {
+    _store.getAllCount = 0;
+  }
 
   String _logicalSlotKey(LogicalStorageSlot slot) => switch (slot) {
     LogicalStorageSlot.notebook => 'notebook_v1',
