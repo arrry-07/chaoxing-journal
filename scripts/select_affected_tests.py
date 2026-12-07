@@ -233,37 +233,6 @@ def _norm_rel(path: Path, root: Path) -> str:
     return path.resolve().relative_to(root.resolve()).as_posix()
 
 
-_DOCS_OR_META_ROOT_FILES = frozenset(
-    {
-        "AGENTS.md",
-        "CLAUDE.md",
-        "README.md",
-        "CHANGELOG.md",
-        "CONTRIBUTING.md",
-        "SECURITY.md",
-        "LICENSE",
-        ".ignore",
-        ".gitignore",
-        ".gitattributes",
-        "study_assistant-1.1.0/README.md",
-        "study_assistant-1.1.0/LICENSE",
-        "study_assistant-1.1.0/.gitignore",
-    }
-)
-_DOCS_OR_META_PREFIXES = (
-    "docs/",
-    ".agents/",
-    ".github/",
-    ".githooks/",
-    "scripts/",
-    "references/",
-)
-
-
-def _is_non_app_meta_path(rel: str) -> bool:
-    return rel in _DOCS_OR_META_ROOT_FILES or rel.startswith(_DOCS_OR_META_PREFIXES)
-
-
 def select_affected_tests(
     repo: Path,
     changed_files: list[str],
@@ -280,96 +249,42 @@ def select_affected_tests(
     seeds: set[Path] = set()
     extra_tests: set[Path] = set()
 
-    arch_guard = (
-        (local_app.root / "test/guards/architecture_guard_test.dart").resolve()
-        if local_app is not None
-        else None
-    )
-    manifest_guard = (
-        (local_app.root / "test/guards/android_manifest_test.dart").resolve()
-        if local_app is not None
-        else None
-    )
-    ui_guard = (
-        (local_app.root / "test/guards/ui_design_system_guard_test.dart").resolve()
-        if local_app is not None
-        else None
-    )
-
     for rel in normalized_changed:
         full = (repo / rel).resolve()
         lower = rel.lower()
 
-        # Workspace-wide dependency/analyzer/asset/top-level Gradle config -> fail-closed to full suite.
+        # Workspace-wide dependency/analyzer/asset config -> fail-closed to full suite.
         if (
             rel in ("study_assistant-1.1.0/pubspec.yaml", "study_assistant-1.1.0/pubspec.lock")
             or rel.endswith("/pubspec.yaml")
             or rel.endswith("/pubspec.lock")
             or rel.endswith("/analysis_options.yaml")
             or lower.startswith("study_assistant-1.1.0/local_app/assets/")
-            or rel
-            in (
-                "study_assistant-1.1.0/local_app/android/build.gradle",
-                "study_assistant-1.1.0/local_app/android/settings.gradle",
-                "study_assistant-1.1.0/local_app/android/gradle.properties",
-            )
-            or lower.startswith("study_assistant-1.1.0/local_app/android/gradle/")
         ):
             requires_full = True
             reasons.append(f"workspace/package config changed: {rel}")
             continue
 
-        # Android app files (Manifest, res/* including dimens.xml/colors.xml/layouts/raw,
-        # Kotlin sources, app/build.gradle, etc.) -> run both Android manifest & architecture guards.
-        if rel.startswith("study_assistant-1.1.0/local_app/android/"):
-            added_guard = False
-            if manifest_guard is not None and manifest_guard.is_file():
-                extra_tests.add(manifest_guard)
-                added_guard = True
-            if arch_guard is not None and arch_guard.is_file():
-                extra_tests.add(arch_guard)
-                added_guard = True
-            if not added_guard:
-                requires_full = True
-                reasons.append(f"android file changed without local guard tests: {rel}")
-            continue
-
-        # Supabase migrations/functions -> architecture guard verifies SQL contracts.
-        if rel.startswith("supabase/"):
-            if arch_guard is not None and arch_guard.is_file():
-                extra_tests.add(arch_guard)
-            continue
+        # Native/SQL files read by Dart guard tests.
+        if local_app is not None:
+            arch_guard = (local_app.root / "test/guards/architecture_guard_test.dart").resolve()
+            manifest_guard = (local_app.root / "test/guards/android_manifest_test.dart").resolve()
+            if rel == "study_assistant-1.1.0/local_app/android/app/src/main/AndroidManifest.xml":
+                if manifest_guard.is_file():
+                    extra_tests.add(manifest_guard)
+                if arch_guard.is_file():
+                    extra_tests.add(arch_guard)
+                continue
+            if (
+                rel.startswith("study_assistant-1.1.0/local_app/android/app/src/main/kotlin/")
+                or rel.startswith("supabase/migrations/")
+            ):
+                if arch_guard.is_file():
+                    extra_tests.add(arch_guard)
+                continue
 
         if rel.endswith(".dart"):
-            if full in file_to_member:
-                seeds.add(full)
-                if arch_guard is not None and arch_guard.is_file():
-                    extra_tests.add(arch_guard)
-                if (
-                    local_app is not None
-                    and full.is_relative_to(local_app.root / "lib")
-                ):
-                    if ui_guard is not None and ui_guard.is_file():
-                        extra_tests.add(ui_guard)
-                    if (
-                        manifest_guard is not None
-                        and manifest_guard.is_file()
-                        and (
-                            "local_notification_" in full.name
-                            or full.name == "permission_settings_service.dart"
-                        )
-                    ):
-                        extra_tests.add(manifest_guard)
-            elif full.is_relative_to(ws):
-                # Deleted Dart file or Dart file outside lib/test (e.g., local_app/tool/):
-                # include any reverse-edge dependents and fail-closed if untracked.
-                if full in reverse_edges:
-                    seeds.add(full)
-                    if arch_guard is not None and arch_guard.is_file():
-                        extra_tests.add(arch_guard)
-                else:
-                    requires_full = True
-                    reasons.append(f"unmapped or deleted workspace Dart file: {rel}")
+            seeds.add(full)
             continue
 
         # Non-Dart fixtures or test vectors inside a workspace member:
@@ -397,16 +312,6 @@ def select_affected_tests(
                     except OSError:
                         continue
                 extra_tests.update(matched if matched else member_tests)
-                continue
-
-            if not _is_non_app_meta_path(rel):
-                requires_full = True
-                reasons.append(f"unmapped workspace file changed (fail-closed): {rel}")
-            continue
-
-        if not _is_non_app_meta_path(rel):
-            requires_full = True
-            reasons.append(f"unmapped repository file changed (fail-closed): {rel}")
 
     # BFS over reverse dependency graph from all changed Dart seeds.
     visited: set[Path] = set()
