@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:journal_core/journal_core.dart';
@@ -15,6 +16,7 @@ import '../features/cloud_sync_screen.dart';
 import '../features/course_list_screen.dart';
 import '../features/course_study_hub_screen.dart';
 import '../features/daily_plan_screen.dart';
+import '../features/debug/component_gallery_screen.dart';
 import '../features/display_settings_screen.dart';
 import '../features/help_feedback_screen.dart';
 import '../features/local_records_screen.dart';
@@ -44,6 +46,12 @@ import '../services/permission_settings_service.dart';
 bool isCampusRoutePath(String path, {required bool campusEnabled}) =>
     campusEnabled &&
     (path == '/campus' || CampusScreen.paths.containsValue(path));
+
+/// `/debug/gallery` is registered strictly in debug or offline demo builds.
+bool isDebugGalleryRouteEnabled({
+  bool debugMode = kDebugMode,
+  bool demoMode = BuildEnvConfig.demoMode,
+}) => debugMode || demoMode;
 
 DateTime? parseDayQuery(String? raw) {
   if (raw == null || raw.isEmpty) return null;
@@ -103,6 +111,11 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           campusAvailable: campusStore != null,
         ),
       ),
+      if (isDebugGalleryRouteEnabled())
+        GoRoute(
+          path: '/debug/gallery',
+          builder: (_, __) => const ComponentGalleryScreen(),
+        ),
       if (campusStore case final campus?) ...[
         GoRoute(
           path: '/campus',
@@ -354,8 +367,12 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
 
       final loggedIn = assignmentStore.isAuthenticated;
       final loggingIn = state.matchedLocation == '/login';
+      final onDebugGallery =
+          isDebugGalleryRouteEnabled() &&
+          state.matchedLocation == '/debug/gallery';
       if (!loggedIn &&
           !loggingIn &&
+          !onDebugGallery &&
           !isCampusRoutePath(
             state.matchedLocation,
             campusEnabled: campusStore != null,
