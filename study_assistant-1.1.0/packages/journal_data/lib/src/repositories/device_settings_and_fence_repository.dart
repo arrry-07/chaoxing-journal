@@ -1,12 +1,11 @@
 import 'package:journal_core/journal_core.dart';
 
-/// Device-global notification privacy and legacy cleanup fence state.
+/// Device-global notification privacy fence state.
 typedef NotificationPrivacyFenceState = ({
   bool showDetails,
   bool verifiedHidden,
   bool privacyCleanupPending,
   Set<String> pendingNativeCleanupAccounts,
-  bool legacyScheduleCleanupDone,
 });
 
 /// Device-global launch version state used by post-upgrade quick refresh.

@@ -85,8 +85,6 @@ class SharedPrefsDeviceSettingsRepository
       pendingNativeCleanupAccounts: Set<String>.unmodifiable(
         prefs.getStringList(_nativeCleanupAccountsPref) ?? const <String>[],
       ),
-      legacyScheduleCleanupDone:
-          prefs.getBool(_legacyScheduleCleanupPref) ?? false,
     );
   }
 

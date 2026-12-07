@@ -5,6 +5,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class Notifications extends LocalNotificationService {
   bool fail = true;
@@ -128,6 +129,32 @@ void main() {
       secondNotifications.cleared = 0;
       await secondStore.saveNotificationDetails(false);
       expect(secondNotifications.cleared, 1);
+    },
+  );
+
+  test(
+    'restoreSession privacy stage ignores unrelated damaged legacy schedule cleanup marker',
+    () async {
+      TestStorageSeeder.seedRaw(const <String, Object>{
+        'legacy_assignment_schedule_cleanup_v2': 'damaged',
+        'notification_details_v1': true,
+      });
+      final notifications = Notifications()
+        ..fail = false
+        ..showDetails = false;
+      final store = JournalTestHarness.createStore(
+        sessionStore: FakeSecureSessionStore(),
+        notificationService: notifications,
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        manageBackgroundSchedule: false,
+      );
+      addTearDown(store.dispose);
+
+      await store.restoreSession();
+
+      expect(notifications.showDetails, isTrue);
+      expect(store.notificationDetails, isTrue);
+      expect(store.error, isNull);
     },
   );
 }
