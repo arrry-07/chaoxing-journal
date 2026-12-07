@@ -7,6 +7,9 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 
+import '../support/core_test_fakes.dart' as core_fakes;
+import '../support/test_assembler.dart';
+
 void main() {
   const work = 'cx:work:1:2:3';
   const otherWork = 'cx:work:1:2:4';
@@ -1430,6 +1433,36 @@ void main() {
       },
     );
   });
+
+  test(
+    'reconcileExternalSyncState short-circuits on switch checkpoint and owner mismatch before reading timestamps',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories();
+      final store = JournalTestHarness.createStore(
+        notificationService: core_fakes.Notifications(),
+        sessionStore: core_fakes.Session(),
+        widgetSnapshotService: core_fakes.WidgetService(),
+        chaoxingClient: core_fakes.Client(),
+        manageBackgroundSchedule: false,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      expect(store.isAuthenticated, isTrue);
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('journal_account_switch', 'busy');
+      await prefs.setInt('sync_data_at', 42);
+      expect(await store.reconcileExternalSyncState(), isFalse);
+
+      await prefs.remove('journal_account_switch');
+      await prefs.setString(
+        'journal_account_owner',
+        AccountIdentity.hash('foreign-student'),
+      );
+      await prefs.setInt('sync_attempt_at', 42);
+      expect(await store.reconcileExternalSyncState(), isFalse);
+    },
+  );
 }
 
 class _FailingPinPreferences extends InMemorySharedPreferencesStore {

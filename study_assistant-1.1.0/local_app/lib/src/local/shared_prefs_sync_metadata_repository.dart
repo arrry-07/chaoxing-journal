@@ -249,17 +249,41 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
 
   @override
   Future<ExternalSyncTimestamps> loadExternalSyncTimestamps(
-    String account,
-  ) async {
+    String account, {
+    bool Function()? isSessionActive,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    final switchPresent = prefs.containsKey(_switchPref);
+    if (isSessionActive != null && !isSessionActive()) {
+      return (
+        switchCheckpointPresent: false,
+        ownerMatches: false,
+        syncAttemptAt: null,
+        syncDataAt: null,
+      );
+    }
+    if (prefs.containsKey(_switchPref)) {
+      return (
+        switchCheckpointPresent: true,
+        ownerMatches: false,
+        syncAttemptAt: null,
+        syncDataAt: null,
+      );
+    }
     final owner = prefs.getString(_ownerPref);
     final ownerMatches =
         owner == null || owner == AccountIdentity.hash(account);
+    if (!ownerMatches) {
+      return (
+        switchCheckpointPresent: false,
+        ownerMatches: false,
+        syncAttemptAt: null,
+        syncDataAt: null,
+      );
+    }
     return (
-      switchCheckpointPresent: switchPresent,
-      ownerMatches: ownerMatches,
+      switchCheckpointPresent: false,
+      ownerMatches: true,
       syncAttemptAt: DateTime.tryParse(
         prefs.getString(_syncAttemptAtPref) ?? '',
       )?.toLocal(),

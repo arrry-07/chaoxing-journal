@@ -69,7 +69,10 @@ abstract interface class SyncMetadataRepository {
     Future<bool> Function()? canCommit,
   });
 
-  Future<ExternalSyncTimestamps> loadExternalSyncTimestamps(String account);
+  Future<ExternalSyncTimestamps> loadExternalSyncTimestamps(
+    String account, {
+    bool Function()? isSessionActive,
+  });
 
   Future<PersistedSyncReportReload?> reloadPersistedSyncReport(
     String account, {

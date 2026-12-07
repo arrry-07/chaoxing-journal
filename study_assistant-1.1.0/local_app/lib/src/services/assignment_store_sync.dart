@@ -1098,7 +1098,10 @@ extension _AssignmentStoreSync on AssignmentStore {
         _disposed) {
       return false;
     }
-    final external = await _syncMetadata.loadExternalSyncTimestamps(account);
+    final external = await _syncMetadata.loadExternalSyncTimestamps(
+      account,
+      isSessionActive: () => _isSessionCurrent(session) && !_loading,
+    );
     if (!_isSessionCurrent(session) || _loading) {
       return false;
     }
