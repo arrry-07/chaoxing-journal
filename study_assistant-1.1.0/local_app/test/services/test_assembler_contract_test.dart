@@ -66,11 +66,17 @@ void main() {
     });
 
     test(
-      'seedSecureStorage populates in-memory FlutterSecureStorage',
+      'seedSecureStorage populates mutable in-memory FlutterSecureStorage',
       () async {
-        TestStorageSeeder.seedSecureStorage(const {'chaoxingAccount': 'synth'});
+        TestStorageSeeder.seedSecureStorage();
         const storage = FlutterSecureStorage();
+        await storage.write(key: 'ephemeral', value: 'ok');
+        expect(await storage.read(key: 'ephemeral'), 'ok');
+
+        TestStorageSeeder.seedSecureStorage(const {'chaoxingAccount': 'synth'});
         expect(await storage.read(key: 'chaoxingAccount'), 'synth');
+        await storage.write(key: 'extra', value: 'mutable');
+        expect(await storage.read(key: 'extra'), 'mutable');
       },
     );
   });

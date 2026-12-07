@@ -102,15 +102,19 @@ abstract final class TestStorageSeeder {
   /// Single sanctioned entrypoint for seeding raw in-memory [SharedPreferences]
   /// maps from tests that require explicit pre-seeded payloads.
   static void seedRaw(Map<String, Object> values) {
-    SharedPreferences.setMockInitialValues(values);
+    SharedPreferences.setMockInitialValues(Map<String, Object>.of(values));
   }
 
   /// Single sanctioned entrypoint for seeding in-memory [FlutterSecureStorage]
   /// values in business and UI tests.
+  ///
+  /// Copies [values] into a mutable map because
+  /// `FlutterSecureStorage.setMockInitialValues` mutates the backing map
+  /// directly on subsequent `write`/`delete` calls.
   static void seedSecureStorage([
     Map<String, String> values = const <String, String>{},
   ]) {
-    FlutterSecureStorage.setMockInitialValues(values);
+    FlutterSecureStorage.setMockInitialValues(Map<String, String>.of(values));
   }
 }
 
