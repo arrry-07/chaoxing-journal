@@ -1,9 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
-import 'package:study_assistant_mobile/src/services/assignment_query.dart';
-import 'package:study_assistant_mobile/src/services/assignment_personal_state_coordinator.dart';
-import 'package:study_assistant_mobile/src/services/coursework_deadline.dart';
+import 'package:journal_core/journal_core.dart';
 
 Assignment _sortRecord(
   String workId, {
@@ -16,29 +12,29 @@ Assignment _sortRecord(
   String status = 'pending',
   String courseId = '1',
   String classId = '2',
-}) =>
-    Assignment(
-      id: 'cx:work:$courseId:$classId:$workId',
-      courseName: courseName,
-      title: title,
-      deadlineAt: deadlineAt,
-      deadlineTrusted: trusted,
-      deadlineReadFailed: failed,
-      deadlineRawText: rawDeadline,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: DateTime.utc(2026, 11, 12),
-    );
+}) => Assignment(
+  id: 'cx:work:$courseId:$classId:$workId',
+  courseName: courseName,
+  title: title,
+  deadlineAt: deadlineAt,
+  deadlineTrusted: trusted,
+  deadlineReadFailed: failed,
+  deadlineRawText: rawDeadline,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: DateTime.utc(2026, 11, 12),
+);
 
 void main() {
-  test('ASTRA trusted official deadline takeover survives two delayed aliases',
-      () {
-    const key = 'cx:activity:1:2:45',
-        first = 'legacy-first',
-        second = 'legacy-second';
-    final manual = DateTime.utc(2030, 1, 1),
-        official = DateTime.utc(2030, 2, 1);
-    final record = Assignment(
+  test(
+    'ASTRA trusted official deadline takeover survives two delayed aliases',
+    () {
+      const key = 'cx:activity:1:2:45',
+          first = 'legacy-first',
+          second = 'legacy-second';
+      final manual = DateTime.utc(2030, 1, 1),
+          official = DateTime.utc(2030, 2, 1);
+      final record = Assignment(
         id: first,
         source: AssignmentSource.classroomActivity,
         activityType: 42,
@@ -49,60 +45,69 @@ void main() {
         deadlineTrusted: true,
         requirementsText: '',
         status: 'pending',
-        lastSyncedAt: DateTime.utc(2029));
-    final local = LocalCourseworkState()
-        .withManualDeadline(key, const [], manual)
-        .withManualDeadline(first, const [], DateTime.utc(2030, 1, 2))
-        .withManualDeadline(second, const [], DateTime.utc(2030, 1, 3));
-    final seen = CourseworkDeadline.reconcileWithAssignments(
-        local, [record, record.copyWith(id: second)],
-        syncedCanonicalKeys: {key});
-    expect(CourseworkDeadline.resolveFor(record, seen)?.at, official);
-    final degraded = record.copyWith(deadlineReadFailed: true);
-    final after = CourseworkDeadline.resolveFor(degraded, seen);
-    expect(after, isNull);
-    expect(seen.entries[key]?.officialTakenOver, isTrue);
-    expect(seen.entries.keys, [key]);
-  });
+        lastSyncedAt: DateTime.utc(2029),
+      );
+      final local = LocalCourseworkState()
+          .withManualDeadline(key, const [], manual)
+          .withManualDeadline(first, const [], DateTime.utc(2030, 1, 2))
+          .withManualDeadline(second, const [], DateTime.utc(2030, 1, 3));
+      final seen = CourseworkDeadline.reconcileWithAssignments(
+        local,
+        [record, record.copyWith(id: second)],
+        syncedCanonicalKeys: {key},
+      );
+      expect(CourseworkDeadline.resolveFor(record, seen)?.at, official);
+      final degraded = record.copyWith(deadlineReadFailed: true);
+      final after = CourseworkDeadline.resolveFor(degraded, seen);
+      expect(after, isNull);
+      expect(seen.entries[key]?.officialTakenOver, isTrue);
+      expect(seen.entries.keys, [key]);
+    },
+  );
   test(
-      'reconcile keeps conflicting alias fields, and preserves canonical clears',
-      () {
-    const work = 'cx:activity:1:2:45';
-    const first = 'legacy-first-45';
-    const second = 'legacy-second-45';
-    final item = Assignment(
-      id: first,
-      source: AssignmentSource.classroomActivity,
-      activityType: 42,
-      persistedCourseTaskKey: work,
-      courseName: 'Fixture',
-      title: 'Activity',
-      deadlineAt: null,
-      deadlineTrusted: false,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime.utc(2026),
-    );
-    final deadline = DateTime.utc(2026, 12, 20);
-    final cleared = LocalCourseworkState()
-        .withManualDeadline(work, const [], deadline)
-        .withManualDeadline(work, const [], null);
-    final withAlias = cleared.withManualDeadline(first, const [], deadline);
-    final conflicting = withAlias.withManualDeadline(
-        second, const [], deadline.add(const Duration(days: 1)));
-    var reported = 0;
-    expect(
-      CourseworkDeadline.reconcileWithAssignments(
+    'reconcile keeps conflicting alias fields, and preserves canonical clears',
+    () {
+      const work = 'cx:activity:1:2:45';
+      const first = 'legacy-first-45';
+      const second = 'legacy-second-45';
+      final item = Assignment(
+        id: first,
+        source: AssignmentSource.classroomActivity,
+        activityType: 42,
+        persistedCourseTaskKey: work,
+        courseName: 'Fixture',
+        title: 'Activity',
+        deadlineAt: null,
+        deadlineTrusted: false,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.utc(2026),
+      );
+      final deadline = DateTime.utc(2026, 12, 20);
+      final cleared = LocalCourseworkState()
+          .withManualDeadline(work, const [], deadline)
+          .withManualDeadline(work, const [], null);
+      final withAlias = cleared.withManualDeadline(first, const [], deadline);
+      final conflicting = withAlias.withManualDeadline(
+        second,
+        const [],
+        deadline.add(const Duration(days: 1)),
+      );
+      var reported = 0;
+      expect(
+        CourseworkDeadline.reconcileWithAssignments(conflicting, [
+          item,
+          item.copyWith(id: second),
+        ], onAliasConflict: (_) => reported++),
         conflicting,
-        [item, item.copyWith(id: second)],
-        onAliasConflict: (_) => reported++,
-      ),
-      conflicting,
-    );
-    expect(reported, 1);
-    expect(CourseworkDeadline.reconcileWithAssignments(withAlias, [item]),
-        cleared);
-  });
+      );
+      expect(reported, 1);
+      expect(
+        CourseworkDeadline.reconcileWithAssignments(withAlias, [item]),
+        cleared,
+      );
+    },
+  );
 
   test('a legacy record cannot use an exam key as its primary state key', () {
     const examKey = 'exam:1:2:3';
@@ -116,64 +121,31 @@ void main() {
       status: 'unknown',
       lastSyncedAt: DateTime.utc(2026),
     );
-    final local =
-        LocalCourseworkState().withLocallyCompleted(examKey, const [], true);
+    final local = LocalCourseworkState().withLocallyCompleted(
+      examKey,
+      const [],
+      true,
+    );
     expect(CourseworkDeadline.entryFor(legacy, local), isNull);
     expect(
       AssignmentPersonalStateCoordinator.computeLocallyCompletedState(
-          currentState: local, target: legacy, completed: false),
+        currentState: local,
+        target: legacy,
+        completed: false,
+      ),
       local,
     );
   });
 
-  test('an alternate coursework key cannot replace or erase another sync key',
-      () {
-    const activity = 'cx:activity:1:2:3';
-    const work = 'cx:work:1:2:4';
-    final item = Assignment(
-      id: work,
-      courseName: 'Fixture',
-      title: 'Activity with a retained identity',
-      deadlineAt: null,
-      deadlineTrusted: false,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime.utc(2026),
-      source: AssignmentSource.classroomActivity,
-      persistedCourseTaskKey: activity,
-      activityType: 42,
-    );
-    expect(CourseworkDeadline.keyFor(item), activity);
-    final state =
-        LocalCourseworkState().withLocallyCompleted(work, const [], true);
-    expect(CourseworkDeadline.entryFor(item, state), isNull);
-    expect(CourseworkDeadline.reconcileWithAssignments(state, [item]), state);
-    final edited = state.withLocallyCompleted(activity, [work], true);
-    expect(edited.entries.keys, unorderedEquals([activity, work]));
-    expect(edited.withLocallyCompleted(activity, [work], false).entries[work],
-        state.entries[work]);
-  });
-
-  test('exam aliases stay independent of homework and activity state changes',
-      () {
-    const activity = 'cx:activity:1:2:3';
-    const examAliases = [
-      'exam:1:2:4',
-      'cx:exam:1:2:4',
-      'cx:examNotice:inbox:4',
-    ];
-    final state = LocalCourseworkState(entries: {
-      for (final alias in examAliases)
-        alias: const LocalCourseworkEntry(locallyCompleted: true),
-    });
-    expect(state.entryForAliases([activity, ...examAliases]), isNull);
-    final edited = state.withLocallyCompleted(activity, examAliases, true);
-    expect(edited.entries.keys, unorderedEquals([activity, ...examAliases]));
-    for (final alias in examAliases) {
+  test(
+    'an alternate coursework key cannot replace or erase another sync key',
+    () {
+      const activity = 'cx:activity:1:2:3';
+      const work = 'cx:work:1:2:4';
       final item = Assignment(
-        id: alias,
+        id: work,
         courseName: 'Fixture',
-        title: 'Activity with an unrelated cached key',
+        title: 'Activity with a retained identity',
         deadlineAt: null,
         deadlineTrusted: false,
         requirementsText: '',
@@ -183,77 +155,155 @@ void main() {
         persistedCourseTaskKey: activity,
         activityType: 42,
       );
+      expect(CourseworkDeadline.keyFor(item), activity);
+      final state = LocalCourseworkState().withLocallyCompleted(
+        work,
+        const [],
+        true,
+      );
       expect(CourseworkDeadline.entryFor(item, state), isNull);
       expect(CourseworkDeadline.reconcileWithAssignments(state, [item]), state);
-      expect(edited.entries[alias], state.entries[alias]);
-    }
-  });
+      final edited = state.withLocallyCompleted(activity, [work], true);
+      expect(edited.entries.keys, unorderedEquals([activity, work]));
+      expect(
+        edited.withLocallyCompleted(activity, [work], false).entries[work],
+        state.entries[work],
+      );
+    },
+  );
 
   test(
-      'a synced canonical key discards later aliases while unknown lineage preserves them',
-      () {
-    const alias = 'retained-local-activity';
-    const canonical = 'cx:activity:1:2:5';
-    final item = Assignment(
-      id: alias,
-      courseName: 'Fixture',
-      title: 'Cached activity',
-      deadlineAt: null,
-      deadlineTrusted: false,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime.utc(2026),
-      source: AssignmentSource.classroomActivity,
-      persistedCourseTaskKey: canonical,
-      activityType: 42,
-    );
-    expect(CourseworkDeadline.keyFor(item), canonical);
-    final old =
-        LocalCourseworkState().withLocallyCompleted(alias, const [], true);
-    expect(
-        CourseworkDeadline.reconcileWithAssignments(old, [item],
-            syncedCanonicalKeys: null),
-        old);
-    expect(
-        CourseworkDeadline.reconcileWithAssignments(old, [item],
-            syncedCanonicalKeys: {canonical}).entries,
-        isEmpty);
-    final fresh = CourseworkDeadline.reconcileWithAssignments(old, [item]);
-    expect(fresh.entries[canonical]?.locallyCompleted, isTrue);
-    expect(fresh.entries.containsKey(alias), isFalse);
-  });
+    'exam aliases stay independent of homework and activity state changes',
+    () {
+      const activity = 'cx:activity:1:2:3';
+      const examAliases = [
+        'exam:1:2:4',
+        'cx:exam:1:2:4',
+        'cx:examNotice:inbox:4',
+      ];
+      final state = LocalCourseworkState(
+        entries: {
+          for (final alias in examAliases)
+            alias: const LocalCourseworkEntry(locallyCompleted: true),
+        },
+      );
+      expect(state.entryForAliases([activity, ...examAliases]), isNull);
+      final edited = state.withLocallyCompleted(activity, examAliases, true);
+      expect(edited.entries.keys, unorderedEquals([activity, ...examAliases]));
+      for (final alias in examAliases) {
+        final item = Assignment(
+          id: alias,
+          courseName: 'Fixture',
+          title: 'Activity with an unrelated cached key',
+          deadlineAt: null,
+          deadlineTrusted: false,
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: DateTime.utc(2026),
+          source: AssignmentSource.classroomActivity,
+          persistedCourseTaskKey: activity,
+          activityType: 42,
+        );
+        expect(CourseworkDeadline.entryFor(item, state), isNull);
+        expect(
+          CourseworkDeadline.reconcileWithAssignments(state, [item]),
+          state,
+        );
+        expect(edited.entries[alias], state.entries[alias]);
+      }
+    },
+  );
 
   test(
-      'next recommendation selects trusted future pending independently of sorting',
-      () {
-    final now = DateTime.utc(2026, 11, 16);
-    final expired = _sortRecord('old',
+    'a synced canonical key discards later aliases while unknown lineage preserves them',
+    () {
+      const alias = 'retained-local-activity';
+      const canonical = 'cx:activity:1:2:5';
+      final item = Assignment(
+        id: alias,
+        courseName: 'Fixture',
+        title: 'Cached activity',
+        deadlineAt: null,
+        deadlineTrusted: false,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.utc(2026),
+        source: AssignmentSource.classroomActivity,
+        persistedCourseTaskKey: canonical,
+        activityType: 42,
+      );
+      expect(CourseworkDeadline.keyFor(item), canonical);
+      final old = LocalCourseworkState().withLocallyCompleted(
+        alias,
+        const [],
+        true,
+      );
+      expect(
+        CourseworkDeadline.reconcileWithAssignments(old, [
+          item,
+        ], syncedCanonicalKeys: null),
+        old,
+      );
+      expect(
+        CourseworkDeadline.reconcileWithAssignments(
+          old,
+          [item],
+          syncedCanonicalKeys: {canonical},
+        ).entries,
+        isEmpty,
+      );
+      final fresh = CourseworkDeadline.reconcileWithAssignments(old, [item]);
+      expect(fresh.entries[canonical]?.locallyCompleted, isTrue);
+      expect(fresh.entries.containsKey(alias), isFalse);
+    },
+  );
+
+  test(
+    'next recommendation selects trusted future pending independently of sorting',
+    () {
+      final now = DateTime.utc(2026, 11, 16);
+      final expired = _sortRecord(
+        'old',
         courseName: 'A',
         title: 'old',
-        deadlineAt: now.subtract(const Duration(days: 1)));
-    final unknown = _sortRecord('unknown',
+        deadlineAt: now.subtract(const Duration(days: 1)),
+      );
+      final unknown = _sortRecord(
+        'unknown',
         courseName: 'A',
         title: 'unknown',
         status: 'unknown',
-        deadlineAt: now.add(const Duration(minutes: 1)));
-    final failed = _sortRecord('failed',
+        deadlineAt: now.add(const Duration(minutes: 1)),
+      );
+      final failed = _sortRecord(
+        'failed',
         courseName: 'A',
         title: 'failed',
         failed: true,
-        deadlineAt: now.add(const Duration(minutes: 2)));
-    final next = _sortRecord('next',
+        deadlineAt: now.add(const Duration(minutes: 2)),
+      );
+      final next = _sortRecord(
+        'next',
         courseName: 'A',
         title: 'next',
-        deadlineAt: now.add(const Duration(hours: 1)));
-    final records = [expired, unknown, failed, next];
-    expect(
-        AssignmentQuery.sortHome(records, HomeSortOrder.deadlineAsc, now: now)
-            .first,
-        unknown);
-    expect(AssignmentQuery.nextActionable(records, now: now), next);
-    expect(AssignmentQuery.nextActionable([expired, unknown, failed], now: now),
-        isNull);
-  });
+        deadlineAt: now.add(const Duration(hours: 1)),
+      );
+      final records = [expired, unknown, failed, next];
+      expect(
+        AssignmentQuery.sortHome(
+          records,
+          HomeSortOrder.deadlineAsc,
+          now: now,
+        ).first,
+        unknown,
+      );
+      expect(AssignmentQuery.nextActionable(records, now: now), next);
+      expect(
+        AssignmentQuery.nextActionable([expired, unknown, failed], now: now),
+        isNull,
+      );
+    },
+  );
 
   test('sortHome supports all orders without mutating the source list', () {
     final now = DateTime.utc(2026, 11, 12, 2);
@@ -283,41 +333,59 @@ void main() {
       trusted: false,
       rawDeadline: '11月20日（年份待确认）',
     );
-    final noDeadline = _sortRecord(
-      'e',
-      courseName: 'course E',
-      title: 'echo',
-    );
-    final records = [
-      noDeadline,
-      cachedFailure,
-      bravo,
-      unknownYear,
-      alpha,
-    ];
+    final noDeadline = _sortRecord('e', courseName: 'course E', title: 'echo');
+    final records = [noDeadline, cachedFailure, bravo, unknownYear, alpha];
     final originalOrder = records.toList();
 
-    List<String> ids(HomeSortOrder order) =>
-        AssignmentQuery.sortHome(records, order, now: now)
-            .map((assignment) => assignment.title)
-            .toList();
+    List<String> ids(HomeSortOrder order) => AssignmentQuery.sortHome(
+      records,
+      order,
+      now: now,
+    ).map((assignment) => assignment.title).toList();
 
-    expect(ids(HomeSortOrder.grouped),
-        ['echo', 'charlie', 'Bravo', 'delta', 'alpha']);
+    expect(ids(HomeSortOrder.grouped), [
+      'echo',
+      'charlie',
+      'Bravo',
+      'delta',
+      'alpha',
+    ]);
     expect(records, originalOrder);
     expect(
-        identical(
-            AssignmentQuery.sortHome(records, HomeSortOrder.grouped, now: now),
-            records),
-        isFalse);
-    expect(ids(HomeSortOrder.deadlineAsc),
-        ['Bravo', 'alpha', 'charlie', 'delta', 'echo']);
-    expect(ids(HomeSortOrder.deadlineDesc),
-        ['alpha', 'Bravo', 'charlie', 'delta', 'echo']);
-    expect(ids(HomeSortOrder.courseName),
-        ['Bravo', 'alpha', 'charlie', 'delta', 'echo']);
-    expect(ids(HomeSortOrder.title),
-        ['alpha', 'Bravo', 'echo', 'charlie', 'delta']);
+      identical(
+        AssignmentQuery.sortHome(records, HomeSortOrder.grouped, now: now),
+        records,
+      ),
+      isFalse,
+    );
+    expect(ids(HomeSortOrder.deadlineAsc), [
+      'Bravo',
+      'alpha',
+      'charlie',
+      'delta',
+      'echo',
+    ]);
+    expect(ids(HomeSortOrder.deadlineDesc), [
+      'alpha',
+      'Bravo',
+      'charlie',
+      'delta',
+      'echo',
+    ]);
+    expect(ids(HomeSortOrder.courseName), [
+      'Bravo',
+      'alpha',
+      'charlie',
+      'delta',
+      'echo',
+    ]);
+    expect(ids(HomeSortOrder.title), [
+      'alpha',
+      'Bravo',
+      'echo',
+      'charlie',
+      'delta',
+    ]);
   });
 
   test('sort ties preserve same-title classes with deterministic identity', () {
@@ -370,14 +438,24 @@ void main() {
       HomeSortOrder.deadlineAsc,
       now: now,
     );
-    expect(sorted.map((assignment) => assignment.courseKey),
-        ['1:1', '1:2', '1:2', '1:3', '1:9']);
+    expect(sorted.map((assignment) => assignment.courseKey), [
+      '1:1',
+      '1:2',
+      '1:2',
+      '1:3',
+      '1:9',
+    ]);
     expect(sorted[1].id, endsWith(':id-a'));
     expect(sorted[2].id, endsWith(':id-z'));
 
     final grouped = AssignmentQuery.home(records, now, {}).near;
-    expect(grouped.map((assignment) => assignment.courseKey),
-        ['1:1', '1:2', '1:2', '1:3', '1:9']);
+    expect(grouped.map((assignment) => assignment.courseKey), [
+      '1:1',
+      '1:2',
+      '1:2',
+      '1:3',
+      '1:9',
+    ]);
     expect(grouped[1].id, endsWith(':id-a'));
     expect(grouped[2].id, endsWith(':id-z'));
   });
@@ -396,11 +474,7 @@ void main() {
       title: '较远',
       deadlineAt: now.add(const Duration(days: 20)),
     );
-    final noDeadline = _sortRecord(
-      'none',
-      courseName: '课程',
-      title: '无截止',
-    );
+    final noDeadline = _sortRecord('none', courseName: '课程', title: '无截止');
     final pending = _sortRecord(
       'pending',
       courseName: '课程',
@@ -420,31 +494,34 @@ void main() {
       title: '晚逾期',
       deadlineAt: now.subtract(const Duration(days: 1)),
     );
-    final records = [
-      overdueOld,
-      pending,
-      far,
-      noDeadline,
-      overdueNew,
-      near,
-    ];
+    final records = [overdueOld, pending, far, noDeadline, overdueNew, near];
 
     List<String> titles(HomeSortOrder order) => AssignmentQuery.sortHome(
-          records,
-          order,
-          now: now,
-        ).map((assignment) => assignment.title).toList();
+      records,
+      order,
+      now: now,
+    ).map((assignment) => assignment.title).toList();
 
-    expect(
-      titles(HomeSortOrder.deadlineAsc),
-      ['近期', '较远', '待确认', '无截止', '晚逾期', '早逾期'],
-    );
-    expect(
-      titles(HomeSortOrder.deadlineDesc),
-      ['较远', '近期', '待确认', '无截止', '早逾期', '晚逾期'],
-    );
-    expect(AssignmentQuery.home(records, now, {}).overdue,
-        [overdueNew, overdueOld]);
+    expect(titles(HomeSortOrder.deadlineAsc), [
+      '近期',
+      '较远',
+      '待确认',
+      '无截止',
+      '晚逾期',
+      '早逾期',
+    ]);
+    expect(titles(HomeSortOrder.deadlineDesc), [
+      '较远',
+      '近期',
+      '待确认',
+      '无截止',
+      '早逾期',
+      '晚逾期',
+    ]);
+    expect(AssignmentQuery.home(records, now, {}).overdue, [
+      overdueNew,
+      overdueOld,
+    ]);
   });
 
   test('overdue equal deadlines retain identity and input tie order', () {
@@ -452,12 +529,16 @@ void main() {
     final due = now.subtract(const Duration(days: 1));
     final z = _sortRecord('z', courseName: '课程', title: '同名', deadlineAt: due);
     final a = _sortRecord('a', courseName: '课程', title: '同名', deadlineAt: due);
-    final duplicate =
-        _sortRecord('a', courseName: '课程', title: '同名', deadlineAt: due);
+    final duplicate = _sortRecord(
+      'a',
+      courseName: '课程',
+      title: '同名',
+      deadlineAt: due,
+    );
     final records = [z, duplicate, a];
     for (final order in [
       HomeSortOrder.deadlineAsc,
-      HomeSortOrder.deadlineDesc
+      HomeSortOrder.deadlineDesc,
     ]) {
       final sorted = AssignmentQuery.sortHome(records, order, now: now);
       expect(sorted.map((record) => record.id), [a.id, a.id, z.id]);
@@ -467,95 +548,97 @@ void main() {
   });
 
   test(
-      'course order groups alphabetically while legacy title order retains buckets',
-      () {
-    final now = DateTime.utc(2026, 11, 12, 2);
-    final actionable = _sortRecord(
-      'actionable',
-      courseName: 'Zulu',
-      title: 'Zulu',
-      deadlineAt: now.add(const Duration(days: 1)),
-    );
-    final noDeadline = _sortRecord(
-      'none',
-      courseName: 'Albatross',
-      title: 'Albatross',
-    );
-    final pending = _sortRecord(
-      'pending',
-      courseName: 'Alpha',
-      title: 'Alpha',
-      trusted: false,
-    );
-    final overdue = _sortRecord(
-      'overdue',
-      courseName: 'Beta',
-      title: 'Beta',
-      deadlineAt: now.subtract(const Duration(days: 1)),
-    );
-    final records = [overdue, pending, actionable, noDeadline];
+    'course order groups alphabetically while legacy title order retains buckets',
+    () {
+      final now = DateTime.utc(2026, 11, 12, 2);
+      final actionable = _sortRecord(
+        'actionable',
+        courseName: 'Zulu',
+        title: 'Zulu',
+        deadlineAt: now.add(const Duration(days: 1)),
+      );
+      final noDeadline = _sortRecord(
+        'none',
+        courseName: 'Albatross',
+        title: 'Albatross',
+      );
+      final pending = _sortRecord(
+        'pending',
+        courseName: 'Alpha',
+        title: 'Alpha',
+        trusted: false,
+      );
+      final overdue = _sortRecord(
+        'overdue',
+        courseName: 'Beta',
+        title: 'Beta',
+        deadlineAt: now.subtract(const Duration(days: 1)),
+      );
+      final records = [overdue, pending, actionable, noDeadline];
 
-    List<String> titles(HomeSortOrder order) => AssignmentQuery.sortHome(
-          records,
-          order,
+      List<String> titles(HomeSortOrder order) => AssignmentQuery.sortHome(
+        records,
+        order,
+        now: now,
+      ).map((assignment) => assignment.title).toList();
+
+      expect(titles(HomeSortOrder.courseName), [
+        'Albatross',
+        'Alpha',
+        'Beta',
+        'Zulu',
+      ]);
+      expect(titles(HomeSortOrder.title), [
+        'Albatross',
+        'Zulu',
+        'Alpha',
+        'Beta',
+      ]);
+    },
+  );
+
+  test(
+    'name order uses pinyin, case-insensitive English and natural numbers',
+    () {
+      final now = DateTime.utc(2026, 11, 12, 2);
+      final due = now.add(const Duration(days: 1));
+      final courseRecords = [
+        _sortRecord('1', courseName: '数学', title: '一', deadlineAt: due),
+        _sortRecord('2', courseName: 'beta', title: '二', deadlineAt: due),
+        _sortRecord('3', courseName: '北京', title: '三', deadlineAt: due),
+        _sortRecord('4', courseName: '重庆', title: '四', deadlineAt: due),
+        _sortRecord('5', courseName: 'Alpha', title: '五', deadlineAt: due),
+      ];
+      final titleRecords = [
+        _sortRecord('6', courseName: '课程', title: '作业10', deadlineAt: due),
+        _sortRecord('7', courseName: '课程', title: '作业2', deadlineAt: due),
+        _sortRecord('8', courseName: '课程', title: '英语', deadlineAt: due),
+        _sortRecord('9', courseName: '课程', title: 'alpha', deadlineAt: due),
+      ];
+
+      expect(
+        AssignmentQuery.sortHome(
+          courseRecords,
+          HomeSortOrder.courseName,
           now: now,
-        ).map((assignment) => assignment.title).toList();
-
-    expect(
-      titles(HomeSortOrder.courseName),
-      ['Albatross', 'Alpha', 'Beta', 'Zulu'],
-    );
-    expect(
-      titles(HomeSortOrder.title),
-      ['Albatross', 'Zulu', 'Alpha', 'Beta'],
-    );
-  });
-
-  test('name order uses pinyin, case-insensitive English and natural numbers',
-      () {
-    final now = DateTime.utc(2026, 11, 12, 2);
-    final due = now.add(const Duration(days: 1));
-    final courseRecords = [
-      _sortRecord('1', courseName: '数学', title: '一', deadlineAt: due),
-      _sortRecord('2', courseName: 'beta', title: '二', deadlineAt: due),
-      _sortRecord('3', courseName: '北京', title: '三', deadlineAt: due),
-      _sortRecord('4', courseName: '重庆', title: '四', deadlineAt: due),
-      _sortRecord('5', courseName: 'Alpha', title: '五', deadlineAt: due),
-    ];
-    final titleRecords = [
-      _sortRecord('6', courseName: '课程', title: '作业10', deadlineAt: due),
-      _sortRecord('7', courseName: '课程', title: '作业2', deadlineAt: due),
-      _sortRecord('8', courseName: '课程', title: '英语', deadlineAt: due),
-      _sortRecord('9', courseName: '课程', title: 'alpha', deadlineAt: due),
-    ];
-
-    expect(
-      AssignmentQuery.sortHome(
-        courseRecords,
-        HomeSortOrder.courseName,
-        now: now,
-      ).map((assignment) => assignment.courseName),
-      ['Alpha', '北京', 'beta', '重庆', '数学'],
-    );
-    expect(
-      AssignmentQuery.sortHome(
-        titleRecords,
-        HomeSortOrder.title,
-        now: now,
-      ).map((assignment) => assignment.title),
-      ['alpha', '英语', '作业2', '作业10'],
-    );
-  });
+        ).map((assignment) => assignment.courseName),
+        ['Alpha', '北京', 'beta', '重庆', '数学'],
+      );
+      expect(
+        AssignmentQuery.sortHome(
+          titleRecords,
+          HomeSortOrder.title,
+          now: now,
+        ).map((assignment) => assignment.title),
+        ['alpha', '英语', '作业2', '作业10'],
+      );
+    },
+  );
 
   test('name ties use raw text, course identity and input order', () {
     final now = DateTime.utc(2026, 11, 12, 2);
     final due = now.add(const Duration(days: 1));
-    final li = _sortRecord(
-      'li',
-      courseName: '课程',
-      title: '李',
-      deadlineAt: due,
-    );
+    final li = _sortRecord('li', courseName: '课程', title: '李', deadlineAt: due);
     final liHomophone = _sortRecord(
       'homophone',
       courseName: '课程',
@@ -587,43 +670,49 @@ void main() {
     expect(stable[1].requirementsText, '');
   });
 
-  test('formal scope and horizon keep unknown discoverable and history folded',
-      () {
-    final now = DateTime.utc(2026, 11, 4, 2);
-    Assignment a(String id, int days, String status) => Assignment(
+  test(
+    'formal scope and horizon keep unknown discoverable and history folded',
+    () {
+      final now = DateTime.utc(2026, 11, 4, 2);
+      Assignment a(String id, int days, String status) => Assignment(
         id: id,
         courseName: '同名课',
         title: id,
         deadlineAt: now.add(Duration(days: days)),
         requirementsText: '',
         status: status,
-        lastSyncedAt: now);
-    final records = [
-      a('cx:work:1:2:1', 1, 'pending'),
-      a('cx:work:1:3:1', 45, 'returned'),
-      a('cx:work:1:2:2', -20, 'pending'),
-      a('cx:work:1:2:3', 2, 'unknown'),
-      a('cx:activity:1:2:4', 1, 'pending'),
-      a('cx:work:1:2:5', 1, 'submitted')
-    ];
-    final g = AssignmentQuery.home(records, now, {});
-    expect(g.near.map((a) => a.id), ['cx:work:1:2:1']);
-    expect(g.far.length, 1);
-    expect(g.overdue.length, 1);
-    expect(g.uncertain.length, 1);
-    expect(AssignmentQuery.scope(records, {'1:3'}).length, 1);
-    expect(Assignment.fromJson(records[4].toJson()).source,
-        AssignmentSource.classroomActivity);
-  });
+        lastSyncedAt: now,
+      );
+      final records = [
+        a('cx:work:1:2:1', 1, 'pending'),
+        a('cx:work:1:3:1', 45, 'returned'),
+        a('cx:work:1:2:2', -20, 'pending'),
+        a('cx:work:1:2:3', 2, 'unknown'),
+        a('cx:activity:1:2:4', 1, 'pending'),
+        a('cx:work:1:2:5', 1, 'submitted'),
+      ];
+      final g = AssignmentQuery.home(records, now, {});
+      expect(g.near.map((a) => a.id), ['cx:work:1:2:1']);
+      expect(g.far.length, 1);
+      expect(g.overdue.length, 1);
+      expect(g.uncertain.length, 1);
+      expect(AssignmentQuery.scope(records, {'1:3'}).length, 1);
+      expect(
+        Assignment.fromJson(records[4].toJson()).source,
+        AssignmentSource.classroomActivity,
+      );
+    },
+  );
   test('calendar business day is Beijing even with UTC input', () {
     final a = Assignment(
-        id: 'cx:work:1:2:3',
-        courseName: '课',
-        title: '题',
-        deadlineAt: DateTime.utc(2026, 11, 4, 17),
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: DateTime.utc(2026));
+      id: 'cx:work:1:2:3',
+      courseName: '课',
+      title: '题',
+      deadlineAt: DateTime.utc(2026, 11, 4, 17),
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: DateTime.utc(2026),
+    );
     expect(
       AssignmentQuery.forDay(
         [a],
@@ -637,146 +726,162 @@ void main() {
   test('calendar excludes retained historical deadline after read failure', () {
     final now = DateTime.utc(2026, 11, 4, 2);
     final failedRead = Assignment(
-        id: 'cx:work:1:2:3',
-        courseName: '课',
-        title: '题',
-        deadlineAt: DateTime.utc(2026, 11, 5, 2),
-        requirementsText: '',
-        status: 'pending',
-        deadlineTrusted: true,
-        deadlineReadFailed: true,
-        lastSyncedAt: now);
+      id: 'cx:work:1:2:3',
+      courseName: '课',
+      title: '题',
+      deadlineAt: DateTime.utc(2026, 11, 5, 2),
+      requirementsText: '',
+      status: 'pending',
+      deadlineTrusted: true,
+      deadlineReadFailed: true,
+      lastSyncedAt: now,
+    );
 
     expect(
-      AssignmentQuery.forDay(
-        [failedRead],
-        DateTime(2026, 11, 5),
-        {},
-        now: now,
-      ),
+      AssignmentQuery.forDay([failedRead], DateTime(2026, 11, 5), {}, now: now),
       isEmpty,
     );
     expect(AssignmentQuery.home([failedRead], now, {}).uncertain, [failedRead]);
     expect(AssignmentQuery.home([failedRead], now, {}).near, isEmpty);
   });
 
-  test('queryClassificationDistinguishesNoDeadlineFromRetainedUntrustedDates',
-      () {
-    final now = DateTime.utc(2026, 11, 4, 2);
-    final retained = _sortRecord(
-      'retained',
-      courseName: '课程',
-      title: '保留但不可信',
-      deadlineAt: now.add(const Duration(days: 1)),
-      trusted: false,
-    );
-    final readFailed = _sortRecord(
-      'read-failed',
-      courseName: '课程',
-      title: '读取失败保留日期',
-      deadlineAt: now.add(const Duration(days: 1)),
-      failed: true,
-    );
-    final trusted = _sortRecord(
-      'trusted',
-      courseName: '课程',
-      title: '可信日期',
-      deadlineAt: now.add(const Duration(days: 1)),
-    );
-    final clear = _sortRecord(
-      'clear',
-      courseName: '课程',
-      title: '明确无截止',
-    );
-    final failedWithoutDate = _sortRecord(
-      'failed-no-date',
-      courseName: '课程',
-      title: '读取失败且无日期',
-      failed: true,
-    );
-    final rows = [retained, readFailed, trusted, clear, failedWithoutDate];
+  test(
+    'queryClassificationDistinguishesNoDeadlineFromRetainedUntrustedDates',
+    () {
+      final now = DateTime.utc(2026, 11, 4, 2);
+      final retained = _sortRecord(
+        'retained',
+        courseName: '课程',
+        title: '保留但不可信',
+        deadlineAt: now.add(const Duration(days: 1)),
+        trusted: false,
+      );
+      final readFailed = _sortRecord(
+        'read-failed',
+        courseName: '课程',
+        title: '读取失败保留日期',
+        deadlineAt: now.add(const Duration(days: 1)),
+        failed: true,
+      );
+      final trusted = _sortRecord(
+        'trusted',
+        courseName: '课程',
+        title: '可信日期',
+        deadlineAt: now.add(const Duration(days: 1)),
+      );
+      final clear = _sortRecord('clear', courseName: '课程', title: '明确无截止');
+      final failedWithoutDate = _sortRecord(
+        'failed-no-date',
+        courseName: '课程',
+        title: '读取失败且无日期',
+        failed: true,
+      );
+      final rows = [retained, readFailed, trusted, clear, failedWithoutDate];
 
-    List<String> titles(AssignmentDeadlineFilter filter) =>
-        AssignmentQuery.filterHome(rows, deadline: filter, now: now)
-            .map((assignment) => assignment.title)
-            .toList();
+      List<String> titles(AssignmentDeadlineFilter filter) =>
+          AssignmentQuery.filterHome(
+            rows,
+            deadline: filter,
+            now: now,
+          ).map((assignment) => assignment.title).toList();
 
-    expect(titles(AssignmentDeadlineFilter.noDeadline), ['明确无截止']);
-    expect(titles(AssignmentDeadlineFilter.uncertain), [
-      '保留但不可信',
-      '读取失败保留日期',
-      '读取失败且无日期',
-    ]);
-    expect(
+      expect(titles(AssignmentDeadlineFilter.noDeadline), ['明确无截止']);
+      expect(titles(AssignmentDeadlineFilter.uncertain), [
+        '保留但不可信',
+        '读取失败保留日期',
+        '读取失败且无日期',
+      ]);
+      expect(
         AssignmentQuery.forDay(
           rows,
           DateTime(2026, 11, 5),
           {},
           now: now,
         ).map((assignment) => assignment.title),
-        ['可信日期']);
+        ['可信日期'],
+      );
 
-    final groups = AssignmentQuery.home(rows, now, {});
-    expect(groups.uncertain.map((assignment) => assignment.title), [
-      '保留但不可信',
-      '读取失败保留日期',
-      '读取失败且无日期',
-    ]);
-    expect(groups.noDeadline.map((assignment) => assignment.title), ['明确无截止']);
-    expect(groups.near.map((assignment) => assignment.title), ['可信日期']);
-  });
+      final groups = AssignmentQuery.home(rows, now, {});
+      expect(groups.uncertain.map((assignment) => assignment.title), [
+        '保留但不可信',
+        '读取失败保留日期',
+        '读取失败且无日期',
+      ]);
+      expect(groups.noDeadline.map((assignment) => assignment.title), [
+        '明确无截止',
+      ]);
+      expect(groups.near.map((assignment) => assignment.title), ['可信日期']);
+    },
+  );
 
   test('search matches title and course without changing source scope', () {
     final now = DateTime.utc(2026, 11, 4, 2);
-    Assignment work(String id,
-            {required String title,
-            required String course,
-            String status = 'pending',
-            DateTime? due}) =>
-        Assignment(
-            id: id,
-            courseName: course,
-            title: title,
-            deadlineAt: due ?? now.add(const Duration(days: 1)),
-            requirementsText: '',
-            status: status,
-            lastSyncedAt: now);
+    Assignment work(
+      String id, {
+      required String title,
+      required String course,
+      String status = 'pending',
+      DateTime? due,
+    }) => Assignment(
+      id: id,
+      courseName: course,
+      title: title,
+      deadlineAt: due ?? now.add(const Duration(days: 1)),
+      requirementsText: '',
+      status: status,
+      lastSyncedAt: now,
+    );
     final rows = [
       work('cx:work:1:2:a', title: '高数练习', course: '高等数学'),
       work('cx:work:1:2:b', title: 'English Essay', course: '大学英语'),
       work('cx:activity:1:2:c', title: '高数课堂活动', course: '高等数学'),
-      work('cx:work:1:2:d',
-          title: '高数已提交', course: '高等数学', status: 'submitted'),
+      work(
+        'cx:work:1:2:d',
+        title: '高数已提交',
+        course: '高等数学',
+        status: 'submitted',
+      ),
     ];
 
     expect(
-        AssignmentQuery.filterHome(rows,
-                query: '英语', deadline: AssignmentDeadlineFilter.all, now: now)
-            .map((a) => a.id),
-        ['cx:work:1:2:b']);
+      AssignmentQuery.filterHome(
+        rows,
+        query: '英语',
+        deadline: AssignmentDeadlineFilter.all,
+        now: now,
+      ).map((a) => a.id),
+      ['cx:work:1:2:b'],
+    );
     expect(
-        AssignmentQuery.filterHome(rows,
-                query: '高数', deadline: AssignmentDeadlineFilter.all, now: now)
-            .map((a) => a.id),
-        ['cx:work:1:2:a']);
+      AssignmentQuery.filterHome(
+        rows,
+        query: '高数',
+        deadline: AssignmentDeadlineFilter.all,
+        now: now,
+      ).map((a) => a.id),
+      ['cx:work:1:2:a'],
+    );
   });
 
   test('not expired includes future deadlines and confirmed no deadline', () {
     final now = DateTime.utc(2026, 11, 1, 9);
-    Assignment row(String id,
-            {DateTime? due,
-            String status = 'pending',
-            bool trusted = true,
-            bool failed = false,
-            String courseId = '1'}) =>
-        _sortRecord(id,
-            courseName: '课程',
-            title: id,
-            deadlineAt: due,
-            status: status,
-            trusted: trusted,
-            failed: failed,
-            courseId: courseId);
+    Assignment row(
+      String id, {
+      DateTime? due,
+      String status = 'pending',
+      bool trusted = true,
+      bool failed = false,
+      String courseId = '1',
+    }) => _sortRecord(
+      id,
+      courseName: '课程',
+      title: id,
+      deadlineAt: due,
+      status: status,
+      trusted: trusted,
+      failed: failed,
+      courseId: courseId,
+    );
     final future = now.add(const Duration(microseconds: 1));
     final rows = [
       row('future', due: future),
@@ -790,147 +895,175 @@ void main() {
       row('done', due: future, status: 'submitted'),
     ];
     List<String> ids(AssignmentDeadlineFilter filter) =>
-        AssignmentQuery.filterHome(rows, deadline: filter, now: now.toLocal())
-            .map((a) => a.title)
-            .toList();
-    expect(
-      ids(AssignmentDeadlineFilter.notExpired),
-      ['future', 'other', 'none'],
-    );
+        AssignmentQuery.filterHome(
+          rows,
+          deadline: filter,
+          now: now.toLocal(),
+        ).map((a) => a.title).toList();
+    expect(ids(AssignmentDeadlineFilter.notExpired), [
+      'future',
+      'other',
+      'none',
+    ]);
     expect(ids(AssignmentDeadlineFilter.overdue), ['past', 'exact']);
     expect(ids(AssignmentDeadlineFilter.noDeadline), ['none']);
-    expect(ids(AssignmentDeadlineFilter.uncertain),
-        ['failed', 'untrusted', 'unknown']);
+    expect(ids(AssignmentDeadlineFilter.uncertain), [
+      'failed',
+      'untrusted',
+      'unknown',
+    ]);
     expect(
-        AssignmentQuery.filterHome(rows,
-                deadline: AssignmentDeadlineFilter.notExpired,
-                query: 'future',
-                courseKey: '1:2',
-                now: now)
-            .map((a) => a.title),
-        ['future']);
+      AssignmentQuery.filterHome(
+        rows,
+        deadline: AssignmentDeadlineFilter.notExpired,
+        query: 'future',
+        courseKey: '1:2',
+        now: now,
+      ).map((a) => a.title),
+      ['future'],
+    );
   });
   test('deadline filters distinguish horizons overdue unknown and undated', () {
     final now = DateTime.utc(2026, 11, 4, 2);
-    Assignment work(String id,
-            {DateTime? due,
-            String status = 'pending',
-            bool trusted = true,
-            bool failed = false}) =>
-        Assignment(
-            id: 'cx:work:1:2:$id',
-            courseName: '课程',
-            title: id,
-            deadlineAt: due,
-            requirementsText: '',
-            status: status,
-            deadlineTrusted: trusted,
-            deadlineReadFailed: failed,
-            lastSyncedAt: now);
+    Assignment work(
+      String id, {
+      DateTime? due,
+      String status = 'pending',
+      bool trusted = true,
+      bool failed = false,
+    }) => Assignment(
+      id: 'cx:work:1:2:$id',
+      courseName: '课程',
+      title: id,
+      deadlineAt: due,
+      requirementsText: '',
+      status: status,
+      deadlineTrusted: trusted,
+      deadlineReadFailed: failed,
+      lastSyncedAt: now,
+    );
     final rows = [
       work('today', due: now.add(const Duration(hours: 1))),
       work('week', due: now.add(const Duration(days: 7))),
       work('month', due: now.add(const Duration(days: 30))),
       work('late', due: now.subtract(const Duration(minutes: 1))),
       work('unknown', status: 'unknown', due: now.add(const Duration(days: 1))),
-      work('failed',
-          due: now.add(const Duration(days: 1)), trusted: false, failed: true),
+      work(
+        'failed',
+        due: now.add(const Duration(days: 1)),
+        trusted: false,
+        failed: true,
+      ),
       work('none'),
     ];
     List<String> ids(AssignmentDeadlineFilter filter) =>
-        AssignmentQuery.filterHome(rows, deadline: filter, now: now)
-            .map((a) => a.id.split(':').last)
-            .toList();
+        AssignmentQuery.filterHome(
+          rows,
+          deadline: filter,
+          now: now,
+        ).map((a) => a.id.split(':').last).toList();
 
     expect(ids(AssignmentDeadlineFilter.next7Days), ['today', 'week']);
-    expect(
-        ids(AssignmentDeadlineFilter.next30Days), ['today', 'week', 'month']);
+    expect(ids(AssignmentDeadlineFilter.next30Days), [
+      'today',
+      'week',
+      'month',
+    ]);
     expect(ids(AssignmentDeadlineFilter.overdue), ['late']);
     expect(ids(AssignmentDeadlineFilter.uncertain), ['unknown', 'failed']);
     expect(ids(AssignmentDeadlineFilter.noDeadline), ['none']);
   });
 
-  test('yearless exam display time participates in both chronological sorts',
-      () {
-    final now = DateTime.utc(2026, 11, 16);
-    final formalExam = Assignment(
-      id: 'cx:exam:1:2:3',
-      source: AssignmentSource.exam,
-      courseName: '大学英语',
-      title: '开放性期中考试',
-      deadlineAt: null,
-      requirementsText: '以官方考试列表为准',
-      status: 'unknown',
-      lastSyncedAt: now,
-      exam: const ExamInfo(
-        examId: '3',
-        courseId: '1',
-        clazzId: '2',
-      ),
-    );
-    final notice = Assignment(
-      id: 'cx:examNotice:inbox:n',
-      source: AssignmentSource.exam,
-      courseName: '大学英语',
-      title: '开放性期中考试',
-      deadlineAt: null,
-      requirementsText: '考试时间：11-16 07:06:00 至 11-30 07:06:31',
-      status: 'unknown',
-      lastSyncedAt: now,
-      exam: const ExamInfo(
-        examId: 'n',
-        relatedExamId: '3',
-        courseId: '1',
-        clazzId: '2',
-        noticeOnly: true,
-        durationMinutes: 60,
-      ),
-    );
-    final december = _sortRecord('dec',
-        courseName: 'A', title: '十二月作业', deadlineAt: DateTime.utc(2026, 12, 2));
-    final january = _sortRecord('jan',
-        courseName: 'B', title: '一月作业', deadlineAt: DateTime.utc(2027, 1, 30));
-    final sources = [january, notice, december, formalExam];
+  test(
+    'yearless exam display time participates in both chronological sorts',
+    () {
+      final now = DateTime.utc(2026, 11, 16);
+      final formalExam = Assignment(
+        id: 'cx:exam:1:2:3',
+        source: AssignmentSource.exam,
+        courseName: '大学英语',
+        title: '开放性期中考试',
+        deadlineAt: null,
+        requirementsText: '以官方考试列表为准',
+        status: 'unknown',
+        lastSyncedAt: now,
+        exam: const ExamInfo(examId: '3', courseId: '1', clazzId: '2'),
+      );
+      final notice = Assignment(
+        id: 'cx:examNotice:inbox:n',
+        source: AssignmentSource.exam,
+        courseName: '大学英语',
+        title: '开放性期中考试',
+        deadlineAt: null,
+        requirementsText: '考试时间：11-16 07:06:00 至 11-30 07:06:31',
+        status: 'unknown',
+        lastSyncedAt: now,
+        exam: const ExamInfo(
+          examId: 'n',
+          relatedExamId: '3',
+          courseId: '1',
+          clazzId: '2',
+          noticeOnly: true,
+          durationMinutes: 60,
+        ),
+      );
+      final december = _sortRecord(
+        'dec',
+        courseName: 'A',
+        title: '十二月作业',
+        deadlineAt: DateTime.utc(2026, 12, 2),
+      );
+      final january = _sortRecord(
+        'jan',
+        courseName: 'B',
+        title: '一月作业',
+        deadlineAt: DateTime.utc(2027, 1, 30),
+      );
+      final sources = [january, notice, december, formalExam];
 
-    final futureNotice =
-        notice.copyWith(requirementsText: '考试时间：11-20 07:06 至 11-20 09:06');
-    for (final rows in [
-      <Assignment>[futureNotice],
-      <Assignment>[formalExam, futureNotice]
-    ]) {
-      for (final filter in [
-        AssignmentDeadlineFilter.next7Days,
-        AssignmentDeadlineFilter.next30Days,
-        AssignmentDeadlineFilter.notExpired
+      final futureNotice = notice.copyWith(
+        requirementsText: '考试时间：11-20 07:06 至 11-20 09:06',
+      );
+      for (final rows in [
+        <Assignment>[futureNotice],
+        <Assignment>[formalExam, futureNotice],
       ]) {
-        expect(AssignmentQuery.filterHome(rows, deadline: filter, now: now),
+        for (final filter in [
+          AssignmentDeadlineFilter.next7Days,
+          AssignmentDeadlineFilter.next30Days,
+          AssignmentDeadlineFilter.notExpired,
+        ]) {
+          expect(
+            AssignmentQuery.filterHome(rows, deadline: filter, now: now),
             isEmpty,
-            reason: 'yearless evidence must not prove $filter');
+            reason: 'yearless evidence must not prove $filter',
+          );
+        }
+        expect(AssignmentQuery.filterHome(rows, now: now), isNotEmpty);
       }
-      expect(AssignmentQuery.filterHome(rows, now: now), isNotEmpty);
-    }
 
-    expect(
-      AssignmentQuery.sortHome(
-        [january, formalExam, december],
-        HomeSortOrder.deadlineAsc,
-        now: now,
-        sourceRecords: sources,
-      ).map((assignment) => assignment.title),
-      ['开放性期中考试', '十二月作业', '一月作业'],
-    );
-    expect(
-      AssignmentQuery.sortHome(
-        [january, formalExam, december],
-        HomeSortOrder.deadlineDesc,
-        now: now,
-        sourceRecords: sources,
-      ).map((assignment) => assignment.title),
-      ['一月作业', '十二月作业', '开放性期中考试'],
-    );
-    expect(formalExam.exam!.startAt, isNull);
-    expect(formalExam.exam!.startTrusted, isFalse);
-  });
+      expect(
+        AssignmentQuery.sortHome(
+          [january, formalExam, december],
+          HomeSortOrder.deadlineAsc,
+          now: now,
+          sourceRecords: sources,
+        ).map((assignment) => assignment.title),
+        ['开放性期中考试', '十二月作业', '一月作业'],
+      );
+      expect(
+        AssignmentQuery.sortHome(
+          [january, formalExam, december],
+          HomeSortOrder.deadlineDesc,
+          now: now,
+          sourceRecords: sources,
+        ).map((assignment) => assignment.title),
+        ['一月作业', '十二月作业', '开放性期中考试'],
+      );
+      expect(formalExam.exam!.startAt, isNull);
+      expect(formalExam.exam!.startTrusted, isFalse);
+    },
+  );
 
   test('course sort uses display time inside the same course', () {
     final now = DateTime.utc(2026, 11, 16);
@@ -943,10 +1076,7 @@ void main() {
       requirementsText: '考试时间：11-16 07:06 至 11-30 07:06',
       status: 'unknown',
       lastSyncedAt: now,
-      exam: const ExamInfo(
-        examId: 'course-sort',
-        noticeOnly: true,
-      ),
+      exam: const ExamInfo(examId: 'course-sort', noticeOnly: true),
     );
     final laterSameCourse = _sortRecord(
       'later-same',
@@ -982,18 +1112,11 @@ void main() {
       requirementsText: '考试时间：2027-01-05 07:06 至 2027-01-05 08:06',
       status: 'unknown',
       lastSyncedAt: now,
-      exam: const ExamInfo(
-        examId: 'future-year',
-        noticeOnly: true,
-      ),
+      exam: const ExamInfo(examId: 'future-year', noticeOnly: true),
     );
 
     expect(
-      AssignmentQuery.displayTimelineAt(
-        notice,
-        records: [notice],
-        now: now,
-      ),
+      AssignmentQuery.displayTimelineAt(notice, records: [notice], now: now),
       DateTime.utc(2027, 1, 4, 23, 6).toLocal(),
     );
     expect(notice.exam!.startAt, isNull);
@@ -1003,21 +1126,24 @@ void main() {
   test('home unfinished scope matches current-todo callers for every type', () {
     final now = DateTime.utc(2026, 11, 16);
     Assignment homework(String id, String status, DateTime due) => Assignment(
-          id: 'cx:work:1:2:$id',
-          courseName: '高等数学',
-          title: '作业$id',
-          deadlineAt: due,
-          requirementsText: '',
-          status: status,
-          lastSyncedAt: now,
-        );
+      id: 'cx:work:1:2:$id',
+      courseName: '高等数学',
+      title: '作业$id',
+      deadlineAt: due,
+      requirementsText: '',
+      status: status,
+      lastSyncedAt: now,
+    );
     final first = homework('1', 'submitted', DateTime.utc(2026, 11, 1));
     final second = homework('2', 'submitted', DateTime.utc(2026, 11, 2));
     final pending = homework('3', 'pending', DateTime.utc(2026, 11, 20));
 
     expect(
-      AssignmentQuery.filterHome([first, second, pending],
-          includeHistorical: false, now: now),
+      AssignmentQuery.filterHome(
+        [first, second, pending],
+        includeHistorical: false,
+        now: now,
+      ),
       [pending],
     );
     expect(
@@ -1030,18 +1156,17 @@ void main() {
       [pending],
     );
     expect(
-      AssignmentQuery.filterHome([first, second, pending],
-              type: AssignmentTypeFilter.exam,
-              includeHistorical: false,
-              now: now)
-          .map((assignment) => assignment.id)
-          .toSet(),
+      AssignmentQuery.filterHome(
+        [first, second, pending],
+        type: AssignmentTypeFilter.exam,
+        includeHistorical: false,
+        now: now,
+      ).map((assignment) => assignment.id).toSet(),
       isEmpty,
     );
-    expect(
-      AssignmentQuery.currentDisplay([first, second, pending], now),
-      [pending],
-    );
+    expect(AssignmentQuery.currentDisplay([first, second, pending], now), [
+      pending,
+    ]);
   });
 
   test('yearless exam stays visible but is not confirmed unexpired', () {
@@ -1096,40 +1221,39 @@ void main() {
     );
   });
 
-  test('yearless leap day cannot be projected into a non-leap current year',
-      () {
-    final now = DateTime.utc(2026, 2, 1);
-    final notice = Assignment(
-      id: 'cx:examNotice:inbox:leap',
-      source: AssignmentSource.exam,
-      courseName: '合成课程',
-      title: '闰日考试',
-      deadlineAt: null,
-      requirementsText: '考试时间：2-29 08:00 至 3-01 09:00',
-      status: 'unknown',
-      lastSyncedAt: now,
-      exam: const ExamInfo(
-        examId: 'leap',
-        noticeOnly: true,
-      ),
-    );
+  test(
+    'yearless leap day cannot be projected into a non-leap current year',
+    () {
+      final now = DateTime.utc(2026, 2, 1);
+      final notice = Assignment(
+        id: 'cx:examNotice:inbox:leap',
+        source: AssignmentSource.exam,
+        courseName: '合成课程',
+        title: '闰日考试',
+        deadlineAt: null,
+        requirementsText: '考试时间：2-29 08:00 至 3-01 09:00',
+        status: 'unknown',
+        lastSyncedAt: now,
+        exam: const ExamInfo(examId: 'leap', noticeOnly: true),
+      );
 
-    expect(
-      AssignmentQuery.displayTimelineAt(notice, records: [notice], now: now),
-      isNull,
-    );
-    expect(
-      AssignmentQuery.filterHome(
-        [notice],
-        deadline: AssignmentDeadlineFilter.notExpired,
-        includeHistorical: true,
-        now: now,
-      ),
-      isEmpty,
-    );
-    expect(notice.exam!.startAt, isNull);
-    expect(notice.exam!.startTrusted, isFalse);
-  });
+      expect(
+        AssignmentQuery.displayTimelineAt(notice, records: [notice], now: now),
+        isNull,
+      );
+      expect(
+        AssignmentQuery.filterHome(
+          [notice],
+          deadline: AssignmentDeadlineFilter.notExpired,
+          includeHistorical: true,
+          now: now,
+        ),
+        isEmpty,
+      );
+      expect(notice.exam!.startAt, isNull);
+      expect(notice.exam!.startTrusted, isFalse);
+    },
+  );
 
   test('conflicting notice durations cannot create a display timeline', () {
     final now = DateTime.utc(2026, 11, 16);
@@ -1142,30 +1266,26 @@ void main() {
       requirementsText: '以官方列表为准',
       status: 'unknown',
       lastSyncedAt: now,
-      exam: const ExamInfo(
-        examId: '3',
-        courseId: '1',
-        clazzId: '2',
-      ),
+      exam: const ExamInfo(examId: '3', courseId: '1', clazzId: '2'),
     );
     Assignment notice(String id, int duration) => Assignment(
-          id: 'cx:examNotice:inbox:$id',
-          source: AssignmentSource.exam,
-          courseName: '合成课程',
-          title: '时长冲突考试',
-          deadlineAt: null,
-          requirementsText: '考试时间：11-20 07:06 至 11-20 08:06',
-          status: 'unknown',
-          lastSyncedAt: now,
-          exam: ExamInfo(
-            examId: id,
-            relatedExamId: '3',
-            courseId: '1',
-            clazzId: '2',
-            noticeOnly: true,
-            durationMinutes: duration,
-          ),
-        );
+      id: 'cx:examNotice:inbox:$id',
+      source: AssignmentSource.exam,
+      courseName: '合成课程',
+      title: '时长冲突考试',
+      deadlineAt: null,
+      requirementsText: '考试时间：11-20 07:06 至 11-20 08:06',
+      status: 'unknown',
+      lastSyncedAt: now,
+      exam: ExamInfo(
+        examId: id,
+        relatedExamId: '3',
+        courseId: '1',
+        clazzId: '2',
+        noticeOnly: true,
+        durationMinutes: duration,
+      ),
+    );
     final later = _sortRecord(
       'later',
       courseName: '课程',
@@ -1209,29 +1329,25 @@ void main() {
       requirementsText: '以官方列表为准',
       status: 'unknown',
       lastSyncedAt: now,
-      exam: const ExamInfo(
-        examId: '4',
-        courseId: '1',
-        clazzId: '2',
-      ),
+      exam: const ExamInfo(examId: '4', courseId: '1', clazzId: '2'),
     );
     Assignment notice(String id, String range) => Assignment(
-          id: 'cx:examNotice:inbox:$id',
-          source: AssignmentSource.exam,
-          courseName: '合成课程',
-          title: '时间冲突考试',
-          deadlineAt: null,
-          requirementsText: '考试时间：$range',
-          status: 'unknown',
-          lastSyncedAt: now,
-          exam: ExamInfo(
-            examId: id,
-            relatedExamId: '4',
-            courseId: '1',
-            clazzId: '2',
-            noticeOnly: true,
-          ),
-        );
+      id: 'cx:examNotice:inbox:$id',
+      source: AssignmentSource.exam,
+      courseName: '合成课程',
+      title: '时间冲突考试',
+      deadlineAt: null,
+      requirementsText: '考试时间：$range',
+      status: 'unknown',
+      lastSyncedAt: now,
+      exam: ExamInfo(
+        examId: id,
+        relatedExamId: '4',
+        courseId: '1',
+        clazzId: '2',
+        noticeOnly: true,
+      ),
+    );
     final later = _sortRecord(
       'later',
       courseName: '课程',
@@ -1260,145 +1376,146 @@ void main() {
     );
   });
 
-  test('Phase 2B CourseworkDeadline projection and FB-005 manual overdue order',
-      () {
-    final now = DateTime.utc(2026, 11, 20, 4);
-    final untrustedWork = _sortRecord(
-      'm1',
-      courseName: '计算机网络',
-      title: '实验一',
-      deadlineAt: null,
-      trusted: false,
-    );
-    final confirmedNoLimit = _sortRecord(
-      'nolimit',
-      courseName: '计算机网络',
-      title: '长期练习',
-      deadlineAt: null,
-      trusted: true,
-    );
-    final trustedOfficial = _sortRecord(
-      'official',
-      courseName: '计算机网络',
-      title: '正式截止',
-      deadlineAt: now.add(const Duration(days: 5)),
-      trusted: true,
-    );
-    final exam = Assignment(
-      id: 'cx:exam:1:2:9',
-      source: AssignmentSource.exam,
-      courseName: '计算机网络',
-      title: '期中考试',
-      deadlineAt: null,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: now,
-      exam: const ExamInfo(
-        examId: '9',
-        courseId: '1',
-        clazzId: '2',
-      ),
-    );
+  test(
+    'Phase 2B CourseworkDeadline projection and FB-005 manual overdue order',
+    () {
+      final now = DateTime.utc(2026, 11, 20, 4);
+      final untrustedWork = _sortRecord(
+        'm1',
+        courseName: '计算机网络',
+        title: '实验一',
+        deadlineAt: null,
+        trusted: false,
+      );
+      final confirmedNoLimit = _sortRecord(
+        'nolimit',
+        courseName: '计算机网络',
+        title: '长期练习',
+        deadlineAt: null,
+        trusted: true,
+      );
+      final trustedOfficial = _sortRecord(
+        'official',
+        courseName: '计算机网络',
+        title: '正式截止',
+        deadlineAt: now.add(const Duration(days: 5)),
+        trusted: true,
+      );
+      final exam = Assignment(
+        id: 'cx:exam:1:2:9',
+        source: AssignmentSource.exam,
+        courseName: '计算机网络',
+        title: '期中考试',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+        exam: const ExamInfo(examId: '9', courseId: '1', clazzId: '2'),
+      );
 
-    expect(CourseworkDeadline.canSetManualDeadline(untrustedWork), isTrue);
-    expect(CourseworkDeadline.canSetManualDeadline(confirmedNoLimit), isFalse);
-    expect(CourseworkDeadline.canSetManualDeadline(trustedOfficial), isFalse);
-    expect(CourseworkDeadline.canSetManualDeadline(exam), isFalse);
+      expect(CourseworkDeadline.canSetManualDeadline(untrustedWork), isTrue);
+      expect(
+        CourseworkDeadline.canSetManualDeadline(confirmedNoLimit),
+        isFalse,
+      );
+      expect(CourseworkDeadline.canSetManualDeadline(trustedOfficial), isFalse);
+      expect(CourseworkDeadline.canSetManualDeadline(exam), isFalse);
 
-    final manualFuture = now.add(const Duration(days: 2));
-    final manualPast = now.subtract(const Duration(hours: 2));
-    expect(
-      CourseworkDeadline.resolve(untrustedWork, manualFuture),
-      CourseworkDeadline(
-        at: manualFuture,
-        source: CourseworkDeadlineSource.manual,
-      ),
-    );
-    expect(
-      CourseworkDeadline.resolve(confirmedNoLimit, manualFuture),
-      isNull,
-    );
-    expect(
-      CourseworkDeadline.resolve(trustedOfficial, manualFuture),
-      CourseworkDeadline(
-        at: trustedOfficial.deadlineAt!,
-        source: CourseworkDeadlineSource.official,
-      ),
-    );
-    // Once taken over, subsequent transient read failure cannot resurrect stale manual value.
-    expect(
-      CourseworkDeadline.resolve(
-        untrustedWork.copyWith(deadlineReadFailed: true),
-        manualFuture,
-        officialTakenOver: true,
-      ),
-      isNull,
-    );
-
-    // Same UTC minute equality independent of timezone offset / seconds.
-    expect(
-      CourseworkDeadline.sameUtcMinute(
-        DateTime.utc(2026, 11, 25, 15, 59, 0),
-        DateTime.utc(2026, 11, 25, 15, 59, 42),
-      ),
-      isTrue,
-    );
-
-    // Filter + FB-005 bidirectional overdue placement with manual past deadline.
-    final pastWork = _sortRecord(
-      'past-manual',
-      courseName: '高等数学',
-      title: '手动已过作业',
-      deadlineAt: null,
-      trusted: false,
-    );
-    final state = LocalCourseworkState()
-        .withManualDeadline(
-          CourseworkDeadline.keyFor(untrustedWork),
-          const [],
+      final manualFuture = now.add(const Duration(days: 2));
+      final manualPast = now.subtract(const Duration(hours: 2));
+      expect(
+        CourseworkDeadline.resolve(untrustedWork, manualFuture),
+        CourseworkDeadline(
+          at: manualFuture,
+          source: CourseworkDeadlineSource.manual,
+        ),
+      );
+      expect(
+        CourseworkDeadline.resolve(confirmedNoLimit, manualFuture),
+        isNull,
+      );
+      expect(
+        CourseworkDeadline.resolve(trustedOfficial, manualFuture),
+        CourseworkDeadline(
+          at: trustedOfficial.deadlineAt!,
+          source: CourseworkDeadlineSource.official,
+        ),
+      );
+      // Once taken over, subsequent transient read failure cannot resurrect stale manual value.
+      expect(
+        CourseworkDeadline.resolve(
+          untrustedWork.copyWith(deadlineReadFailed: true),
           manualFuture,
-        )
-        .withManualDeadline(
-          CourseworkDeadline.keyFor(pastWork),
-          const [],
-          manualPast,
-        );
-    final items = [pastWork, trustedOfficial, untrustedWork];
-    expect(
-      AssignmentQuery.filterHome(
-        items,
-        deadline: AssignmentDeadlineFilter.next7Days,
-        now: now,
-        coursework: state,
-      ).map((a) => a.title),
-      unorderedEquals(['实验一', '正式截止']),
-    );
-    expect(
-      AssignmentQuery.filterHome(
-        items,
-        deadline: AssignmentDeadlineFilter.overdue,
-        now: now,
-        coursework: state,
-      ).single.title,
-      '手动已过作业',
-    );
-    expect(
-      AssignmentQuery.sortHome(
-        items,
-        HomeSortOrder.deadlineAsc,
-        now: now,
-        coursework: state,
-      ).map((a) => a.title),
-      ['实验一', '正式截止', '手动已过作业'],
-    );
-    expect(
-      AssignmentQuery.sortHome(
-        items,
-        HomeSortOrder.deadlineDesc,
-        now: now,
-        coursework: state,
-      ).map((a) => a.title),
-      ['正式截止', '实验一', '手动已过作业'],
-    );
-  });
+          officialTakenOver: true,
+        ),
+        isNull,
+      );
+
+      // Same UTC minute equality independent of timezone offset / seconds.
+      expect(
+        CourseworkDeadline.sameUtcMinute(
+          DateTime.utc(2026, 11, 25, 15, 59, 0),
+          DateTime.utc(2026, 11, 25, 15, 59, 42),
+        ),
+        isTrue,
+      );
+
+      // Filter + FB-005 bidirectional overdue placement with manual past deadline.
+      final pastWork = _sortRecord(
+        'past-manual',
+        courseName: '高等数学',
+        title: '手动已过作业',
+        deadlineAt: null,
+        trusted: false,
+      );
+      final state = LocalCourseworkState()
+          .withManualDeadline(
+            CourseworkDeadline.keyFor(untrustedWork),
+            const [],
+            manualFuture,
+          )
+          .withManualDeadline(
+            CourseworkDeadline.keyFor(pastWork),
+            const [],
+            manualPast,
+          );
+      final items = [pastWork, trustedOfficial, untrustedWork];
+      expect(
+        AssignmentQuery.filterHome(
+          items,
+          deadline: AssignmentDeadlineFilter.next7Days,
+          now: now,
+          coursework: state,
+        ).map((a) => a.title),
+        unorderedEquals(['实验一', '正式截止']),
+      );
+      expect(
+        AssignmentQuery.filterHome(
+          items,
+          deadline: AssignmentDeadlineFilter.overdue,
+          now: now,
+          coursework: state,
+        ).single.title,
+        '手动已过作业',
+      );
+      expect(
+        AssignmentQuery.sortHome(
+          items,
+          HomeSortOrder.deadlineAsc,
+          now: now,
+          coursework: state,
+        ).map((a) => a.title),
+        ['实验一', '正式截止', '手动已过作业'],
+      );
+      expect(
+        AssignmentQuery.sortHome(
+          items,
+          HomeSortOrder.deadlineDesc,
+          now: now,
+          coursework: state,
+        ).map((a) => a.title),
+        ['正式截止', '实验一', '手动已过作业'],
+      );
+    },
+  );
 }

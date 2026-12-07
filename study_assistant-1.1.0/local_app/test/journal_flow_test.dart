@@ -8,7 +8,7 @@ import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -126,31 +126,41 @@ void main() {
 
   for (final (hour, minute, label) in [(0, 15, '00:15'), (17, 45, '17:45')]) {
     testWidgets(
-        'tomorrow at $label stays under its own date when today has no deadlines',
-        (t) async {
-      final now = DateTime.now().toUtc();
-      final beijingToday = now.add(const Duration(hours: 8));
-      final tomorrow = DateTime.utc(
-          beijingToday.year, beijingToday.month, beijingToday.day + 1);
-      // Beijing midnight can fall on the previous UTC date.
-      final due = tomorrow.add(Duration(hours: hour - 8, minutes: minute));
-      store.replaceAssignmentsForTest([
-        Assignment(
+      'tomorrow at $label stays under its own date when today has no deadlines',
+      (t) async {
+        final now = DateTime.now().toUtc();
+        final beijingToday = now.add(const Duration(hours: 8));
+        final tomorrow = DateTime.utc(
+          beijingToday.year,
+          beijingToday.month,
+          beijingToday.day + 1,
+        );
+        // Beijing midnight can fall on the previous UTC date.
+        final due = tomorrow.add(Duration(hours: hour - 8, minutes: minute));
+        store.replaceAssignmentsForTest([
+          Assignment(
             id: 'cx:work:1:2:tomorrow',
             courseName: '数学',
             title: '下周预习',
             deadlineAt: due,
             requirementsText: '',
             status: 'pending',
-            lastSyncedAt: now)
-      ]);
-      await t.pumpWidget(MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: store))));
-      expect(find.text('今天截止'), findsNothing);
-      expect(find.text(label), findsOneWidget);
-      expect(find.textContaining('${tomorrow.month}月${tomorrow.day}日 周'),
-          findsOneWidget);
-    });
+            lastSyncedAt: now,
+          ),
+        ]);
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: AssignmentListScreen(store: store)),
+          ),
+        );
+        expect(find.text('今天截止'), findsNothing);
+        expect(find.text(label), findsOneWidget);
+        expect(
+          find.textContaining('${tomorrow.month}月${tomorrow.day}日 周'),
+          findsOneWidget,
+        );
+      },
+    );
   }
 
   testWidgets(
@@ -169,8 +179,12 @@ void main() {
             id: 'cx:work:1:2:a$hour',
             courseName: '程序设计',
             title: '$title $hour',
-            deadlineAt: DateTime.utc(beijingToday.year, beijingToday.month,
-                beijingToday.day + 1, hour - 8),
+            deadlineAt: DateTime.utc(
+              beijingToday.year,
+              beijingToday.month,
+              beijingToday.day + 1,
+              hour - 8,
+            ),
             requirementsText: '',
             status: 'pending',
             lastSyncedAt: now,

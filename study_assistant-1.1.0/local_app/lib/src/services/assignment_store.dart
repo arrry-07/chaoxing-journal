@@ -1,5 +1,4 @@
-import '../models/display_preferences.dart';
-import '../models/home_filters.dart';
+import 'package:journal_core/journal_core.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -11,25 +10,8 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/app_version.dart';
-import '../local/chaoxing_local_client.dart';
-import '../local/chaoxing_sync_diagnostics_exporter.dart';
+import 'package:chaoxing_client/chaoxing_client.dart';
 import '../local/local_assignment_repository.dart';
-import '../local/sync_timing_recorder.dart';
-import '../models/assignment.dart';
-import '../models/assignment_sync_progress.dart';
-import '../models/build_env_config.dart';
-import '../models/cloud_sync_state.dart';
-import '../models/checkpoint_recovery_copy.dart';
-import '../models/course_chapter_progress.dart';
-import '../models/course_notice.dart';
-import '../models/sync_report.dart';
-import '../models/sync_evidence_probes.dart';
-import '../models/sync_scope.dart';
-import '../models/sync_timing_summary.dart';
-import '../models/sync_watermark_state.dart';
-import '../models/course.dart';
-import 'assignment_query.dart';
-import 'assignment_grouping.dart';
 import 'local_notification_service.dart';
 import 'manual_attachment_service.dart';
 import 'personal_file_service.dart';
@@ -37,28 +19,11 @@ import 'reminder_rule_store.dart';
 import 'secure_session_store.dart';
 import 'widget_snapshot_service.dart';
 import 'assignment_change_log.dart';
-import 'account_identity.dart';
-import 'assignment_reminder_planner.dart';
 import 'background_check_settings.dart';
 import 'background_reminder_gateway.dart';
-import 'cloud_sync_crypto.dart';
 import 'cloud_sync_transport.dart';
-import 'daytime_check_policy.dart';
-import '../models/assignment_change.dart';
-import '../models/backup_snapshot.dart';
-import '../models/course_term_preferences.dart';
-import '../models/local_coursework_state.dart';
-import '../models/personal_workspace.dart';
-import '../models/pinned_assignments.dart';
-import '../models/reminder_history.dart';
-import '../models/study_notebook.dart';
-import 'assignment_personal_state_coordinator.dart';
-import 'assignment_reminder_coordinator.dart';
-import 'assignment_session_coordinator.dart';
 import 'assignment_sync_coordinator.dart';
 import 'backup_service.dart';
-import 'course_term_catalog.dart';
-import 'coursework_deadline.dart';
 import 'external_link_service.dart';
 import 'manual_cloud_sync_engine.dart';
 import 'settings_cloud_sync_engine.dart';
@@ -187,50 +152,55 @@ class AssignmentStore extends ChangeNotifier {
     int? appVersionCode,
     CloudSyncTransport? cloudSyncTransport,
     CloudSyncTransport? cloudSettingsTransport,
-  })  : manualAttachmentService =
-            manualAttachmentService ?? ManualAttachmentService(),
-        repository = repository ??
-            LocalAssignmentRepository(
-              backgroundReminderGateway: backgroundReminderGateway,
-              writeLeaseOwner: nativeLeaseOwner,
-              clock: clock,
-            ),
-        chaoxingClient = chaoxingClient ??
-            ChaoxingLocalClient(
-              clock: clock,
-              sessionVerifier: ExternalLinkService.verifySession,
-              debugLogger: debugPrint,
-              debugDiagnostics: kDebugMode || BuildEnvConfig.perfDiagnostics,
-            ),
-        reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
-        backgroundReminderGateway = backgroundReminderGateway,
-        _manageBackgroundSchedule = manageBackgroundSchedule,
-        _cancelCampusDetails = cancelCampusDetails,
-        _logRecorder = logRecorder ?? AppLogRecorder.foreground,
-        _clock = clock ?? DateTime.now,
-        _appVersionCode = appVersionCode ?? AppVersion.code,
-        _manualCloudSync = ManualCloudSyncEngine(
-          transport: cloudSyncTransport ?? SupabaseCloudSyncTransport(),
-          clock: clock,
-        ),
-        _settingsCloudSync = SettingsCloudSyncEngine(
-          cloudSettingsTransport ?? SupabaseCloudSettingsTransport(),
-        ) {
+  }) : manualAttachmentService =
+           manualAttachmentService ?? ManualAttachmentService(),
+       repository =
+           repository ??
+           LocalAssignmentRepository(
+             backgroundReminderGateway: backgroundReminderGateway,
+             writeLeaseOwner: nativeLeaseOwner,
+             clock: clock,
+           ),
+       chaoxingClient =
+           chaoxingClient ??
+           ChaoxingLocalClient(
+             clock: clock,
+             sessionVerifier: ExternalLinkService.verifySession,
+             debugLogger: debugPrint,
+             debugDiagnostics: kDebugMode || BuildEnvConfig.perfDiagnostics,
+           ),
+       reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
+       backgroundReminderGateway = backgroundReminderGateway,
+       _manageBackgroundSchedule = manageBackgroundSchedule,
+       _cancelCampusDetails = cancelCampusDetails,
+       _logRecorder = logRecorder ?? AppLogRecorder.foreground,
+       _clock = clock ?? DateTime.now,
+       _appVersionCode = appVersionCode ?? AppVersion.code,
+       _manualCloudSync = ManualCloudSyncEngine(
+         transport: cloudSyncTransport ?? SupabaseCloudSyncTransport(),
+         clock: clock,
+       ),
+       _settingsCloudSync = SettingsCloudSyncEngine(
+         cloudSettingsTransport ?? SupabaseCloudSettingsTransport(),
+       ) {
     this.chaoxingClient.onVerificationProbe = _recordVerificationProbe;
   }
 
   void _recordVerificationProbe(VerificationProbeStep step) {
-    unawaited(_logRecorder.recordWarning(
-      tag: 'verify9010',
-      code: step.name,
-      message: switch (step) {
-        VerificationProbeStep.challengeSeen =>
-          'A verification challenge was observed',
-        VerificationProbeStep.browserResult =>
-          'The verification browser returned',
-        VerificationProbeStep.retryResult => 'The verification retry finished',
-      },
-    ));
+    unawaited(
+      _logRecorder.recordWarning(
+        tag: 'verify9010',
+        code: step.name,
+        message: switch (step) {
+          VerificationProbeStep.challengeSeen =>
+            'A verification challenge was observed',
+          VerificationProbeStep.browserResult =>
+            'The verification browser returned',
+          VerificationProbeStep.retryResult =>
+            'The verification retry finished',
+        },
+      ),
+    );
   }
 
   final DateTime Function() _clock;
@@ -303,8 +273,10 @@ class AssignmentStore extends ChangeNotifier {
     if (!session.authenticated || session.account == null) {
       return Future.value(null);
     }
-    return repository.readCheckpointRecoveryCopies(session.account!,
-        canCommit: _scopedWriteGateFor(session));
+    return repository.readCheckpointRecoveryCopies(
+      session.account!,
+      canCommit: _scopedWriteGateFor(session),
+    );
   }
 
   Future<bool> exportCheckpointRecoveryCopy({
@@ -346,8 +318,10 @@ class AssignmentStore extends ChangeNotifier {
         !await canCommit()) {
       return false;
     }
-    final saved = await backup.save(envelope,
-        suggestedName: '课业手记恢复副本-${source.name}-$slot.xxtrecovery');
+    final saved = await backup.save(
+      envelope,
+      suggestedName: '课业手记恢复副本-${source.name}-$slot.xxtrecovery',
+    );
     return saved &&
         (await read())?.fingerprint == bundleFingerprint &&
         await canCommit();
@@ -356,20 +330,19 @@ class AssignmentStore extends ChangeNotifier {
   String? get cloudCheckpointRecoveryFingerprint =>
       repository.checkpointRecoveryFingerprint;
   Future<bool> clearCloudCheckpointRecoveryBackup(
-          int expectedEpoch, String fingerprint) =>
-      _clearCloudCheckpointRecoveryBackup(expectedEpoch, fingerprint);
+    int expectedEpoch,
+    String fingerprint,
+  ) => _clearCloudCheckpointRecoveryBackup(expectedEpoch, fingerprint);
   _PendingCloudPublication? _cloudPublication;
   Future<bool>? _republishInFlight;
   String? _reminderReplanAccountHash;
   (int, Set<String>)? _reportedCourseworkAliasConflicts;
-  ({
-    int accountEpoch,
-    int revision,
-    Future<CloudSyncResult> result,
-  })? _cloudFlight;
+  ({int accountEpoch, int revision, Future<CloudSyncResult> result})?
+  _cloudFlight;
 
   ManualCloudSyncState get cloudSyncState {
-    final active = _authenticated &&
+    final active =
+        _authenticated &&
         !_loginRunning &&
         _cloudSettingsAccountHash != null &&
         _cloudSettingsAccountHash == _accountHash;
@@ -450,16 +423,17 @@ class AssignmentStore extends ChangeNotifier {
       _saveHomeFilters(next, expectedEpoch);
 
   Future<bool> saveNotebook(
-          StudyNotebook Function(StudyNotebook) update, int expectedEpoch) =>
-      _saveNotebook(update, expectedEpoch);
+    StudyNotebook Function(StudyNotebook) update,
+    int expectedEpoch,
+  ) => _saveNotebook(update, expectedEpoch);
 
   int get accountEpoch => _generation;
   int get reminderHistoryGeneration => _reminderHistoryGeneration;
 
   Future<bool> savePersonal(
-          PersonalWorkspace Function(PersonalWorkspace) update,
-          int expectedEpoch) =>
-      _savePersonal(update, expectedEpoch);
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) => _savePersonal(update, expectedEpoch);
 
   Future<bool> markNoticeLocalRead(
     String noticeId, {
@@ -478,12 +452,11 @@ class AssignmentStore extends ChangeNotifier {
     CourseNotice notice, {
     required DateTime remindAt,
     int expectedEpoch = -1,
-  }) =>
-      _createReminderFromNotice(
-        notice,
-        remindAt: remindAt,
-        expectedEpoch: expectedEpoch,
-      );
+  }) => _createReminderFromNotice(
+    notice,
+    remindAt: remindAt,
+    expectedEpoch: expectedEpoch,
+  );
 
   Future<ManualEntry?> createTodoFromChapterNode(
     CourseChapterSnapshot snapshot,
@@ -491,14 +464,13 @@ class AssignmentStore extends ChangeNotifier {
     DateTime? remindAt,
     int minutes = 30,
     int expectedEpoch = -1,
-  }) =>
-      _createTodoFromChapterNode(
-        snapshot,
-        node,
-        remindAt: remindAt,
-        minutes: minutes,
-        expectedEpoch: expectedEpoch,
-      );
+  }) => _createTodoFromChapterNode(
+    snapshot,
+    node,
+    remindAt: remindAt,
+    minutes: minutes,
+    expectedEpoch: expectedEpoch,
+  );
 
   List<AssignmentChange> _changes = const [];
   List<AssignmentChange> get changes => _changes;
@@ -514,13 +486,10 @@ class AssignmentStore extends ChangeNotifier {
   int _nextConfirmationId = 0;
   ReturnCheckConfirmation? _pendingReturnConfirmation;
 
-  ({
-    int accountEpoch,
-    DateTime observedAt,
-    String? assignmentId
-  })? _lastQuickRefreshDiscovery;
   ({int accountEpoch, DateTime observedAt, String? assignmentId})?
-      get lastQuickRefreshDiscovery => _lastQuickRefreshDiscovery;
+  _lastQuickRefreshDiscovery;
+  ({int accountEpoch, DateTime observedAt, String? assignmentId})?
+  get lastQuickRefreshDiscovery => _lastQuickRefreshDiscovery;
 
   ReturnCheckConfirmation? get pendingReturnConfirmation =>
       _pendingReturnConfirmation;
@@ -546,17 +515,18 @@ class AssignmentStore extends ChangeNotifier {
     BackgroundSyncTrigger trigger,
     _SyncRequest request,
     bool preferIncrementalDetails,
-  })? _verificationRetry;
+  })?
+  _verificationRetry;
   List<SyncSourceResult> _lastSyncSourceResults = const [];
   int _generation = 0;
   bool _disposed = false, _loginRunning = false;
   String get syncSummary => _syncSummary;
 
   bool get hasWidgetWarningOnly => _warningBuckets.hasWidgetWarningOnly(
-        hasRecoveryWarnings: _recoveryWarnings.isNotEmpty,
-        hasOperationError: _error != null,
-        hasRepositoryRecoveryWarning: repository.recoveryWarning != null,
-      );
+    hasRecoveryWarnings: _recoveryWarnings.isNotEmpty,
+    hasOperationError: _error != null,
+    hasRepositoryRecoveryWarning: repository.recoveryWarning != null,
+  );
 
   bool get hasNonQuietServiceWarning =>
       _warningBuckets.isNotEmpty && !hasWidgetWarningOnly;
@@ -576,12 +546,12 @@ class AssignmentStore extends ChangeNotifier {
   bool _migratedDeadlineChannelToV3ThisRestore = false;
   BackgroundCheckSettings _backgroundCheckSettings =
       const BackgroundCheckSettings(
-    enabled: true,
-    intervalMinutes: defaultAutoSyncIntervalMinutes,
-    notificationListenerEnabled: false,
-    newAssignmentReminderEnabled: true,
-    migratedFromLegacy: false,
-  );
+        enabled: true,
+        intervalMinutes: defaultAutoSyncIntervalMinutes,
+        notificationListenerEnabled: false,
+        newAssignmentReminderEnabled: true,
+        migratedFromLegacy: false,
+      );
   final List<Assignment> _assignments = [];
   final int _appVersionCode;
   bool _pendingVersionUpgradeRefresh = false;
@@ -610,13 +580,12 @@ class AssignmentStore extends ChangeNotifier {
     required String successMessage,
     required String failureMessage,
     Iterable<String>? warnings,
-  }) =>
-      _saveFeedback(
-        saved,
-        successMessage: successMessage,
-        failureMessage: failureMessage,
-        warnings: warnings,
-      );
+  }) => _saveFeedback(
+    saved,
+    successMessage: successMessage,
+    failureMessage: failureMessage,
+    warnings: warnings,
+  );
 
   List<Assignment> _hiddenAssignments = [];
   List<Assignment> get hiddenAssignments =>
@@ -671,10 +640,8 @@ class AssignmentStore extends ChangeNotifier {
 
   static String manualPinKeyOf(ManualEntry entry) => entry.pinKey;
 
-  final _pendingPinChanges = <({
-    int epoch,
-    PinnedAssignments? Function(PinnedAssignments) apply,
-  })>[];
+  final _pendingPinChanges =
+      <({int epoch, PinnedAssignments? Function(PinnedAssignments) apply})>[];
 
   PinnedAssignments get pinnedAssignments {
     var pins = _pinned;
@@ -710,10 +677,7 @@ class AssignmentStore extends ChangeNotifier {
   Future<bool> setManualDeadline(Assignment assignment, DateTime? at) =>
       _setManualDeadline(assignment, at);
 
-  Future<bool> setLocallyCompleted(
-    Assignment assignment,
-    bool completed,
-  ) =>
+  Future<bool> setLocallyCompleted(Assignment assignment, bool completed) =>
       _setLocallyCompleted(assignment, completed);
 
   final _authNotifier = ValueNotifier<int>(0);
@@ -772,10 +736,7 @@ class AssignmentStore extends ChangeNotifier {
   Future<bool> setCourseManualTerm(String courseKey, AcademicTerm? term) =>
       _setCourseManualTerm(courseKey, term);
 
-  Future<bool> setCourseArchiveMode(
-    String courseKey,
-    CourseArchiveMode mode,
-  ) =>
+  Future<bool> setCourseArchiveMode(String courseKey, CourseArchiveMode mode) =>
       _setCourseArchiveMode(courseKey, mode);
 
   Future<bool> batchUpdateCourseTerms({
@@ -784,19 +745,15 @@ class AssignmentStore extends ChangeNotifier {
     bool updateManualTerm = false,
     CourseArchiveMode? archiveMode,
     CourseBlockMode? blockMode,
-  }) =>
-      _batchUpdateCourseTerms(
-        courseKeys: courseKeys,
-        manualTerm: manualTerm,
-        updateManualTerm: updateManualTerm,
-        archiveMode: archiveMode,
-        blockMode: blockMode,
-      );
+  }) => _batchUpdateCourseTerms(
+    courseKeys: courseKeys,
+    manualTerm: manualTerm,
+    updateManualTerm: updateManualTerm,
+    archiveMode: archiveMode,
+    blockMode: blockMode,
+  );
 
-  Future<bool> setCourseBlockMode(
-    String courseKey,
-    CourseBlockMode mode,
-  ) =>
+  Future<bool> setCourseBlockMode(String courseKey, CourseBlockMode mode) =>
       _setCourseBlockMode(courseKey, mode);
 
   Future<bool> dismissCourseRecall(String courseKey) =>
@@ -824,13 +781,11 @@ class AssignmentStore extends ChangeNotifier {
   List<Assignment> statsAssignmentsForScope(
     CourseTermScope scope, {
     DateTime? now,
-  }) =>
-      _statsAssignmentsForScope(scope, now: now);
+  }) => _statsAssignmentsForScope(scope, now: now);
 
   List<Assignment> homeCatalogAssignmentsWithSelectedCourse(
     String? selectedCourseKey,
-  ) =>
-      _homeCatalogAssignmentsWithSelectedCourse(selectedCourseKey);
+  ) => _homeCatalogAssignmentsWithSelectedCourse(selectedCourseKey);
 
   List<CourseworkGroup> get hiddenCourseworkGroups => _hiddenCourseworkGroups;
 
@@ -918,11 +873,11 @@ class AssignmentStore extends ChangeNotifier {
     required String account,
     required String password,
     required bool agreementAccepted,
-  }) =>
-      _loginChaoxing(
-          account: account,
-          password: password,
-          agreementAccepted: agreementAccepted);
+  }) => _loginChaoxing(
+    account: account,
+    password: password,
+    agreementAccepted: agreementAccepted,
+  );
 
   Future<String?>? _syncInFlight;
   int _syncOperation = 0;
@@ -938,9 +893,9 @@ class AssignmentStore extends ChangeNotifier {
   void cancelSynchronization() => _cancelSynchronization();
 
   Future<void> syncAssignments() => syncAssignmentsForTrigger(
-        BackgroundSyncTrigger.manual,
-        preferIncrementalDetails: true,
-      );
+    BackgroundSyncTrigger.manual,
+    preferIncrementalDetails: true,
+  );
 
   Future<void> syncDeepCheck() =>
       syncAssignmentsForTrigger(BackgroundSyncTrigger.manual);
@@ -954,9 +909,9 @@ class AssignmentStore extends ChangeNotifier {
       );
 
   Future<void> syncAllTerms() => syncAssignmentsForTrigger(
-        BackgroundSyncTrigger.manual,
-        scope: AssignmentSyncScope.all,
-      );
+    BackgroundSyncTrigger.manual,
+    scope: AssignmentSyncScope.all,
+  );
 
   Future<void> syncTargetedCourses(Set<String> courseKeys) =>
       syncAssignmentsForTrigger(
@@ -989,15 +944,15 @@ class AssignmentStore extends ChangeNotifier {
   SyncDiagnostics get syncDiagnostics => chaoxingClient.diagnostics;
 
   Map<String, ({int count, int elapsedMs, int httpFailures})>
-      get syncRequestTimings => chaoxingClient.requestTimings;
+  get syncRequestTimings => chaoxingClient.requestTimings;
 
   Map<String, String> get knownCourseNamesByKey => {
-        for (final course in chaoxingClient.courses)
-          '${course.courseId}:${course.clazzId}': course.courseName,
-        for (final course in courses) course.key: course.name,
-        for (final assignment in courseAssignments)
-          if (assignment.courseKey case final key?) key: assignment.courseName,
-      };
+    for (final course in chaoxingClient.courses)
+      '${course.courseId}:${course.clazzId}': course.courseName,
+    for (final course in courses) course.key: course.name,
+    for (final assignment in courseAssignments)
+      if (assignment.courseKey case final key?) key: assignment.courseName,
+  };
 
   Future<void> syncAssignmentsForTrigger(
     BackgroundSyncTrigger trigger, {
@@ -1005,12 +960,13 @@ class AssignmentStore extends ChangeNotifier {
     bool preferIncrementalDetails = false,
     AssignmentSyncScope? scope,
     Set<String>? targetedCourseKeys,
-  }) =>
-      _syncAssignmentsForTrigger(trigger,
-          skipTaskEngineProbe: skipTaskEngineProbe,
-          preferIncrementalDetails: preferIncrementalDetails,
-          scope: scope,
-          targetedCourseKeys: targetedCourseKeys);
+  }) => _syncAssignmentsForTrigger(
+    trigger,
+    skipTaskEngineProbe: skipTaskEngineProbe,
+    preferIncrementalDetails: preferIncrementalDetails,
+    scope: scope,
+    targetedCourseKeys: targetedCourseKeys,
+  );
 
   Future<void> refreshAssignments() => _run(_reloadJournal);
 
@@ -1026,13 +982,9 @@ class AssignmentStore extends ChangeNotifier {
   Future<bool> setAssignmentsHidden(
     Iterable<String> assignmentIds,
     bool hidden,
-  ) =>
-      _setAssignmentsHidden(assignmentIds, hidden);
+  ) => _setAssignmentsHidden(assignmentIds, hidden);
 
-  Future<bool> setCourseworkGroupHidden(
-    CourseworkGroup group,
-    bool hidden,
-  ) =>
+  Future<bool> setCourseworkGroupHidden(CourseworkGroup group, bool hidden) =>
       setAssignmentsHidden(
         group.sources.map((assignment) => assignment.id),
         hidden,
@@ -1061,8 +1013,7 @@ class AssignmentStore extends ChangeNotifier {
 
   Future<TestDeadlineNotificationOutcome> sendTestDeadlineNotification({
     int delayMillis = 3000,
-  }) =>
-      _sendTestDeadlineNotification(delayMillis: delayMillis);
+  }) => _sendTestDeadlineNotification(delayMillis: delayMillis);
 
   /// Reloads durable sync timestamps and journal records if a headless
   /// background check persisted newer state while this foreground store was idle.
@@ -1072,8 +1023,7 @@ class AssignmentStore extends ChangeNotifier {
 
   Future<BackgroundCheckResult> runBackgroundAutomaticCheck(
     BackgroundSyncTrigger trigger,
-  ) =>
-      _runBackgroundAutomaticCheckAndRecord(trigger);
+  ) => _runBackgroundAutomaticCheckAndRecord(trigger);
 
   Future<void> logout() => _logout();
 
@@ -1086,24 +1036,21 @@ class AssignmentStore extends ChangeNotifier {
     int? beforeId,
     String? category,
     List<ReminderSubjectRef> subjectRefs = const [],
-  }) =>
-      _loadReminderHistory(
-        snapshotMaxId: snapshotMaxId,
-        beforeId: beforeId,
-        category: category,
-        subjectRefs: subjectRefs,
-      );
+  }) => _loadReminderHistory(
+    snapshotMaxId: snapshotMaxId,
+    beforeId: beforeId,
+    category: category,
+    subjectRefs: subjectRefs,
+  );
 
   Future<ReminderSubjectEvidence> inspectReminderSubjects(
     List<ReminderSubjectRef> refs,
-  ) =>
-      _inspectReminderSubjects(refs);
+  ) => _inspectReminderSubjects(refs);
 
   Future<ReminderExplanation> explainReminder({
     required String kind,
     required String id,
-  }) =>
-      _explainReminder(kind: kind, id: id);
+  }) => _explainReminder(kind: kind, id: id);
 
   Future<void> retryReminderRecovery() => _retryReminderRecovery();
 
@@ -1115,15 +1062,16 @@ class AssignmentStore extends ChangeNotifier {
   Future<void> _run(
     Future<void> Function() action, {
     bool automaticSync = false,
-  }) =>
-      _enqueueOperation(() => _execute(action, automaticSync: automaticSync));
+  }) => _enqueueOperation(() => _execute(action, automaticSync: automaticSync));
 
   Future<T> _enqueueOperation<T>(Future<T> Function() action) {
     // Pin edits share this queue with imports and journal-driven pruning.
     final previous = _operations ?? Future<void>.value();
     final result = previous.then((_) => action());
-    _operations =
-        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _operations = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
     return result;
   }
 
@@ -1161,8 +1109,9 @@ class AssignmentStore extends ChangeNotifier {
         );
         _attachSyncTiming();
         if (SyncTimingRecorder.current?.reportStarted == true) {
-          chaoxingClient
-              .recordVerificationRetry(VerificationRetryOutcome.cancel);
+          chaoxingClient.recordVerificationRetry(
+            VerificationRetryOutcome.cancel,
+          );
         }
         try {
           await _persistSyncReport(
@@ -1193,12 +1142,12 @@ class AssignmentStore extends ChangeNotifier {
         if (SyncTimingRecorder.current?.reportStarted == true) {
           chaoxingClient.recordVerificationRetry(
             chaoxingClient.issues.any(
-              (issue) => issue.kind == SyncIssueKind.verificationRequired,
-            )
+                  (issue) => issue.kind == SyncIssueKind.verificationRequired,
+                )
                 ? VerificationRetryOutcome.verifyAgain
                 : error is ChaoxingAuthenticationException
-                    ? VerificationRetryOutcome.authExpired
-                    : VerificationRetryOutcome.failed,
+                ? VerificationRetryOutcome.authExpired
+                : VerificationRetryOutcome.failed,
           );
         }
         try {
@@ -1213,7 +1162,8 @@ class AssignmentStore extends ChangeNotifier {
         }
         await _recordBackgroundAttempt(
           attemptedAt: syncReport.attemptedAt ?? _clock(),
-          dataSucceeded: syncReport.lastDataSuccessAt?.isAfter(
+          dataSucceeded:
+              syncReport.lastDataSuccessAt?.isAfter(
                 syncReport.attemptedAt ??
                     DateTime.fromMillisecondsSinceEpoch(0),
               ) ??
@@ -1236,13 +1186,13 @@ class AssignmentStore extends ChangeNotifier {
   }
 
   _SessionSnapshot _captureSession({int? syncOperation}) => _SessionSnapshot(
-        generation: _generation,
-        account: _account,
-        authenticated: _authenticated,
-        accountHash: _accountHash,
-        sessionEpoch: _nativeSessionEpoch,
-        syncOperation: syncOperation,
-      );
+    generation: _generation,
+    account: _account,
+    authenticated: _authenticated,
+    accountHash: _accountHash,
+    sessionEpoch: _nativeSessionEpoch,
+    syncOperation: syncOperation,
+  );
 
   bool _isSessionStateCurrent({
     required int epoch,
@@ -1270,12 +1220,12 @@ class AssignmentStore extends ChangeNotifier {
   }
 
   bool _isSessionCurrent(_SessionSnapshot snap) => _isSessionStateCurrent(
-        epoch: snap.generation,
-        account: snap.account,
-        checkAccount: true,
-        expectedAuthenticated: snap.authenticated,
-        syncOperation: snap.syncOperation,
-      );
+    epoch: snap.generation,
+    account: snap.account,
+    checkAccount: true,
+    expectedAuthenticated: snap.authenticated,
+    syncOperation: snap.syncOperation,
+  );
 
   Future<bool> Function() _scopedWriteGateFor(_SessionSnapshot snap) {
     return () async {
@@ -1300,23 +1250,21 @@ class AssignmentStore extends ChangeNotifier {
     _SessionSnapshot snap,
     Future<T> Function(SharedPreferences prefs) action, {
     String rejectedMessage = '账号会话已变化，旧写入已拒绝提交',
-  }) =>
-      repository.runScopedWrite(
-        action,
-        account: snap.authenticated ? snap.account : null,
-        canCommit: _scopedWriteGateFor(snap),
-        rejectedMessage: rejectedMessage,
-      );
+  }) => repository.runScopedWrite(
+    action,
+    account: snap.authenticated ? snap.account : null,
+    canCommit: _scopedWriteGateFor(snap),
+    rejectedMessage: rejectedMessage,
+  );
 
   Future<bool> _writeScopedPreferenceAndVerify(
     String key,
     String value, {
     _SessionSnapshot? session,
-  }) =>
-      _runScopedWrite(
-        session ?? _captureSession(),
-        (prefs) => _writePreferenceAndVerify(prefs, key, value),
-      );
+  }) => _runScopedWrite(
+    session ?? _captureSession(),
+    (prefs) => _writePreferenceAndVerify(prefs, key, value),
+  );
 
   Future<void> _persistSyncReport({_SessionSnapshot? session}) async {
     final encoded = jsonEncode(syncReport.toJson());
@@ -1330,7 +1278,10 @@ class AssignmentStore extends ChangeNotifier {
   }
 
   Future<bool> _writePreferenceAndVerify(
-      SharedPreferences prefs, String key, String value) async {
+    SharedPreferences prefs,
+    String key,
+    String value,
+  ) async {
     try {
       if (await prefs.setString(key, value)) return true;
     } catch (_) {
@@ -1345,7 +1296,10 @@ class AssignmentStore extends ChangeNotifier {
   }
 
   Future<bool> _writeBoolPreferenceAndVerify(
-      SharedPreferences prefs, String key, bool value) async {
+    SharedPreferences prefs,
+    String key,
+    bool value,
+  ) async {
     try {
       if (await prefs.setBool(key, value)) return true;
     } catch (_) {
@@ -1417,12 +1371,12 @@ class _SessionSnapshot {
   final int? syncOperation;
 
   _SessionSnapshot withoutSyncOperation() => _SessionSnapshot(
-        generation: generation,
-        account: account,
-        authenticated: authenticated,
-        accountHash: accountHash,
-        sessionEpoch: sessionEpoch,
-      );
+    generation: generation,
+    account: account,
+    authenticated: authenticated,
+    accountHash: accountHash,
+    sessionEpoch: sessionEpoch,
+  );
 }
 
 class _LoginInterruptedException implements Exception {

@@ -1,10 +1,5 @@
-import '../models/assignment.dart';
-import '../models/local_coursework_state.dart';
-import 'assignment_grouping.dart';
-import 'assignment_query.dart';
-import 'assignment_statistics.dart';
+import 'package:journal_core/journal_core.dart';
 import 'assignment_store.dart';
-import 'course_term_catalog.dart';
 
 enum StatsTimeRange {
   all,
@@ -12,10 +7,10 @@ enum StatsTimeRange {
   next30Days;
 
   String get label => switch (this) {
-        StatsTimeRange.all => '不限时间',
-        StatsTimeRange.next7Days => '未来 7 天',
-        StatsTimeRange.next30Days => '未来 30 天',
-      };
+    StatsTimeRange.all => '不限时间',
+    StatsTimeRange.next7Days => '未来 7 天',
+    StatsTimeRange.next30Days => '未来 30 天',
+  };
 }
 
 enum LocalRecordCategory {
@@ -24,10 +19,10 @@ enum LocalRecordCategory {
   hidden;
 
   String get label => switch (this) {
-        LocalRecordCategory.coursework => '作业与任务',
-        LocalRecordCategory.otherSources => '历史与其他来源',
-        LocalRecordCategory.hidden => '已隐藏',
-      };
+    LocalRecordCategory.coursework => '作业与任务',
+    LocalRecordCategory.otherSources => '历史与其他来源',
+    LocalRecordCategory.hidden => '已隐藏',
+  };
 }
 
 enum LocalRecordStatusFilter {
@@ -39,13 +34,13 @@ enum LocalRecordStatusFilter {
   unknown;
 
   String get label => switch (this) {
-        LocalRecordStatusFilter.all => '全部状态',
-        LocalRecordStatusFilter.unfinished => '待处理',
-        LocalRecordStatusFilter.pending => '待完成',
-        LocalRecordStatusFilter.completed => '已完成',
-        LocalRecordStatusFilter.overdue => '已逾期',
-        LocalRecordStatusFilter.unknown => '提交未知',
-      };
+    LocalRecordStatusFilter.all => '全部状态',
+    LocalRecordStatusFilter.unfinished => '待处理',
+    LocalRecordStatusFilter.pending => '待完成',
+    LocalRecordStatusFilter.completed => '已完成',
+    LocalRecordStatusFilter.overdue => '已逾期',
+    LocalRecordStatusFilter.unknown => '提交未知',
+  };
 }
 
 enum LocalRecordScopeFilter {
@@ -55,11 +50,11 @@ enum LocalRecordScopeFilter {
   otherUnkeyed;
 
   String get label => switch (this) {
-        LocalRecordScopeFilter.allLocal => '本机全部课程',
-        LocalRecordScopeFilter.followedStats => '已关注课程',
-        LocalRecordScopeFilter.accountExam => '账号考试',
-        LocalRecordScopeFilter.otherUnkeyed => '其他课业',
-      };
+    LocalRecordScopeFilter.allLocal => '本机全部课程',
+    LocalRecordScopeFilter.followedStats => '已关注课程',
+    LocalRecordScopeFilter.accountExam => '账号考试',
+    LocalRecordScopeFilter.otherUnkeyed => '其他课业',
+  };
 }
 
 enum LocalRecordSortOrder {
@@ -69,18 +64,15 @@ enum LocalRecordSortOrder {
   lastSyncedDesc;
 
   String get label => switch (this) {
-        LocalRecordSortOrder.timeAsc => '业务时间近到远',
-        LocalRecordSortOrder.timeDesc => '业务时间远到近',
-        LocalRecordSortOrder.courseName => '课程名称',
-        LocalRecordSortOrder.lastSyncedDesc => '最近读取优先',
-      };
+    LocalRecordSortOrder.timeAsc => '业务时间近到远',
+    LocalRecordSortOrder.timeDesc => '业务时间远到近',
+    LocalRecordSortOrder.courseName => '课程名称',
+    LocalRecordSortOrder.lastSyncedDesc => '最近读取优先',
+  };
 }
 
 class LocalRecordCourseOption {
-  const LocalRecordCourseOption({
-    required this.courseKey,
-    required this.label,
-  });
+  const LocalRecordCourseOption({required this.courseKey, required this.label});
 
   final String courseKey;
   final String label;
@@ -110,7 +102,8 @@ class LocalRecordFilterSpec {
   final LocalRecordSortOrder sort;
 
   factory LocalRecordFilterSpec.fromQueryParameters(
-      Map<String, String> params) {
+    Map<String, String> params,
+  ) {
     final sourceRaw = params['source'];
     final statusRaw = params['status'];
     final scopeRaw = params['scope'];
@@ -124,33 +117,37 @@ class LocalRecordFilterSpec {
     final category = isHiddenShortcut
         ? LocalRecordCategory.hidden
         : LocalRecordCategory.values
-                .where((value) => value.name == sourceRaw)
-                .firstOrNull ??
-            LocalRecordCategory.coursework;
+                  .where((value) => value.name == sourceRaw)
+                  .firstOrNull ??
+              LocalRecordCategory.coursework;
 
     final status = isHiddenShortcut
         ? LocalRecordStatusFilter.all
         : LocalRecordStatusFilter.values
-                .where((value) => value.name == statusRaw)
-                .firstOrNull ??
-            LocalRecordStatusFilter.all;
+                  .where((value) => value.name == statusRaw)
+                  .firstOrNull ??
+              LocalRecordStatusFilter.all;
 
-    final scope = LocalRecordScopeFilter.values
+    final scope =
+        LocalRecordScopeFilter.values
             .where((value) => value.name == scopeRaw)
             .firstOrNull ??
         LocalRecordScopeFilter.allLocal;
 
-    final timeRange = StatsTimeRange.values
+    final timeRange =
+        StatsTimeRange.values
             .where((value) => value.name == rangeRaw)
             .firstOrNull ??
         StatsTimeRange.all;
 
-    final termScope = CourseTermScope.values
+    final termScope =
+        CourseTermScope.values
             .where((value) => value.name == termRaw)
             .firstOrNull ??
         CourseTermScope.allTerms;
 
-    final sort = LocalRecordSortOrder.values
+    final sort =
+        LocalRecordSortOrder.values
             .where((value) => value.name == sortRaw)
             .firstOrNull ??
         LocalRecordSortOrder.timeAsc;
@@ -160,8 +157,9 @@ class LocalRecordFilterSpec {
       category: category,
       status: status,
       scope: scope,
-      courseKey:
-          courseKeyRaw == null || courseKeyRaw.isEmpty ? null : courseKeyRaw,
+      courseKey: courseKeyRaw == null || courseKeyRaw.isEmpty
+          ? null
+          : courseKeyRaw,
       timeRange: timeRange,
       termScope: termScope,
       query: params['q'] ?? '',
@@ -204,16 +202,16 @@ class LocalRecordFilterSpec {
   }
 
   LocalRecordFilterSpec resetToAllLocal() => LocalRecordFilterSpec(
-        from: from,
-        category: LocalRecordCategory.coursework,
-        status: LocalRecordStatusFilter.all,
-        scope: LocalRecordScopeFilter.allLocal,
-        courseKey: null,
-        timeRange: StatsTimeRange.all,
-        termScope: CourseTermScope.allTerms,
-        query: '',
-        sort: sort,
-      );
+    from: from,
+    category: LocalRecordCategory.coursework,
+    status: LocalRecordStatusFilter.all,
+    scope: LocalRecordScopeFilter.allLocal,
+    courseKey: null,
+    timeRange: StatsTimeRange.all,
+    termScope: CourseTermScope.allTerms,
+    query: '',
+    sort: sort,
+  );
 }
 
 class StatsRangeResult {
@@ -299,14 +297,14 @@ class LocalRecordQuery {
     LocalCourseworkState coursework = const LocalCourseworkState.empty(),
   }) {
     if (status == LocalRecordStatusFilter.all) return true;
-    if (!AssignmentStatistics.isCountedInOverview(
-      a,
-      coursework: coursework,
-    )) {
+    if (!AssignmentStatistics.isCountedInOverview(a, coursework: coursework)) {
       return false;
     }
-    final bucket =
-        AssignmentStatistics.classify(a, now, coursework: coursework);
+    final bucket = AssignmentStatistics.classify(
+      a,
+      now,
+      coursework: coursework,
+    );
     return switch (status) {
       LocalRecordStatusFilter.all => true,
       LocalRecordStatusFilter.unfinished =>
@@ -351,7 +349,8 @@ class LocalRecordQuery {
 
     // Coursework category: align base collection with the same term-scoped
     // statistics source used by StatsScreen, including archived courses.
-    final statsScoped = spec.scope != LocalRecordScopeFilter.allLocal ||
+    final statsScoped =
+        spec.scope != LocalRecordScopeFilter.allLocal ||
         spec.termScope != CourseTermScope.allTerms;
     final baseGroups = statsScoped
         ? _statsScopedGroups(store, spec, now)
@@ -387,7 +386,8 @@ class LocalRecordQuery {
         return false;
       }
       if (needle.isNotEmpty) {
-        final match = primary.title.toLowerCase().contains(needle) ||
+        final match =
+            primary.title.toLowerCase().contains(needle) ||
             primary.courseName.toLowerCase().contains(needle) ||
             group.sourceLabel.toLowerCase().contains(needle) ||
             (primary.courseKey?.toLowerCase().contains(needle) ?? false);
@@ -397,10 +397,7 @@ class LocalRecordQuery {
     }).toList();
 
     final sorted = _sortGroups(filtered, spec.sort, now);
-    return LocalRecordQueryResult(
-      groups: sorted,
-      courseOptions: courseOptions,
-    );
+    return LocalRecordQueryResult(groups: sorted, courseOptions: courseOptions);
   }
 
   static List<CourseworkGroup> _statsScopedGroups(
@@ -409,8 +406,10 @@ class LocalRecordQuery {
     DateTime now,
   ) {
     final allowed = {
-      for (final assignment
-          in store.statsAssignmentsForScope(spec.termScope, now: now))
+      for (final assignment in store.statsAssignmentsForScope(
+        spec.termScope,
+        now: now,
+      ))
         assignment.id,
     };
     return [
@@ -480,8 +479,9 @@ class LocalRecordQuery {
     if (sort == LocalRecordSortOrder.lastSyncedDesc) {
       final copy = List<CourseworkGroup>.of(groups);
       copy.sort((left, right) {
-        final time =
-            right.primary.lastSyncedAt.compareTo(left.primary.lastSyncedAt);
+        final time = right.primary.lastSyncedAt.compareTo(
+          left.primary.lastSyncedAt,
+        );
         if (time != 0) return time;
         final title = left.primary.title.compareTo(right.primary.title);
         return title != 0 ? title : left.key.compareTo(right.key);

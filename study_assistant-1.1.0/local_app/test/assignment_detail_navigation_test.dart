@@ -9,8 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/course_study_hub_screen.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/course.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -20,17 +19,24 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => initializeDateFormatting('zh_CN'));
   const channel = MethodChannel('study_assistant/external_links');
-  tearDown(() => TestDefaultBinaryMessengerBinding
-      .instance.defaultBinaryMessenger
-      .setMockMethodCallHandler(channel, null));
+  tearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null),
+  );
 
   Future<_DetailStore> launch(WidgetTester tester, {String? url = _url}) async {
     final store = _DetailStore(url);
     addTearDown(store.dispose);
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(
+      MaterialApp(
         home: Scaffold(
-            body: AssignmentDetailScreen(
-                store: store, assignmentId: store.item.id))));
+          body: AssignmentDetailScreen(
+            store: store,
+            assignmentId: store.item.id,
+          ),
+        ),
+      ),
+    );
     return store;
   }
 
@@ -42,10 +48,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
     } else {
-      await Scrollable.ensureVisible(
-        tester.element(finder),
-        alignment: 0.5,
-      );
+      await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
     }
     await tester.pumpAndSettle();
   }
@@ -57,47 +60,50 @@ void main() {
     expect(find.textContaining('学习通内打开作业网页'), findsOneWidget);
   });
   testWidgets(
-      'go to Chaoxing failure stays in assistant without browser or completing work',
-      (tester) async {
-    final requests = <MethodCall>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      requests.add(call);
-      return call.method == 'openBrowser';
-    });
-    final store = await launch(tester);
-    final button = find.text('在学习通内打开作业');
-    await tester.ensureVisible(button);
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    expect(requests.map((c) => c.method), ['openChaoxingAssignment']);
-    expect(requests.every((c) => c.arguments['url'] == _url), isTrue);
-    expect(store.item.isCompleted, isFalse);
-    expect(find.textContaining('未能打开学习通'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('assignment-open-result')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('assignment-records-result')),
-      findsNothing,
-    );
-  });
+    'go to Chaoxing failure stays in assistant without browser or completing work',
+    (tester) async {
+      final requests = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            requests.add(call);
+            return call.method == 'openBrowser';
+          });
+      final store = await launch(tester);
+      final button = find.text('在学习通内打开作业');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(requests.map((c) => c.method), ['openChaoxingAssignment']);
+      expect(requests.every((c) => c.arguments['url'] == _url), isTrue);
+      expect(store.item.isCompleted, isFalse);
+      expect(find.textContaining('未能打开学习通'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('assignment-open-result')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('assignment-records-result')),
+        findsNothing,
+      );
+    },
+  );
 
   testWidgets(
-      'target missing from the current account offers refresh without stale data',
-      (tester) async {
-    final store = await launch(tester);
-    store.missing = true;
-    store.notifyListeners();
-    await tester.pump();
-    expect(find.textContaining('当前账号'), findsOneWidget);
-    expect(find.text('合成作业'), findsNothing);
-    expect(find.text('刷新作业信息'), findsOneWidget);
-  });
+    'target missing from the current account offers refresh without stale data',
+    (tester) async {
+      final store = await launch(tester);
+      store.missing = true;
+      store.notifyListeners();
+      await tester.pump();
+      expect(find.textContaining('当前账号'), findsOneWidget);
+      expect(find.text('合成作业'), findsNothing);
+      expect(find.text('刷新作业信息'), findsOneWidget);
+    },
+  );
 
-  testWidgets('failed hiding retains detail and reports a retryable error',
-      (tester) async {
+  testWidgets('failed hiding retains detail and reports a retryable error', (
+    tester,
+  ) async {
     final store = await launch(tester);
     final hide = find.text('在本机隐藏此作业');
     await reveal(tester, hide);
@@ -117,64 +123,67 @@ void main() {
   });
 
   testWidgets(
-      'browser launch preserves signed URL and blocks rapid duplicate taps',
-      (tester) async {
-    final gate = Completer<bool>();
-    final requests = <MethodCall>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      requests.add(call);
-      return gate.future;
-    });
-    final store = await launch(tester);
-    final open = find.text('打开作业网页');
-    await tester.ensureVisible(open);
-    await tester.tap(open);
-    await tester.tap(open);
-    await tester.pump();
-    expect(requests, hasLength(1));
-    expect(requests.single.method, 'openBrowser');
-    expect(requests.single.arguments, {'url': _url});
-    gate.complete(true);
-    await tester.pumpAndSettle();
-    expect(store.item.isCompleted, isFalse);
-    expect(find.textContaining('可能需要另行登录'), findsOneWidget);
-    expect(find.textContaining('已进入作业'), findsNothing);
-  });
+    'browser launch preserves signed URL and blocks rapid duplicate taps',
+    (tester) async {
+      final gate = Completer<bool>();
+      final requests = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            requests.add(call);
+            return gate.future;
+          });
+      final store = await launch(tester);
+      final open = find.text('打开作业网页');
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await tester.tap(open);
+      await tester.pump();
+      expect(requests, hasLength(1));
+      expect(requests.single.method, 'openBrowser');
+      expect(requests.single.arguments, {'url': _url});
+      gate.complete(true);
+      await tester.pumpAndSettle();
+      expect(store.item.isCompleted, isFalse);
+      expect(find.textContaining('可能需要另行登录'), findsOneWidget);
+      expect(find.textContaining('已进入作业'), findsNothing);
+    },
+  );
 
   testWidgets(
-      'platform launch failure stays on detail with refresh and copy fallback',
-      (tester) async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (_) async {
-      throw PlatformException(code: 'no_browser');
-    });
-    await launch(tester);
-    await tester.ensureVisible(find.text('打开作业网页'));
-    await tester.tap(find.text('打开作业网页'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.textContaining('未能启动浏览器'), findsOneWidget);
-    expect(find.text('刷新作业信息'), findsOneWidget);
-    expect(find.text('复制作业链接'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('assignment-open-result')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('assignment-records-result')),
-      findsNothing,
-    );
-  });
+    'platform launch failure stays on detail with refresh and copy fallback',
+    (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (_) async {
+            throw PlatformException(code: 'no_browser');
+          });
+      await launch(tester);
+      await tester.ensureVisible(find.text('打开作业网页'));
+      await tester.tap(find.text('打开作业网页'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('未能启动浏览器'), findsOneWidget);
+      expect(find.text('刷新作业信息'), findsOneWidget);
+      expect(find.text('复制作业链接'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('assignment-open-result')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('assignment-records-result')),
+        findsNothing,
+      );
+    },
+  );
 
-  testWidgets('invalid cached URL is not passed to browser or clipboard',
-      (tester) async {
+  testWidgets('invalid cached URL is not passed to browser or clipboard', (
+    tester,
+  ) async {
     var calls = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (_) async {
-      calls++;
-      return true;
-    });
+          calls++;
+          return true;
+        });
     await launch(tester, url: 'https://evil.example/work/task?workId=3');
     final openPrimary = find.byKey(const ValueKey('assignment-detail-open'));
     await reveal(tester, openPrimary);
@@ -210,14 +219,15 @@ void main() {
     final copied = <String>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied.add((call.arguments as Map)['text'] as String);
-      }
-      return null;
-    });
-    addTearDown(() => TestDefaultBinaryMessengerBinding
-        .instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, null));
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
     await launch(tester);
     final copy = find.text('复制作业链接');
     await reveal(tester, copy);
@@ -235,85 +245,97 @@ void main() {
   });
 
   testWidgets(
-      'tapping verified course label pushes /course-hub?courseKey=1:2 while unverified identity stays plain non-tappable text',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = _DetailStore(_url);
-    addTearDown(store.dispose);
+    'tapping verified course label pushes /course-hub?courseKey=1:2 while unverified identity stays plain non-tappable text',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      final store = _DetailStore(_url);
+      addTearDown(store.dispose);
 
-    final router = GoRouter(
-      initialLocation: '/assignments/cx%3Awork%3A1%3A2%3A3',
-      routes: [
-        GoRoute(
-          path: '/assignments/:id',
-          builder: (_, state) => AssignmentDetailScreen(
-            store: store,
-            assignmentId: state.pathParameters['id']!,
+      final router = GoRouter(
+        initialLocation: '/assignments/cx%3Awork%3A1%3A2%3A3',
+        routes: [
+          GoRoute(
+            path: '/assignments/:id',
+            builder: (_, state) => AssignmentDetailScreen(
+              store: store,
+              assignmentId: state.pathParameters['id']!,
+            ),
+          ),
+          GoRoute(
+            path: '/course-hub',
+            builder: (_, state) => CourseStudyHubScreen(
+              store: store,
+              initialTab: state.uri.queryParameters['tab'],
+              initialCourseKey: state.uri.queryParameters['courseKey'],
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('assignment-detail-course-link')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('assignment-detail-course-link')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CourseStudyHubScreen), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('course-hub-course-slice')),
+        findsNothing,
+      ); // Unauthenticated _DetailStore hides private slice safely.
+
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AssignmentDetailScreen), findsOneWidget);
+
+      // Account-level exam without verified numeric courseId:clazzId stays non-clickable.
+      final unverified = Assignment(
+        id: 'cx:exam:account:account:500',
+        source: AssignmentSource.exam,
+        courseName: '同名合成课程',
+        title: '无课程键考试',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.utc(2026),
+        exam: ExamInfo(
+          examId: '500',
+          startAt: DateTime.utc(2026, 12, 1, 1),
+          endAt: DateTime.utc(2026, 12, 1, 3),
+          startTrusted: true,
+          endTrusted: true,
+          lifecycle: 'scheduled',
+        ),
+      );
+      final noCourseStore = _DetailStore(null, overrideItem: unverified);
+      addTearDown(noCourseStore.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AssignmentDetailScreen(
+              store: noCourseStore,
+              assignmentId: unverified.id,
+            ),
           ),
         ),
-        GoRoute(
-          path: '/course-hub',
-          builder: (_, state) => CourseStudyHubScreen(
-            store: store,
-            initialTab: state.uri.queryParameters['tab'],
-            initialCourseKey: state.uri.queryParameters['courseKey'],
-          ),
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('assignment-detail-course-link')),
-        findsOneWidget);
-
-    await tester
-        .tap(find.byKey(const ValueKey('assignment-detail-course-link')));
-    await tester.pumpAndSettle();
-    expect(find.byType(CourseStudyHubScreen), findsOneWidget);
-    expect(find.byKey(const ValueKey('course-hub-course-slice')),
-        findsNothing); // Unauthenticated _DetailStore hides private slice safely.
-
-    await tester.tap(find.byTooltip('返回'));
-    await tester.pumpAndSettle();
-    expect(find.byType(AssignmentDetailScreen), findsOneWidget);
-
-    // Account-level exam without verified numeric courseId:clazzId stays non-clickable.
-    final unverified = Assignment(
-      id: 'cx:exam:account:account:500',
-      source: AssignmentSource.exam,
-      courseName: '同名合成课程',
-      title: '无课程键考试',
-      deadlineAt: null,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime.utc(2026),
-      exam: ExamInfo(
-        examId: '500',
-        startAt: DateTime.utc(2026, 12, 1, 1),
-        endAt: DateTime.utc(2026, 12, 1, 3),
-        startTrusted: true,
-        endTrusted: true,
-        lifecycle: 'scheduled',
-      ),
-    );
-    final noCourseStore = _DetailStore(null, overrideItem: unverified);
-    addTearDown(noCourseStore.dispose);
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: AssignmentDetailScreen(
-          store: noCourseStore,
-          assignmentId: unverified.id,
-        ),
-      ),
-    ));
-    await tester.pumpAndSettle();
-    expect(
-        find.byKey(const ValueKey('assignment-detail-course')), findsOneWidget);
-    expect(find.byKey(const ValueKey('assignment-detail-course-link')),
-        findsNothing);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('assignment-detail-course')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('assignment-detail-course-link')),
+        findsNothing,
+      );
+    },
+  );
 }
 
 const _url =
@@ -321,27 +343,30 @@ const _url =
 
 class _DetailStore extends AssignmentStore {
   _DetailStore(String? url, {Assignment? overrideItem})
-      : item = overrideItem ??
-            Assignment(
-                id: 'cx:work:1:2:3',
-                courseName: '合成课程',
-                title: '合成作业',
-                deadlineAt: DateTime.utc(2026, 11, 5, 0, 30),
-                requirementsText: '',
-                status: 'pending',
-                submitUrl: url,
-                lastSyncedAt: DateTime.utc(2026)),
-        super(
-            sessionStore: SecureSessionStore(),
-            notificationService: LocalNotificationService(),
-            widgetSnapshotService: WidgetSnapshotService());
+    : item =
+          overrideItem ??
+          Assignment(
+            id: 'cx:work:1:2:3',
+            courseName: '合成课程',
+            title: '合成作业',
+            deadlineAt: DateTime.utc(2026, 11, 5, 0, 30),
+            requirementsText: '',
+            status: 'pending',
+            submitUrl: url,
+            lastSyncedAt: DateTime.utc(2026),
+          ),
+      super(
+        sessionStore: SecureSessionStore(),
+        notificationService: LocalNotificationService(),
+        widgetSnapshotService: WidgetSnapshotService(),
+      );
   final Assignment item;
   bool missing = false;
   int refreshes = 0;
   @override
   List<CourseRef> get courses => const [
-        CourseRef(courseId: '1', clazzId: '2', name: '合成课程'),
-      ];
+    CourseRef(courseId: '1', clazzId: '2', name: '合成课程'),
+  ];
   @override
   Assignment? findAssignment(String id) =>
       !missing && id == item.id ? item : null;

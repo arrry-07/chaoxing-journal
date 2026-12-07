@@ -1,208 +1,240 @@
 // Formal-source fixtures intentionally isolate the existing formal request flow.
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
+import 'package:journal_core/journal_core.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/assignment_change.dart';
-import 'package:study_assistant_mobile/src/models/backup_snapshot.dart';
-import 'package:study_assistant_mobile/src/models/course.dart';
-import 'package:study_assistant_mobile/src/models/course_notice.dart';
-import 'package:study_assistant_mobile/src/models/sync_watermark_state.dart';
-import 'package:study_assistant_mobile/src/models/sync_report.dart';
-import 'package:study_assistant_mobile/src/models/sync_scope.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/background_check_settings.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
-import 'package:study_assistant_mobile/src/services/home_sync_presentation.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import 'support/chaoxing_sync_fixtures.dart' show ClassroomFixture, ExamFixture;
 
 void main() {
-  test('quick refresh discovers new work, classroom quiz and unread notice',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final classroom = ClassroomFixture()
-      ..includeQuiz = false
-      ..submittedTask = true;
-    final inbox = ExamFixture()
-      ..legacy = classroom.dio
-      ..emptyPhone = true
-      ..noticeRows = [];
-    final store = AssignmentStore(
-      repository: LocalAssignmentRepository(),
-      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      chaoxingClient: _ScopedSyncClient(
-          dio: inbox.dio, enableClassroomTasks: true, wait: (_) async {})
-        ..deferProfile = true,
-      clock: () => DateTime.utc(2026, 11, 30),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.manual,
-        skipTaskEngineProbe: true);
-    expect(store.syncReport.phase, SyncPhase.success);
-    final oldTask = store.assignments.singleWhere((a) => a.activityType == 35);
-    expect(oldTask.status, 'submitted');
-    expect(oldTask.completedAt, isNotNull);
-    expect(store.changes, isEmpty);
-    final oldUnreadCount = store.unreadCourseNoticeCount;
+  test(
+    'quick refresh discovers new work, classroom quiz and unread notice',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final classroom = ClassroomFixture()
+        ..includeQuiz = false
+        ..submittedTask = true;
+      final inbox = ExamFixture()
+        ..legacy = classroom.dio
+        ..emptyPhone = true
+        ..noticeRows = [];
+      final store = AssignmentStore(
+        repository: LocalAssignmentRepository(),
+        sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        chaoxingClient: _ScopedSyncClient(
+          dio: inbox.dio,
+          enableClassroomTasks: true,
+          wait: (_) async {},
+        )..deferProfile = true,
+        clock: () => DateTime.utc(2026, 11, 30),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await store.syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.manual,
+        skipTaskEngineProbe: true,
+      );
+      expect(store.syncReport.phase, SyncPhase.success);
+      final oldTask = store.assignments.singleWhere(
+        (a) => a.activityType == 35,
+      );
+      expect(oldTask.status, 'submitted');
+      expect(oldTask.completedAt, isNotNull);
+      expect(store.changes, isEmpty);
+      final oldUnreadCount = store.unreadCourseNoticeCount;
 
-    classroom
-      ..hasFormal = true
-      ..includeQuiz = true
-      ..paths.clear();
-    inbox.noticeRows = [
-      {
-        'uuid': 'new-course-notice',
-        'title': '《合成课程》上课安排',
-        'content': '请携带课堂材料',
-        'sendTime': '2026-11-30 09:00',
-      },
-    ];
-    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.manual,
-        skipTaskEngineProbe: true, preferIncrementalDetails: true);
+      classroom
+        ..hasFormal = true
+        ..includeQuiz = true
+        ..paths.clear();
+      inbox.noticeRows = [
+        {
+          'uuid': 'new-course-notice',
+          'title': '《合成课程》上课安排',
+          'content': '请携带课堂材料',
+          'sendTime': '2026-11-30 09:00',
+        },
+      ];
+      await store.syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.manual,
+        skipTaskEngineProbe: true,
+        preferIncrementalDetails: true,
+      );
 
-    expect(store.syncReport.phase, SyncPhase.success);
-    final formal = store.assignments.singleWhere((a) => a.isFormal);
-    final quiz = store.assignments.singleWhere((a) => a.activityType == 42);
-    expect([formal.title, quiz.title], ['合成正式作业', '随堂练习']);
-    expect(
+      expect(store.syncReport.phase, SyncPhase.success);
+      final formal = store.assignments.singleWhere((a) => a.isFormal);
+      final quiz = store.assignments.singleWhere((a) => a.activityType == 42);
+      expect([formal.title, quiz.title], ['合成正式作业', '随堂练习']);
+      expect(
         store.changes
             .where((change) => change.kind == AssignmentChangeKind.published)
             .map((change) => change.assignmentId),
-        unorderedEquals([formal.id, quiz.id]));
-    expect(store.courseNotices.primaryItems.single.title, '《合成课程》上课安排');
-    expect(store.unreadCourseNoticeCount, oldUnreadCount + 1);
-    final preserved = store.findAssignment(oldTask.id)!;
-    expect(preserved.toJson(),
-        oldTask.copyWith(lastSyncedAt: preserved.lastSyncedAt).toJson());
-    expect(classroom.paths, isNot(contains('/v2/apis/taskStu/getMyGroupInfo')));
-    expect(
-        classroom.paths, contains('/v2/apis/studentQuestion/getAnswerResult'));
-  });
+        unorderedEquals([formal.id, quiz.id]),
+      );
+      expect(store.courseNotices.primaryItems.single.title, '《合成课程》上课安排');
+      expect(store.unreadCourseNoticeCount, oldUnreadCount + 1);
+      final preserved = store.findAssignment(oldTask.id)!;
+      expect(
+        preserved.toJson(),
+        oldTask.copyWith(lastSyncedAt: preserved.lastSyncedAt).toJson(),
+      );
+      expect(
+        classroom.paths,
+        isNot(contains('/v2/apis/taskStu/getMyGroupInfo')),
+      );
+      expect(
+        classroom.paths,
+        contains('/v2/apis/studentQuestion/getAnswerResult'),
+      );
+    },
+  );
 
   test(
-      'failed formal work never requests activities; legacy remains in records',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    var recovered = false;
-    var activityRequests = 0;
-    final dio = Dio()
-      ..interceptors.add(InterceptorsWrapper(onRequest: (o, h) {
-        if (o.uri.path.contains('activelist')) activityRequests++;
-        final dynamic body = switch (o.uri.path) {
-          '/mycourse/backclazzdata' => {
-              'courses': [
-                {'courseId': '7', 'clazzId': '11', 'courseName': '数学'}
-              ]
-            },
-          '/visit/stucoursemiddle' => '<input id="workEnc" value="signed">',
-          '/mooc2/work/list' => recovered
-              ? '<li onclick="goTask(this);" data="https://mooc1.chaoxing.com/work/task?workId=9"><p class="overHidden2 fl">作业</p><p class="status fl">已提交</p></li>'
-              : '没有此页面访问权限',
-          '/work/task' => '截止时间：2026-12-01 18:00',
-          _ => {
-              'data': {
-                'activeList': [
-                  {
-                    'id': '88',
-                    'name': '作业',
-                    'activeType': '6',
-                    'submitStatusName': recovered ? '已提交' : '未提交',
-                    'endTime': '2026-12-01 18:00:00'
+    'failed formal work never requests activities; legacy remains in records',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      var recovered = false;
+      var activityRequests = 0;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (o, h) {
+              if (o.uri.path.contains('activelist')) activityRequests++;
+              final dynamic body = switch (o.uri.path) {
+                '/mycourse/backclazzdata' => {
+                  'courses': [
+                    {'courseId': '7', 'clazzId': '11', 'courseName': '数学'},
+                  ],
+                },
+                '/visit/stucoursemiddle' =>
+                  '<input id="workEnc" value="signed">',
+                '/mooc2/work/list' =>
+                  recovered
+                      ? '<li onclick="goTask(this);" data="https://mooc1.chaoxing.com/work/task?workId=9"><p class="overHidden2 fl">作业</p><p class="status fl">已提交</p></li>'
+                      : '没有此页面访问权限',
+                '/work/task' => '截止时间：2026-12-01 18:00',
+                _ => {
+                  'data': {
+                    'activeList': [
+                      {
+                        'id': '88',
+                        'name': '作业',
+                        'activeType': '6',
+                        'submitStatusName': recovered ? '已提交' : '未提交',
+                        'endTime': '2026-12-01 18:00:00',
+                      },
+                      if (recovered)
+                        {'id': '99', 'name': '另一份作业', 'activeType': '6'},
+                    ],
                   },
-                  if (recovered)
-                    {'id': '99', 'name': '另一份作业', 'activeType': '6'}
-                ]
-              }
-            }
-        };
-        h.resolve(Response(requestOptions: o, statusCode: 200, data: body));
-      }));
-    final store = AssignmentStore(
+                },
+              };
+              h.resolve(
+                Response(requestOptions: o, statusCode: 200, data: body),
+              );
+            },
+          ),
+        );
+      final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: _NoopWidgetSnapshotService(),
         clock: () => DateTime(2026, 5, 25, 12),
         chaoxingClient: ChaoxingLocalClient(
-            enableExams: false, enableClassroomTasks: false, dio: dio));
-    addTearDown(store.dispose);
-    await store.repository
-        .mergeAndSave([_assignment(id: 'cx:activity:7:11:88', title: '旧课堂题')]);
-    await store.restoreSession();
-    await store.syncAssignments();
-    expect(store.visibleAssignments, isEmpty);
-    expect(store.error, isNotNull);
-    expect(activityRequests, 0);
-    recovered = true;
-    await store.syncAssignments();
-    expect(store.error, isNull);
-    expect(activityRequests, 0);
-    expect(store.visibleAssignments, isEmpty);
-    expect(store.assignments.map((a) => a.id),
-        unorderedEquals(['cx:activity:7:11:88', 'cx:work:7:11:9']));
-  });
-  test('partial course sync retains old work and last successful sync time',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final repository = LocalAssignmentRepository();
-    await repository.mergeAndSave([_assignment(id: 'cx:one', title: '第一课')]);
-    final previous = await repository.lastSyncAt();
-    final client =
-        _FakeChaoxingClient([_assignment(id: 'cx:two', title: '第二课')])
-          ..lastSyncWarning = '部分课程读取失败';
-    final store = AssignmentStore(
+          enableExams: false,
+          enableClassroomTasks: false,
+          dio: dio,
+        ),
+      );
+      addTearDown(store.dispose);
+      await store.repository.mergeAndSave([
+        _assignment(id: 'cx:activity:7:11:88', title: '旧课堂题'),
+      ]);
+      await store.restoreSession();
+      await store.syncAssignments();
+      expect(store.visibleAssignments, isEmpty);
+      expect(store.error, isNotNull);
+      expect(activityRequests, 0);
+      recovered = true;
+      await store.syncAssignments();
+      expect(store.error, isNull);
+      expect(activityRequests, 0);
+      expect(store.visibleAssignments, isEmpty);
+      expect(
+        store.assignments.map((a) => a.id),
+        unorderedEquals(['cx:activity:7:11:88', 'cx:work:7:11:9']),
+      );
+    },
+  );
+  test(
+    'partial course sync retains old work and last successful sync time',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = LocalAssignmentRepository();
+      await repository.mergeAndSave([_assignment(id: 'cx:one', title: '第一课')]);
+      final previous = await repository.lastSyncAt();
+      final client = _FakeChaoxingClient([
+        _assignment(id: 'cx:two', title: '第二课'),
+      ])..lastSyncWarning = '部分课程读取失败';
+      final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: _NoopWidgetSnapshotService(),
         repository: repository,
-        chaoxingClient: client);
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    await store.syncAssignments();
-    expect(store.error, '部分课程读取失败');
-    expect(store.assignments.map((a) => a.id),
-        unorderedEquals(['cx:one', 'cx:two']));
-    expect(store.lastSyncAt, previous);
-  });
+        chaoxingClient: client,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await store.syncAssignments();
+      expect(store.error, '部分课程读取失败');
+      expect(
+        store.assignments.map((a) => a.id),
+        unorderedEquals(['cx:one', 'cx:two']),
+      );
+      expect(store.lastSyncAt, previous);
+    },
+  );
 
-  test('course notice read failure is partial without losing homework',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+  test(
+    'course notice read failure is partial without losing homework',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: _NoopWidgetSnapshotService(),
-        chaoxingClient: _NoticeSourceClient(SyncSourcePhase.partial));
-    addTearDown(store.dispose);
-    await store.restoreSession();
+        chaoxingClient: _NoticeSourceClient(SyncSourcePhase.partial),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
 
-    await store.syncAssignments();
+      await store.syncAssignments();
 
-    expect(store.assignments.single.id, 'cx:work:1:2:3');
-    expect(store.syncReport.phase, SyncPhase.partial);
-    expect(store.syncReport.summary, '部分课程通知未更新');
-    expect(store.syncReport.issues.single.stage, 'courseNotice');
-    final presentation = HomeSyncPresentation.from(
-      store.syncReport,
-      loading: false,
-      hasCache: true,
-      hasPreviousData: true,
-      now: DateTime.now(),
-      successAt: DateTime.now().subtract(const Duration(minutes: 1)),
-    );
-    expect(presentation.summary, '部分课程通知未更新');
-    expect(presentation.showCached, isFalse);
-  });
+      expect(store.assignments.single.id, 'cx:work:1:2:3');
+      expect(store.syncReport.phase, SyncPhase.partial);
+      expect(store.syncReport.summary, '部分课程通知未更新');
+      expect(store.syncReport.issues.single.stage, 'courseNotice');
+      final presentation = HomeSyncPresentation.from(
+        store.syncReport,
+        loading: false,
+        hasCache: true,
+        hasPreviousData: true,
+        now: DateTime.now(),
+        successAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      );
+      expect(presentation.summary, '部分课程通知未更新');
+      expect(presentation.showCached, isFalse);
+    },
+  );
 
   test('partial course notice keeps old cache and local read state', () async {
     SharedPreferences.setMockInitialValues({});
@@ -224,16 +256,19 @@ void main() {
       lastSyncedAt: DateTime.utc(2030, 5, 20),
     );
     await repository.saveCourseNotices(
-        CourseNoticeCollection(items: [oldNotice]), 'student');
+      CourseNoticeCollection(items: [oldNotice]),
+      'student',
+    );
     final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
-        repository: repository,
-        chaoxingClient: _NoticeSourceClient(
-          SyncSourcePhase.partial,
-          notices: [newNotice],
-        ));
+      sessionStore: _MemorySessionStore(account: 'student'),
+      notificationService: _NoopNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+      repository: repository,
+      chaoxingClient: _NoticeSourceClient(
+        SyncSourcePhase.partial,
+        notices: [newNotice],
+      ),
+    );
     addTearDown(store.dispose);
     await store.restoreSession();
 
@@ -241,103 +276,155 @@ void main() {
 
     expect(store.assignments.single.id, 'cx:work:1:2:3');
     expect(store.syncReport.summary, '部分课程通知未更新');
-    expect(store.courseNotices.items.map((notice) => notice.id),
-        containsAll([oldNotice.id, newNotice.id]));
     expect(
-        store.courseNotices.items
-            .singleWhere((notice) => notice.id == oldNotice.id)
-            .localRead,
-        isTrue);
+      store.courseNotices.items.map((notice) => notice.id),
+      containsAll([oldNotice.id, newNotice.id]),
+    );
     expect(
-        (await repository.loadCourseNotices()).items.map((notice) => notice.id),
-        containsAll([oldNotice.id, newNotice.id]));
+      store.courseNotices.items
+          .singleWhere((notice) => notice.id == oldNotice.id)
+          .localRead,
+      isTrue,
+    );
+    expect(
+      (await repository.loadCourseNotices()).items.map((notice) => notice.id),
+      containsAll([oldNotice.id, newNotice.id]),
+    );
   });
 
-  test('course notice cache save failure is partial after homework save',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final repository = _FailingNoticeSaveRepository();
-    final store = AssignmentStore(
+  test(
+    'course notice cache save failure is partial after homework save',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = _FailingNoticeSaveRepository();
+      final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: _NoopWidgetSnapshotService(),
         repository: repository,
-        chaoxingClient: _NoticeSourceClient(SyncSourcePhase.success));
-    addTearDown(store.dispose);
-    await store.restoreSession();
+        chaoxingClient: _NoticeSourceClient(SyncSourcePhase.success),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
 
-    await store.syncAssignments();
+      await store.syncAssignments();
 
-    expect(store.assignments.single.id, 'cx:work:1:2:3');
-    expect(repository.noticeSaveAttempts, 1);
-    expect(store.syncReport.phase, SyncPhase.partial);
-    expect(
-        store.syncReport.issues.any((issue) =>
-            issue.stage == 'persistence' && issue.message.contains('课程通知缓存')),
-        isTrue);
-    expect(store.syncReport.summary, '作业数据已保存，但同步状态记录需要处理');
-  });
-
-  test('overlapping refreshes share one fetch and logout clears its result',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final client = _DelayedClient();
-    final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(account: 'student'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService(),
-        chaoxingClient: client);
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    final first = store.syncAssignments();
-    final second = store.syncAssignments();
-    // Wait until the coalesced fetch is actually in flight before logging out;
-    // a sync cancelled before starting now aborts cleanly without fetching.
-    await client.started.future;
-    final logout = store.logout();
-    client.response.complete([_assignment(id: 'cx:one', title: '第一课')]);
-    await Future.wait([first, second, logout]);
-    expect(client.fetchCount, 1);
-    expect(store.error, isNull);
-    expect(store.isAuthenticated, isFalse);
-    expect(store.assignments, isEmpty);
-    expect(await store.repository.loadJournal(), isEmpty);
-    expect(store.lastSyncAt, isNull);
-  });
+      expect(store.assignments.single.id, 'cx:work:1:2:3');
+      expect(repository.noticeSaveAttempts, 1);
+      expect(store.syncReport.phase, SyncPhase.partial);
+      expect(
+        store.syncReport.issues.any(
+          (issue) =>
+              issue.stage == 'persistence' && issue.message.contains('课程通知缓存'),
+        ),
+        isTrue,
+      );
+      expect(store.syncReport.summary, '作业数据已保存，但同步状态记录需要处理');
+    },
+  );
 
   test(
-      'syncAssignments cancelled immediately by logout before fetch starts aborts with zero fetches',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final client = _DelayedClient();
-    final store = AssignmentStore(
+    'overlapping refreshes share one fetch and logout clears its result',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final client = _DelayedClient();
+      final store = AssignmentStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: _NoopWidgetSnapshotService(),
-        chaoxingClient: client);
-    addTearDown(store.dispose);
-    await store.restoreSession();
+        chaoxingClient: client,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final first = store.syncAssignments();
+      final second = store.syncAssignments();
+      // Wait until the coalesced fetch is actually in flight before logging out;
+      // a sync cancelled before starting now aborts cleanly without fetching.
+      await client.started.future;
+      final logout = store.logout();
+      client.response.complete([_assignment(id: 'cx:one', title: '第一课')]);
+      await Future.wait([first, second, logout]);
+      expect(client.fetchCount, 1);
+      expect(store.error, isNull);
+      expect(store.isAuthenticated, isFalse);
+      expect(store.assignments, isEmpty);
+      expect(await store.repository.loadJournal(), isEmpty);
+      expect(store.lastSyncAt, isNull);
+    },
+  );
 
-    final sync = store.syncAssignments();
-    final logout = store.logout();
-    await Future.wait([sync, logout]);
-    expect(client.fetchCount, 0);
-    expect(store.isAuthenticated, isFalse);
-  });
+  test(
+    'syncAssignments cancelled immediately by logout before fetch starts aborts with zero fetches',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final client = _DelayedClient();
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        chaoxingClient: client,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      final sync = store.syncAssignments();
+      final logout = store.logout();
+      await Future.wait([sync, logout]);
+      expect(client.fetchCount, 0);
+      expect(store.isAuthenticated, isFalse);
+    },
+  );
 
   for (final retryAfterAuthFailure in [false, true]) {
     test(
-        'sync cancellation during password read prevents login '
-        '(${retryAfterAuthFailure ? 'authentication retry' : 'initialization'})',
-        () async {
+      'sync cancellation during password read prevents login '
+      '(${retryAfterAuthFailure ? 'authentication retry' : 'initialization'})',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final session = _BlockingPasswordStore();
+        final client = _SyncInterleaveClient()
+          ..needsInitialization = !retryAfterAuthFailure;
+        client.onFetch = () {
+          if (retryAfterAuthFailure && client.fetchCount == 1) {
+            throw const ChaoxingAuthenticationException();
+          }
+        };
+        final store = AssignmentStore(
+          sessionStore: session,
+          chaoxingClient: client,
+          notificationService: _NoopNotificationService(),
+          widgetSnapshotService: _NoopWidgetSnapshotService(),
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+
+        final sync = store.syncAssignments();
+        await session.passwordReadStarted.future;
+        store.cancelSynchronization();
+        session.passwordResult.complete('password');
+        await sync;
+
+        expect(client.loginCount, 0);
+        expect(client.fetchCount, retryAfterAuthFailure ? 1 : 0);
+        expect(store.syncReport.phase, SyncPhase.cancelled);
+        expect(store.lastSyncAt, isNull);
+      },
+    );
+  }
+
+  test(
+    'sync cancellation during login clears the late session and skips retry',
+    () async {
       SharedPreferences.setMockInitialValues({});
-      final session = _BlockingPasswordStore();
-      final client = _SyncInterleaveClient()
-        ..needsInitialization = !retryAfterAuthFailure;
+      final loginResult = Completer<ChaoxingLoginResult>();
+      final client = _SyncInterleaveClient()..loginResult = loginResult.future;
+      final session = _MemorySessionStore(
+        account: 'student',
+        password: 'password',
+      );
       client.onFetch = () {
-        if (retryAfterAuthFailure && client.fetchCount == 1) {
+        if (client.fetchCount == 1)
           throw const ChaoxingAuthenticationException();
-        }
       };
       final store = AssignmentStore(
         sessionStore: session,
@@ -349,158 +436,137 @@ void main() {
       await store.restoreSession();
 
       final sync = store.syncAssignments();
-      await session.passwordReadStarted.future;
+      await client.loginStarted.future;
       store.cancelSynchronization();
-      session.passwordResult.complete('password');
+      loginResult.complete(
+        const ChaoxingLoginResult(success: true, displayName: '迟到的资料'),
+      );
       await sync;
 
-      expect(client.loginCount, 0);
-      expect(client.fetchCount, retryAfterAuthFailure ? 1 : 0);
+      expect(client.clearSessionCount, 1);
+      expect(client.fetchCount, 1);
+      expect(session.accountSaveCount, 0);
+      expect(store.profileDisplayName, 'student');
       expect(store.syncReport.phase, SyncPhase.cancelled);
-      expect(store.lastSyncAt, isNull);
-    });
-  }
+    },
+  );
 
-  test('sync cancellation during login clears the late session and skips retry',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final loginResult = Completer<ChaoxingLoginResult>();
-    final client = _SyncInterleaveClient()..loginResult = loginResult.future;
-    final session =
-        _MemorySessionStore(account: 'student', password: 'password');
-    client.onFetch = () {
-      if (client.fetchCount == 1) throw const ChaoxingAuthenticationException();
-    };
-    final store = AssignmentStore(
-      sessionStore: session,
-      chaoxingClient: client,
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
+  test(
+    'sync cancellation while waiting for the course write lease keeps cache',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final gateway = _GatedWriteLeaseGateway();
+      final repository = LocalAssignmentRepository(
+        backgroundReminderGateway: gateway,
+      );
+      await repository.activateAccount('student');
+      await repository.saveCourses(const [
+        CourseRef(courseId: '1', clazzId: '2', name: '已缓存课程'),
+      ], account: 'student');
+      final client = _SyncInterleaveClient();
+      client.onFetch = () {
+        client.hasCourseResponse = true;
+        client.courses = const [
+          ChaoxingCourseRef(courseId: '2', clazzId: '3', courseName: '迟到的课程'),
+        ];
+        gateway.gateNextWrite = true;
+      };
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        repository: repository,
+        chaoxingClient: client,
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      repository.crossEngineLockEnabled = true;
+      expect(store.courses.map((course) => course.key), ['1:2']);
 
-    final sync = store.syncAssignments();
-    await client.loginStarted.future;
-    store.cancelSynchronization();
-    loginResult.complete(
-      const ChaoxingLoginResult(success: true, displayName: '迟到的资料'),
-    );
-    await sync;
+      final sync = store.syncAssignments();
+      await gateway.writeLeaseStarted.future;
+      store.cancelSynchronization();
+      gateway.writeLease.complete(true);
+      await sync;
 
-    expect(client.clearSessionCount, 1);
-    expect(client.fetchCount, 1);
-    expect(session.accountSaveCount, 0);
-    expect(store.profileDisplayName, 'student');
-    expect(store.syncReport.phase, SyncPhase.cancelled);
-  });
+      final cached = await repository.loadCourses(account: 'student');
+      expect(cached.map((course) => course.key), ['1:2']);
+      expect(store.courses.map((course) => course.key), ['1:2']);
+      expect(store.syncReport.phase, SyncPhase.cancelled);
+    },
+  );
 
-  test('sync cancellation while waiting for the course write lease keeps cache',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final gateway = _GatedWriteLeaseGateway();
-    final repository =
-        LocalAssignmentRepository(backgroundReminderGateway: gateway);
-    await repository.activateAccount('student');
-    await repository.saveCourses(
-      const [CourseRef(courseId: '1', clazzId: '2', name: '已缓存课程')],
-      account: 'student',
-    );
-    final client = _SyncInterleaveClient();
-    client.onFetch = () {
-      client.hasCourseResponse = true;
-      client.courses = const [
-        ChaoxingCourseRef(courseId: '2', clazzId: '3', courseName: '迟到的课程'),
-      ];
-      gateway.gateNextWrite = true;
-    };
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(account: 'student'),
-      repository: repository,
-      chaoxingClient: client,
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    repository.crossEngineLockEnabled = true;
-    expect(store.courses.map((course) => course.key), ['1:2']);
+  test(
+    'late sync lease denial leaves logged-out warnings and listeners alone',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final gateway = _GatedSyncAcquireGateway();
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        backgroundReminderGateway: gateway,
+        nativeReminderDeliveryEnabled: true,
+        manageBackgroundSchedule: false,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
 
-    final sync = store.syncAssignments();
-    await gateway.writeLeaseStarted.future;
-    store.cancelSynchronization();
-    gateway.writeLease.complete(true);
-    await sync;
+      final sync = store.syncAssignments();
+      await gateway.acquireStarted.future;
+      await store.logout();
+      expect(store.isAuthenticated, isFalse);
+      var lateNotifications = 0;
+      store.addListener(() => lateNotifications++);
 
-    final cached = await repository.loadCourses(account: 'student');
-    expect(cached.map((course) => course.key), ['1:2']);
-    expect(store.courses.map((course) => course.key), ['1:2']);
-    expect(store.syncReport.phase, SyncPhase.cancelled);
-  });
+      gateway.acquire.complete(
+        const SyncLeaseResult(
+          acquired: false,
+          waited: true,
+          lastAttemptAt: null,
+          lastFullSuccessAt: null,
+        ),
+      );
+      await sync;
 
-  test('late sync lease denial leaves logged-out warnings and listeners alone',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final gateway = _GatedSyncAcquireGateway();
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(account: 'student'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      backgroundReminderGateway: gateway,
-      nativeReminderDeliveryEnabled: true,
-      manageBackgroundSchedule: false,
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
+      expect(store.backgroundWarning, isNull);
+      expect(store.serviceWarnings, isEmpty);
+      expect(lateNotifications, 0);
+    },
+  );
 
-    final sync = store.syncAssignments();
-    await gateway.acquireStarted.future;
-    await store.logout();
-    expect(store.isAuthenticated, isFalse);
-    var lateNotifications = 0;
-    store.addListener(() => lateNotifications++);
+  test(
+    'late sync lease release failure leaves logged-out warnings clean',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final gateway = _GatedSyncReleaseGateway();
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        backgroundReminderGateway: gateway,
+        nativeReminderDeliveryEnabled: true,
+        manageBackgroundSchedule: false,
+        clock: () => DateTime(2026, 11, 27, 3),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
 
-    gateway.acquire.complete(const SyncLeaseResult(
-      acquired: false,
-      waited: true,
-      lastAttemptAt: null,
-      lastFullSuccessAt: null,
-    ));
-    await sync;
+      final sync = store.syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.daytime,
+      );
+      await gateway.releaseStarted.future;
+      await store.logout();
+      expect(store.isAuthenticated, isFalse);
+      expect(store.serviceWarnings, isEmpty);
+      expect(store.backgroundWarning, isNull);
 
-    expect(store.backgroundWarning, isNull);
-    expect(store.serviceWarnings, isEmpty);
-    expect(lateNotifications, 0);
-  });
-
-  test('late sync lease release failure leaves logged-out warnings clean',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final gateway = _GatedSyncReleaseGateway();
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(account: 'student'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      backgroundReminderGateway: gateway,
-      nativeReminderDeliveryEnabled: true,
-      manageBackgroundSchedule: false,
-      clock: () => DateTime(2026, 11, 27, 3),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-
-    final sync = store.syncAssignmentsForTrigger(BackgroundSyncTrigger.daytime);
-    await gateway.releaseStarted.future;
-    await store.logout();
-    expect(store.isAuthenticated, isFalse);
-    expect(store.serviceWarnings, isEmpty);
-    expect(store.backgroundWarning, isNull);
-
-    gateway.release.completeError(StateError('旧租约释放未确认'));
-    await sync;
-    expect(store.serviceWarnings, isEmpty);
-    expect(store.backgroundWarning, isNull);
-  });
+      gateway.release.completeError(StateError('旧租约释放未确认'));
+      await sync;
+      expect(store.serviceWarnings, isEmpty);
+      expect(store.backgroundWarning, isNull);
+    },
+  );
 
   test('syncAssignments stores Chaoxing homework', () async {
     SharedPreferences.setMockInitialValues({});
@@ -521,9 +587,7 @@ void main() {
     await store.syncAssignments();
 
     expect(store.error, isNull);
-    expect(store.assignments.map((item) => item.id), [
-      'cx:activity:1',
-    ]);
+    expect(store.assignments.map((item) => item.id), ['cx:activity:1']);
   });
 
   test('failed sync preserves cached Chaoxing homework', () async {
@@ -548,393 +612,436 @@ void main() {
 
     expect(store.error, contains('学习通临时失败'));
     expect(
-        store.assignments.map((item) => item.id),
-        unorderedEquals([
-          'cx:activity:old',
-        ]));
-  });
-
-  test('sync context includes hidden assignments for deadline reconciliation',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final repository = LocalAssignmentRepository();
-    final hidden = _assignment(
-      id: 'cx:activity:7:11:88',
-      title: '隐藏课堂题',
-    ).copyWith(status: 'submitted');
-    await repository.mergeAndSave([hidden]);
-    await repository.updateCompletion(hidden.id, true);
-    final client = _InspectingClient();
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(account: 'student'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      repository: repository,
-      chaoxingClient: client,
+      store.assignments.map((item) => item.id),
+      unorderedEquals(['cx:activity:old']),
     );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-
-    await store.syncAssignments();
-
-    expect(client.previousIds, contains(hidden.id));
-    expect(client.trackedIds, contains(hidden.id));
-    expect(store.hiddenAssignments.single.deadlineAt, hidden.deadlineAt);
-  });
-
-  test('hidden exam group stays hidden when a new notice is discovered',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final formal = _exam(
-      id: 'cx:exam:1:2:3',
-      examId: '3',
-      title: '高等数学期末考试',
-    );
-    final noticeA = _exam(
-      id: 'cx:examNotice:inbox:701',
-      examId: '701',
-      related: '3',
-      notice: true,
-      title: '考试通知 A',
-    );
-    final noticeB = _exam(
-      id: 'cx:examNotice:inbox:702',
-      examId: '702',
-      related: '3',
-      notice: true,
-      title: '考试通知 B',
-    );
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(account: 'student'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      chaoxingClient: _FakeChaoxingClient(const []),
-    );
-    addTearDown(store.dispose);
-    await store.repository.mergeAndSave([formal, noticeA, noticeB]);
-    await store.restoreSession();
-
-    expect(store.courseworkGroups, hasLength(1));
-    expect(store.courseworkGroups.single.sourceCount, 3);
-    expect(store.statsAssignments.single.id, formal.id);
-    await store.setAssignmentsHidden(
-      [formal.id, noticeA.id, noticeB.id],
-      true,
-    );
-    expect(store.hiddenCourseworkGroups.single.sourceCount, 3);
-    expect(store.courseAssignments, isEmpty);
-    expect(store.statsAssignments, isEmpty);
-
-    final newNotice = _exam(
-      id: 'cx:examNotice:inbox:703',
-      examId: '703',
-      related: '3',
-      notice: true,
-      title: '考试通知 C',
-    );
-    await store.repository.mergeAndSave([newNotice]);
-    await store.refreshAssignments();
-
-    expect(store.assignments.map((item) => item.id), contains(newNotice.id));
-    expect(store.hiddenCourseworkGroups.single.sourceCount, 4);
-    expect(store.courseAssignments, isEmpty);
-    expect(store.statsAssignments, isEmpty);
-
-    await store.setCourseworkGroupHidden(
-      store.hiddenCourseworkGroups.single,
-      false,
-    );
-    expect(store.hiddenCourseworkGroups, isEmpty);
-    expect(store.courseworkGroups.single.sourceCount, 4);
-    expect(store.statsAssignments.single.id, formal.id);
   });
 
   test(
-      'deadline alert tracks official advance/unknown->72h per account, ignores manual/extension/backup/fail, and preserves unacknowledged on write error',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    var now = DateTime.utc(2026, 11, 20, 4);
-    final client = _MutableSyncClient([
-      Assignment(
-        id: 'cx:work:1:2:10',
-        courseName: '操作系统',
-        title: '实验报告一',
-        deadlineAt: now.add(const Duration(days: 5)),
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      ),
-      Assignment(
-        id: 'cx:work:1:2:11',
-        courseName: '计算机网络',
-        title: '抓包实验',
-        deadlineAt: null,
-        deadlineTrusted: false,
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      ),
-    ]);
-    final repo = _FailingAckRepository();
-    AssignmentStore makeBoundStore(String account) => AssignmentStore(
-          sessionStore: _MemorySessionStore(account: account, password: 'pw'),
-          notificationService: _NoopNotificationService(),
-          widgetSnapshotService: _NoopWidgetSnapshotService(),
-          repository: repo,
-          chaoxingClient: client,
-          clock: () => now,
-        );
+    'sync context includes hidden assignments for deadline reconciliation',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final repository = LocalAssignmentRepository();
+      final hidden = _assignment(
+        id: 'cx:activity:7:11:88',
+        title: '隐藏课堂题',
+      ).copyWith(status: 'submitted');
+      await repository.mergeAndSave([hidden]);
+      await repository.updateCompletion(hidden.id, true);
+      final client = _InspectingClient();
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        repository: repository,
+        chaoxingClient: client,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
 
-    var store = makeBoundStore('student-a');
-    await store.restoreSession();
-    // Baseline sync creates no alerts.
-    await store.syncAssignments();
-    expect(
-        store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:10')!),
-        isNull);
+      await store.syncAssignments();
 
-    // Manual deadline change does not trigger teacher advance alert.
-    expect(
-      await store.setManualDeadline(
-        store.findAssignment('cx:work:1:2:11')!,
-        now.add(const Duration(hours: 12)),
-      ),
-      isTrue,
-    );
-    expect(
-        store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:11')!),
-        isNull);
+      expect(client.previousIds, contains(hidden.id));
+      expect(client.trackedIds, contains(hidden.id));
+      expect(store.hiddenAssignments.single.deadlineAt, hidden.deadlineAt);
+    },
+  );
 
-    // Failed sync & backup restore do not trigger alerts.
-    client.shouldFail = true;
-    await store.syncAssignments();
-    client.shouldFail = false;
-    final backup = BackupSnapshot.create(
-      owner: BackupSnapshot.ownerFor('student-a'),
-      createdAt: now,
-      records: [
+  test(
+    'hidden exam group stays hidden when a new notice is discovered',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final formal = _exam(id: 'cx:exam:1:2:3', examId: '3', title: '高等数学期末考试');
+      final noticeA = _exam(
+        id: 'cx:examNotice:inbox:701',
+        examId: '701',
+        related: '3',
+        notice: true,
+        title: '考试通知 A',
+      );
+      final noticeB = _exam(
+        id: 'cx:examNotice:inbox:702',
+        examId: '702',
+        related: '3',
+        notice: true,
+        title: '考试通知 B',
+      );
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        chaoxingClient: _FakeChaoxingClient(const []),
+      );
+      addTearDown(store.dispose);
+      await store.repository.mergeAndSave([formal, noticeA, noticeB]);
+      await store.restoreSession();
+
+      expect(store.courseworkGroups, hasLength(1));
+      expect(store.courseworkGroups.single.sourceCount, 3);
+      expect(store.statsAssignments.single.id, formal.id);
+      await store.setAssignmentsHidden([
+        formal.id,
+        noticeA.id,
+        noticeB.id,
+      ], true);
+      expect(store.hiddenCourseworkGroups.single.sourceCount, 3);
+      expect(store.courseAssignments, isEmpty);
+      expect(store.statsAssignments, isEmpty);
+
+      final newNotice = _exam(
+        id: 'cx:examNotice:inbox:703',
+        examId: '703',
+        related: '3',
+        notice: true,
+        title: '考试通知 C',
+      );
+      await store.repository.mergeAndSave([newNotice]);
+      await store.refreshAssignments();
+
+      expect(store.assignments.map((item) => item.id), contains(newNotice.id));
+      expect(store.hiddenCourseworkGroups.single.sourceCount, 4);
+      expect(store.courseAssignments, isEmpty);
+      expect(store.statsAssignments, isEmpty);
+
+      await store.setCourseworkGroupHidden(
+        store.hiddenCourseworkGroups.single,
+        false,
+      );
+      expect(store.hiddenCourseworkGroups, isEmpty);
+      expect(store.courseworkGroups.single.sourceCount, 4);
+      expect(store.statsAssignments.single.id, formal.id);
+    },
+  );
+
+  test(
+    'deadline alert tracks official advance/unknown->72h per account, ignores manual/extension/backup/fail, and preserves unacknowledged on write error',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      var now = DateTime.utc(2026, 11, 20, 4);
+      final client = _MutableSyncClient([
         Assignment(
-          id: 'cx:work:1:2:99',
-          courseName: '备份课',
-          title: '旧备份作业',
-          deadlineAt: now.add(const Duration(hours: 10)),
+          id: 'cx:work:1:2:10',
+          courseName: '操作系统',
+          title: '实验报告一',
+          deadlineAt: now.add(const Duration(days: 5)),
           requirementsText: '',
           status: 'pending',
           lastSyncedAt: now,
         ),
-      ],
-      hidden: const {},
-      courses: const [],
-      unfollowed: const {},
-      reminderOffsets: const [120],
-      autoSyncIntervalMinutes: 60,
-      personal: PersonalWorkspace(),
-      notebook: StudyNotebook(),
-    );
-    expect(await store.restoreLocalBackup(backup), isTrue);
-    expect(store.changes, isEmpty);
+        Assignment(
+          id: 'cx:work:1:2:11',
+          courseName: '计算机网络',
+          title: '抓包实验',
+          deadlineAt: null,
+          deadlineTrusted: false,
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        ),
+      ]);
+      final repo = _FailingAckRepository();
+      AssignmentStore makeBoundStore(String account) => AssignmentStore(
+        sessionStore: _MemorySessionStore(account: account, password: 'pw'),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        repository: repo,
+        chaoxingClient: client,
+        clock: () => now,
+      );
 
-    // Next sync: 10 is moved earlier (+5d -> +2d); 11 gets unknown->within 72h.
-    now = now.add(const Duration(hours: 1));
-    client.nextAssignments = [
-      Assignment(
-        id: 'cx:work:1:2:10',
-        courseName: '操作系统',
-        title: '实验报告一',
-        deadlineAt: now.add(const Duration(days: 2)),
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      ),
-      Assignment(
-        id: 'cx:work:1:2:11',
-        courseName: '计算机网络',
-        title: '抓包实验',
-        deadlineAt: now.add(const Duration(hours: 36)),
-        deadlineTrusted: true,
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      ),
-    ];
-    await store.syncAssignments();
-    final hw10 = store.findAssignment('cx:work:1:2:10')!;
-    final hw11 = store.findAssignment('cx:work:1:2:11')!;
-    final alert10 = store.activeDeadlineAlertFor(hw10);
-    final alert11 = store.activeDeadlineAlertFor(hw11);
-    expect(alert10, isNotNull);
-    expect(alert11, isNotNull);
-
-    // Persistence failure leaves badge unacknowledged.
-    repo.failAckWrites = true;
-    expect(await store.acknowledgeDeadlineAlert(alert10!.effectiveChangeId),
-        isFalse);
-    expect(store.activeDeadlineAlertFor(hw10)?.effectiveChangeId,
-        alert10.effectiveChangeId);
-    repo.failAckWrites = false;
-
-    // Succeeding persist hides alert across cold restart of same account.
-    expect(await store.acknowledgeDeadlineAlert(alert10.effectiveChangeId),
-        isTrue);
-    expect(store.activeDeadlineAlertFor(hw10), isNull);
-    store.dispose();
-
-    store = makeBoundStore('student-a');
-    await store.restoreSession();
-    expect(
+      var store = makeBoundStore('student-a');
+      await store.restoreSession();
+      // Baseline sync creates no alerts.
+      await store.syncAssignments();
+      expect(
         store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:10')!),
-        isNull);
-    expect(
+        isNull,
+      );
+
+      // Manual deadline change does not trigger teacher advance alert.
+      expect(
+        await store.setManualDeadline(
+          store.findAssignment('cx:work:1:2:11')!,
+          now.add(const Duration(hours: 12)),
+        ),
+        isTrue,
+      );
+      expect(
         store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:11')!),
-        isNotNull);
+        isNull,
+      );
 
-    // Later official advance event on 10 requires fresh confirmation; extension clears it.
-    now = now.add(const Duration(hours: 2));
-    client.nextAssignments = [
-      Assignment(
-        id: 'cx:work:1:2:10',
-        courseName: '操作系统',
-        title: '实验报告一',
-        deadlineAt: now.add(const Duration(hours: 18)),
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      ),
-    ];
-    await store.syncAssignments();
-    final alert10Second =
-        store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:10')!);
-    expect(alert10Second, isNotNull);
-    expect(alert10Second!.effectiveChangeId, isNot(alert10.effectiveChangeId));
+      // Failed sync & backup restore do not trigger alerts.
+      client.shouldFail = true;
+      await store.syncAssignments();
+      client.shouldFail = false;
+      final backup = BackupSnapshot.create(
+        owner: BackupSnapshot.ownerFor('student-a'),
+        createdAt: now,
+        records: [
+          Assignment(
+            id: 'cx:work:1:2:99',
+            courseName: '备份课',
+            title: '旧备份作业',
+            deadlineAt: now.add(const Duration(hours: 10)),
+            requirementsText: '',
+            status: 'pending',
+            lastSyncedAt: now,
+          ),
+        ],
+        hidden: const {},
+        courses: const [],
+        unfollowed: const {},
+        reminderOffsets: const [120],
+        autoSyncIntervalMinutes: 60,
+        personal: PersonalWorkspace(),
+        notebook: StudyNotebook(),
+      );
+      expect(await store.restoreLocalBackup(backup), isTrue);
+      expect(store.changes, isEmpty);
 
-    // Teacher extending 10 cancels urgent advance alert.
-    now = now.add(const Duration(hours: 1));
-    client.nextAssignments = [
-      Assignment(
-        id: 'cx:work:1:2:10',
-        courseName: '操作系统',
-        title: '实验报告一',
-        deadlineAt: now.add(const Duration(days: 6)),
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      ),
-    ];
-    await store.syncAssignments();
-    expect(
+      // Next sync: 10 is moved earlier (+5d -> +2d); 11 gets unknown->within 72h.
+      now = now.add(const Duration(hours: 1));
+      client.nextAssignments = [
+        Assignment(
+          id: 'cx:work:1:2:10',
+          courseName: '操作系统',
+          title: '实验报告一',
+          deadlineAt: now.add(const Duration(days: 2)),
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        ),
+        Assignment(
+          id: 'cx:work:1:2:11',
+          courseName: '计算机网络',
+          title: '抓包实验',
+          deadlineAt: now.add(const Duration(hours: 36)),
+          deadlineTrusted: true,
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        ),
+      ];
+      await store.syncAssignments();
+      final hw10 = store.findAssignment('cx:work:1:2:10')!;
+      final hw11 = store.findAssignment('cx:work:1:2:11')!;
+      final alert10 = store.activeDeadlineAlertFor(hw10);
+      final alert11 = store.activeDeadlineAlertFor(hw11);
+      expect(alert10, isNotNull);
+      expect(alert11, isNotNull);
+
+      // Persistence failure leaves badge unacknowledged.
+      repo.failAckWrites = true;
+      expect(
+        await store.acknowledgeDeadlineAlert(alert10!.effectiveChangeId),
+        isFalse,
+      );
+      expect(
+        store.activeDeadlineAlertFor(hw10)?.effectiveChangeId,
+        alert10.effectiveChangeId,
+      );
+      repo.failAckWrites = false;
+
+      // Succeeding persist hides alert across cold restart of same account.
+      expect(
+        await store.acknowledgeDeadlineAlert(alert10.effectiveChangeId),
+        isTrue,
+      );
+      expect(store.activeDeadlineAlertFor(hw10), isNull);
+      store.dispose();
+
+      store = makeBoundStore('student-a');
+      await store.restoreSession();
+      expect(
         store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:10')!),
-        isNull);
-
-    // Account switch isolates change acks & logs.
-    client.nextAssignments = const [];
-    await store.loginChaoxing(
-        account: 'student-b', password: 'pw', agreementAccepted: true);
-    expect(store.account, 'student-b');
-    expect(store.changes, isEmpty);
-    await store.loginChaoxing(
-        account: 'student-a', password: 'pw', agreementAccepted: true);
-    expect(store.account, 'student-a');
-    expect(
-        store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:10')!),
-        isNull);
-    expect(
+        isNull,
+      );
+      expect(
         store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:11')!),
-        isNotNull);
-    store.dispose();
-  });
+        isNotNull,
+      );
+
+      // Later official advance event on 10 requires fresh confirmation; extension clears it.
+      now = now.add(const Duration(hours: 2));
+      client.nextAssignments = [
+        Assignment(
+          id: 'cx:work:1:2:10',
+          courseName: '操作系统',
+          title: '实验报告一',
+          deadlineAt: now.add(const Duration(hours: 18)),
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        ),
+      ];
+      await store.syncAssignments();
+      final alert10Second = store.activeDeadlineAlertFor(
+        store.findAssignment('cx:work:1:2:10')!,
+      );
+      expect(alert10Second, isNotNull);
+      expect(
+        alert10Second!.effectiveChangeId,
+        isNot(alert10.effectiveChangeId),
+      );
+
+      // Teacher extending 10 cancels urgent advance alert.
+      now = now.add(const Duration(hours: 1));
+      client.nextAssignments = [
+        Assignment(
+          id: 'cx:work:1:2:10',
+          courseName: '操作系统',
+          title: '实验报告一',
+          deadlineAt: now.add(const Duration(days: 6)),
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        ),
+      ];
+      await store.syncAssignments();
+      expect(
+        store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:10')!),
+        isNull,
+      );
+
+      // Account switch isolates change acks & logs.
+      client.nextAssignments = const [];
+      await store.loginChaoxing(
+        account: 'student-b',
+        password: 'pw',
+        agreementAccepted: true,
+      );
+      expect(store.account, 'student-b');
+      expect(store.changes, isEmpty);
+      await store.loginChaoxing(
+        account: 'student-a',
+        password: 'pw',
+        agreementAccepted: true,
+      );
+      expect(store.account, 'student-a');
+      expect(
+        store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:10')!),
+        isNull,
+      );
+      expect(
+        store.activeDeadlineAlertFor(store.findAssignment('cx:work:1:2:11')!),
+        isNotNull,
+      );
+      store.dispose();
+    },
+  );
 
   test(
-      'Phase 3D sync scopes separate current vs full timestamps, keep skipped course data intact, bootstrap ungrouped first sync, and preserve verification scope',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    var now = DateTime(2026, 11, 20, 12);
-    final requestedCourseIds = <String>[];
-    var accountExamRequests = 0;
-    var triggerVerificationOnAll = false;
-    var triggerCurrentVerification = false;
-    var rawCourses = [
-      {
-        'courseId': '1',
-        'clazzId': '10',
-        'courseName': '本学期算法',
-        'folderName': '2026年秋',
-      },
-      {
-        'courseId': '2',
-        'clazzId': '20',
-        'courseName': '往期高数',
-        'folderName': '2025年秋',
-      },
-    ];
+    'Phase 3D sync scopes separate current vs full timestamps, keep skipped course data intact, bootstrap ungrouped first sync, and preserve verification scope',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      var now = DateTime(2026, 11, 20, 12);
+      final requestedCourseIds = <String>[];
+      var accountExamRequests = 0;
+      var triggerVerificationOnAll = false;
+      var triggerCurrentVerification = false;
+      var rawCourses = [
+        {
+          'courseId': '1',
+          'clazzId': '10',
+          'courseName': '本学期算法',
+          'folderName': '2026年秋',
+        },
+        {
+          'courseId': '2',
+          'clazzId': '20',
+          'courseName': '往期高数',
+          'folderName': '2025年秋',
+        },
+      ];
 
-    final dio = Dio()
-      ..interceptors.add(InterceptorsWrapper(onRequest: (o, h) {
-        final path = o.uri.path;
-        if (path == '/mycourse/backclazzdata') {
-          h.resolve(Response(
-            requestOptions: o,
-            statusCode: 200,
-            data: {'courses': rawCourses},
-          ));
-          return;
-        }
-        final cid = o.uri.queryParameters['courseId'] ??
-            o.uri.queryParameters['courseid'];
-        if (cid != null) requestedCourseIds.add('$path:$cid');
-        if ((triggerVerificationOnAll && cid == '2') ||
-            (triggerCurrentVerification && cid == '1')) {
-          h.resolve(Response(
-            requestOptions: o,
-            statusCode: 200,
-            data: '<html><p>请完成安全验证</p></html>',
-          ));
-          return;
-        }
-        if (path == '/visit/stucoursemiddle') {
-          h.resolve(Response(
-            requestOptions: o,
-            statusCode: 200,
-            data: '<input id="workEnc" value="w">',
-          ));
-          return;
-        }
-        if (path == '/mooc2/work/list') {
-          final workId = cid == '2' ? 'past99' : 'curr1';
-          final title = cid == '2' ? '往期刷新作业' : '本周作业';
-          h.resolve(Response(
-            requestOptions: o,
-            statusCode: 200,
-            data:
-                '<li onclick="goTask(this);" data="https://mooc1.chaoxing.com/work/task?courseId=$cid&classId=${cid}0&workId=$workId"><p class="overHidden2 fl">$title</p><p class="status fl">未提交</p></li>',
-          ));
-          return;
-        }
-        if (path == '/work/task' || path.contains('/mooc2/work/')) {
-          h.resolve(Response(
-            requestOptions: o,
-            statusCode: 200,
-            data:
-                cid == '2' ? '截止时间：2025-11-20 20:00' : '截止时间：2026-11-28 20:00',
-          ));
-          return;
-        }
-        if (path == '/phone/moocAnalysis/examList') {
-          h.resolve(Response(
-            requestOptions: o,
-            statusCode: 200,
-            data:
-                '<div class="ybox"><p class="blankTips">您好，本课程下暂未收到考试</p></div>',
-          ));
-          return;
-        }
-        if (path == '/exam-ans/exam/test/examcode/examlist') {
-          accountExamRequests++;
-          final refer = Uri.encodeComponent(
-              '/exam-ans/exam/test/examcode/examnotes?courseId=1&classId=10&examId=500');
-          h.resolve(Response(
-            requestOptions: o,
-            statusCode: 200,
-            data: '''
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (o, h) {
+              final path = o.uri.path;
+              if (path == '/mycourse/backclazzdata') {
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data: {'courses': rawCourses},
+                  ),
+                );
+                return;
+              }
+              final cid =
+                  o.uri.queryParameters['courseId'] ??
+                  o.uri.queryParameters['courseid'];
+              if (cid != null) requestedCourseIds.add('$path:$cid');
+              if ((triggerVerificationOnAll && cid == '2') ||
+                  (triggerCurrentVerification && cid == '1')) {
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data: '<html><p>请完成安全验证</p></html>',
+                  ),
+                );
+                return;
+              }
+              if (path == '/visit/stucoursemiddle') {
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data: '<input id="workEnc" value="w">',
+                  ),
+                );
+                return;
+              }
+              if (path == '/mooc2/work/list') {
+                final workId = cid == '2' ? 'past99' : 'curr1';
+                final title = cid == '2' ? '往期刷新作业' : '本周作业';
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data:
+                        '<li onclick="goTask(this);" data="https://mooc1.chaoxing.com/work/task?courseId=$cid&classId=${cid}0&workId=$workId"><p class="overHidden2 fl">$title</p><p class="status fl">未提交</p></li>',
+                  ),
+                );
+                return;
+              }
+              if (path == '/work/task' || path.contains('/mooc2/work/')) {
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data: cid == '2'
+                        ? '截止时间：2025-11-20 20:00'
+                        : '截止时间：2026-11-28 20:00',
+                  ),
+                );
+                return;
+              }
+              if (path == '/phone/moocAnalysis/examList') {
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data:
+                        '<div class="ybox"><p class="blankTips">您好，本课程下暂未收到考试</p></div>',
+                  ),
+                );
+                return;
+              }
+              if (path == '/exam-ans/exam/test/examcode/examlist') {
+                accountExamRequests++;
+                final refer = Uri.encodeComponent(
+                  '/exam-ans/exam/test/examcode/examnotes?courseId=1&classId=10&examId=500',
+                );
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data:
+                        '''
 <table class="dataTable">
   <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
   <tr class="dataTr">
@@ -944,166 +1051,182 @@ void main() {
 </table>
 <script>page.showPage(0/12+1,Math.ceil(1/12));</script>
 ''',
-          ));
-          return;
-        }
-        if (path == '/pc/notice/getNoticeList') {
-          h.resolve(Response(
-            requestOptions: o,
-            statusCode: 200,
-            data: {'status': true},
-          ));
-          return;
-        }
-        throw StateError('unexpected $path');
-      }));
+                  ),
+                );
+                return;
+              }
+              if (path == '/pc/notice/getNoticeList') {
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data: {'status': true},
+                  ),
+                );
+                return;
+              }
+              throw StateError('unexpected $path');
+            },
+          ),
+        );
 
-    final repo = LocalAssignmentRepository();
-    await repo.activateAccount('student');
-    final pastWork = Assignment(
-      id: 'cx:work:2:20:cached',
-      courseName: '往期高数',
-      title: '往期缓存习题',
-      deadlineAt: DateTime.utc(2025, 11, 20),
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime.utc(2025, 11, 1),
-    );
-    final pastExam = Assignment(
-      id: 'cx:exam:2:20:88',
-      source: AssignmentSource.exam,
-      courseName: '往期高数',
-      title: '往期考试',
-      deadlineAt: DateTime.utc(2025, 11, 22),
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime.utc(2025, 11, 1),
-      exam: ExamInfo(
-        examId: '88',
-        courseId: '2',
-        clazzId: '20',
-        startAt: DateTime.utc(2025, 11, 22, 1),
-        endAt: DateTime.utc(2025, 11, 22, 3),
-        startTrusted: true,
-        endTrusted: true,
-        lifecycle: 'ended',
-      ),
-    );
-    await repo.mergeAndSave([pastWork, pastExam], completeSync: false);
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount('student');
+      final pastWork = Assignment(
+        id: 'cx:work:2:20:cached',
+        courseName: '往期高数',
+        title: '往期缓存习题',
+        deadlineAt: DateTime.utc(2025, 11, 20),
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.utc(2025, 11, 1),
+      );
+      final pastExam = Assignment(
+        id: 'cx:exam:2:20:88',
+        source: AssignmentSource.exam,
+        courseName: '往期高数',
+        title: '往期考试',
+        deadlineAt: DateTime.utc(2025, 11, 22),
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.utc(2025, 11, 1),
+        exam: ExamInfo(
+          examId: '88',
+          courseId: '2',
+          clazzId: '20',
+          startAt: DateTime.utc(2025, 11, 22, 1),
+          endAt: DateTime.utc(2025, 11, 22, 3),
+          startTrusted: true,
+          endTrusted: true,
+          lifecycle: 'ended',
+        ),
+      );
+      await repo.mergeAndSave([pastWork, pastExam], completeSync: false);
 
-    final client = _ScopedSyncClient(
-      dio: dio,
-      enableClassroomTasks: false,
-      wait: (_) async {},
-    );
-    final store = AssignmentStore(
-      repository: repo,
-      sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      chaoxingClient: client,
-      clock: () => now,
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
+      final client = _ScopedSyncClient(
+        dio: dio,
+        enableClassroomTasks: false,
+        wait: (_) async {},
+      );
+      final store = AssignmentStore(
+        repository: repo,
+        sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        chaoxingClient: client,
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
 
-    await store.syncDeepCheck();
+      await store.syncDeepCheck();
 
-    expect(store.syncReport.syncScope, AssignmentSyncScope.current);
-    expect(store.syncReport.plannedCourses, 1);
-    expect(store.syncReport.skippedCourses, 1);
-    expect(store.syncReport.lastCurrentSuccessAt, isNotNull);
-    expect(store.syncReport.lastFullSuccessAt, isNull);
-    expect(store.lastSyncAt, isNull);
-    expect(requestedCourseIds.any((e) => e.endsWith(':2')), isFalse);
-    expect(accountExamRequests, 1);
-    // Skipped course cached work & exam remain completely untouched.
-    expect(store.findAssignment(pastWork.id)?.status, 'pending');
-    expect(store.findAssignment(pastExam.id)?.status, 'pending');
-    expect(store.findAssignment('cx:exam:1:10:500'), isNotNull);
+      expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+      expect(store.syncReport.plannedCourses, 1);
+      expect(store.syncReport.skippedCourses, 1);
+      expect(store.syncReport.lastCurrentSuccessAt, isNotNull);
+      expect(store.syncReport.lastFullSuccessAt, isNull);
+      expect(store.lastSyncAt, isNull);
+      expect(requestedCourseIds.any((e) => e.endsWith(':2')), isFalse);
+      expect(accountExamRequests, 1);
+      // Skipped course cached work & exam remain completely untouched.
+      expect(store.findAssignment(pastWork.id)?.status, 'pending');
+      expect(store.findAssignment(pastExam.id)?.status, 'pending');
+      expect(store.findAssignment('cx:exam:1:10:500'), isNotNull);
 
-    final currentSuccessBeforeTargeted = store.syncReport.lastCurrentSuccessAt!;
+      final currentSuccessBeforeTargeted =
+          store.syncReport.lastCurrentSuccessAt!;
 
-    // Targeted sync touches only course 2:20 and preserves both current & full timestamps.
-    requestedCourseIds.clear();
-    await store.syncTargetedCourses({'2:20'});
-    expect(store.syncReport.syncScope, AssignmentSyncScope.targeted);
-    expect(store.syncReport.plannedCourses, 1);
-    expect(store.syncReport.skippedCourses, 1);
-    expect(requestedCourseIds.any((e) => e.endsWith(':1')), isFalse);
-    expect(requestedCourseIds.any((e) => e.endsWith(':2')), isTrue);
-    expect(accountExamRequests, 1);
-    expect(store.syncReport.lastCurrentSuccessAt, currentSuccessBeforeTargeted);
-    expect(store.syncReport.lastFullSuccessAt, isNull);
+      // Targeted sync touches only course 2:20 and preserves both current & full timestamps.
+      requestedCourseIds.clear();
+      await store.syncTargetedCourses({'2:20'});
+      expect(store.syncReport.syncScope, AssignmentSyncScope.targeted);
+      expect(store.syncReport.plannedCourses, 1);
+      expect(store.syncReport.skippedCourses, 1);
+      expect(requestedCourseIds.any((e) => e.endsWith(':1')), isFalse);
+      expect(requestedCourseIds.any((e) => e.endsWith(':2')), isTrue);
+      expect(accountExamRequests, 1);
+      expect(
+        store.syncReport.lastCurrentSuccessAt,
+        currentSuccessBeforeTargeted,
+      );
+      expect(store.syncReport.lastFullSuccessAt, isNull);
 
-    triggerCurrentVerification = true;
-    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
-    expect(
+      triggerCurrentVerification = true;
+      await store.syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.foregroundDue,
+      );
+      expect(
         store.syncReport.issues.any(
           (issue) => issue.kind == SyncIssueKind.verificationRequired,
         ),
-        isTrue);
-    triggerCurrentVerification = false;
-    requestedCourseIds.clear();
-    final daytime = now;
-    now = DateTime(2026, 11, 20, 3);
-    await store.retryLastSyncAfterVerification();
-    now = daytime;
-    expect(store.syncReport.syncScope, AssignmentSyncScope.current);
-    expect(store.syncReport.timingSummary?.mode.name, 'foregroundDue');
-    expect(
+        isTrue,
+      );
+      triggerCurrentVerification = false;
+      requestedCourseIds.clear();
+      final daytime = now;
+      now = DateTime(2026, 11, 20, 3);
+      await store.retryLastSyncAfterVerification();
+      now = daytime;
+      expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+      expect(store.syncReport.timingSummary?.mode.name, 'foregroundDue');
+      expect(
         store.syncReport.issues.any(
           (issue) => issue.kind == SyncIssueKind.verificationRequired,
         ),
-        isFalse);
-    expect(requestedCourseIds.any((item) => item.endsWith(':2')), isFalse);
-    expect(requestedCourseIds.any((item) => item.endsWith(':1')), isTrue);
+        isFalse,
+      );
+      expect(requestedCourseIds.any((item) => item.endsWith(':2')), isFalse);
+      expect(requestedCourseIds.any((item) => item.endsWith(':1')), isTrue);
 
-    // Full scan touches both courses and advances both timestamps; verification retry preserves 'all' scope.
-    triggerVerificationOnAll = true;
-    await store.syncAllTerms();
-    expect(
-      store.syncReport.issues
-          .any((i) => i.kind == SyncIssueKind.verificationRequired),
-      isTrue,
-    );
-    triggerVerificationOnAll = false;
-    requestedCourseIds.clear();
-    await store.retryLastSyncAfterVerification();
-    expect(store.syncReport.syncScope, AssignmentSyncScope.all);
-    expect(store.syncReport.plannedCourses, 2);
-    expect(store.syncReport.skippedCourses, 0);
-    expect(store.syncReport.lastCurrentSuccessAt, isNotNull);
-    expect(store.syncReport.lastFullSuccessAt, isNotNull);
-    expect(store.lastSyncAt, isNotNull);
+      // Full scan touches both courses and advances both timestamps; verification retry preserves 'all' scope.
+      triggerVerificationOnAll = true;
+      await store.syncAllTerms();
+      expect(
+        store.syncReport.issues.any(
+          (i) => i.kind == SyncIssueKind.verificationRequired,
+        ),
+        isTrue,
+      );
+      triggerVerificationOnAll = false;
+      requestedCourseIds.clear();
+      await store.retryLastSyncAfterVerification();
+      expect(store.syncReport.syncScope, AssignmentSyncScope.all);
+      expect(store.syncReport.plannedCourses, 2);
+      expect(store.syncReport.skippedCourses, 0);
+      expect(store.syncReport.lastCurrentSuccessAt, isNotNull);
+      expect(store.syncReport.lastFullSuccessAt, isNotNull);
+      expect(store.lastSyncAt, isNotNull);
 
-    triggerVerificationOnAll = true;
-    await store.syncAllTerms();
-    expect(
+      triggerVerificationOnAll = true;
+      await store.syncAllTerms();
+      expect(
         store.syncReport.issues.any(
           (issue) => issue.kind == SyncIssueKind.verificationRequired,
         ),
-        isTrue);
-    // The displayed report was reloaded and no longer belongs to the retry descriptor.
-    store.syncReport = store.syncReport.copyWith();
-    triggerVerificationOnAll = false;
-    await store.retryLastSyncAfterVerification();
-    expect(store.syncReport.syncScope, AssignmentSyncScope.current);
-    expect(store.syncReport.timingSummary?.mode.name, 'quickManual');
+        isTrue,
+      );
+      // The displayed report was reloaded and no longer belongs to the retry descriptor.
+      store.syncReport = store.syncReport.copyWith();
+      triggerVerificationOnAll = false;
+      await store.retryLastSyncAfterVerification();
+      expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+      expect(store.syncReport.timingSummary?.mode.name, 'quickManual');
 
-    // First-run ungrouped folder still participates in current scope bootstrap.
-    rawCourses = [
-      {
-        'courseId': '3',
-        'clazzId': '30',
-        'courseName': '自定义分组课',
-        'folderName': '大二专业课',
-      },
-    ];
-    await store.syncDeepCheck();
-    expect(store.syncReport.plannedCourses, 1);
-    expect(store.syncReport.skippedCourses, 0);
-  });
+      // First-run ungrouped folder still participates in current scope bootstrap.
+      rawCourses = [
+        {
+          'courseId': '3',
+          'clazzId': '30',
+          'courseName': '自定义分组课',
+          'folderName': '大二专业课',
+        },
+      ];
+      await store.syncDeepCheck();
+      expect(store.syncReport.plannedCourses, 1);
+      expect(store.syncReport.skippedCourses, 0);
+    },
+  );
 }
 
 Assignment _assignment({required String id, required String title}) {
@@ -1124,29 +1247,28 @@ Assignment _exam({
   String? related,
   bool notice = false,
   required String title,
-}) =>
-    Assignment(
-      id: id,
-      source: AssignmentSource.exam,
-      exam: ExamInfo(
-        examId: examId,
-        relatedExamId: related,
-        courseId: '1',
-        clazzId: '2',
-        startAt: DateTime.utc(2026, 11, 20, 1),
-        endAt: DateTime.utc(2026, 11, 20, 2),
-        startTrusted: !notice,
-        endTrusted: !notice,
-        lifecycle: notice ? 'unknown' : 'scheduled',
-        noticeOnly: notice,
-      ),
-      courseName: '高等数学',
-      title: title,
-      deadlineAt: null,
-      requirementsText: '',
-      status: 'unknown',
-      lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
-    );
+}) => Assignment(
+  id: id,
+  source: AssignmentSource.exam,
+  exam: ExamInfo(
+    examId: examId,
+    relatedExamId: related,
+    courseId: '1',
+    clazzId: '2',
+    startAt: DateTime.utc(2026, 11, 20, 1),
+    endAt: DateTime.utc(2026, 11, 20, 2),
+    startTrusted: !notice,
+    endTrusted: !notice,
+    lifecycle: notice ? 'unknown' : 'scheduled',
+    noticeOnly: notice,
+  ),
+  courseName: '高等数学',
+  title: title,
+  deadlineAt: null,
+  requirementsText: '',
+  status: 'unknown',
+  lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
+);
 
 class _DelayedClient extends ChaoxingLocalClient {
   final started = Completer<void>();
@@ -1263,34 +1385,32 @@ class _SyncTestGateway extends _GatedWriteLeaseGateway {
   Future<BackgroundReminderHealth> inspectHealth({
     required String accountHash,
     required int sessionEpoch,
-  }) async =>
-      const BackgroundReminderHealth(
-        backgroundEnabled: false,
-        intervalMinutes: 240,
-        newAssignmentReminderEnabled: false,
-        notificationListenerEnabled: false,
-        notificationListenerGranted: false,
-        nextCheckAt: null,
-        pendingNewCount: 0,
-        pendingDeadlineCount: 0,
-        baselineCompleted: false,
-        pendingSignalCount: 0,
-        migrationPending: false,
-        lastFailure: null,
-      );
+  }) async => const BackgroundReminderHealth(
+    backgroundEnabled: false,
+    intervalMinutes: 240,
+    newAssignmentReminderEnabled: false,
+    notificationListenerEnabled: false,
+    notificationListenerGranted: false,
+    nextCheckAt: null,
+    pendingNewCount: 0,
+    pendingDeadlineCount: 0,
+    baselineCompleted: false,
+    pendingSignalCount: 0,
+    migrationPending: false,
+    lastFailure: null,
+  );
 
   @override
   Future<SyncLeaseResult> acquireSyncLease({
     required String accountHash,
     required String requestId,
     required DateTime requestedAt,
-  }) async =>
-      const SyncLeaseResult(
-        acquired: true,
-        waited: false,
-        lastAttemptAt: null,
-        lastFullSuccessAt: null,
-      );
+  }) async => const SyncLeaseResult(
+    acquired: true,
+    waited: false,
+    lastAttemptAt: null,
+    lastFullSuccessAt: null,
+  );
 
   @override
   Future<void> releaseSyncLease({
@@ -1361,8 +1481,10 @@ class _FailingFetchChaoxingClient extends ChaoxingLocalClient {
 }
 
 class _NoticeSourceClient extends ChaoxingLocalClient {
-  _NoticeSourceClient(this.courseNoticePhase,
-      {this.notices = const <CourseNotice>[]});
+  _NoticeSourceClient(
+    this.courseNoticePhase, {
+    this.notices = const <CourseNotice>[],
+  });
 
   final SyncSourcePhase courseNoticePhase;
   final List<CourseNotice> notices;
@@ -1397,12 +1519,7 @@ class _NoticeSourceClient extends ChaoxingLocalClient {
     ];
     issues = const [];
     lastSyncWarning = null;
-    return [
-      _assignment(
-        id: 'cx:work:1:2:3',
-        title: '新作业',
-      )
-    ];
+    return [_assignment(id: 'cx:work:1:2:3', title: '新作业')];
   }
 }
 
@@ -1411,7 +1528,9 @@ class _FailingNoticeSaveRepository extends LocalAssignmentRepository {
 
   @override
   Future<void> saveCourseNotices(
-      CourseNoticeCollection value, String account) async {
+    CourseNoticeCollection value,
+    String account,
+  ) async {
     noticeSaveAttempts++;
     throw StateError('通知缓存写入失败');
   }
@@ -1425,8 +1544,7 @@ class _InspectingClient extends ChaoxingLocalClient {
   Future<ChaoxingLoginResult> login({
     required String account,
     required String password,
-  }) async =>
-      const ChaoxingLoginResult(success: true);
+  }) async => const ChaoxingLoginResult(success: true);
 
   @override
   Future<List<Assignment>> fetchAssignments() async {
@@ -1437,10 +1555,7 @@ class _InspectingClient extends ChaoxingLocalClient {
 }
 
 class _MemorySessionStore extends SecureSessionStore {
-  _MemorySessionStore({
-    this.account,
-    this.password,
-  });
+  _MemorySessionStore({this.account, this.password});
 
   String? account;
   String? password;
@@ -1487,8 +1602,11 @@ class _NoopNotificationService extends LocalNotificationService {
   Future<void> rescheduleManual(List<ManualEntry> items) async {}
 
   @override
-  Future<void> rescheduleSummary(List<Assignment> items,
-      PersonalWorkspace personal, DateTime? lastSync) async {}
+  Future<void> rescheduleSummary(
+    List<Assignment> items,
+    PersonalWorkspace personal,
+    DateTime? lastSync,
+  ) async {}
 
   @override
   Future<void> rescheduleAssignments(
@@ -1512,8 +1630,7 @@ class _MutableSyncClient extends ChaoxingLocalClient {
   Future<ChaoxingLoginResult> login({
     required String account,
     required String password,
-  }) async =>
-      const ChaoxingLoginResult(success: true);
+  }) async => const ChaoxingLoginResult(success: true);
 
   @override
   Future<List<Assignment>> fetchAssignments() async {

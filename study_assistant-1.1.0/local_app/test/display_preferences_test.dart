@@ -1,4 +1,4 @@
-import 'package:study_assistant_mobile/src/services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
@@ -20,11 +20,6 @@ import 'package:flutter/semantics.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/models/display_preferences.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/models/sync_report.dart';
-import 'package:study_assistant_mobile/src/models/widget_snapshot.dart';
 import 'package:study_assistant_mobile/src/features/widgets/appearance_controls.dart';
 
 import 'fixtures/painted_switch_track.dart';
@@ -56,12 +51,14 @@ class _BlockedJournal extends LocalAssignmentRepository {
 }
 
 AssignmentStore store() => AssignmentStore(
-    sessionStore: SecureSessionStore(),
-    notificationService: LocalNotificationService(),
-    widgetSnapshotService: _Widgets());
+  sessionStore: SecureSessionStore(),
+  notificationService: LocalNotificationService(),
+  widgetSnapshotService: _Widgets(),
+);
 void main() {
-  testWidgets('display controls and picker align in either theme at 360dp',
-      (t) async {
+  testWidgets('display controls and picker align in either theme at 360dp', (
+    t,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     t.view
       ..devicePixelRatio = 1
@@ -70,36 +67,46 @@ void main() {
     final s = store();
     addTearDown(s.dispose);
     for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
-      await t.pumpWidget(MaterialApp(
-        theme: theme,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: const TextScaler.linear(1.3)),
-          child: child!,
+      await t.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: DisplaySettingsScreen(store: s),
         ),
-        home: DisplaySettingsScreen(store: s),
-      ));
+      );
       final buddy = find.byKey(const ValueKey('display-pixel-buddy-mode'));
       final range = find.text('桌面小组件范围');
       final rangeRight =
           t.getRect(find.byIcon(Icons.chevron_right_rounded).last).right - 7;
       final help = find.byTooltip('查看说明');
       expect(t.getSize(help), const Size(48, 48));
-      expect(t.getRect(find.byIcon(Icons.help_outline_rounded)).right - 1.6,
-          closeTo(rangeRight, 2));
-      final buddyRight = t
-              .getRect(find.descendant(
-                of: buddy,
-                matching: find.byIcon(Icons.chevron_right_rounded),
-              ))
+      expect(
+        t.getRect(find.byIcon(Icons.help_outline_rounded)).right - 1.6,
+        closeTo(rangeRight, 2),
+      );
+      final buddyRight =
+          t
+              .getRect(
+                find.descendant(
+                  of: buddy,
+                  matching: find.byIcon(Icons.chevron_right_rounded),
+                ),
+              )
               .right -
           7;
       for (final title in ['紧凑密度', '显示倒计时']) {
         final tile = find.widgetWithText(SwitchListTile, title);
         final toggle = find.descendant(of: tile, matching: find.byType(Switch));
         final subtitle = t.widget<SwitchListTile>(tile).subtitle! as Text;
-        expect(t.getRect(find.text(subtitle.data!)).right,
-            lessThan(t.getRect(toggle).left));
+        expect(
+          t.getRect(find.text(subtitle.data!)).right,
+          lessThan(t.getRect(toggle).left),
+        );
         final row = t.getRect(tile);
         expect(row.height, greaterThanOrEqualTo(48));
         final initialValue = t.widget<Switch>(toggle).value;
@@ -120,7 +127,9 @@ void main() {
         expect(
           t.getRect(find.byIcon(Icons.close_rounded)).right - 4.5,
           closeTo(
-              t.getRect(find.byIcon(Icons.check_rounded).last).right - 2.8, 2),
+            t.getRect(find.byIcon(Icons.check_rounded).last).right - 2.8,
+            2,
+          ),
         );
         final rect = t.getRect(close);
         await t.tapAt(Offset(rect.left + 4, rect.center.dy));
@@ -131,8 +140,9 @@ void main() {
     }
   });
 
-  testWidgets('appearance switches align with the display shortcut at 360dp',
-      (t) async {
+  testWidgets('appearance switches align with the display shortcut at 360dp', (
+    t,
+  ) async {
     t.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(360, 900);
@@ -140,137 +150,163 @@ void main() {
     final s = store();
     addTearDown(s.dispose);
     for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
-      await t.pumpWidget(MaterialApp(
-        theme: theme,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: const TextScaler.linear(1.3)),
-          child: child!,
-        ),
-        home: Scaffold(
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [AppearanceControls(store: s, onMore: () {})],
+      await t.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [AppearanceControls(store: s, onMore: () {})],
+            ),
           ),
         ),
-      ));
+      );
       // The 20dp rounded chevron glyph leaves 7dp of blank space on its end.
       final chevronRight =
           t.getRect(find.byIcon(Icons.chevron_right_rounded)).right - 7;
       final toggles = find.byType(Switch);
       expect(toggles, findsNWidgets(2));
       for (var i = 0; i < 2; i++) {
-        expect(paintedSwitchTrackRight(t, toggles.at(i)),
-            closeTo(chevronRight, 2));
+        expect(
+          paintedSwitchTrackRight(t, toggles.at(i)),
+          closeTo(chevronRight, 2),
+        );
       }
       expect(t.takeException(), isNull);
     }
   });
 
-  test('legacy display preferences follow system and preserve other choices',
-      () {
-    final legacy = DisplayPreferences.decode(
-        '{"compact":true,"countdown":true,"range":"week"}');
-    expect(legacy.themeMode, JournalThemeMode.system);
-    expect(legacy.soundEnabled, isTrue);
-    expect(legacy.hapticsEnabled, isTrue);
-    expect(legacy.clawdVisibility, ClawdVisibilityMode.allPrimaryTabs);
-    expect(legacy.showPixelBuddy, isTrue);
-    expect(legacy.showClawdOnSecondaryTabs, isTrue);
+  test(
+    'legacy display preferences follow system and preserve other choices',
+    () {
+      final legacy = DisplayPreferences.decode(
+        '{"compact":true,"countdown":true,"range":"week"}',
+      );
+      expect(legacy.themeMode, JournalThemeMode.system);
+      expect(legacy.soundEnabled, isTrue);
+      expect(legacy.hapticsEnabled, isTrue);
+      expect(legacy.clawdVisibility, ClawdVisibilityMode.allPrimaryTabs);
+      expect(legacy.showPixelBuddy, isTrue);
+      expect(legacy.showClawdOnSecondaryTabs, isTrue);
 
-    final restored = DisplayPreferences.decode(legacy
-        .copyWith(
-            themeMode: JournalThemeMode.dark,
-            soundEnabled: false,
-            hapticsEnabled: false,
-            showPixelBuddy: false)
-        .encode());
-    expect(restored.themeMode, JournalThemeMode.dark);
-    expect(restored.soundEnabled, isFalse);
-    expect(restored.hapticsEnabled, isFalse);
-    expect(restored.clawdVisibility, ClawdVisibilityMode.off);
-    expect(restored.showPixelBuddy, isFalse);
-    expect(restored.showClawdOnSecondaryTabs, isFalse);
-    expect(restored.compact, isTrue);
-    expect(restored.countdown, isTrue);
-    expect(restored.widgetRange, WidgetRange.week);
+      final restored = DisplayPreferences.decode(
+        legacy
+            .copyWith(
+              themeMode: JournalThemeMode.dark,
+              soundEnabled: false,
+              hapticsEnabled: false,
+              showPixelBuddy: false,
+            )
+            .encode(),
+      );
+      expect(restored.themeMode, JournalThemeMode.dark);
+      expect(restored.soundEnabled, isFalse);
+      expect(restored.hapticsEnabled, isFalse);
+      expect(restored.clawdVisibility, ClawdVisibilityMode.off);
+      expect(restored.showPixelBuddy, isFalse);
+      expect(restored.showClawdOnSecondaryTabs, isFalse);
+      expect(restored.compact, isTrue);
+      expect(restored.countdown, isTrue);
+      expect(restored.widgetRange, WidgetRange.week);
 
-    final homeOnly = DisplayPreferences.decode(
-      const DisplayPreferences(clawdVisibility: ClawdVisibilityMode.homeOnly)
-          .encode(),
-    );
-    expect(homeOnly.clawdVisibility, ClawdVisibilityMode.homeOnly);
-    expect(homeOnly.showPixelBuddy, isTrue);
-    expect(homeOnly.showClawdOnSecondaryTabs, isFalse);
+      final homeOnly = DisplayPreferences.decode(
+        const DisplayPreferences(
+          clawdVisibility: ClawdVisibilityMode.homeOnly,
+        ).encode(),
+      );
+      expect(homeOnly.clawdVisibility, ClawdVisibilityMode.homeOnly);
+      expect(homeOnly.showPixelBuddy, isTrue);
+      expect(homeOnly.showClawdOnSecondaryTabs, isFalse);
 
-    expect(DisplayPreferences.decode('{"themeMode":"future"}').themeMode,
-        JournalThemeMode.system);
-    expect(DisplayPreferences.decode('{"pixelBuddy":"yes"}').clawdVisibility,
-        ClawdVisibilityMode.allPrimaryTabs);
-    expect(DisplayPreferences.decode('{"pixelBuddy":false}').clawdVisibility,
-        ClawdVisibilityMode.off);
-    expect(DisplayPreferences.decode('{"pixelBuddy":true}').clawdVisibility,
-        ClawdVisibilityMode.allPrimaryTabs);
-    expect(DisplayPreferences.decode('{"pixelBuddy":"off"}').clawdVisibility,
-        ClawdVisibilityMode.off);
-    expect(
+      expect(
+        DisplayPreferences.decode('{"themeMode":"future"}').themeMode,
+        JournalThemeMode.system,
+      );
+      expect(
+        DisplayPreferences.decode('{"pixelBuddy":"yes"}').clawdVisibility,
+        ClawdVisibilityMode.allPrimaryTabs,
+      );
+      expect(
+        DisplayPreferences.decode('{"pixelBuddy":false}').clawdVisibility,
+        ClawdVisibilityMode.off,
+      );
+      expect(
+        DisplayPreferences.decode('{"pixelBuddy":true}').clawdVisibility,
+        ClawdVisibilityMode.allPrimaryTabs,
+      );
+      expect(
+        DisplayPreferences.decode('{"pixelBuddy":"off"}').clawdVisibility,
+        ClawdVisibilityMode.off,
+      );
+      expect(
         DisplayPreferences.decode('{"pixelBuddy":"homeOnly"}').clawdVisibility,
-        ClawdVisibilityMode.homeOnly);
-    expect(
+        ClawdVisibilityMode.homeOnly,
+      );
+      expect(
         DisplayPreferences.decode('{"pixelBuddy":"unknown"}').clawdVisibility,
-        ClawdVisibilityMode.allPrimaryTabs);
-  });
+        ClawdVisibilityMode.allPrimaryTabs,
+      );
+    },
+  );
 
   testWidgets(
-      'display settings picks 3-mode Clawd visibility without widget snapshot',
-      (t) async {
-    SharedPreferences.setMockInitialValues({});
-    final s = store();
-    addTearDown(s.dispose);
-    final widgets = s.widgetSnapshotService as _Widgets;
-    expect(s.display.clawdVisibility, ClawdVisibilityMode.allPrimaryTabs);
-    expect(s.display.showPixelBuddy, isTrue);
+    'display settings picks 3-mode Clawd visibility without widget snapshot',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final s = store();
+      addTearDown(s.dispose);
+      final widgets = s.widgetSnapshotService as _Widgets;
+      expect(s.display.clawdVisibility, ClawdVisibilityMode.allPrimaryTabs);
+      expect(s.display.showPixelBuddy, isTrue);
 
-    await t.pumpWidget(MaterialApp(home: DisplaySettingsScreen(store: s)));
-    final tile = find.byKey(const ValueKey('display-pixel-buddy-mode'));
-    expect(tile, findsOneWidget);
-    expect(find.text('像素伙伴 Clawd'), findsOneWidget);
-    expect(find.text('全部主页面'), findsOneWidget);
+      await t.pumpWidget(MaterialApp(home: DisplaySettingsScreen(store: s)));
+      final tile = find.byKey(const ValueKey('display-pixel-buddy-mode'));
+      expect(tile, findsOneWidget);
+      expect(find.text('像素伙伴 Clawd'), findsOneWidget);
+      expect(find.text('全部主页面'), findsOneWidget);
 
-    await t.ensureVisible(tile);
-    await t.tap(tile);
-    await t.pumpAndSettle();
-    await t.tap(find.text('仅首页'));
-    await t.pumpAndSettle();
-    expect(s.display.clawdVisibility, ClawdVisibilityMode.homeOnly);
-    expect(s.display.showPixelBuddy, isTrue);
-    expect(s.display.showClawdOnSecondaryTabs, isFalse);
-    expect(widgets.saves, 0);
+      await t.ensureVisible(tile);
+      await t.tap(tile);
+      await t.pumpAndSettle();
+      await t.tap(find.text('仅首页'));
+      await t.pumpAndSettle();
+      expect(s.display.clawdVisibility, ClawdVisibilityMode.homeOnly);
+      expect(s.display.showPixelBuddy, isTrue);
+      expect(s.display.showClawdOnSecondaryTabs, isFalse);
+      expect(widgets.saves, 0);
 
-    await t.tap(tile);
-    await t.pumpAndSettle();
-    await t.tap(find.text('关闭'));
-    await t.pumpAndSettle();
-    expect(s.display.clawdVisibility, ClawdVisibilityMode.off);
-    expect(s.display.showPixelBuddy, isFalse);
-    expect(widgets.saves, 0);
+      await t.tap(tile);
+      await t.pumpAndSettle();
+      await t.tap(find.text('关闭'));
+      await t.pumpAndSettle();
+      expect(s.display.clawdVisibility, ClawdVisibilityMode.off);
+      expect(s.display.showPixelBuddy, isFalse);
+      expect(widgets.saves, 0);
 
-    final prefs = await SharedPreferences.getInstance();
-    expect(
-      DisplayPreferences.decode(prefs.getString('display_preferences_v1'))
-          .clawdVisibility,
-      ClawdVisibilityMode.off,
-    );
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        DisplayPreferences.decode(
+          prefs.getString('display_preferences_v1'),
+        ).clawdVisibility,
+        ClawdVisibilityMode.off,
+      );
 
-    await t.tap(tile);
-    await t.pumpAndSettle();
-    await t.tap(find.text('全部主页面'));
-    await t.pumpAndSettle();
-    expect(s.display.clawdVisibility, ClawdVisibilityMode.allPrimaryTabs);
-    expect(s.display.showPixelBuddy, isTrue);
-    expect(s.display.showClawdOnSecondaryTabs, isTrue);
-    expect(widgets.saves, 0);
-  });
+      await t.tap(tile);
+      await t.pumpAndSettle();
+      await t.tap(find.text('全部主页面'));
+      await t.pumpAndSettle();
+      expect(s.display.clawdVisibility, ClawdVisibilityMode.allPrimaryTabs);
+      expect(s.display.showPixelBuddy, isTrue);
+      expect(s.display.showClawdOnSecondaryTabs, isTrue);
+      expect(widgets.saves, 0);
+    },
+  );
 
   test('theme updates while journal operations wait', () async {
     SharedPreferences.setMockInitialValues({});
@@ -288,8 +324,9 @@ void main() {
     expect(s.isLoading, isTrue);
     final seen = <JournalThemeMode>[];
     s.addListener(() => seen.add(s.display.themeMode));
-    final saved =
-        s.saveDisplay(s.display.copyWith(themeMode: JournalThemeMode.dark));
+    final saved = s.saveDisplay(
+      s.display.copyWith(themeMode: JournalThemeMode.dark),
+    );
     try {
       expect(seen, [JournalThemeMode.dark]);
       await saved.timeout(const Duration(seconds: 1));
@@ -301,8 +338,9 @@ void main() {
     }
   });
 
-  testWidgets('interaction sound and haptics can be enabled independently',
-      (t) async {
+  testWidgets('interaction sound and haptics can be enabled independently', (
+    t,
+  ) async {
     InteractionFeedback.debugReset();
     addTearDown(InteractionFeedback.debugReset);
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -338,160 +376,188 @@ void main() {
     }
   });
 
-  testWidgets('tap feedback debounces within 90ms unless preview or other kind',
-      (t) async {
-    InteractionFeedback.debugReset();
-    addTearDown(InteractionFeedback.debugReset);
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    try {
-      final messenger = t.binding.defaultBinaryMessenger;
-      const sound = MethodChannel('study_assistant/interaction_sound');
-      final calls = <String>[];
-      messenger.setMockMethodCallHandler(sound, (call) async {
-        calls.add((call.arguments as Map)['kind'] as String);
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
+  testWidgets(
+    'tap feedback debounces within 90ms unless preview or other kind',
+    (t) async {
+      InteractionFeedback.debugReset();
+      addTearDown(InteractionFeedback.debugReset);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        final messenger = t.binding.defaultBinaryMessenger;
+        const sound = MethodChannel('study_assistant/interaction_sound');
+        final calls = <String>[];
+        messenger.setMockMethodCallHandler(sound, (call) async {
+          calls.add((call.arguments as Map)['kind'] as String);
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
 
-      var clock = DateTime(2026, 11, 21, 18, 0, 0);
-      InteractionFeedback.now = () => clock;
-      const prefs = DisplayPreferences();
+        var clock = DateTime(2026, 11, 21, 18, 0, 0);
+        InteractionFeedback.now = () => clock;
+        const prefs = DisplayPreferences();
 
-      // Same timestamp: two taps emit once.
-      InteractionFeedback.trigger(prefs);
-      InteractionFeedback.trigger(prefs);
-      expect(calls, ['tap']);
+        // Same timestamp: two taps emit once.
+        InteractionFeedback.trigger(prefs);
+        InteractionFeedback.trigger(prefs);
+        expect(calls, ['tap']);
 
-      // Tap followed by preview: true emits twice.
-      InteractionFeedback.trigger(prefs, preview: true);
-      expect(calls, ['tap', 'tap']);
+        // Tap followed by preview: true emits twice.
+        InteractionFeedback.trigger(prefs, preview: true);
+        expect(calls, ['tap', 'tap']);
 
-      // Advancing clock by 100ms allows tap again.
-      clock = clock.add(const Duration(milliseconds: 100));
-      InteractionFeedback.trigger(prefs);
-      expect(calls, ['tap', 'tap', 'tap']);
+        // Advancing clock by 100ms allows tap again.
+        clock = clock.add(const Duration(milliseconds: 100));
+        InteractionFeedback.trigger(prefs);
+        expect(calls, ['tap', 'tap', 'tap']);
 
-      // Tap followed immediately by pin emits twice.
-      InteractionFeedback.trigger(prefs, kind: InteractionSoundKind.pin);
-      await t.pump();
-      expect(calls, ['tap', 'tap', 'tap', 'pin']);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
+        // Tap followed immediately by pin emits twice.
+        InteractionFeedback.trigger(prefs, kind: InteractionSoundKind.pin);
+        await t.pump();
+        expect(calls, ['tap', 'tap', 'tap', 'pin']);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
 
   testWidgets(
-      'triggerSyncDoneIfReady guards identical reports, errors, non-success phases, and epoch switches',
-      (t) async {
-    InteractionFeedback.debugReset();
-    addTearDown(InteractionFeedback.debugReset);
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    try {
-      final messenger = t.binding.defaultBinaryMessenger;
-      const sound = MethodChannel('study_assistant/interaction_sound');
-      final calls = <String>[];
-      messenger.setMockMethodCallHandler(sound, (call) async {
-        calls.add((call.arguments as Map)['kind'] as String);
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
+    'triggerSyncDoneIfReady guards identical reports, errors, non-success phases, and epoch switches',
+    (t) async {
+      InteractionFeedback.debugReset();
+      addTearDown(InteractionFeedback.debugReset);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        final messenger = t.binding.defaultBinaryMessenger;
+        const sound = MethodChannel('study_assistant/interaction_sound');
+        final calls = <String>[];
+        messenger.setMockMethodCallHandler(sound, (call) async {
+          calls.add((call.arguments as Map)['kind'] as String);
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
 
-      const prefs = DisplayPreferences();
-      const base = SyncReport(phase: SyncPhase.idle);
-      final ok = SyncReport(
-          phase: SyncPhase.success, attemptedAt: DateTime(2026, 11, 22, 10, 0));
+        const prefs = DisplayPreferences();
+        const base = SyncReport(phase: SyncPhase.idle);
+        final ok = SyncReport(
+          phase: SyncPhase.success,
+          attemptedAt: DateTime(2026, 11, 22, 10, 0),
+        );
 
-      InteractionFeedback.triggerSyncDoneIfReady(
+        InteractionFeedback.triggerSyncDoneIfReady(
           prefs: prefs,
           before: base,
           after: base,
           beforeEpoch: 1,
           afterEpoch: 1,
-          operationError: null);
-      await t.pump();
-      expect(calls, isEmpty, reason: 'unchanged report must not emit');
+          operationError: null,
+        );
+        await t.pump();
+        expect(calls, isEmpty, reason: 'unchanged report must not emit');
 
-      InteractionFeedback.triggerSyncDoneIfReady(
+        InteractionFeedback.triggerSyncDoneIfReady(
           prefs: prefs,
           before: base,
           after: const SyncReport(phase: SyncPhase.partial),
           beforeEpoch: 1,
           afterEpoch: 1,
-          operationError: null);
-      await t.pump();
-      expect(calls, isEmpty, reason: 'partial phase must not emit');
+          operationError: null,
+        );
+        await t.pump();
+        expect(calls, isEmpty, reason: 'partial phase must not emit');
 
-      InteractionFeedback.triggerSyncDoneIfReady(
+        InteractionFeedback.triggerSyncDoneIfReady(
           prefs: prefs,
           before: base,
           after: ok,
           beforeEpoch: 1,
           afterEpoch: 1,
-          operationError: '保存失败');
-      await t.pump();
-      expect(calls, isEmpty, reason: 'operationError must suppress syncDone');
+          operationError: '保存失败',
+        );
+        await t.pump();
+        expect(calls, isEmpty, reason: 'operationError must suppress syncDone');
 
-      InteractionFeedback.triggerSyncDoneIfReady(
+        InteractionFeedback.triggerSyncDoneIfReady(
           prefs: prefs,
           before: base,
           after: ok,
           beforeEpoch: 1,
           afterEpoch: 2,
-          operationError: null);
-      await t.pump();
-      expect(calls, isEmpty, reason: 'epoch change must suppress syncDone');
+          operationError: null,
+        );
+        await t.pump();
+        expect(calls, isEmpty, reason: 'epoch change must suppress syncDone');
 
-      InteractionFeedback.triggerSyncDoneIfReady(
+        InteractionFeedback.triggerSyncDoneIfReady(
           prefs: prefs,
           before: base,
           after: ok,
           beforeEpoch: 1,
           afterEpoch: 1,
-          operationError: null);
-      await t.pump();
-      expect(calls, ['syncDone']);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
+          operationError: null,
+        );
+        await t.pump();
+        expect(calls, ['syncDone']);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
 
   test('widget ranges use trusted exam timeline rather than work deadline', () {
     final now = DateTime.utc(2026, 11, 16, 2);
-    Assignment exam(String id, DateTime start,
-            {String lifecycle = 'scheduled', bool trusted = true}) =>
-        Assignment(
-            id: 'cx:exam:1:2:$id',
-            source: AssignmentSource.exam,
-            title: id,
-            courseName: '课程',
-            deadlineAt: null,
-            requirementsText: '',
-            status: 'pending',
-            lastSyncedAt: now,
-            exam: ExamInfo(
-                examId: id,
-                courseId: '1',
-                clazzId: '2',
-                lifecycle: lifecycle,
-                startAt: start,
-                startTrusted: trusted));
+    Assignment exam(
+      String id,
+      DateTime start, {
+      String lifecycle = 'scheduled',
+      bool trusted = true,
+    }) => Assignment(
+      id: 'cx:exam:1:2:$id',
+      source: AssignmentSource.exam,
+      title: id,
+      courseName: '课程',
+      deadlineAt: null,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: now,
+      exam: ExamInfo(
+        examId: id,
+        courseId: '1',
+        clazzId: '2',
+        lifecycle: lifecycle,
+        startAt: start,
+        startTrusted: trusted,
+      ),
+    );
     final today = exam('1', now.add(const Duration(hours: 1)));
     final tomorrow = exam('2', now.add(const Duration(days: 1)));
-    final ended =
-        exam('3', now.add(const Duration(days: 1)), lifecycle: 'ended');
-    final unknown =
-        exam('4', now.add(const Duration(hours: 1)), trusted: false);
+    final ended = exam(
+      '3',
+      now.add(const Duration(days: 1)),
+      lifecycle: 'ended',
+    );
+    final unknown = exam(
+      '4',
+      now.add(const Duration(hours: 1)),
+      trusted: false,
+    );
     final rows = [today, tomorrow, ended, unknown];
     expect(
-        const DisplayPreferences(widgetRange: WidgetRange.today)
-            .forWidget(rows, now),
-        [today]);
+      const DisplayPreferences(
+        widgetRange: WidgetRange.today,
+      ).forWidget(rows, now),
+      [today],
+    );
     expect(
-        const DisplayPreferences(widgetRange: WidgetRange.week)
-            .forWidget(rows, now),
-        [today, tomorrow]);
-    expect(const DisplayPreferences().forWidget(rows, now),
-        [today, tomorrow, unknown]);
+      const DisplayPreferences(
+        widgetRange: WidgetRange.week,
+      ).forWidget(rows, now),
+      [today, tomorrow],
+    );
+    expect(const DisplayPreferences().forWidget(rows, now), [
+      today,
+      tomorrow,
+      unknown,
+    ]);
   });
 
   group('widget ranges and exams that started before Beijing midnight', () {
@@ -506,28 +572,27 @@ void main() {
       DateTime? endAt,
       bool endTrusted = false,
       int? durationMinutes,
-    }) =>
-        Assignment(
-          id: 'cx:exam:1:2:$id',
-          source: AssignmentSource.exam,
-          title: id,
-          courseName: '课程',
-          deadlineAt: null,
-          requirementsText: '',
-          status: 'pending',
-          lastSyncedAt: now,
-          exam: ExamInfo(
-            examId: id,
-            courseId: '1',
-            clazzId: '2',
-            lifecycle: lifecycle,
-            startAt: start,
-            startTrusted: true,
-            endAt: endAt,
-            endTrusted: endTrusted,
-            durationMinutes: durationMinutes,
-          ),
-        );
+    }) => Assignment(
+      id: 'cx:exam:1:2:$id',
+      source: AssignmentSource.exam,
+      title: id,
+      courseName: '课程',
+      deadlineAt: null,
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: now,
+      exam: ExamInfo(
+        examId: id,
+        courseId: '1',
+        clazzId: '2',
+        lifecycle: lifecycle,
+        startAt: start,
+        startTrusted: true,
+        endAt: endAt,
+        endTrusted: endTrusted,
+        durationMinutes: durationMinutes,
+      ),
+    );
 
     for (final range in [WidgetRange.today, WidgetRange.week]) {
       test('${range.name} keeps cross-day exams still in progress', () {
@@ -537,8 +602,10 @@ void main() {
           exam('3', durationMinutes: 120),
         ];
         final display = DisplayPreferences(widgetRange: range);
-        expect(display.forWidget(rows, now).map((a) => a.title),
-            unorderedEquals(['1', '2', '3']));
+        expect(
+          display.forWidget(rows, now).map((a) => a.title),
+          unorderedEquals(['1', '2', '3']),
+        );
       });
     }
 
@@ -555,10 +622,7 @@ void main() {
     });
 
     test('an untrusted end or elapsed duration does not extend the range', () {
-      final rows = [
-        exam('1', endAt: tomorrow),
-        exam('2', durationMinutes: 30),
-      ];
+      final rows = [exam('1', endAt: tomorrow), exam('2', durationMinutes: 30)];
       for (final range in [WidgetRange.today, WidgetRange.week]) {
         final display = DisplayPreferences(widgetRange: range);
         expect(display.forWidget(rows, now), isEmpty, reason: range.name);
@@ -566,299 +630,345 @@ void main() {
     });
   });
 
-  testWidgets('settings save and restore without publishing logged-out records',
-      (t) async {
-    SharedPreferences.setMockInitialValues({});
-    final s = store();
-    addTearDown(s.dispose);
-    await t.pumpWidget(MaterialApp(home: DisplaySettingsScreen(store: s)));
-    await t.ensureVisible(find.text('紧凑密度'));
-    await t.tap(find.text('紧凑密度'));
-    await t.pumpAndSettle();
-    expect(s.display.compact, true);
-    expect(
-        find.byKey(const ValueKey('compact-density-preview')), findsOneWidget);
-    expect(find.text('紧凑'), findsOneWidget);
-    final prefs = await SharedPreferences.getInstance();
-    expect(
-        DisplayPreferences.decode(prefs.getString('display_preferences_v1'))
-            .compact,
-        true);
-    final widgets = s.widgetSnapshotService as _Widgets;
-    expect(widgets.saves, 0);
-    await s.saveDisplay(s.display.copyWith(widgetRange: WidgetRange.week));
-    await s.saveDisplay(s.display.copyWith(soundEnabled: false));
-    await s.saveDisplay(s.display.copyWith(hapticsEnabled: false));
-    expect(widgets.saves, 1);
-    expect(widgets.items, isEmpty);
-    expect(widgets.lastSavedAuthenticated, isFalse);
-    final restored =
-        DisplayPreferences.decode(prefs.getString('display_preferences_v1'));
-    expect(restored.widgetRange, WidgetRange.week);
-    expect(restored.soundEnabled, isFalse);
-    expect(restored.hapticsEnabled, isFalse);
-  });
   testWidgets(
-      'course filter uses class identity and preserves stored assignments',
-      (t) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final s = AssignmentStore(
+    'settings save and restore without publishing logged-out records',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final s = store();
+      addTearDown(s.dispose);
+      await t.pumpWidget(MaterialApp(home: DisplaySettingsScreen(store: s)));
+      await t.ensureVisible(find.text('紧凑密度'));
+      await t.tap(find.text('紧凑密度'));
+      await t.pumpAndSettle();
+      expect(s.display.compact, true);
+      expect(
+        find.byKey(const ValueKey('compact-density-preview')),
+        findsOneWidget,
+      );
+      expect(find.text('紧凑'), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        DisplayPreferences.decode(
+          prefs.getString('display_preferences_v1'),
+        ).compact,
+        true,
+      );
+      final widgets = s.widgetSnapshotService as _Widgets;
+      expect(widgets.saves, 0);
+      await s.saveDisplay(s.display.copyWith(widgetRange: WidgetRange.week));
+      await s.saveDisplay(s.display.copyWith(soundEnabled: false));
+      await s.saveDisplay(s.display.copyWith(hapticsEnabled: false));
+      expect(widgets.saves, 1);
+      expect(widgets.items, isEmpty);
+      expect(widgets.lastSavedAuthenticated, isFalse);
+      final restored = DisplayPreferences.decode(
+        prefs.getString('display_preferences_v1'),
+      );
+      expect(restored.widgetRange, WidgetRange.week);
+      expect(restored.soundEnabled, isFalse);
+      expect(restored.hapticsEnabled, isFalse);
+    },
+  );
+  testWidgets(
+    'course filter uses class identity and preserves stored assignments',
+    (t) async {
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      final s = AssignmentStore(
         sessionStore: _CourseSession(),
         notificationService: LocalNotificationService(),
-        widgetSnapshotService: _Widgets());
-    await s.restoreSession();
-    addTearDown(s.dispose);
-    final now = DateTime.now();
-    s.replaceAssignmentsForTest([
-      for (var i = 1; i <= 2; i++)
-        Assignment(
+        widgetSnapshotService: _Widgets(),
+      );
+      await s.restoreSession();
+      addTearDown(s.dispose);
+      final now = DateTime.now();
+      s.replaceAssignmentsForTest([
+        for (var i = 1; i <= 2; i++)
+          Assignment(
             id: 'cx:work:1:$i:1',
             title: '作业$i',
             courseName: '同名课程',
             deadlineAt: now.add(const Duration(hours: 2)),
             status: 'pending',
             requirementsText: '',
-            lastSyncedAt: now)
-    ]);
-    await t.pumpWidget(
-        MaterialApp(home: Scaffold(body: AssignmentListScreen(store: s))));
-    await t.tap(find.text('搜索与筛选'));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('home-course-filter')));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('course-option-1:2')));
-    await t.pumpAndSettle();
-    await t.ensureVisible(find.text('应用'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('应用'));
-    await t.pumpAndSettle();
-    expect(find.text('作业1'), findsNothing);
-    expect(find.text('作业2'), findsOneWidget);
-    expect(s.assignments.length, 2);
-    expect(s.follows('1:1'), true);
-  });
-  testWidgets('compact countdown stays readable at 320 width and double text',
-      (t) async {
+            lastSyncedAt: now,
+          ),
+      ]);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: AssignmentListScreen(store: s)),
+        ),
+      );
+      await t.tap(find.text('搜索与筛选'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('home-course-filter')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('course-option-1:2')));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('应用'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('应用'));
+      await t.pumpAndSettle();
+      expect(find.text('作业1'), findsNothing);
+      expect(find.text('作业2'), findsOneWidget);
+      expect(s.assignments.length, 2);
+      expect(s.follows('1:1'), true);
+    },
+  );
+  testWidgets('compact countdown stays readable at 320 width and double text', (
+    t,
+  ) async {
     t.view.physicalSize = const Size(320, 1000);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     final now = DateTime.utc(2026);
     final a = Assignment(
-        id: 'cx:work:1:2:1',
-        title: '很长的作业名称与课程安排',
-        courseName: '课程',
-        deadlineAt: now.add(const Duration(hours: 2)),
-        status: 'pending',
-        requirementsText: '',
-        lastSyncedAt: now);
-    await t.pumpWidget(MaterialApp(
+      id: 'cx:work:1:2:1',
+      title: '很长的作业名称与课程安排',
+      courseName: '课程',
+      deadlineAt: now.add(const Duration(hours: 2)),
+      status: 'pending',
+      requirementsText: '',
+      lastSyncedAt: now,
+    );
+    await t.pumpWidget(
+      MaterialApp(
         home: MediaQuery(
-            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-            child: Scaffold(
-                body: SingleChildScrollView(
-                    child: AssignmentCard(
-                        assignment: a,
-                        now: now,
-                        compact: true,
-                        countdown: true,
-                        onTap: () {},
-                        onOpenAssignment: () {}))))));
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: AssignmentCard(
+                assignment: a,
+                now: now,
+                compact: true,
+                countdown: true,
+                onTap: () {},
+                onOpenAssignment: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
     expect(find.textContaining('剩余2小时'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
   testWidgets(
-      'compact density cuts single and stacked card height by at least 15%',
-      (t) async {
-    t.view.physicalSize = const Size(390, 1200);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    final now = DateTime.utc(2026, 11, 26, 2);
+    'compact density cuts single and stacked card height by at least 15%',
+    (t) async {
+      t.view.physicalSize = const Size(390, 1200);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final now = DateTime.utc(2026, 11, 26, 2);
 
-    Assignment item(String id) => Assignment(
-          id: 'cx:work:9:2:$id',
-          title: '综合实验与分析报告及课程项目复盘总结材料（样例）',
-          courseName: '计算方法与实践专题研讨课程',
-          requirementsText: '',
-          status: 'pending',
-          deadlineAt: DateTime.utc(2026, 11, 27, 7, 23),
-          deadlineTrusted: true,
-          lastSyncedAt: now,
-        );
-
-    Future<double> measure({
-      required String key,
-      required bool compact,
-      required int count,
-    }) async {
-      await t.pumpWidget(MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              key: ValueKey(key),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < count; i++)
-                  AssignmentCard(
-                    assignment: item('$key-$i'),
-                    now: now,
-                    compact: compact,
-                    onTap: () {},
-                    onOpenAssignment: () {},
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ));
-      await t.pumpAndSettle();
-      expect(t.takeException(), isNull, reason: '$key/$compact/$count');
-      return t.getSize(find.byKey(ValueKey(key))).height;
-    }
-
-    final singleNormal =
-        await measure(key: 'single-normal', compact: false, count: 1);
-    final singleCompact =
-        await measure(key: 'single-compact', compact: true, count: 1);
-    final stackedNormal =
-        await measure(key: 'stacked-normal', compact: false, count: 2);
-    final stackedCompact =
-        await measure(key: 'stacked-compact', compact: true, count: 2);
-
-    expect(singleCompact, lessThanOrEqualTo(singleNormal * 0.85));
-    expect(stackedCompact, lessThanOrEqualTo(stackedNormal * 0.85));
-  });
-
-  testWidgets(
-      'compact cards keep 48x48 actions and zero overflow at 320dp double text',
-      (t) async {
-    t.view.physicalSize = const Size(320, 1200);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    final now = DateTime.utc(2026, 11, 26, 2);
-    final items = [
-      Assignment(
-        id: 'cx:work:320:2:1',
-        title: '三百二十像素双倍字体下的紧凑课业标题一',
+      Assignment item(String id) => Assignment(
+        id: 'cx:work:9:2:$id',
+        title: '综合实验与分析报告及课程项目复盘总结材料（样例）',
         courseName: '计算方法与实践专题研讨课程',
         requirementsText: '',
         status: 'pending',
-        deadlineAt: DateTime.utc(2026, 11, 26, 7, 23),
+        deadlineAt: DateTime.utc(2026, 11, 27, 7, 23),
         deadlineTrusted: true,
         lastSyncedAt: now,
-      ),
-      Assignment(
-        id: 'cx:work:320:2:2',
-        title: '三百二十像素双倍字体下的紧凑课业标题二',
-        courseName: '大学物理B（下）',
-        requirementsText: '',
-        status: 'pending',
-        deadlineAt: DateTime.utc(2026, 11, 26, 8, 23),
-        deadlineTrusted: true,
-        lastSyncedAt: now,
-      ),
-    ];
-
-    await t.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: const TextScaler.linear(2)),
-        child: child!,
-      ),
-      home: Scaffold(
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            key: const ValueKey('compact-double-text-stack'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < items.length; i++)
-                AssignmentCard(
-                  key: ValueKey('compact-double-card-$i'),
-                  assignment: items[i],
-                  now: now,
-                  compact: true,
-                  onTap: () {},
-                  onOpenAssignment: () {},
-                ),
-            ],
-          ),
-        ),
-      ),
-    ));
-    await t.pumpAndSettle();
-
-    expect(t.takeException(), isNull);
-    for (var i = 0; i < items.length; i++) {
-      expect(
-        t.getSize(find.byKey(ValueKey('compact-double-card-$i'))).width,
-        lessThanOrEqualTo(288),
       );
-      final action = find.byKey(ValueKey('open-assignment-${items[i].id}'));
-      expect(action, findsOneWidget);
-      expect(t.getSize(action).width, greaterThanOrEqualTo(48));
-      expect(t.getSize(action).height, greaterThanOrEqualTo(48));
-    }
-  });
+
+      Future<double> measure({
+        required String key,
+        required bool compact,
+        required int count,
+      }) async {
+        await t.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  key: ValueKey(key),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < count; i++)
+                      AssignmentCard(
+                        assignment: item('$key-$i'),
+                        now: now,
+                        compact: compact,
+                        onTap: () {},
+                        onOpenAssignment: () {},
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull, reason: '$key/$compact/$count');
+        return t.getSize(find.byKey(ValueKey(key))).height;
+      }
+
+      final singleNormal = await measure(
+        key: 'single-normal',
+        compact: false,
+        count: 1,
+      );
+      final singleCompact = await measure(
+        key: 'single-compact',
+        compact: true,
+        count: 1,
+      );
+      final stackedNormal = await measure(
+        key: 'stacked-normal',
+        compact: false,
+        count: 2,
+      );
+      final stackedCompact = await measure(
+        key: 'stacked-compact',
+        compact: true,
+        count: 2,
+      );
+
+      expect(singleCompact, lessThanOrEqualTo(singleNormal * 0.85));
+      expect(stackedCompact, lessThanOrEqualTo(stackedNormal * 0.85));
+    },
+  );
 
   testWidgets(
-      'compact manual card keeps 48dp height and touch target at 0.85x text',
-      (t) async {
-    t.view.physicalSize = const Size(360, 800);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    final now = DateTime.utc(2026, 11, 26, 2);
-    final entry = ManualEntry(
-      id: 'm-compact',
-      title: '无备注待办',
-      kind: ManualEntry.kindTodo,
-      at: now.add(const Duration(hours: 2)),
-    );
+    'compact cards keep 48x48 actions and zero overflow at 320dp double text',
+    (t) async {
+      t.view.physicalSize = const Size(320, 1200);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final now = DateTime.utc(2026, 11, 26, 2);
+      final items = [
+        Assignment(
+          id: 'cx:work:320:2:1',
+          title: '三百二十像素双倍字体下的紧凑课业标题一',
+          courseName: '计算方法与实践专题研讨课程',
+          requirementsText: '',
+          status: 'pending',
+          deadlineAt: DateTime.utc(2026, 11, 26, 7, 23),
+          deadlineTrusted: true,
+          lastSyncedAt: now,
+        ),
+        Assignment(
+          id: 'cx:work:320:2:2',
+          title: '三百二十像素双倍字体下的紧凑课业标题二',
+          courseName: '大学物理B（下）',
+          requirementsText: '',
+          status: 'pending',
+          deadlineAt: DateTime.utc(2026, 11, 26, 8, 23),
+          deadlineTrusted: true,
+          lastSyncedAt: now,
+        ),
+      ];
 
-    await t.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: const TextScaler.linear(0.85)),
-        child: child!,
-      ),
-      home: Scaffold(
-        body: SizedBox(
-          width: 360,
-          child: ManualHomeCard(
-            entry: entry,
-            now: now,
-            compact: true,
-            onTap: () {},
-            onToggleDone: () {},
+      await t.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                key: const ValueKey('compact-double-text-stack'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < items.length; i++)
+                    AssignmentCard(
+                      key: ValueKey('compact-double-card-$i'),
+                      assignment: items[i],
+                      now: now,
+                      compact: true,
+                      onTap: () {},
+                      onOpenAssignment: () {},
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
-    ));
-    await t.pumpAndSettle();
+      );
+      await t.pumpAndSettle();
 
-    expect(t.takeException(), isNull);
-    expect(
-      t.getSize(find.byType(ManualHomeCard)).height,
-      greaterThanOrEqualTo(48),
-    );
-    final complete = find.byKey(ValueKey('complete-manual-${entry.id}'));
-    expect(complete, findsOneWidget);
-    expect(t.getSize(complete).width, greaterThanOrEqualTo(48));
-    expect(t.getSize(complete).height, greaterThanOrEqualTo(48));
-  });
+      expect(t.takeException(), isNull);
+      for (var i = 0; i < items.length; i++) {
+        expect(
+          t.getSize(find.byKey(ValueKey('compact-double-card-$i'))).width,
+          lessThanOrEqualTo(288),
+        );
+        final action = find.byKey(ValueKey('open-assignment-${items[i].id}'));
+        expect(action, findsOneWidget);
+        expect(t.getSize(action).width, greaterThanOrEqualTo(48));
+        expect(t.getSize(action).height, greaterThanOrEqualTo(48));
+      }
+    },
+  );
 
-  testWidgets('font choice previews each family, saves and persists',
-      (t) async {
+  testWidgets(
+    'compact manual card keeps 48dp height and touch target at 0.85x text',
+    (t) async {
+      t.view.physicalSize = const Size(360, 800);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final now = DateTime.utc(2026, 11, 26, 2);
+      final entry = ManualEntry(
+        id: 'm-compact',
+        title: '无备注待办',
+        kind: ManualEntry.kindTodo,
+        at: now.add(const Duration(hours: 2)),
+      );
+
+      await t.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(0.85)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              child: ManualHomeCard(
+                entry: entry,
+                now: now,
+                compact: true,
+                onTap: () {},
+                onToggleDone: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      expect(t.takeException(), isNull);
+      expect(
+        t.getSize(find.byType(ManualHomeCard)).height,
+        greaterThanOrEqualTo(48),
+      );
+      final complete = find.byKey(ValueKey('complete-manual-${entry.id}'));
+      expect(complete, findsOneWidget);
+      expect(t.getSize(complete).width, greaterThanOrEqualTo(48));
+      expect(t.getSize(complete).height, greaterThanOrEqualTo(48));
+    },
+  );
+
+  testWidgets('font choice previews each family, saves and persists', (
+    t,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     t.view
       ..devicePixelRatio = 1
@@ -868,10 +978,12 @@ void main() {
     addTearDown(s.dispose);
     expect(s.display.fontChoice, FontChoice.wenkai);
 
-    await t.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: DisplaySettingsScreen(store: s),
-    ));
+    await t.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: DisplaySettingsScreen(store: s),
+      ),
+    );
     await t.pumpAndSettle();
 
     TextStyle renderedPreview(FontChoice choice) {
@@ -884,8 +996,10 @@ void main() {
 
     // Each option previews in its own family regardless of the active choice.
     expect(renderedPreview(FontChoice.wenkai).fontFamily, Journal.titleFamily);
-    expect(renderedPreview(FontChoice.system).fontFamily,
-        isNot(Journal.titleFamily));
+    expect(
+      renderedPreview(FontChoice.system).fontFamily,
+      isNot(Journal.titleFamily),
+    );
     expect(
       renderedPreview(FontChoice.system).fontSize,
       renderedPreview(FontChoice.wenkai).fontSize,
@@ -893,17 +1007,15 @@ void main() {
 
     final systemTile = find.byKey(const ValueKey('display-font-system'));
     expect(t.getSize(systemTile).height, greaterThanOrEqualTo(48));
-    expect(t.getSize(find.byKey(const ValueKey('display-font-wenkai'))).height,
-        greaterThanOrEqualTo(48));
-    final handle = t.ensureSemantics();
-    SemanticsNode fontTile(FontChoice choice) => t.getSemantics(
-          find.byKey(ValueKey('display-font-${choice.name}')),
-        );
-    expect(fontTile(FontChoice.wenkai).getSemanticsData().label, '霞鹜文楷');
     expect(
-      fontTile(FontChoice.wenkai).flagsCollection.isButton,
-      isTrue,
+      t.getSize(find.byKey(const ValueKey('display-font-wenkai'))).height,
+      greaterThanOrEqualTo(48),
     );
+    final handle = t.ensureSemantics();
+    SemanticsNode fontTile(FontChoice choice) =>
+        t.getSemantics(find.byKey(ValueKey('display-font-${choice.name}')));
+    expect(fontTile(FontChoice.wenkai).getSemanticsData().label, '霞鹜文楷');
+    expect(fontTile(FontChoice.wenkai).flagsCollection.isButton, isTrue);
     expect(
       fontTile(FontChoice.wenkai).flagsCollection.isSelected,
       Tristate.isTrue,
@@ -925,8 +1037,9 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     expect(
-      DisplayPreferences.decode(prefs.getString('display_preferences_v1'))
-          .fontChoice,
+      DisplayPreferences.decode(
+        prefs.getString('display_preferences_v1'),
+      ).fontChoice,
       FontChoice.system,
     );
 
@@ -934,23 +1047,30 @@ void main() {
     await t.pumpAndSettle();
     expect(s.display.fontChoice, FontChoice.wenkai);
     expect(
-      DisplayPreferences.decode(prefs.getString('display_preferences_v1'))
-          .fontChoice,
+      DisplayPreferences.decode(
+        prefs.getString('display_preferences_v1'),
+      ).fontChoice,
       FontChoice.wenkai,
     );
     handle.dispose();
   });
 
   test('preferences round trip and recover malformed/unknown settings', () {
-    final d = DisplayPreferences.decode(const DisplayPreferences(
-            compact: true, countdown: true, widgetRange: WidgetRange.week)
-        .encode());
+    final d = DisplayPreferences.decode(
+      const DisplayPreferences(
+        compact: true,
+        countdown: true,
+        widgetRange: WidgetRange.week,
+      ).encode(),
+    );
     expect(d.compact, true);
     expect(d.countdown, true);
     expect(d.widgetRange, WidgetRange.week);
     expect(DisplayPreferences.decode('bad').compact, false);
-    expect(DisplayPreferences.decode('{"range":"future"}').widgetRange,
-        WidgetRange.all);
+    expect(
+      DisplayPreferences.decode('{"range":"future"}').widgetRange,
+      WidgetRange.all,
+    );
   });
 
   test('font choice round trips and falls back to WenKai', () {
@@ -979,21 +1099,25 @@ void main() {
       '{"fontChoice":true}',
       'bad',
     ]) {
-      expect(DisplayPreferences.decode(raw).fontChoice, FontChoice.wenkai,
-          reason: 'raw: $raw');
+      expect(
+        DisplayPreferences.decode(raw).fontChoice,
+        FontChoice.wenkai,
+        reason: 'raw: $raw',
+      );
     }
   });
 
   test('widget ranges use Beijing midnight and exclude expired deadlines', () {
     final now = DateTime.utc(2026, 11, 6, 15);
     Assignment a(String id, DateTime? date) => Assignment(
-        id: 'cx:work:1:2:$id',
-        title: id,
-        courseName: '课',
-        deadlineAt: date,
-        status: 'pending',
-        requirementsText: '',
-        lastSyncedAt: now);
+      id: 'cx:work:1:2:$id',
+      title: id,
+      courseName: '课',
+      deadlineAt: date,
+      status: 'pending',
+      requirementsText: '',
+      lastSyncedAt: now,
+    );
     final items = [
       a('1', now.subtract(const Duration(minutes: 1))),
       a('2', now.add(const Duration(minutes: 30))),
@@ -1004,55 +1128,81 @@ void main() {
       a('exact', now),
     ];
     expect(
-        const DisplayPreferences(widgetRange: WidgetRange.today)
-            .forWidget(items, now)
-            .map((a) => a.title),
-        ['2']);
+      const DisplayPreferences(
+        widgetRange: WidgetRange.today,
+      ).forWidget(items, now).map((a) => a.title),
+      ['2'],
+    );
     expect(
-        const DisplayPreferences(widgetRange: WidgetRange.week)
-            .forWidget(items, now)
-            .map((a) => a.title),
-        ['2', '3', '4']);
+      const DisplayPreferences(
+        widgetRange: WidgetRange.week,
+      ).forWidget(items, now).map((a) => a.title),
+      ['2', '3', '4'],
+    );
     expect(const DisplayPreferences().forWidget(items, now).length, 7);
   });
   test(
-      'countdown rounds conservatively and uses Beijing calendar day diff >= 24h',
-      () {
-    final now = DateTime.utc(2026); // Beijing 2026-01-01 08:00
-    expect(
+    'countdown rounds conservatively and uses Beijing calendar day diff >= 24h',
+    () {
+      final now = DateTime.utc(2026); // Beijing 2026-01-01 08:00
+      expect(
         DisplayPreferences.remaining(now.add(const Duration(seconds: 1)), now),
-        '剩余1分钟');
-    expect(
+        '剩余1分钟',
+      );
+      expect(
         DisplayPreferences.remaining(
-            now.add(const Duration(minutes: 45, seconds: 50)), now),
-        '剩余45分钟');
-    expect(
+          now.add(const Duration(minutes: 45, seconds: 50)),
+          now,
+        ),
+        '剩余45分钟',
+      );
+      expect(
         DisplayPreferences.remaining(
-            now.add(const Duration(hours: 23, minutes: 50)), now),
-        '剩余23小时');
-    expect(DisplayPreferences.remaining(now, now), '已截止');
+          now.add(const Duration(hours: 23, minutes: 50)),
+          now,
+        ),
+        '剩余23小时',
+      );
+      expect(DisplayPreferences.remaining(now, now), '已截止');
 
-    // 34 hours before tomorrow 22:50 Beijing -> must be '明天', never '剩余2天'/'剩2天'.
-    final bjNow = DateTime.utc(2026, 11, 27, 4, 50); // Beijing 12:50
-    final bjTomorrow2250 =
-        DateTime.utc(2026, 11, 28, 14, 50); // Beijing 22:50 (+34h)
-    expect(DisplayPreferences.remaining(bjTomorrow2250, bjNow), '明天');
-    expect(AssignmentCard.compactRemaining(bjTomorrow2250, bjNow), '明天');
+      // 34 hours before tomorrow 22:50 Beijing -> must be '明天', never '剩余2天'/'剩2天'.
+      final bjNow = DateTime.utc(2026, 11, 27, 4, 50); // Beijing 12:50
+      final bjTomorrow2250 = DateTime.utc(
+        2026,
+        11,
+        28,
+        14,
+        50,
+      ); // Beijing 22:50 (+34h)
+      expect(DisplayPreferences.remaining(bjTomorrow2250, bjNow), '明天');
+      expect(AssignmentCard.compactRemaining(bjTomorrow2250, bjNow), '明天');
 
-    final bjDayAfter2250 = DateTime.utc(2026, 11, 29, 14, 50); // +58h
-    expect(DisplayPreferences.remaining(bjDayAfter2250, bjNow), '后天');
-    expect(AssignmentCard.compactRemaining(bjDayAfter2250, bjNow), '后天');
+      final bjDayAfter2250 = DateTime.utc(2026, 11, 29, 14, 50); // +58h
+      expect(DisplayPreferences.remaining(bjDayAfter2250, bjNow), '后天');
+      expect(AssignmentCard.compactRemaining(bjDayAfter2250, bjNow), '后天');
 
-    final bjThreeDaysLater = DateTime.utc(2026, 11, 30, 14, 50); // +82h
-    expect(DisplayPreferences.remaining(bjThreeDaysLater, bjNow), '剩余3天');
-    expect(AssignmentCard.compactRemaining(bjThreeDaysLater, bjNow), '剩3天');
+      final bjThreeDaysLater = DateTime.utc(2026, 11, 30, 14, 50); // +82h
+      expect(DisplayPreferences.remaining(bjThreeDaysLater, bjNow), '剩余3天');
+      expect(AssignmentCard.compactRemaining(bjThreeDaysLater, bjNow), '剩3天');
 
-    // Spanning US DST spring-forward (2026-03-08) must still compute exact Beijing days.
-    final preDstBj = DateTime.utc(2026, 3, 7, 4, 0); // Beijing 2026-03-07 12:00
-    final postDstBj =
-        DateTime.utc(2026, 3, 9, 10, 0); // Beijing 2026-03-09 18:00
-    expect(DisplayPreferences.beijingDayDiff(postDstBj, preDstBj), 2);
-    expect(DisplayPreferences.remaining(postDstBj, preDstBj), '后天');
-    expect(AssignmentCard.compactRemaining(postDstBj, preDstBj), '后天');
-  });
+      // Spanning US DST spring-forward (2026-03-08) must still compute exact Beijing days.
+      final preDstBj = DateTime.utc(
+        2026,
+        3,
+        7,
+        4,
+        0,
+      ); // Beijing 2026-03-07 12:00
+      final postDstBj = DateTime.utc(
+        2026,
+        3,
+        9,
+        10,
+        0,
+      ); // Beijing 2026-03-09 18:00
+      expect(DisplayPreferences.beijingDayDiff(postDstBj, preDstBj), 2);
+      expect(DisplayPreferences.remaining(postDstBj, preDstBj), '后天');
+      expect(AssignmentCard.compactRemaining(postDstBj, preDstBj), '后天');
+    },
+  );
 }

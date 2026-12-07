@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../models/display_preferences.dart';
-import '../models/platform_channels.dart';
-import '../models/sync_report.dart';
+import 'package:journal_core/journal_core.dart';
 
 enum InteractionSoundKind {
   tap,
@@ -89,11 +87,15 @@ class InteractionFeedback {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       if (!allowSound && !allowHaptics) return;
       if (!_shouldEmit(kind, preview)) return;
-      unawaited(_optional(_channel.invokeMethod<void>('feedback', {
-        'kind': kind.name,
-        'sound': allowSound,
-        'haptics': allowHaptics,
-      })));
+      unawaited(
+        _optional(
+          _channel.invokeMethod<void>('feedback', {
+            'kind': kind.name,
+            'sound': allowSound,
+            'haptics': allowHaptics,
+          }),
+        ),
+      );
       return;
     }
     if (!allowHaptics) return;
@@ -106,14 +108,12 @@ class InteractionFeedback {
       InteractionSoundKind.syncDone ||
       InteractionSoundKind.clawdJump ||
       InteractionSoundKind.clawdCombo2 ||
-      InteractionSoundKind.clawdPet =>
-        HapticFeedback.lightImpact(),
+      InteractionSoundKind.clawdPet => HapticFeedback.lightImpact(),
       InteractionSoundKind.complete ||
       InteractionSoundKind.clawdCombo3 ||
       InteractionSoundKind.clawdGrab ||
       InteractionSoundKind.clawdLand ||
-      InteractionSoundKind.clawdCheer =>
-        HapticFeedback.mediumImpact(),
+      InteractionSoundKind.clawdCheer => HapticFeedback.mediumImpact(),
       InteractionSoundKind.clawdSyncTick => null,
     };
     if (vibration != null) {

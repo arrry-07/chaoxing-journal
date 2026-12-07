@@ -10,40 +10,42 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 
 import 'support/core_test_fakes.dart' as f;
 
-Assignment _exam(DateTime start, DateTime end, {bool startTrusted = true}) =>
-    f.sample('exam').copyWith(
-          id: 'cx:exam:1:2:exam',
-          source: AssignmentSource.exam,
-          title: '模拟考试',
-          deadlineAt: end,
-          exam: ExamInfo(
-            examId: 'exam',
-            courseId: '1',
-            clazzId: '2',
-            startAt: start,
-            endAt: end,
-            startTrusted: startTrusted,
-            endTrusted: true,
-            lifecycle: 'scheduled',
-          ),
-        );
+Assignment _exam(DateTime start, DateTime end, {bool startTrusted = true}) => f
+    .sample('exam')
+    .copyWith(
+      id: 'cx:exam:1:2:exam',
+      source: AssignmentSource.exam,
+      title: '模拟考试',
+      deadlineAt: end,
+      exam: ExamInfo(
+        examId: 'exam',
+        courseId: '1',
+        clazzId: '2',
+        startAt: start,
+        endAt: end,
+        startTrusted: startTrusted,
+        endTrusted: true,
+        lifecycle: 'scheduled',
+      ),
+    );
 
-Future<AssignmentStore> _setup(f.Session session,
-    {f.Notifications? notifications}) async {
+Future<AssignmentStore> _setup(
+  f.Session session, {
+  f.Notifications? notifications,
+}) async {
   SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
   final store = notifications == null
       ? f.makeStore(session)
       : AssignmentStore(
           sessionStore: session,
           notificationService: notifications,
-          widgetSnapshotService: f.WidgetService());
+          widgetSnapshotService: f.WidgetService(),
+        );
   await store.restoreSession();
   await store.repository.mergeAndSave([f.sample('shared')]);
   await store.restoreSession();
@@ -52,17 +54,17 @@ Future<AssignmentStore> _setup(f.Session session,
 
 class _FailingSaveStore extends AssignmentStore {
   _FailingSaveStore()
-      : super(
-          sessionStore: f.Session(),
-          notificationService: f.Notifications(),
-          widgetSnapshotService: f.WidgetService(),
-        );
+    : super(
+        sessionStore: f.Session(),
+        notificationService: f.Notifications(),
+        widgetSnapshotService: f.WidgetService(),
+      );
 
   @override
   Future<bool> savePersonal(
-          PersonalWorkspace Function(PersonalWorkspace) update,
-          int expectedEpoch) async =>
-      false;
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) async => false;
 }
 
 Future<AssignmentStore> _setupFailingSave() async {
@@ -77,16 +79,9 @@ Future<AssignmentStore> _setupFailingSave() async {
 Future<void> _scrollPlannerTo(WidgetTester tester, Finder finder) async {
   final plannerList = find.byType(ListView).last;
   final plannerScrollable = find
-      .descendant(
-        of: plannerList,
-        matching: find.byType(Scrollable),
-      )
+      .descendant(of: plannerList, matching: find.byType(Scrollable))
       .first;
-  await tester.scrollUntilVisible(
-    finder,
-    180,
-    scrollable: plannerScrollable,
-  );
+  await tester.scrollUntilVisible(finder, 180, scrollable: plannerScrollable);
   await tester.pumpAndSettle();
 }
 
@@ -104,24 +99,28 @@ Future<({Completer<void> gate, Future<bool> save})> _pauseReminderRuleSave(
 }
 
 void main() {
-  testWidgets('bottom action guides selection and generates before saving',
-      (tester) async {
-    await (FontLoader(Journal.bodyFamily)
-          ..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf')))
-        .load();
+  testWidgets('bottom action guides selection and generates before saving', (
+    tester,
+  ) async {
+    await (FontLoader(
+      Journal.bodyFamily,
+    )..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf'))).load();
     final boundary = GlobalKey();
     Future<void> capture(String name) async {
       if (!const bool.fromEnvironment('CAPTURE_UI')) return;
       await tester.runAsync(() async {
-        final image = await (boundary.currentContext!.findRenderObject()
-                as RenderRepaintBoundary)
-            .toImage();
+        final image =
+            await (boundary.currentContext!.findRenderObject()
+                    as RenderRepaintBoundary)
+                .toImage();
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        final out =
-            Directory('${Directory.systemTemp.path}/learning-assistant-visual');
+        final out = Directory(
+          '${Directory.systemTemp.path}/learning-assistant-visual',
+        );
         await out.create(recursive: true);
-        await File('${out.path}/$name.png')
-            .writeAsBytes(bytes!.buffer.asUint8List());
+        await File(
+          '${out.path}/$name.png',
+        ).writeAsBytes(bytes!.buffer.asUint8List());
         image.dispose();
       });
     }
@@ -132,11 +131,15 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(RepaintBoundary(
+    await tester.pumpWidget(
+      RepaintBoundary(
         key: boundary,
         child: MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: DailyPlanScreen(store: store))));
+          theme: StudyAssistantTheme.light,
+          home: DailyPlanScreen(store: store),
+        ),
+      ),
+    );
     await tester.tap(find.text('安排学习时间'));
     await tester.pumpAndSettle();
     final button = find.byKey(const ValueKey('planning-save'));
@@ -146,13 +149,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('请先勾选要规划的作业，再填写预计耗时。'), findsOneWidget);
     await tester.ensureVisible(
-        find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')));
+      find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')),
+    );
     await tester.tap(
-        find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')));
+      find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(
-        find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
-        '25');
+      find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
+      '25',
+    );
     await tester.tap(button);
     await tester.pumpAndSettle();
     await capture('save');
@@ -164,7 +170,9 @@ void main() {
   });
 
   Future<void> pumpPlanScreen(
-      WidgetTester tester, AssignmentStore store) async {
+    WidgetTester tester,
+    AssignmentStore store,
+  ) async {
     tester.view.physicalSize = const Size(800, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -172,8 +180,11 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
   }
 
-  Future<void> openPlanner(WidgetTester tester, AssignmentStore store,
-      {String assignmentId = 'cx:work:1:2:shared'}) async {
+  Future<void> openPlanner(
+    WidgetTester tester,
+    AssignmentStore store, {
+    String assignmentId = 'cx:work:1:2:shared',
+  }) async {
     await pumpPlanScreen(tester, store);
     await tester.tap(find.text('安排学习时间'));
     await tester.pumpAndSettle();
@@ -181,11 +192,14 @@ void main() {
     await tester.tap(find.byKey(ValueKey('planning-candidate-$assignmentId')));
     await tester.pump();
     await tester.enterText(
-        find.byKey(ValueKey('planning-estimate-$assignmentId')), '25');
+      find.byKey(ValueKey('planning-estimate-$assignmentId')),
+      '25',
+    );
   }
 
-  testWidgets('planner explains three sections with a fixed example',
-      (tester) async {
+  testWidgets('planner explains three sections with a fixed example', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     tester.view.physicalSize = const Size(400, 900);
@@ -195,10 +209,7 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
     expect(find.text('安排学习时间'), findsOneWidget);
-    expect(
-      find.text('选作业、填预计耗时，根据可用时间生成安排。'),
-      findsOneWidget,
-    );
+    expect(find.text('选作业、填预计耗时，根据可用时间生成安排。'), findsOneWidget);
     await tester.tap(find.text('安排学习时间'));
     await tester.pumpAndSettle();
 
@@ -212,10 +223,7 @@ void main() {
       find.byKey(const ValueKey('planning-budget')),
     );
     expect(budget.decoration?.labelText, '当天可用时间（分钟）');
-    expect(
-      find.text('示例：今天有 60 分钟，两份作业预计各 30 分钟，可生成安排后再确认。'),
-      findsOneWidget,
-    );
+    expect(find.text('示例：今天有 60 分钟，两份作业预计各 30 分钟，可生成安排后再确认。'), findsOneWidget);
 
     await _scrollPlannerTo(
       tester,
@@ -226,8 +234,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('planner remains usable at 320dp with double text',
-      (tester) async {
+  testWidgets('planner remains usable at 320dp with double text', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     tester.view.physicalSize = const Size(320, 800);
@@ -235,15 +244,17 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(MaterialApp(
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: const TextScaler.linear(2),
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
         ),
-        child: child!,
+        home: DailyPlanScreen(store: store),
       ),
-      home: DailyPlanScreen(store: store),
-    ));
+    );
     await tester.scrollUntilVisible(
       find.text('安排学习时间'),
       180,
@@ -252,10 +263,7 @@ void main() {
     await tester.tap(find.text('安排学习时间'));
     await tester.pumpAndSettle();
 
-    await _scrollPlannerTo(
-      tester,
-      find.text('填写可用时间与耗时'),
-    );
+    await _scrollPlannerTo(tester, find.text('填写可用时间与耗时'));
     expect(find.text('填写可用时间与耗时'), findsOneWidget);
     await _scrollPlannerTo(
       tester,
@@ -265,8 +273,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('plannerOperableAt320x640WithKeyboardAndDoubleText',
-      (tester) async {
+  testWidgets('plannerOperableAt320x640WithKeyboardAndDoubleText', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     tester.view.physicalSize = const Size(320, 640);
@@ -274,16 +283,18 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(MaterialApp(
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: const TextScaler.linear(2),
-          viewInsets: const EdgeInsets.only(bottom: 300),
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(2),
+            viewInsets: const EdgeInsets.only(bottom: 300),
+          ),
+          child: child!,
         ),
-        child: child!,
+        home: DailyPlanScreen(store: store),
       ),
-      home: DailyPlanScreen(store: store),
-    ));
+    );
     await tester.scrollUntilVisible(
       find.text('安排学习时间'),
       180,
@@ -304,10 +315,7 @@ void main() {
       tester,
       find.byKey(const ValueKey('planning-budget')),
     );
-    await tester.enterText(
-      find.byKey(const ValueKey('planning-budget')),
-      '60',
-    );
+    await tester.enterText(find.byKey(const ValueKey('planning-budget')), '60');
     await _scrollPlannerTo(
       tester,
       find.byKey(const ValueKey('planning-generate')),
@@ -319,77 +327,60 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('planner validates available time and estimated duration',
-      (tester) async {
+  testWidgets('planner validates available time and estimated duration', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     await openPlanner(tester, store);
     final action = find.byKey(const ValueKey('planning-save'));
 
-    await tester.enterText(
-      find.byKey(const ValueKey('planning-budget')),
-      '0',
-    );
+    await tester.enterText(find.byKey(const ValueKey('planning-budget')), '0');
     await tester.tap(action);
     await tester.pumpAndSettle();
     expect(find.text('当天可用时间应为1至1440分钟'), findsOneWidget);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('planning-budget')),
-      '60',
-    );
+    await tester.enterText(find.byKey(const ValueKey('planning-budget')), '60');
     await tester.enterText(
       find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
       '0',
     );
     await tester.tap(action);
     await tester.pumpAndSettle();
-    expect(
-      find.text('预计耗时应为1至1440分钟；未填写的作业不会被自动安排'),
-      findsOneWidget,
-    );
+    expect(find.text('预计耗时应为1至1440分钟；未填写的作业不会被自动安排'), findsOneWidget);
     expect(store.personal.plans, isEmpty);
   });
 
-  testWidgets('planner shows insufficient available time as manual work',
-      (tester) async {
+  testWidgets('planner shows insufficient available time as manual work', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     await openPlanner(tester, store);
-    await tester.enterText(
-      find.byKey(const ValueKey('planning-budget')),
-      '20',
-    );
+    await tester.enterText(find.byKey(const ValueKey('planning-budget')), '20');
     await tester.tap(find.byKey(const ValueKey('planning-save')));
     await tester.pumpAndSettle();
 
-    expect(
-      find.textContaining('预计耗时超过当天剩余可用时间'),
-      findsWidgets,
-    );
+    expect(find.textContaining('预计耗时超过当天剩余可用时间'), findsWidgets);
     expect(find.text('重新生成安排'), findsWidgets);
     expect(store.personal.plans, isEmpty);
   });
 
-  testWidgets('planner displays and preserves existing same-day work',
-      (tester) async {
+  testWidgets('planner displays and preserves existing same-day work', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     final day = PersonalWorkspace.dayKey(DateTime.now());
     await store.savePersonal(
-      (workspace) => workspace.withPlans([
-        DailyPlanItem('existing', day, 20),
-      ]),
+      (workspace) => workspace.withPlans([DailyPlanItem('existing', day, 20)]),
       store.accountEpoch,
     );
     await openPlanner(tester, store);
     await tester.tap(find.byKey(const ValueKey('planning-save')));
     await tester.pumpAndSettle();
 
-    await _scrollPlannerTo(
-      tester,
-      find.text('已有未完成计划占用 20 分钟'),
-    );
+    await _scrollPlannerTo(tester, find.text('已有未完成计划占用 20 分钟'));
     expect(find.text('预计剩余 15 分钟'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('planning-save')));
     await tester.pumpAndSettle();
@@ -405,22 +396,26 @@ void main() {
     final original = store.findAssignment('cx:work:1:2:shared')!;
     await store.repository.mergeAndSave([
       original.copyWith(
-          clearDeadlineAt: true,
-          deadlineTrusted: false,
-          deadlineReadFailed: true,
-          lastSyncedAt: DateTime.now())
+        clearDeadlineAt: true,
+        deadlineTrusted: false,
+        deadlineReadFailed: true,
+        lastSyncedAt: DateTime.now(),
+      ),
     ], completeSync: false);
     await store.refreshAssignments();
     expect(store.findAssignment(original.id)!.deadlineAt, original.deadlineAt);
     expect(store.findAssignment(original.id)!.deadlineReadFailed, isTrue);
   }
 
-  testWidgets('planner shows a confirmed deadline in Beijing time',
-      (tester) async {
+  testWidgets('planner shows a confirmed deadline in Beijing time', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     await store.repository.mergeAndSave([
-      f.sample('shared').copyWith(deadlineAt: DateTime.utc(2030, 11, 6, 16, 30))
+      f
+          .sample('shared')
+          .copyWith(deadlineAt: DateTime.utc(2030, 11, 6, 16, 30)),
     ]);
     await store.refreshAssignments();
     await openPlanner(tester, store);
@@ -429,8 +424,9 @@ void main() {
   });
 
   for (final startTrusted in [true, false]) {
-    final description =
-        startTrusted ? 'the opening time' : 'an uncertain start';
+    final description = startTrusted
+        ? 'the opening time'
+        : 'an uncertain start';
 
     testWidgets('manual add shows $description for an exam', (tester) async {
       final store = await _setup(f.Session());
@@ -444,16 +440,20 @@ void main() {
       await tester.tap(find.text('添加作业到计划'));
       await tester.pumpAndSettle();
 
-      final opening =
-          DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(start));
+      final opening = DateFormat(
+        'M月d日 HH:mm',
+      ).format(AssignmentQuery.beijing(start));
       expect(find.text('模拟考试'), findsOneWidget);
-      expect(find.textContaining(startTrusted ? '开考 $opening' : '开考时间待确认'),
-          findsOneWidget);
+      expect(
+        find.textContaining(startTrusted ? '开考 $opening' : '开考时间待确认'),
+        findsOneWidget,
+      );
       expect(find.textContaining('截止 '), findsNothing);
     });
 
-    testWidgets('planner candidate shows $description for an exam',
-        (tester) async {
+    testWidgets('planner candidate shows $description for an exam', (
+      tester,
+    ) async {
       final store = await _setup(f.Session());
       addTearDown(store.dispose);
       final start = DateTime.now().toUtc().add(const Duration(days: 2));
@@ -464,15 +464,17 @@ void main() {
       await tester.tap(find.text('安排学习时间'));
       await tester.pumpAndSettle();
 
-      final opening = DateFormat('yyyy年M月d日 HH:mm')
-          .format(start.add(const Duration(hours: 8)));
+      final opening = DateFormat(
+        'yyyy年M月d日 HH:mm',
+      ).format(start.add(const Duration(hours: 8)));
       final candidate = find.byKey(ValueKey('planning-candidate-${exam.id}'));
       expect(candidate, findsOneWidget);
       expect(
         find.descendant(
           of: candidate,
-          matching:
-              find.textContaining(startTrusted ? '开考 $opening' : '开考时间待确认'),
+          matching: find.textContaining(
+            startTrusted ? '开考 $opening' : '开考时间待确认',
+          ),
         ),
         findsOneWidget,
       );
@@ -491,16 +493,17 @@ void main() {
     expect(store.personal.plans, isEmpty);
   });
 
-  testWidgets('planner preserves explicit no-deadline semantics',
-      (tester) async {
+  testWidgets('planner preserves explicit no-deadline semantics', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     await store.repository.mergeAndSave([
-      f.sample('shared').copyWith(clearDeadlineAt: true, deadlineTrusted: true)
+      f.sample('shared').copyWith(clearDeadlineAt: true, deadlineTrusted: true),
     ]);
     // A newly fetched, explicit no-deadline item must actually clear the model.
     store.replaceAssignmentsForTest([
-      f.sample('shared').copyWith(clearDeadlineAt: true, deadlineTrusted: true)
+      f.sample('shared').copyWith(clearDeadlineAt: true, deadlineTrusted: true),
     ]);
     await openPlanner(tester, store);
     expect(find.textContaining('无截止日期'), findsOneWidget);
@@ -511,60 +514,63 @@ void main() {
   });
 
   testWidgets(
-      'unrelated refresh still permits save and repeated taps do not duplicate',
-      (tester) async {
-    final store = await _setup(f.Session());
-    addTearDown(store.dispose);
-    await openPlanner(tester, store);
-    await tester.tap(find.byKey(const ValueKey('planning-generate')));
-    await tester.pumpAndSettle();
-    await store.repository.mergeAndSave(
-        [f.sample('shared').copyWith(lastSyncedAt: DateTime.now())]);
-    await store.refreshAssignments();
-    await tester.tap(find.byKey(const ValueKey('planning-save')));
-    await tester.tap(find.byKey(const ValueKey('planning-save')));
-    await tester.pumpAndSettle();
-    expect(store.personal.plans.length, 1);
-    expect(store.personal.plans.single.minutes, 25);
-  });
-
-  for (final logout in [false, true]) {
-    testWidgets(
-        'queued planner write rejects ${logout ? 'logout' : 'changed status'} before commit',
-        (tester) async {
-      final n = f.Notifications();
-      final store = await _setup(f.Session(), notifications: n);
+    'unrelated refresh still permits save and repeated taps do not duplicate',
+    (tester) async {
+      final store = await _setup(f.Session());
       addTearDown(store.dispose);
       await openPlanner(tester, store);
       await tester.tap(find.byKey(const ValueKey('planning-generate')));
       await tester.pumpAndSettle();
-      final earlier = await _pauseReminderRuleSave(tester, store, n);
+      await store.repository.mergeAndSave([
+        f.sample('shared').copyWith(lastSyncedAt: DateTime.now()),
+      ]);
+      await store.refreshAssignments();
       await tester.tap(find.byKey(const ValueKey('planning-save')));
-      await tester.pump();
-      Future<void>? leaving;
-      if (logout) {
-        leaving =
-            store.logout(); // epoch changes immediately, before queued work
-      } else {
-        store.replaceAssignmentsForTest(
-            [f.sample('shared', status: 'submitted')]);
-      }
-      earlier.gate.complete();
+      await tester.tap(find.byKey(const ValueKey('planning-save')));
       await tester.pumpAndSettle();
-      expect(await earlier.save, isTrue);
-      if (leaving != null) await leaving;
-      expect(store.personal.plans, isEmpty);
-      expect(
-        find.textContaining(
-          logout ? '加入当天计划失败' : '重新生成安排',
-        ),
-        findsWidgets,
-      );
-    });
+      expect(store.personal.plans.length, 1);
+      expect(store.personal.plans.single.minutes, 25);
+    },
+  );
+
+  for (final logout in [false, true]) {
+    testWidgets(
+      'queued planner write rejects ${logout ? 'logout' : 'changed status'} before commit',
+      (tester) async {
+        final n = f.Notifications();
+        final store = await _setup(f.Session(), notifications: n);
+        addTearDown(store.dispose);
+        await openPlanner(tester, store);
+        await tester.tap(find.byKey(const ValueKey('planning-generate')));
+        await tester.pumpAndSettle();
+        final earlier = await _pauseReminderRuleSave(tester, store, n);
+        await tester.tap(find.byKey(const ValueKey('planning-save')));
+        await tester.pump();
+        Future<void>? leaving;
+        if (logout) {
+          leaving = store
+              .logout(); // epoch changes immediately, before queued work
+        } else {
+          store.replaceAssignmentsForTest([
+            f.sample('shared', status: 'submitted'),
+          ]);
+        }
+        earlier.gate.complete();
+        await tester.pumpAndSettle();
+        expect(await earlier.save, isTrue);
+        if (leaving != null) await leaving;
+        expect(store.personal.plans, isEmpty);
+        expect(
+          find.textContaining(logout ? '加入当天计划失败' : '重新生成安排'),
+          findsWidgets,
+        );
+      },
+    );
   }
 
-  testWidgets('confirmation rejects a newly failed deadline read',
-      (tester) async {
+  testWidgets('confirmation rejects a newly failed deadline read', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     await openPlanner(tester, store);
@@ -577,8 +583,9 @@ void main() {
     expect(find.textContaining('重新生成安排'), findsWidgets);
   });
 
-  testWidgets('confirmation rechecks budget consumed by new same-day plans',
-      (tester) async {
+  testWidgets('confirmation rechecks budget consumed by new same-day plans', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     await openPlanner(tester, store);
@@ -586,8 +593,9 @@ void main() {
     await tester.pumpAndSettle();
     final day = PersonalWorkspace.dayKey(DateTime.now());
     await store.savePersonal(
-        (w) => w.withPlans([DailyPlanItem('another-task', day, 50)]),
-        store.accountEpoch);
+      (w) => w.withPlans([DailyPlanItem('another-task', day, 50)]),
+      store.accountEpoch,
+    );
     await tester.tap(find.byKey(const ValueKey('planning-save')));
     await tester.pumpAndSettle();
     expect(store.personal.plans.map((p) => p.assignmentId), ['another-task']);
@@ -596,10 +604,54 @@ void main() {
 
   for (final queued in [false, true]) {
     testWidgets(
-        '${queued ? 'queued confirmation' : 'confirmation'} rejects a shifted exam start with the same end',
-        (tester) async {
-      final notifications = f.Notifications();
-      final store = await _setup(f.Session(), notifications: notifications);
+      '${queued ? 'queued confirmation' : 'confirmation'} rejects a shifted exam start with the same end',
+      (tester) async {
+        final notifications = f.Notifications();
+        final store = await _setup(f.Session(), notifications: notifications);
+        addTearDown(store.dispose);
+        final start = DateTime.now().toUtc().add(const Duration(days: 2));
+        final end = start.add(const Duration(hours: 2));
+        final exam = _exam(start, end);
+        store.replaceAssignmentsForTest([exam]);
+        await openPlanner(tester, store, assignmentId: exam.id);
+        await tester.tap(find.byKey(const ValueKey('planning-generate')));
+        await tester.pumpAndSettle();
+        expect(find.text('加入当天计划'), findsOneWidget);
+
+        void shiftStart() => store.replaceAssignmentsForTest([
+          _exam(start.add(const Duration(minutes: 30)), end),
+        ]);
+
+        final confirm = find.byKey(const ValueKey('planning-save'));
+        if (queued) {
+          final earlier = await _pauseReminderRuleSave(
+            tester,
+            store,
+            notifications,
+          );
+          await tester.tap(confirm);
+          await tester.pump();
+          shiftStart();
+          earlier.gate.complete();
+          await tester.pumpAndSettle();
+          expect(await earlier.save, isTrue);
+        } else {
+          shiftStart();
+          await tester.tap(confirm);
+          await tester.pumpAndSettle();
+        }
+
+        expect(store.personal.plans, isEmpty);
+        final message = queued ? '作业或当天计划已变化' : '作业信息已变化';
+        expect(find.text('$message，请重新生成安排'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'confirmation accepts the same exam times refreshed as local time',
+    (tester) async {
+      final store = await _setup(f.Session());
       addTearDown(store.dispose);
       final start = DateTime.now().toUtc().add(const Duration(days: 2));
       final end = start.add(const Duration(hours: 2));
@@ -610,94 +662,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('加入当天计划'), findsOneWidget);
 
-      void shiftStart() => store.replaceAssignmentsForTest([
-            _exam(start.add(const Duration(minutes: 30)), end),
-          ]);
+      store.replaceAssignmentsForTest([_exam(start.toLocal(), end.toLocal())]);
+      await tester.tap(find.byKey(const ValueKey('planning-save')));
+      await tester.pumpAndSettle();
 
-      final confirm = find.byKey(const ValueKey('planning-save'));
-      if (queued) {
-        final earlier =
-            await _pauseReminderRuleSave(tester, store, notifications);
-        await tester.tap(confirm);
-        await tester.pump();
-        shiftStart();
-        earlier.gate.complete();
-        await tester.pumpAndSettle();
-        expect(await earlier.save, isTrue);
-      } else {
-        shiftStart();
-        await tester.tap(confirm);
-        await tester.pumpAndSettle();
-      }
-
-      expect(store.personal.plans, isEmpty);
-      final message = queued ? '作业或当天计划已变化' : '作业信息已变化';
-      expect(find.text('$message，请重新生成安排'), findsOneWidget);
-    });
-  }
+      expect(store.personal.plans.map((plan) => plan.assignmentId), [exam.id]);
+      expect(find.text('已加入当天计划'), findsOneWidget);
+    },
+  );
 
   testWidgets(
-      'confirmation accepts the same exam times refreshed as local time',
-      (tester) async {
-    final store = await _setup(f.Session());
-    addTearDown(store.dispose);
-    final start = DateTime.now().toUtc().add(const Duration(days: 2));
-    final end = start.add(const Duration(hours: 2));
-    final exam = _exam(start, end);
-    store.replaceAssignmentsForTest([exam]);
-    await openPlanner(tester, store, assignmentId: exam.id);
-    await tester.tap(find.byKey(const ValueKey('planning-generate')));
-    await tester.pumpAndSettle();
-    expect(find.text('加入当天计划'), findsOneWidget);
+    'rule planner previews and saves only explicitly confirmed work',
+    (tester) async {
+      final store = await _setup(f.Session());
+      addTearDown(store.dispose);
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    store.replaceAssignmentsForTest([_exam(start.toLocal(), end.toLocal())]);
-    await tester.tap(find.byKey(const ValueKey('planning-save')));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
+      await tester.tap(find.text('安排学习时间'));
+      await tester.pumpAndSettle();
 
-    expect(store.personal.plans.map((plan) => plan.assignmentId), [exam.id]);
-    expect(find.text('已加入当天计划'), findsOneWidget);
-  });
-
-  testWidgets('rule planner previews and saves only explicitly confirmed work',
-      (tester) async {
-    final store = await _setup(f.Session());
-    addTearDown(store.dispose);
-    tester.view.physicalSize = const Size(800, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
-    await tester.tap(find.text('安排学习时间'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('安排学习时间'), findsWidgets);
-    await tester.enterText(find.byKey(const ValueKey('planning-budget')), '60');
-    await tester.tap(
-        find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')));
-    await tester.pump();
-    await tester.enterText(
+      expect(find.text('安排学习时间'), findsWidgets);
+      await tester.enterText(
+        find.byKey(const ValueKey('planning-budget')),
+        '60',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')),
+      );
+      await tester.pump();
+      await tester.enterText(
         find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
-        '25');
-    await tester.tap(find.byKey(const ValueKey('planning-generate')));
-    await tester.pumpAndSettle();
+        '25',
+      );
+      await tester.tap(find.byKey(const ValueKey('planning-generate')));
+      await tester.pumpAndSettle();
 
-    await _scrollPlannerTo(
-      tester,
-      find.byKey(
-        const ValueKey('planning-suggested-cx:work:1:2:shared'),
-      ),
-    );
-    expect(find.text('自动纳入'), findsOneWidget);
-    expect(find.byKey(const ValueKey('planning-suggested-cx:work:1:2:shared')),
-        findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('planning-save')));
-    await tester.pumpAndSettle();
+      await _scrollPlannerTo(
+        tester,
+        find.byKey(const ValueKey('planning-suggested-cx:work:1:2:shared')),
+      );
+      expect(find.text('自动纳入'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('planning-suggested-cx:work:1:2:shared')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('planning-save')));
+      await tester.pumpAndSettle();
 
-    expect(store.personal.plans.single.assignmentId, 'cx:work:1:2:shared');
-    expect(store.personal.plans.single.minutes, 25);
-    expect(find.text('已加入当天计划'), findsOneWidget);
-  });
+      expect(store.personal.plans.single.assignmentId, 'cx:work:1:2:shared');
+      expect(store.personal.plans.single.minutes, 25);
+      expect(find.text('已加入当天计划'), findsOneWidget);
+    },
+  );
 
   testWidgets('planner never guesses a missing estimate', (tester) async {
     final store = await _setup(f.Session());
@@ -711,14 +731,16 @@ void main() {
     await tester.tap(find.text('安排学习时间'));
     await tester.pumpAndSettle();
     await tester.tap(
-        find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')));
+      find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')),
+    );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('planning-generate')));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('需要填写预计耗时'), findsWidgets);
-    final save = tester
-        .widget<FilledButton>(find.byKey(const ValueKey('planning-save')));
+    final save = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('planning-save')),
+    );
     expect(save.onPressed, isNotNull);
     expect(find.text('加入当天计划'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('planning-save')));
@@ -727,8 +749,9 @@ void main() {
     expect(store.personal.plans, isEmpty);
   });
 
-  testWidgets('planner invalidates a preview after budget or estimate edits',
-      (tester) async {
+  testWidgets('planner invalidates a preview after budget or estimate edits', (
+    tester,
+  ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
     tester.view.physicalSize = const Size(800, 1000);
@@ -740,11 +763,13 @@ void main() {
     await tester.tap(find.text('安排学习时间'));
     await tester.pumpAndSettle();
     await tester.tap(
-        find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')));
+      find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')),
+    );
     await tester.pump();
     await tester.enterText(
-        find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
-        '25');
+      find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
+      '25',
+    );
     await tester.tap(find.byKey(const ValueKey('planning-generate')));
     await tester.pumpAndSettle();
     expect(find.text('自动纳入'), findsOneWidget);
@@ -753,8 +778,9 @@ void main() {
     await tester.pump();
 
     expect(find.text('自动纳入'), findsNothing);
-    final save = tester
-        .widget<FilledButton>(find.byKey(const ValueKey('planning-save')));
+    final save = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('planning-save')),
+    );
     expect(save.onPressed, isNotNull);
     expect(find.text('加入当天计划'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('planning-save')));
@@ -763,8 +789,9 @@ void main() {
     expect(store.personal.plans, isEmpty);
   });
 
-  testWidgets('planner rejects confirmation after the account changes',
-      (tester) async {
+  testWidgets('planner rejects confirmation after the account changes', (
+    tester,
+  ) async {
     final session = f.Session();
     final store = await _setup(session);
     addTearDown(store.dispose);
@@ -777,11 +804,13 @@ void main() {
     await tester.tap(find.text('安排学习时间'));
     await tester.pumpAndSettle();
     await tester.tap(
-        find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')));
+      find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')),
+    );
     await tester.pump();
     await tester.enterText(
-        find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
-        '25');
+      find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
+      '25',
+    );
     await tester.tap(find.byKey(const ValueKey('planning-generate')));
     await tester.pumpAndSettle();
 
@@ -794,8 +823,9 @@ void main() {
     expect(store.personal.plans, isEmpty);
   });
 
-  testWidgets('planner keeps the sheet open and reports a failed save',
-      (tester) async {
+  testWidgets('planner keeps the sheet open and reports a failed save', (
+    tester,
+  ) async {
     final store = await _setupFailingSave();
     addTearDown(store.dispose);
     tester.view.physicalSize = const Size(800, 1000);
@@ -807,11 +837,13 @@ void main() {
     await tester.tap(find.text('安排学习时间'));
     await tester.pumpAndSettle();
     await tester.tap(
-        find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')));
+      find.byKey(const ValueKey('planning-candidate-cx:work:1:2:shared')),
+    );
     await tester.pump();
     await tester.enterText(
-        find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
-        '25');
+      find.byKey(const ValueKey('planning-estimate-cx:work:1:2:shared')),
+      '25',
+    );
     await tester.tap(find.byKey(const ValueKey('planning-generate')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('planning-save')));
@@ -822,129 +854,132 @@ void main() {
     expect(store.personal.plans, isEmpty);
   });
 
-  testWidgets('manual add rejects save after account changes while dialog open',
-      (tester) async {
-    final session = f.Session();
-    final store = await _setup(session);
-    addTearDown(store.dispose);
-    tester.view.physicalSize = const Size(800, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'manual add rejects save after account changes while dialog open',
+    (tester) async {
+      final session = f.Session();
+      final store = await _setup(session);
+      addTearDown(store.dispose);
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
-    await tester.tap(find.text('添加作业到计划'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('shared'));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
+      await tester.tap(find.text('添加作业到计划'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('shared'));
+      await tester.pumpAndSettle();
 
-    session.account = 'B';
-    await store.restoreSession();
-    await tester.pump();
+      session.account = 'B';
+      await store.restoreSession();
+      await tester.pump();
 
-    await tester.tap(find.text('保存'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
 
-    expect(store.personal.plans, isEmpty);
-    expect(find.textContaining('保存失败'), findsOneWidget);
-  });
+      expect(store.personal.plans, isEmpty);
+      expect(find.textContaining('保存失败'), findsOneWidget);
+    },
+  );
 
   testWidgets(
-      'planner sheet lifts above soft keyboard via viewInsets.bottom (UI-022)',
-      (tester) async {
-    final store = await _setup(f.Session());
-    addTearDown(store.dispose);
-    tester.view.physicalSize = const Size(412, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    'planner sheet lifts above soft keyboard via viewInsets.bottom (UI-022)',
+    (tester) async {
+      final store = await _setup(f.Session());
+      addTearDown(store.dispose);
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            viewInsets: const EdgeInsets.only(bottom: 280),
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(viewInsets: const EdgeInsets.only(bottom: 280)),
+            child: child!,
           ),
-          child: child!,
+          home: DailyPlanScreen(store: store),
         ),
-        home: DailyPlanScreen(store: store),
-      ),
-    );
-    final openPlannerTile = find.text('安排学习时间');
-    await tester.scrollUntilVisible(
-      openPlannerTile,
-      150,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(openPlannerTile);
-    await tester.pumpAndSettle();
+      );
+      final openPlannerTile = find.text('安排学习时间');
+      await tester.scrollUntilVisible(
+        openPlannerTile,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(openPlannerTile);
+      await tester.pumpAndSettle();
 
-    final saveBtn = find.byKey(const ValueKey('planning-save'));
-    await tester.scrollUntilVisible(
-      saveBtn,
-      200,
-      scrollable: find
-          .byWidgetPredicate(
-            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-          )
-          .last,
-    );
-    await tester.pumpAndSettle();
-    expect(saveBtn, findsOneWidget);
-    final saveRect = tester.getRect(saveBtn);
-    // Above the 280dp keyboard inset on an 800dp viewport -> bottom <= 520dp
-    expect(saveRect.bottom, lessThanOrEqualTo(520.0));
-  });
+      final saveBtn = find.byKey(const ValueKey('planning-save'));
+      await tester.scrollUntilVisible(
+        saveBtn,
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+      expect(saveBtn, findsOneWidget);
+      final saveRect = tester.getRect(saveBtn);
+      // Above the 280dp keyboard inset on an 800dp viewport -> bottom <= 520dp
+      expect(saveRect.bottom, lessThanOrEqualTo(520.0));
+    },
+  );
 
   testWidgets(
-      'undoing plan removal preserves a newly re-added plan for the same day and assignment',
-      (tester) async {
-    final store = await _setup(f.Session());
-    addTearDown(store.dispose);
-    final day = PersonalWorkspace.dayKey(DateTime.now());
-    await store.savePersonal(
-      (workspace) => workspace.withPlans([
-        DailyPlanItem('cx:work:1:2:shared', day, 30),
-      ]),
-      store.accountEpoch,
-    );
+    'undoing plan removal preserves a newly re-added plan for the same day and assignment',
+    (tester) async {
+      final store = await _setup(f.Session());
+      addTearDown(store.dispose);
+      final day = PersonalWorkspace.dayKey(DateTime.now());
+      await store.savePersonal(
+        (workspace) =>
+            workspace.withPlans([DailyPlanItem('cx:work:1:2:shared', day, 30)]),
+        store.accountEpoch,
+      );
 
-    tester.view.physicalSize = const Size(800, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: DailyPlanScreen(
-          store: store,
-          focusAssignmentId: 'cx:work:1:2:shared',
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DailyPlanScreen(
+            store: store,
+            focusAssignmentId: 'cx:work:1:2:shared',
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('移出计划'));
-    await tester.pumpAndSettle();
-    expect(store.personal.plans, isEmpty);
-    expect(find.text('撤销'), findsOneWidget);
+      await tester.tap(find.text('移出计划'));
+      await tester.pumpAndSettle();
+      expect(store.personal.plans, isEmpty);
+      expect(find.text('撤销'), findsOneWidget);
 
-    // Re-add the same assignment on the same day with updated duration and done state.
-    await store.savePersonal(
-      (workspace) => workspace.withPlans([
-        DailyPlanItem('cx:work:1:2:shared', day, 60, done: true),
-      ]),
-      store.accountEpoch,
-    );
-    await tester.pump();
+      // Re-add the same assignment on the same day with updated duration and done state.
+      await store.savePersonal(
+        (workspace) => workspace.withPlans([
+          DailyPlanItem('cx:work:1:2:shared', day, 60, done: true),
+        ]),
+        store.accountEpoch,
+      );
+      await tester.pump();
 
-    await tester.tap(find.text('撤销'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
 
-    expect(store.personal.plans, hasLength(1));
-    expect(store.personal.plans.single.minutes, 60);
-    expect(store.personal.plans.single.done, isTrue);
-    expect(find.text('该课业已在计划中，保留当前设置'), findsOneWidget);
-  });
+      expect(store.personal.plans, hasLength(1));
+      expect(store.personal.plans.single.minutes, 60);
+      expect(store.personal.plans.single.done, isTrue);
+      expect(find.text('该课业已在计划中，保留当前设置'), findsOneWidget);
+    },
+  );
 }

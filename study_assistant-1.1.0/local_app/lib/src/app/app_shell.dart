@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/widgets/journal_floating_nav_bar.dart';
 import '../features/widgets/update_scope.dart';
-import '../models/sync_report.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
 import '../services/clawd_companion_controller.dart';
 import '../services/interaction_feedback_service.dart';
@@ -100,7 +100,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.initState();
     _appResumed =
         (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
-            AppLifecycleState.resumed;
+        AppLifecycleState.resumed;
     _clawdController = ClawdCompanionController(
       clock: widget.clock,
       onBubbleTapExtension: widget.onClawdBubbleTap,
@@ -126,8 +126,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final store = widget.assignmentStore;
     final isSyncing =
         store.isLoading || store.syncReport.phase == SyncPhase.running;
-    final hasError =
-        ClawdCompanionController.resolveHasBlockingSyncNotice(store);
+    final hasError = ClawdCompanionController.resolveHasBlockingSyncNotice(
+      store,
+    );
     _clawdController.updateEnvironment(
       displayPrefs: store.display,
       appResumed: _appResumed,
@@ -282,8 +283,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _resetExitWindow();
     }
     _syncClawdEnvironment();
-    final confirmation =
-        widget.assignmentStore.consumeReturnCheckConfirmation();
+    final confirmation = widget.assignmentStore
+        .consumeReturnCheckConfirmation();
     if (confirmation != null &&
         confirmation.accountEpoch == widget.assignmentStore.accountEpoch) {
       InteractionFeedback.trigger(
@@ -394,7 +395,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         final useRail = showTabBar && JournalLayout.useNavigationRail(context);
         final showBottomNav = showTabBar && !useRail;
         final canPopRoute = router.canPop();
-        final exitArmedOnCleanHome = _exitArmed &&
+        final exitArmedOnCleanHome =
+            _exitArmed &&
             !canPopRoute &&
             AppBackNavigationPolicy.isCleanHome(currentUri) &&
             _backPolicy.isExitArmed();

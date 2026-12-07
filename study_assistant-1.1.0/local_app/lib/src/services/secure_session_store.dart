@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../models/platform_channels.dart';
+import 'package:journal_core/journal_core.dart';
 
 /// Authentication data was removed, but native cloud key cleanup failed.
 class CloudSyncKeyCleanupException implements Exception {
@@ -43,8 +43,9 @@ class SecureSessionStore {
     'chaoxingAvatarUrl',
     ..._retiredCredentialKeys,
   ];
-  static final _fallbackCloudKey =
-      RegExp(r'^cloudSyncMasterKey_[0-9a-f]{64}(_alternate)?$');
+  static final _fallbackCloudKey = RegExp(
+    r'^cloudSyncMasterKey_[0-9a-f]{64}(_alternate)?$',
+  );
 
   Future<void> saveChaoxingAccount({
     required String account,
@@ -65,10 +66,7 @@ class SecureSessionStore {
     if (avatarUrl == null || avatarUrl.trim().isEmpty) {
       await _storage.delete(key: 'chaoxingAvatarUrl');
     } else {
-      await _storage.write(
-        key: 'chaoxingAvatarUrl',
-        value: avatarUrl.trim(),
-      );
+      await _storage.write(key: 'chaoxingAvatarUrl', value: avatarUrl.trim());
     }
   }
 
@@ -162,8 +160,9 @@ class SecureSessionStore {
   /// A missing platform host or a cleanup failure must not retain credentials.
   Future<void> clearWebSession() async {
     try {
-      await const MethodChannel(PlatformChannels.externalLinks)
-          .invokeMethod<bool>('clearWebSession');
+      await const MethodChannel(
+        PlatformChannels.externalLinks,
+      ).invokeMethod<bool>('clearWebSession');
     } on PlatformException {
       // Logout must still remove secure storage if WebView is unavailable.
     } on MissingPluginException {
@@ -188,8 +187,7 @@ class SecureSessionStore {
       for (final key in _authenticationKeys) {
         await _storage.delete(key: key);
       }
-      final keys = (await _storage.readAll())
-          .keys
+      final keys = (await _storage.readAll()).keys
           .where(_fallbackCloudKey.hasMatch)
           .toList();
       for (final key in keys) {
@@ -207,7 +205,9 @@ class SecureSessionStore {
     // A credential failure takes precedence when both stores fail to clear.
     if (cloudCleanupFailure != null) {
       Error.throwWithStackTrace(
-          const CloudSyncKeyCleanupException(), cloudCleanupFailure);
+        const CloudSyncKeyCleanupException(),
+        cloudCleanupFailure,
+      );
     }
   }
 }

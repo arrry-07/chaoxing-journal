@@ -5,16 +5,13 @@ import 'package:dio/dio.dart';
 
 import '../app/app_version.dart';
 import 'app_log_recorder.dart';
-import 'feedback_report.dart';
+import 'package:journal_core/journal_core.dart';
 import 'supabase_endpoint_config.dart';
 
 export 'supabase_endpoint_config.dart' show SupabaseEndpointConfig;
 
 class FeedbackEndpointConfig extends SupabaseEndpointConfig {
-  const FeedbackEndpointConfig({
-    super.baseUrl,
-    super.publishableKey,
-  });
+  const FeedbackEndpointConfig({super.baseUrl, super.publishableKey});
 
   Uri? get _endpoint => resolveEndpoint('/rest/v1/feedback_reports');
 }
@@ -36,9 +33,9 @@ class FeedbackSubmissionService {
   FeedbackSubmissionService({
     FeedbackEndpointConfig config = const FeedbackEndpointConfig(),
     HttpClientAdapter? adapter,
-  })  : _endpoint = config._endpoint,
-        _publishableKey = config.publishableKey,
-        _dio = SupabaseEndpointConfig.createDioClient(adapter: adapter);
+  }) : _endpoint = config._endpoint,
+       _publishableKey = config.publishableKey,
+       _dio = SupabaseEndpointConfig.createDioClient(adapter: adapter);
 
   final Uri? _endpoint;
   final String _publishableKey;
@@ -84,11 +81,13 @@ class FeedbackSubmissionService {
       var response = await send(payload);
       if (payload.containsKey('diagnostics') &&
           _missingDiagnosticsColumn(response)) {
-        unawaited(AppLogRecorder.foreground.recordWarning(
-          tag: 'feedback',
-          code: 'diagnostics_column_unavailable',
-          message: 'Feedback retried against the previous schema',
-        ));
+        unawaited(
+          AppLogRecorder.foreground.recordWarning(
+            tag: 'feedback',
+            code: 'diagnostics_column_unavailable',
+            message: 'Feedback retried against the previous schema',
+          ),
+        );
         // The old schema may accept this insert even if its response is lost.
         // Keep the same payload on retries after the database is migrated.
         _downgradedSubmissions.add(identity);
@@ -99,8 +98,7 @@ class FeedbackSubmissionService {
       // Dio exceptions can contain the full request. Only classify the type.
       return switch (error.type) {
         DioExceptionType.cancel => FeedbackSubmissionResult.cancelled,
-        DioExceptionType.connectionError ||
-        DioExceptionType.badCertificate =>
+        DioExceptionType.connectionError || DioExceptionType.badCertificate =>
           FeedbackSubmissionResult.connectionFailed,
         _ => FeedbackSubmissionResult.unconfirmed,
       };

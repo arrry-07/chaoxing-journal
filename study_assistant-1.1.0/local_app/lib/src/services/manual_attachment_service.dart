@@ -3,18 +3,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../models/platform_channels.dart';
+import 'package:journal_core/journal_core.dart';
 
-import '../models/manual_attachment.dart';
-
-enum AttachmentPickIssue {
-  none,
-  tooLarge,
-  noCamera,
-  busy,
-  invalid,
-  failed,
-}
+enum AttachmentPickIssue { none, tooLarge, noCamera, busy, invalid, failed }
 
 @immutable
 class AttachmentSingleResult {
@@ -48,19 +39,15 @@ class AttachmentBatchResult {
   final String? message;
 }
 
-enum AttachmentOpenStatus {
-  ok,
-  missingFile,
-  noApp,
-  failed,
-}
+enum AttachmentOpenStatus { ok, missingFile, noApp, failed }
 
 class ManualAttachmentService {
   ManualAttachmentService({MethodChannel? channel})
-      : _channel = channel ?? ManualAttachmentService.channel;
+    : _channel = channel ?? ManualAttachmentService.channel;
 
-  static const MethodChannel channel =
-      MethodChannel(PlatformChannels.manualAttachments);
+  static const MethodChannel channel = MethodChannel(
+    PlatformChannels.manualAttachments,
+  );
 
   final MethodChannel _channel;
   String? _cachedRootPath;
@@ -124,9 +111,7 @@ class ManualAttachmentService {
   Future<AttachmentSingleResult> pickAttachmentFile() =>
       _invokeSingle('pickAttachmentFile', defaultFailureMessage: '选择文件失败，请重试');
 
-  Future<AttachmentBatchResult> pickImages({
-    required int maxCount,
-  }) async {
+  Future<AttachmentBatchResult> pickImages({required int maxCount}) async {
     if (maxCount <= 0) return const AttachmentBatchResult();
     final capped = maxCount.clamp(1, ManualAttachment.maxImagesPerEntry);
     try {
@@ -135,10 +120,12 @@ class ManualAttachmentService {
         {'maxCount': capped},
       );
       if (raw == null) return const AttachmentBatchResult();
-      final skippedTooLarge =
-          raw['skippedTooLarge'] is int ? raw['skippedTooLarge'] as int : 0;
-      final skippedFailed =
-          raw['skippedFailed'] is int ? raw['skippedFailed'] as int : 0;
+      final skippedTooLarge = raw['skippedTooLarge'] is int
+          ? raw['skippedTooLarge'] as int
+          : 0;
+      final skippedFailed = raw['skippedFailed'] is int
+          ? raw['skippedFailed'] as int
+          : 0;
       final rawItems = raw['items'];
       final parsed = <ManualAttachment>[];
       if (rawItems is List) {
@@ -146,7 +133,8 @@ class ManualAttachmentService {
           if (item is Map) {
             try {
               parsed.add(
-                  _parseChannelAttachment(Map<String, dynamic>.from(item)));
+                _parseChannelAttachment(Map<String, dynamic>.from(item)),
+              );
               if (parsed.length >= capped) break;
             } on FormatException {
               // Skip malformed channel item rather than corrupting notebook state.
@@ -162,8 +150,9 @@ class ManualAttachmentService {
             ? '所选图片超过 20 MB 上限，无法添加'
             : '已跳过 $skippedTooLarge 张超过 20 MB 上限的图片';
       } else if (skippedFailed > 0) {
-        summary =
-            parsed.isEmpty ? '所选图片无法读取，请重试' : '已跳过 $skippedFailed 张无法读取的图片';
+        summary = parsed.isEmpty
+            ? '所选图片无法读取，请重试'
+            : '已跳过 $skippedFailed 张无法读取的图片';
       }
       return AttachmentBatchResult(
         attachments: List<ManualAttachment>.unmodifiable(parsed),
@@ -172,8 +161,8 @@ class ManualAttachmentService {
         issue: parsed.isEmpty && skippedTooLarge > 0
             ? AttachmentPickIssue.tooLarge
             : parsed.isEmpty && skippedFailed > 0
-                ? AttachmentPickIssue.invalid
-                : AttachmentPickIssue.none,
+            ? AttachmentPickIssue.invalid
+            : AttachmentPickIssue.none,
         message: summary,
       );
     } on PlatformException catch (error) {
@@ -272,8 +261,10 @@ class ManualAttachmentService {
   ManualAttachment _parseChannelAttachment(Map<String, dynamic> raw) {
     final addedAtMs = raw['addedAtMs'];
     final addedAtIso = addedAtMs is int
-        ? DateTime.fromMillisecondsSinceEpoch(addedAtMs, isUtc: true)
-            .toIso8601String()
+        ? DateTime.fromMillisecondsSinceEpoch(
+            addedAtMs,
+            isUtc: true,
+          ).toIso8601String()
         : raw['addedAt'];
     return ManualAttachment.fromJson({
       'id': raw['id'],
@@ -287,12 +278,12 @@ class ManualAttachmentService {
   }
 
   AttachmentPickIssue _mapPlatformIssue(String code) => switch (code) {
-        'file_too_large' => AttachmentPickIssue.tooLarge,
-        'no_camera' => AttachmentPickIssue.noCamera,
-        'file_busy' => AttachmentPickIssue.busy,
-        'file_invalid' => AttachmentPickIssue.invalid,
-        _ => AttachmentPickIssue.failed,
-      };
+    'file_too_large' => AttachmentPickIssue.tooLarge,
+    'no_camera' => AttachmentPickIssue.noCamera,
+    'file_busy' => AttachmentPickIssue.busy,
+    'file_invalid' => AttachmentPickIssue.invalid,
+    _ => AttachmentPickIssue.failed,
+  };
 
   String _friendlyErrorMessage(
     PlatformException error, {

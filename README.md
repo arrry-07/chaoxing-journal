@@ -101,4 +101,4 @@ docs/archive/                  历史验收与实施资料
 - 中文名称排序使用锁定 `lpinyin 2.0.3`，遵循 BSD 2-Clause 许可，声明文本见 [`lpinyin.txt`](study_assistant-1.1.0/local_app/assets/licenses/lpinyin.txt)。
 - 端到端加密云同步与加密备份兼容验证使用锁定 `cryptography` 2.9.0（来自 [pub.dev](https://pub.dev/packages/cryptography/versions/2.9.0)，遵循 Apache License 2.0，声明文本见 [`cryptography.txt`](study_assistant-1.1.0/local_app/assets/licenses/cryptography.txt)），用于待办与课业设置云同步密钥派生/加解密及测试进程中与 Android `BackupCrypto` 的 PBKDF2/AES-GCM 往返校验。
 
-本仓库的 MIT 许可不替代第三方组件各自的许可。Dart 依赖及版本见 [pubspec.yaml](study_assistant-1.1.0/local_app/pubspec.yaml) 与 [pubspec.lock](study_assistant-1.1.0/local_app/pubspec.lock)。
+本仓库的 MIT 许可不替代第三方组件各自的许可。Dart 依赖及版本见 [pubspec.yaml](study_assistant-1.1.0/local_app/pubspec.yaml) 与 [pubspec.lock](study_assistant-1.1.0/pubspec.lock)。

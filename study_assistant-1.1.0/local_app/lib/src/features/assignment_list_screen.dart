@@ -8,24 +8,12 @@ import 'package:go_router/go_router.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
-import '../models/assignment.dart';
-import '../models/cloud_sync_state.dart';
-import '../models/assignment_sync_progress.dart';
-import '../models/home_filters.dart';
-import '../models/local_coursework_state.dart';
-import '../models/personal_workspace.dart';
-import '../models/pinned_assignments.dart';
-import '../models/study_notebook.dart';
-import '../models/sync_report.dart';
-import '../services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
 import '../services/campus_store.dart';
-import '../services/assignment_web_link.dart';
 import '../services/clawd_companion_controller.dart';
 import '../services/external_link_service.dart';
-import '../services/home_sync_presentation.dart';
 import '../services/interaction_feedback_service.dart';
-import '../services/todo_copy_formatter.dart';
 import 'manual_entry_detail_screen.dart';
 import 'manual_entry_editor_screen.dart';
 import 'widgets/appearance_controls.dart';
@@ -91,13 +79,21 @@ enum AssignmentRecoveryScope {
       return false;
     }
     return switch (this) {
-      noDeadline => AssignmentQuery.timelineBucketAt(assignment, now,
-              coursework: coursework) ==
-          AssignmentDeadlineBucket.confirmedNoDeadline,
+      noDeadline =>
+        AssignmentQuery.timelineBucketAt(
+              assignment,
+              now,
+              coursework: coursework,
+            ) ==
+            AssignmentDeadlineBucket.confirmedNoDeadline,
       examUnknown => false,
-      deadlinePending => AssignmentQuery.timelineBucketAt(assignment, now,
-              coursework: coursework) ==
-          AssignmentDeadlineBucket.unconfirmed,
+      deadlinePending =>
+        AssignmentQuery.timelineBucketAt(
+              assignment,
+              now,
+              coursework: coursework,
+            ) ==
+            AssignmentDeadlineBucket.unconfirmed,
     };
   }
 }
@@ -145,46 +141,46 @@ class _HomeSpeechSlot {
 
   @override
   int get hashCode => Object.hash(
-        rowLeft.round(),
-        rowRight.round(),
-        rowTop.round(),
-        rowBottom.round(),
-        statusControlRight?.round(),
-        summaryLeft?.round(),
-        summaryTop?.round(),
-        summaryWrapped,
-      );
+    rowLeft.round(),
+    rowRight.round(),
+    rowTop.round(),
+    rowBottom.round(),
+    statusControlRight?.round(),
+    summaryLeft?.round(),
+    summaryTop?.round(),
+    summaryWrapped,
+  );
 }
 
 @immutable
 class _HomeBubblePlacement {
   const _HomeBubblePlacement.none()
-      : mode = _HomeBubbleMode.none,
-        anchorX = 0.0,
-        anchorY = null,
-        top = 0.0,
-        minLeft = 0.0,
-        safeRight = 0.0,
-        minTop = null,
-        maxBottom = null,
-        maxWidth = 0.0,
-        maxHeight = null,
-        overlayOpacity = 0.0,
-        coversStatusText = false;
+    : mode = _HomeBubbleMode.none,
+      anchorX = 0.0,
+      anchorY = null,
+      top = 0.0,
+      minLeft = 0.0,
+      safeRight = 0.0,
+      minTop = null,
+      maxBottom = null,
+      maxWidth = 0.0,
+      maxHeight = null,
+      overlayOpacity = 0.0,
+      coversStatusText = false;
 
   const _HomeBubblePlacement.sliver()
-      : mode = _HomeBubbleMode.sliver,
-        anchorX = 0.0,
-        anchorY = null,
-        top = 0.0,
-        minLeft = 0.0,
-        safeRight = 0.0,
-        minTop = null,
-        maxBottom = null,
-        maxWidth = 0.0,
-        maxHeight = null,
-        overlayOpacity = 0.0,
-        coversStatusText = false;
+    : mode = _HomeBubbleMode.sliver,
+      anchorX = 0.0,
+      anchorY = null,
+      top = 0.0,
+      minLeft = 0.0,
+      safeRight = 0.0,
+      minTop = null,
+      maxBottom = null,
+      maxWidth = 0.0,
+      maxHeight = null,
+      overlayOpacity = 0.0,
+      coversStatusText = false;
 
   const _HomeBubblePlacement.tucked({
     required this.anchorX,
@@ -195,10 +191,10 @@ class _HomeBubblePlacement {
     required this.maxHeight,
     required this.coversStatusText,
     required this.overlayOpacity,
-  })  : mode = _HomeBubbleMode.tucked,
-        anchorY = null,
-        minTop = null,
-        maxBottom = null;
+  }) : mode = _HomeBubbleMode.tucked,
+       anchorY = null,
+       minTop = null,
+       maxBottom = null;
 
   const _HomeBubblePlacement.sideways({
     required this.anchorX,
@@ -210,9 +206,9 @@ class _HomeBubblePlacement {
     required this.maxWidth,
     required this.maxHeight,
     required this.overlayOpacity,
-  })  : mode = _HomeBubbleMode.sideways,
-        top = 0.0,
-        coversStatusText = false;
+  }) : mode = _HomeBubbleMode.sideways,
+       top = 0.0,
+       coversStatusText = false;
 
   final _HomeBubbleMode mode;
   final double anchorX;
@@ -262,8 +258,12 @@ class _HomeBubbleLayoutInputs {
 }
 
 class AssignmentListScreen extends StatefulWidget {
-  const AssignmentListScreen(
-      {super.key, required this.store, this.clock, this.campusStore});
+  const AssignmentListScreen({
+    super.key,
+    required this.store,
+    this.clock,
+    this.campusStore,
+  });
   final AssignmentStore store;
   final CampusStore? campusStore;
   final DateTime Function()? clock;
@@ -286,8 +286,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
   final ValueNotifier<bool> _coversStatusText = ValueNotifier<bool>(false);
   final ValueNotifier<ClawdStageAnchor> _stageAnchor =
       ValueNotifier<ClawdStageAnchor>(
-    const ClawdStageAnchor(centerX: 140.0, bottomY: 42.0, safeWidth: 160.0),
-  );
+        const ClawdStageAnchor(centerX: 140.0, bottomY: 42.0, safeWidth: 160.0),
+      );
   ClawdCompanionController? _listenedClawdController;
   _HomeBubbleLayoutInputs? _latestBubbleInputs;
   final _feedback = TransientFeedbackController();
@@ -309,14 +309,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
   bool _tickerEnabled = true;
   bool _isCurrentRoute = true;
   bool _reducedMotion = false;
-  (
-    double?,
-    String?,
-    FontWeight?,
-    double?,
-    TextScaler,
-    TextDirection
-  )? _sliverTitleWidthKey;
+  (double?, String?, FontWeight?, double?, TextScaler, TextDirection)?
+  _sliverTitleWidthKey;
   double? _sliverTitleWidth;
 
   double _measureSliverTitleWidth(BuildContext context, TextStyle style) {
@@ -359,23 +353,24 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
   ClawdCompanionController _ensureClawdController() {
     if (_clawdController != null) return _clawdController!;
-    return _localClawdController ??=
-        ClawdCompanionController(clock: widget.clock);
+    return _localClawdController ??= ClawdCompanionController(
+      clock: widget.clock,
+    );
   }
 
   ({JournalPixelBuddyMood mood, ClawdPageContextSnapshot snapshot})
-      _buildHomeClawdState() => prepareHomeClawdState(
-            store: store,
-            now: widget.clock?.call() ?? DateTime.now(),
-            isBusy: _isBusy,
-            courseKey: _courseKey,
-            query: _query,
-            deadlineFilter: _deadlineFilter,
-            typeFilter: _typeFilter,
-            sortOrder: _sortOrder,
-            completingManualIds: _completingManualIds,
-            campusStore: widget.campusStore,
-          );
+  _buildHomeClawdState() => prepareHomeClawdState(
+    store: store,
+    now: widget.clock?.call() ?? DateTime.now(),
+    isBusy: _isBusy,
+    courseKey: _courseKey,
+    query: _query,
+    deadlineFilter: _deadlineFilter,
+    typeFilter: _typeFilter,
+    sortOrder: _sortOrder,
+    completingManualIds: _completingManualIds,
+    campusStore: widget.campusStore,
+  );
 
   void _syncClawdEnvironment({bool notify = true}) {
     final controller = _clawdController;
@@ -441,8 +436,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
   void _onManualCompletingStart(String entryId) {
     if (!mounted || JournalMotion.isReducedMotion(context)) return;
     _completingManualTimers.remove(entryId)?.cancel();
-    final entry =
-        store.notebook.entries.where((item) => item.id == entryId).firstOrNull;
+    final entry = store.notebook.entries
+        .where((item) => item.id == entryId)
+        .firstOrNull;
     final wasPinned = entry != null && store.isManualPinned(entry);
     setState(() {
       _completingManualIds.add(entryId);
@@ -569,7 +565,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           !stackBox.hasSize) {
         return;
       }
-      final scrollOffset = _scrollController.hasClients &&
+      final scrollOffset =
+          _scrollController.hasClients &&
               _scrollController.positions.length == 1
           ? _scrollController.offset
           : _bubbleScrollOffset.value;
@@ -583,8 +580,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       );
       double? statusControlRight;
       double? statusControlBottom;
-      final statusControlBox = _syncStatusControlKey.currentContext
-          ?.findRenderObject() as RenderBox?;
+      final statusControlBox =
+          _syncStatusControlKey.currentContext?.findRenderObject()
+              as RenderBox?;
       if (statusControlBox != null && statusControlBox.hasSize) {
         final ctrlBottomRight = statusControlBox.localToGlobal(
           Offset(statusControlBox.size.width, statusControlBox.size.height),
@@ -605,7 +603,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         summaryLeft = sumTopLeft.dx;
         summaryTop = sumTopLeft.dy + scrollOffset;
       }
-      final summaryWrapped = summaryTop != null &&
+      final summaryWrapped =
+          summaryTop != null &&
           statusControlBottom != null &&
           summaryTop >= statusControlBottom - 2.0;
       final next = _HomeSpeechSlot(
@@ -650,7 +649,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     super.initState();
     _appResumed =
         (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
-            AppLifecycleState.resumed;
+        AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _scrollOffset.addListener(_syncCoversStatusText);
@@ -676,8 +675,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     if (scoped != null) {
       _clawdController = scoped;
     } else {
-      _clawdController = _localClawdController ??=
-          ClawdCompanionController(clock: widget.clock);
+      _clawdController = _localClawdController ??= ClawdCompanionController(
+        clock: widget.clock,
+      );
     }
     _attachClawdController(_clawdController!);
     if (_reducedMotion) {
@@ -732,8 +732,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       normalizedHomeSort(store.homeFilters.sortOrder);
   HomeSortOrder _effectiveSortOrder(int epoch) =>
       (_pendingSortEpoch == epoch && _pendingSortOrder != null)
-          ? _pendingSortOrder!
-          : _sortOrder;
+      ? _pendingSortOrder!
+      : _sortOrder;
   AssignmentTypeFilter get _typeFilter =>
       normalizedHomeType(store.homeFilters.type);
   final _openingAssignments = <String>{};
@@ -742,8 +742,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
   Future<void> openAssignment(String id) async {
     if (_openingAssignments.contains(id)) return;
     final assignment = store.findAssignment(id);
-    final url =
-        assignment == null ? null : AssignmentWebLink.validatedUrl(assignment);
+    final url = assignment == null
+        ? null
+        : AssignmentWebLink.validatedUrl(assignment);
     if (url == null) {
       feedback('作业链接暂不可用，请刷新作业信息');
       return;
@@ -759,11 +760,16 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     feedback(target.message);
   }
 
-  void feedback(String message,
-      {bool details = false, VoidCallback? action, String? actionLabel}) {
+  void feedback(
+    String message, {
+    bool details = false,
+    VoidCallback? action,
+    String? actionLabel,
+  }) {
     if (!mounted) return;
     final journal = Journal.of(context);
-    final effectiveAction = action ??
+    final effectiveAction =
+        action ??
         (details
             ? () {
                 _feedback.dismiss();
@@ -783,10 +789,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           style: journal.metadata.copyWith(color: journal.onInvertedSurface),
         ),
         action: effectiveAction != null && effectiveLabel != null
-            ? SnackBarAction(
-                label: effectiveLabel,
-                onPressed: effectiveAction,
-              )
+            ? SnackBarAction(label: effectiveLabel, onPressed: effectiveAction)
             : null,
       ),
     );
@@ -848,24 +851,23 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     onCompletingCommit: _onManualCompletingCommit,
     onCompletingCancel: (id) =>
         _clearCompletingManual(entryId: id, notify: true),
-    fallbackDetailBuilder: (entryId) => ManualEntryDetailScreen(
-      store: store,
-      entryId: entryId,
-    ),
+    fallbackDetailBuilder: (entryId) =>
+        ManualEntryDetailScreen(store: store, entryId: entryId),
     fallbackEditorBuilder: ({entry, initialCourse, initialKind}) =>
         ManualEntryEditor(
-      store: store,
-      entry: entry,
-      initialCourse: initialCourse,
-      initialKind: initialKind,
-      routeScope: '/assignments',
-    ),
+          store: store,
+          entry: entry,
+          initialCourse: initialCourse,
+          initialKind: initialKind,
+          routeScope: '/assignments',
+        ),
   );
 
   Future<void> _toggleTodayPlan(Assignment assignment) async {
     final epoch = store.accountEpoch;
-    final day =
-        PersonalWorkspace.dayKey(widget.clock?.call() ?? DateTime.now());
+    final day = PersonalWorkspace.dayKey(
+      widget.clock?.call() ?? DateTime.now(),
+    );
     final existing = store.personal.plans
         .where((p) => p.day == day && p.assignmentId == assignment.id)
         .firstOrNull;
@@ -875,12 +877,13 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         adding
             ? [
                 ...w.plans.where(
-                    (p) => p.day != day || p.assignmentId != assignment.id),
+                  (p) => p.day != day || p.assignmentId != assignment.id,
+                ),
                 DailyPlanItem(assignment.id, day, 30, done: false),
               ]
             : w.plans
-                .where((p) => p.day != day || p.assignmentId != assignment.id)
-                .toList(),
+                  .where((p) => p.day != day || p.assignmentId != assignment.id)
+                  .toList(),
       ),
       epoch,
     );
@@ -907,7 +910,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             final undone = await store.savePersonal(
               (w) => w.withPlans([
                 ...w.plans.where(
-                    (p) => p.day != day || p.assignmentId != assignment.id),
+                  (p) => p.day != day || p.assignmentId != assignment.id,
+                ),
                 removedPlan,
               ]),
               epoch,
@@ -1208,16 +1212,23 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           afterEpoch: store.accountEpoch,
           operationError: store.operationError,
         );
-        feedback(store.error == null ? '作业已更新' : '作业已更新，本机服务需要处理',
-            details: store.error != null);
+        feedback(
+          store.error == null ? '作业已更新' : '作业已更新，本机服务需要处理',
+          details: store.error != null,
+        );
       } else if (report.phase == SyncPhase.partial) {
-        final detailOnly = report.issues.isNotEmpty &&
+        final detailOnly =
+            report.issues.isNotEmpty &&
             report.issues.every((issue) => issue.stage == 'detail');
-        feedback(detailOnly ? '作业已更新，部分截止时间待确认' : report.summary,
-            details: true);
+        feedback(
+          detailOnly ? '作业已更新，部分截止时间待确认' : report.summary,
+          details: true,
+        );
       } else {
-        feedback(store.assignments.isEmpty ? '刷新失败，请查看同步详情' : '更新失败，已保留上次记录',
-            details: true);
+        feedback(
+          store.assignments.isEmpty ? '刷新失败，请查看同步详情' : '更新失败，已保留上次记录',
+          details: true,
+        );
       }
     } catch (_) {
       feedback('刷新未完成，请查看同步详情', details: true);
@@ -1323,7 +1334,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
   }
 
   Future<void> _saveFilters(
-      HomeFilters filters, int epoch, String? expectedAccount) async {
+    HomeFilters filters,
+    int epoch,
+    String? expectedAccount,
+  ) async {
     if (store.accountEpoch != epoch || store.account != expectedAccount) {
       return;
     }
@@ -1426,56 +1440,60 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         sortOrder: effectiveSortOrder,
       );
       _preExamStripEpoch = epoch;
-      unawaited(_saveFilters(
-        HomeFilters(
-          query: _query,
-          courseKey: _courseKey,
-          deadline: AssignmentDeadlineFilter.all,
-          type: AssignmentTypeFilter.exam,
-          sortOrder: effectiveSortOrder,
+      unawaited(
+        _saveFilters(
+          HomeFilters(
+            query: _query,
+            courseKey: _courseKey,
+            deadline: AssignmentDeadlineFilter.all,
+            type: AssignmentTypeFilter.exam,
+            sortOrder: effectiveSortOrder,
+          ),
+          epoch,
+          account,
         ),
-        epoch,
-        account,
-      ));
+      );
     } else {
-      final previous =
-          _preExamStripEpoch == epoch ? _preExamStripFilters : null;
+      final previous = _preExamStripEpoch == epoch
+          ? _preExamStripFilters
+          : null;
       _preExamStripFilters = null;
       _preExamStripEpoch = null;
       final previousCourseKey = previous?.courseKey;
       final restoredCourseKey = previous == null
           ? _courseKey
           : (previousCourseKey != null &&
-                  store.termCatalog.isBlocked(previousCourseKey)
-              ? null
-              : previousCourseKey);
-      unawaited(_saveFilters(
-        HomeFilters(
-          query: previous?.query ?? _query,
-          courseKey: restoredCourseKey,
-          deadline: previous?.deadline ?? _deadlineFilter,
-          type: previous?.type ?? AssignmentTypeFilter.all,
-          sortOrder: effectiveSortOrder,
+                    store.termCatalog.isBlocked(previousCourseKey)
+                ? null
+                : previousCourseKey);
+      unawaited(
+        _saveFilters(
+          HomeFilters(
+            query: previous?.query ?? _query,
+            courseKey: restoredCourseKey,
+            deadline: previous?.deadline ?? _deadlineFilter,
+            type: previous?.type ?? AssignmentTypeFilter.all,
+            sortOrder: effectiveSortOrder,
+          ),
+          epoch,
+          account,
         ),
-        epoch,
-        account,
-      ));
+      );
     }
   }
 
   JournalPixelBuddyPose _poseForController(
     ClawdCompanionController controller,
-  ) =>
-      switch (controller.transientPose) {
-        ClawdTransientPose.none => JournalPixelBuddyPose.normal,
-        ClawdTransientPose.wave => JournalPixelBuddyPose.wave,
-        ClawdTransientPose.doubleStar => JournalPixelBuddyPose.doubleStar,
-        ClawdTransientPose.tsundere => JournalPixelBuddyPose.tsunderePuff,
-        ClawdTransientPose.petting => JournalPixelBuddyPose.petSquint,
-        ClawdTransientPose.grabbed => JournalPixelBuddyPose.grabbedFlail,
-        ClawdTransientPose.landing => JournalPixelBuddyPose.landing,
-        ClawdTransientPose.cheer => JournalPixelBuddyPose.cheer,
-      };
+  ) => switch (controller.transientPose) {
+    ClawdTransientPose.none => JournalPixelBuddyPose.normal,
+    ClawdTransientPose.wave => JournalPixelBuddyPose.wave,
+    ClawdTransientPose.doubleStar => JournalPixelBuddyPose.doubleStar,
+    ClawdTransientPose.tsundere => JournalPixelBuddyPose.tsunderePuff,
+    ClawdTransientPose.petting => JournalPixelBuddyPose.petSquint,
+    ClawdTransientPose.grabbed => JournalPixelBuddyPose.grabbedFlail,
+    ClawdTransientPose.landing => JournalPixelBuddyPose.landing,
+    ClawdTransientPose.cheer => JournalPixelBuddyPose.cheer,
+  };
 
   _HomeBubblePlacement _resolveHomeBubblePlacement(
     _HomeBubbleLayoutInputs inputs, {
@@ -1490,8 +1508,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       return const _HomeBubblePlacement.none();
     }
     final offset = _scrollOffset.value;
-    final headerProgress =
-        ((offset - (18.0 + inputs.roofHeadroom)) / 36.0).clamp(0.0, 1.0);
+    final headerProgress = ((offset - (18.0 + inputs.roofHeadroom)) / 36.0)
+        .clamp(0.0, 1.0);
     final sliverVisible = offset >= 30.6 + inputs.roofHeadroom;
     final sliverActive =
         sliverVisible && (bubble.fromSliver || headerProgress >= 0.5);
@@ -1511,7 +1529,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
     if (inputs.wrapped) {
       final hitWidth = ClawdTitleStage.hitWidthFor(inputs.buddySize);
-      final minLeft = 16.0 +
+      final minLeft =
+          16.0 +
           anchor.centerX +
           math.max(inputs.buddySize * 0.5 + 3.0, hitWidth * 0.5);
       final safeRight = inputs.screenWidth - 16.0;
@@ -1528,7 +1547,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       final availableHeight = maxBottom - minTop;
       if (bodyWidth >= ClawdSpeechBubble.minSlotWidth &&
           availableHeight >= inputs.minTwoLineBodyHeight - 0.1) {
-        final anchorY = inputs.topPadding -
+        final anchorY =
+            inputs.topPadding -
             actualOffset +
             anchor.bottomY -
             inputs.buddySize * 0.5;
@@ -1549,7 +1569,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     }
 
     final slot = _speechSlotAtZero.value;
-    final fallbackTop = inputs.topPadding +
+    final fallbackTop =
+        inputs.topPadding +
         math.max(anchor.bottomY, anchor.stageBottomY) +
         (inputs.wrapped ? 50.0 : 2.0);
     final fallbackBottom = fallbackTop + (inputs.showDueSummary ? 48.0 : 22.0);
@@ -1581,7 +1602,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         : math.max(
             0.0,
             math.max(
-                feetY + 3.0, slotTop - ClawdSpeechBubble.pointerHeight - 2.0),
+              feetY + 3.0,
+              slotTop - ClawdSpeechBubble.pointerHeight - 2.0,
+            ),
           );
     final bodyTop = tip + ClawdSpeechBubble.pointerHeight;
     final availableBodyHeight = maxBodyBottom - bodyTop;
@@ -1609,232 +1632,237 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     BuildContext context, {
     required ClawdCompanionController controller,
     required _HomeBubbleLayoutInputs inputs,
-  }) =>
-      Positioned.fill(
-        child: AnimatedBuilder(
-          animation: Listenable.merge([
-            controller,
-            _scrollOffset,
-            _bubbleScrollOffset,
-            _stageAnchor,
-            _speechSlotAtZero,
-          ]),
-          builder: (context, _) {
-            final placement = _resolveHomeBubblePlacement(
-              inputs,
-              controller: controller,
-            );
-            if (placement.mode != _HomeBubbleMode.tucked &&
-                placement.mode != _HomeBubbleMode.sideways) {
-              return const SizedBox.shrink();
-            }
-            final bubble = controller.activeBubble!;
-            final anchored = ClawdAnchoredSpeechBubble(
-              bubbleKey: const ValueKey('clawd-speech-bubble'),
-              message: bubble,
-              anchorX: placement.anchorX,
-              anchorY: placement.anchorY,
-              top: placement.top,
-              minLeft: placement.minLeft,
-              safeRight: placement.safeRight,
-              minTop: placement.minTop,
-              maxBottom: placement.maxBottom,
-              maxWidth: placement.maxWidth,
-              maxHeight: placement.maxHeight,
-              pointerDirection: placement.mode == _HomeBubbleMode.sideways
-                  ? ClawdBubblePointerDirection.left
-                  : ClawdBubblePointerDirection.up,
-              shortcutsAxis: (JournalLayout.isLargeText(context) ||
-                      inputs.screenWidth < 360.0)
-                  ? Axis.vertical
-                  : Axis.horizontal,
-              onTap: controller.onBubbleTapped,
-              onOpenShortcuts: controller.openShortcuts,
-              onShortcut: controller.tapShortcut,
-            );
-            return IgnorePointer(
-              ignoring: placement.overlayOpacity < 0.2,
-              child: placement.overlayOpacity >= 0.99
-                  ? anchored
-                  : Opacity(
-                      opacity: placement.overlayOpacity,
-                      child: anchored,
-                    ),
-            );
-          },
-        ),
-      );
+  }) => Positioned.fill(
+    child: AnimatedBuilder(
+      animation: Listenable.merge([
+        controller,
+        _scrollOffset,
+        _bubbleScrollOffset,
+        _stageAnchor,
+        _speechSlotAtZero,
+      ]),
+      builder: (context, _) {
+        final placement = _resolveHomeBubblePlacement(
+          inputs,
+          controller: controller,
+        );
+        if (placement.mode != _HomeBubbleMode.tucked &&
+            placement.mode != _HomeBubbleMode.sideways) {
+          return const SizedBox.shrink();
+        }
+        final bubble = controller.activeBubble!;
+        final anchored = ClawdAnchoredSpeechBubble(
+          bubbleKey: const ValueKey('clawd-speech-bubble'),
+          message: bubble,
+          anchorX: placement.anchorX,
+          anchorY: placement.anchorY,
+          top: placement.top,
+          minLeft: placement.minLeft,
+          safeRight: placement.safeRight,
+          minTop: placement.minTop,
+          maxBottom: placement.maxBottom,
+          maxWidth: placement.maxWidth,
+          maxHeight: placement.maxHeight,
+          pointerDirection: placement.mode == _HomeBubbleMode.sideways
+              ? ClawdBubblePointerDirection.left
+              : ClawdBubblePointerDirection.up,
+          shortcutsAxis:
+              (JournalLayout.isLargeText(context) || inputs.screenWidth < 360.0)
+              ? Axis.vertical
+              : Axis.horizontal,
+          onTap: controller.onBubbleTapped,
+          onOpenShortcuts: controller.openShortcuts,
+          onShortcut: controller.tapShortcut,
+        );
+        return IgnorePointer(
+          ignoring: placement.overlayOpacity < 0.2,
+          child: placement.overlayOpacity >= 0.99
+              ? anchored
+              : Opacity(opacity: placement.overlayOpacity, child: anchored),
+        );
+      },
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-      animation: Listenable.merge(
-          [store, if (widget.campusStore case final campus?) campus]),
-      builder: (context, _) {
-        final journal = Journal.of(context);
-        final busy = _refreshing ||
-            store.isLoading ||
-            store.syncReport.phase == SyncPhase.running;
-        final recoveryScope = AssignmentRecoveryScope.of(context);
-        final now = widget.clock?.call() ?? DateTime.now();
-        final data = prepareHomeViewData(
-          store: store,
-          now: now,
-          busy: busy,
-          recoveryActive: recoveryScope != null,
-          recoveryMatches: recoveryScope == null
-              ? null
-              : (assignment) => recoveryScope.matches(
-                    assignment,
-                    now,
-                    coursework: store.courseworkState,
-                  ),
-          courseKey: _courseKey,
-          query: _query,
-          deadlineFilter: _deadlineFilter,
-          typeFilter: _typeFilter,
-          sortOrder: _sortOrder,
-          completingManualIds: _completingManualIds,
-          campusStore: widget.campusStore,
-        );
-        final reduceMotion = JournalMotion.isReducedMotion(context);
-        _reducedMotion = reduceMotion;
-        final showPixelBuddy = store.display.showPixelBuddy;
-        final controller = _ensureClawdController();
-        final syncAction = data.sync.action == HomeSyncAction.login ||
-                data.sync.action == HomeSyncAction.verify
-            ? data.sync.action
-            : HomeSyncAction.retry;
-        final canPullRefresh = recoveryScope == null && store.isAuthenticated;
-        final syncErrorOrPending =
-            ClawdCompanionController.resolveHasBlockingSyncNotice(
-          store,
-          localBusy: _refreshing,
-        );
-        final syncBusyWithBuddy = busy && showPixelBuddy;
-        final epoch = store.accountEpoch;
-        final account = store.account;
-        final screenWidth = MediaQuery.sizeOf(context).width;
-        final contentWidth = math.max(0.0, screenWidth - 32.0);
-        final largeText = JournalLayout.isLargeText(context);
-        final allowHomeRoofMotion = showPixelBuddy &&
-            !reduceMotion &&
-            recoveryScope == null &&
-            !largeText &&
-            screenWidth >= 350.0 &&
-            contentWidth >= 316.0;
-        final homeBuddySize = ClawdTitleStage.resolvedBuddySize(context);
-        final homeRoofHeadroom = ClawdTitleStage.roofHeadroomFor(
-          allowStageMotion: allowHomeRoofMotion,
-          buddySize: homeBuddySize,
-        );
-        final homeTopPadding = homeRoofHeadroom > 0.0 ? 6.0 : 14.0;
-        final showSliverBuddy =
-            showPixelBuddy && !largeText && screenWidth >= 330;
-        final statusTappable =
-            HomeSyncStatusRow.isStatusTappable(data.sync, busy: busy);
-        final bubbleInputs = _HomeBubbleLayoutInputs(
-          showPixelBuddy: showPixelBuddy,
-          showSliverBuddy: showSliverBuddy,
-          busy: busy,
-          syncErrorOrPending: syncErrorOrPending,
-          statusTappable: statusTappable,
-          showDueSummary: data.showDueSummary,
-          topPadding: homeTopPadding,
-          roofHeadroom: homeRoofHeadroom,
-          buddySize: homeBuddySize,
-          screenWidth: screenWidth,
-          wrapped: HomeTitleHeaderRow.wrapsFor(context, contentWidth),
-          singleLineHeight: ClawdSpeechBubble.singleLineTextHeight(context),
-          minTwoLineBodyHeight: ClawdSpeechBubble.minTwoLineBodyHeight(context),
-        );
-        _latestBubbleInputs = bubbleInputs;
-        _attachClawdController(controller);
-        final expectedCovers = _resolveHomeBubblePlacement(
-          bubbleInputs,
-          controller: controller,
-        ).coversStatusText;
-        if (_coversStatusText.value != expectedCovers) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _syncCoversStatusText();
-          });
-        }
+    animation: Listenable.merge([
+      store,
+      if (widget.campusStore case final campus?) campus,
+    ]),
+    builder: (context, _) {
+      final journal = Journal.of(context);
+      final busy =
+          _refreshing ||
+          store.isLoading ||
+          store.syncReport.phase == SyncPhase.running;
+      final recoveryScope = AssignmentRecoveryScope.of(context);
+      final now = widget.clock?.call() ?? DateTime.now();
+      final data = prepareHomeViewData(
+        store: store,
+        now: now,
+        busy: busy,
+        recoveryActive: recoveryScope != null,
+        recoveryMatches: recoveryScope == null
+            ? null
+            : (assignment) => recoveryScope.matches(
+                assignment,
+                now,
+                coursework: store.courseworkState,
+              ),
+        courseKey: _courseKey,
+        query: _query,
+        deadlineFilter: _deadlineFilter,
+        typeFilter: _typeFilter,
+        sortOrder: _sortOrder,
+        completingManualIds: _completingManualIds,
+        campusStore: widget.campusStore,
+      );
+      final reduceMotion = JournalMotion.isReducedMotion(context);
+      _reducedMotion = reduceMotion;
+      final showPixelBuddy = store.display.showPixelBuddy;
+      final controller = _ensureClawdController();
+      final syncAction =
+          data.sync.action == HomeSyncAction.login ||
+              data.sync.action == HomeSyncAction.verify
+          ? data.sync.action
+          : HomeSyncAction.retry;
+      final canPullRefresh = recoveryScope == null && store.isAuthenticated;
+      final syncErrorOrPending =
+          ClawdCompanionController.resolveHasBlockingSyncNotice(
+            store,
+            localBusy: _refreshing,
+          );
+      final syncBusyWithBuddy = busy && showPixelBuddy;
+      final epoch = store.accountEpoch;
+      final account = store.account;
+      final screenWidth = MediaQuery.sizeOf(context).width;
+      final contentWidth = math.max(0.0, screenWidth - 32.0);
+      final largeText = JournalLayout.isLargeText(context);
+      final allowHomeRoofMotion =
+          showPixelBuddy &&
+          !reduceMotion &&
+          recoveryScope == null &&
+          !largeText &&
+          screenWidth >= 350.0 &&
+          contentWidth >= 316.0;
+      final homeBuddySize = ClawdTitleStage.resolvedBuddySize(context);
+      final homeRoofHeadroom = ClawdTitleStage.roofHeadroomFor(
+        allowStageMotion: allowHomeRoofMotion,
+        buddySize: homeBuddySize,
+      );
+      final homeTopPadding = homeRoofHeadroom > 0.0 ? 6.0 : 14.0;
+      final showSliverBuddy =
+          showPixelBuddy && !largeText && screenWidth >= 330;
+      final statusTappable = HomeSyncStatusRow.isStatusTappable(
+        data.sync,
+        busy: busy,
+      );
+      final bubbleInputs = _HomeBubbleLayoutInputs(
+        showPixelBuddy: showPixelBuddy,
+        showSliverBuddy: showSliverBuddy,
+        busy: busy,
+        syncErrorOrPending: syncErrorOrPending,
+        statusTappable: statusTappable,
+        showDueSummary: data.showDueSummary,
+        topPadding: homeTopPadding,
+        roofHeadroom: homeRoofHeadroom,
+        buddySize: homeBuddySize,
+        screenWidth: screenWidth,
+        wrapped: HomeTitleHeaderRow.wrapsFor(context, contentWidth),
+        singleLineHeight: ClawdSpeechBubble.singleLineTextHeight(context),
+        minTwoLineBodyHeight: ClawdSpeechBubble.minTwoLineBodyHeight(context),
+      );
+      _latestBubbleInputs = bubbleInputs;
+      _attachClawdController(controller);
+      final expectedCovers = _resolveHomeBubblePlacement(
+        bubbleInputs,
+        controller: controller,
+      ).coversStatusText;
+      if (_coversStatusText.value != expectedCovers) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _syncCoversStatusText();
+        });
+      }
 
-        final cloud = store.cloudSyncState;
-        final String statusText;
-        if (cloud.enabled && recoveryScope == null && !data.sync.gentle) {
-          final pending = [
-            if (cloud.pendingCount > 0) '${cloud.pendingCount} 条待办待同步',
-            if (store.hasUnconfirmedCloudSettings) '设置待同步',
-          ];
-          final lastResult = cloud.lastResult?.status;
-          final needsAttention = cloud.hasStorageError ||
-              (lastResult != null &&
-                  lastResult != CloudSyncStatus.synced &&
-                  lastResult != CloudSyncStatus.sessionChanged);
-          final cloudText = cloud.isSyncing
-              ? '加密云同步中'
-              : pending.isNotEmpty
-                  ? pending.join(' · ')
-                  : needsAttention
-                      ? '加密云同步待处理'
-                      : cloud.lastSyncedAt == null
-                          ? '加密云同步已开启'
-                          : '加密云同步已就绪';
-          statusText = '${data.statusText} · $cloudText';
-        } else {
-          statusText = data.statusText;
-        }
-        final headerBlock = HomeAccountGuardScope(
-          currentAccountEpoch: () => store.accountEpoch,
-          currentAccount: () => store.account,
-          child: HomeHeaderSection(
-            controller: controller,
-            showPixelBuddy: showPixelBuddy,
-            busy: busy,
-            reduceMotion: reduceMotion,
-            recoveryLabel: recoveryScope?.label,
-            recoveryItemCount: data.items.length,
-            syncErrorOrPending: syncErrorOrPending,
-            displayPrefs: store.display,
-            accountEpoch: epoch,
-            account: account,
-            buddyMood: data.buddyMood,
-            homeSnapshot: data.homeSnapshot,
-            stageAnchor: _stageAnchor,
-            scrollOffsetListenable: _scrollOffset,
-            statusRowKey: _syncStatusRowKey,
-            statusControlKey: _syncStatusControlKey,
-            summaryKey: _dueSummaryKey,
-            speechCoveringListenable: _coversStatusText,
-            sync: data.sync,
-            syncPhase: store.syncReport.phase,
-            statusText: statusText,
-            syncStage: store.homeSyncProgress?.stage,
-            syncBusyWithBuddy: syncBusyWithBuddy,
-            showDueSummary: data.showDueSummary,
-            dueSummary: data.dueSummary,
-            plans: data.plans,
-            completedPlanCount: data.completedPlanCount,
-            upcomingExam: data.upcomingExam,
-            filtersActive: data.filtersActive,
-            query: _query,
-            typeFilter: _typeFilter,
-            deadlineFilter: _deadlineFilter,
-            courseKey: _courseKey,
-            sortOrder: data.sortOrder,
-            courseOptions: data.options,
-            syncProgressLabel: _syncProgressLabel(store),
-            hasTimelineItems: data.sortedTimelineItems.isNotEmpty,
-            onOpenAgenda: () => context.push('/agenda'),
-            onRefresh: () => refresh(syncAction),
-            onRetrySync: () => refresh(HomeSyncAction.retry),
-            onOpenSyncIssues: () => context.push('/sync?expand=issues'),
-            onToggleNearDueFilter: () {
-              final nextDeadline =
-                  _deadlineFilter == AssignmentDeadlineFilter.next7Days
-                      ? AssignmentDeadlineFilter.all
-                      : AssignmentDeadlineFilter.next7Days;
-              unawaited(_saveFilters(
+      final cloud = store.cloudSyncState;
+      final String statusText;
+      if (cloud.enabled && recoveryScope == null && !data.sync.gentle) {
+        final pending = [
+          if (cloud.pendingCount > 0) '${cloud.pendingCount} 条待办待同步',
+          if (store.hasUnconfirmedCloudSettings) '设置待同步',
+        ];
+        final lastResult = cloud.lastResult?.status;
+        final needsAttention =
+            cloud.hasStorageError ||
+            (lastResult != null &&
+                lastResult != CloudSyncStatus.synced &&
+                lastResult != CloudSyncStatus.sessionChanged);
+        final cloudText = cloud.isSyncing
+            ? '加密云同步中'
+            : pending.isNotEmpty
+            ? pending.join(' · ')
+            : needsAttention
+            ? '加密云同步待处理'
+            : cloud.lastSyncedAt == null
+            ? '加密云同步已开启'
+            : '加密云同步已就绪';
+        statusText = '${data.statusText} · $cloudText';
+      } else {
+        statusText = data.statusText;
+      }
+      final headerBlock = HomeAccountGuardScope(
+        currentAccountEpoch: () => store.accountEpoch,
+        currentAccount: () => store.account,
+        child: HomeHeaderSection(
+          controller: controller,
+          showPixelBuddy: showPixelBuddy,
+          busy: busy,
+          reduceMotion: reduceMotion,
+          recoveryLabel: recoveryScope?.label,
+          recoveryItemCount: data.items.length,
+          syncErrorOrPending: syncErrorOrPending,
+          displayPrefs: store.display,
+          accountEpoch: epoch,
+          account: account,
+          buddyMood: data.buddyMood,
+          homeSnapshot: data.homeSnapshot,
+          stageAnchor: _stageAnchor,
+          scrollOffsetListenable: _scrollOffset,
+          statusRowKey: _syncStatusRowKey,
+          statusControlKey: _syncStatusControlKey,
+          summaryKey: _dueSummaryKey,
+          speechCoveringListenable: _coversStatusText,
+          sync: data.sync,
+          syncPhase: store.syncReport.phase,
+          statusText: statusText,
+          syncStage: store.homeSyncProgress?.stage,
+          syncBusyWithBuddy: syncBusyWithBuddy,
+          showDueSummary: data.showDueSummary,
+          dueSummary: data.dueSummary,
+          plans: data.plans,
+          completedPlanCount: data.completedPlanCount,
+          upcomingExam: data.upcomingExam,
+          filtersActive: data.filtersActive,
+          query: _query,
+          typeFilter: _typeFilter,
+          deadlineFilter: _deadlineFilter,
+          courseKey: _courseKey,
+          sortOrder: data.sortOrder,
+          courseOptions: data.options,
+          syncProgressLabel: _syncProgressLabel(store),
+          hasTimelineItems: data.sortedTimelineItems.isNotEmpty,
+          onOpenAgenda: () => context.push('/agenda'),
+          onRefresh: () => refresh(syncAction),
+          onRetrySync: () => refresh(HomeSyncAction.retry),
+          onOpenSyncIssues: () => context.push('/sync?expand=issues'),
+          onToggleNearDueFilter: () {
+            final nextDeadline =
+                _deadlineFilter == AssignmentDeadlineFilter.next7Days
+                ? AssignmentDeadlineFilter.all
+                : AssignmentDeadlineFilter.next7Days;
+            unawaited(
+              _saveFilters(
                 HomeFilters(
                   query: _query,
                   courseKey: _courseKey,
@@ -1844,37 +1872,39 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                 ),
                 epoch,
                 account,
-              ));
-            },
-            onToggleSound: () => _toggleSound(context),
-            onOpenMoreMenu: (anchorContext) =>
-                unawaited(_openMoreMenu(anchorContext)),
-            onExitRecoveryScope: () => _exitRecoveryScope(context),
-            onOpenPlan: () => context.push('/plan'),
-            onToggleUpcomingExam: _toggleUpcomingExamView,
-            onOpenFilters: () => unawaited(_openFilters()),
-            onSelectSortOrder: _selectSortOrder,
-            onAddManual: () => _manualActions.openEditor(
-              context,
-              initialKind: _typeFilter == AssignmentTypeFilter.exam
-                  ? ManualEntry.kindExam
-                  : ManualEntry.kindTodo,
-            ),
-            onClearQuery: () => _saveFilters(
-              HomeFilters(
-                query: '',
-                courseKey: _courseKey,
-                deadline: _deadlineFilter,
-                type: _typeFilter,
-                sortOrder: _effectiveSortOrder(epoch),
               ),
-              epoch,
-              account,
+            );
+          },
+          onToggleSound: () => _toggleSound(context),
+          onOpenMoreMenu: (anchorContext) =>
+              unawaited(_openMoreMenu(anchorContext)),
+          onExitRecoveryScope: () => _exitRecoveryScope(context),
+          onOpenPlan: () => context.push('/plan'),
+          onToggleUpcomingExam: _toggleUpcomingExamView,
+          onOpenFilters: () => unawaited(_openFilters()),
+          onSelectSortOrder: _selectSortOrder,
+          onAddManual: () => _manualActions.openEditor(
+            context,
+            initialKind: _typeFilter == AssignmentTypeFilter.exam
+                ? ManualEntry.kindExam
+                : ManualEntry.kindTodo,
+          ),
+          onClearQuery: () => _saveFilters(
+            HomeFilters(
+              query: '',
+              courseKey: _courseKey,
+              deadline: _deadlineFilter,
+              type: _typeFilter,
+              sortOrder: _effectiveSortOrder(epoch),
             ),
-            onClearType: () {
-              _preExamStripFilters = null;
-              _preExamStripEpoch = null;
-              unawaited(_saveFilters(
+            epoch,
+            account,
+          ),
+          onClearType: () {
+            _preExamStripFilters = null;
+            _preExamStripEpoch = null;
+            unawaited(
+              _saveFilters(
                 HomeFilters(
                   query: _query,
                   courseKey: _courseKey,
@@ -1884,88 +1914,24 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                 ),
                 epoch,
                 account,
-              ));
-            },
-            onClearDeadline: () => _saveFilters(
-              HomeFilters(
-                query: _query,
-                courseKey: _courseKey,
-                deadline: AssignmentDeadlineFilter.all,
-                type: _typeFilter,
-                sortOrder: _effectiveSortOrder(epoch),
               ),
-              epoch,
-              account,
-            ),
-            onClearCourse: () => _saveFilters(
-              HomeFilters(
-                query: _query,
-                courseKey: null,
-                deadline: _deadlineFilter,
-                type: _typeFilter,
-                sortOrder: _effectiveSortOrder(epoch),
-              ),
-              epoch,
-              account,
-            ),
-            onResetAllFilters: () {
-              _preExamStripFilters = null;
-              _preExamStripEpoch = null;
-              unawaited(_saveFilters(
-                HomeFilters(sortOrder: _effectiveSortOrder(epoch)),
-                epoch,
-                account,
-              ));
-            },
-          ),
-        );
-
-        final nextClass =
-            recoveryScope == null ? widget.campusStore?.nextClass(now) : null;
-        final listView = HomeTimelineList(
-          scrollController: _scrollController,
-          store: store,
-          now: now,
-          recoveryQueryParameter: AssignmentRecoveryScope.queryParameter,
-          recoveryQueryValue: recoveryScope?.queryValue,
-          headerBlock: headerBlock,
-          campusSlot: nextClass == null
-              ? null
-              : Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: JournalGroupedCard(children: [
-                    JournalGroupTile(
-                        title: '今日下节课 · ${nextClass.$1.title}',
-                        subtitle: [
-                          if (nextClass.$1.room.isNotEmpty) nextClass.$1.room,
-                          '今日还剩 ${nextClass.$3} 节课',
-                        ].join(' · '),
-                        icon: Icons.schedule_rounded,
-                        onTap: () => context.push('/campus/schedule')),
-                  ]),
-                ),
-          topPadding: homeTopPadding,
-          catalogAssignments: data.catalogAssignments,
-          displayAssignments: data.displayAssignments,
-          displayIndex: data.displayIndex,
-          coursework: data.coursework,
-          courseOptions: data.options,
-          sortedTimelineItems: data.sortedTimelineItems,
-          plannedIds: data.plannedIds,
-          openingAssignments: _openingAssignments,
-          pinPulseByKey: _pinPulseByKey,
-          completingPinnedKeyById: _completingPinnedKeyById,
-          completingPinnedSnapshot: _completingPinnedSnapshot,
-          manualActions: _manualActions,
-          courseKey: _courseKey,
-          typeFilter: _typeFilter,
-          sortOrder: data.sortOrder,
-          filtersActive: data.filtersActive,
-          selectedCourseIdle: data.selectedCourseIdle,
-          busy: busy,
-          onClearCourseFilter: () => _saveFilters(
+            );
+          },
+          onClearDeadline: () => _saveFilters(
             HomeFilters(
               query: _query,
+              courseKey: _courseKey,
+              deadline: AssignmentDeadlineFilter.all,
+              type: _typeFilter,
+              sortOrder: _effectiveSortOrder(epoch),
+            ),
+            epoch,
+            account,
+          ),
+          onClearCourse: () => _saveFilters(
+            HomeFilters(
+              query: _query,
+              courseKey: null,
               deadline: _deadlineFilter,
               type: _typeFilter,
               sortOrder: _effectiveSortOrder(epoch),
@@ -1973,227 +1939,298 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
             epoch,
             account,
           ),
-          onClearAllFilters: () => _saveFilters(
-            HomeFilters(sortOrder: _effectiveSortOrder(epoch)),
-            epoch,
-            account,
-          ),
-          onOpenAssignment: openAssignment,
-          onToggleTodayPlan: _toggleTodayPlan,
-          onTogglePin: _togglePin,
-          onOpenContextMenu: _openContextMenu,
-          onRefresh: () => refresh(syncAction),
-          onPullRefresh: canPullRefresh ? () => refresh(syncAction) : null,
-        );
+          onResetAllFilters: () {
+            _preExamStripFilters = null;
+            _preExamStripEpoch = null;
+            unawaited(
+              _saveFilters(
+                HomeFilters(sortOrder: _effectiveSortOrder(epoch)),
+                epoch,
+                account,
+              ),
+            );
+          },
+        ),
+      );
 
-        final headerActions = buildHomeSliverActions(
-          context,
-          soundEnabled: store.display.soundEnabled,
-          recoveryActive: recoveryScope != null,
-          busy: busy,
-          onOpenAgenda: () => context.push('/agenda'),
-          onRefresh: () => refresh(syncAction),
-          onToggleSound: () => _toggleSound(context),
-          onOpenMoreMenu: (anchorContext) =>
-              unawaited(_openMoreMenu(anchorContext)),
-        );
-        final Widget? sliverSyncStatus = syncBusyWithBuddy
-            ? HomeSliverSyncStatus(
-                key: const ValueKey('home-sliver-sync-status'),
-                syncTick: controller.syncTick,
-                syncStage: store.homeSyncProgress?.stage,
-                reduceMotion: reduceMotion,
-              )
-            : null;
-
-        _scheduleSyncStatusMeasure();
-
-        return Stack(
-          key: _homeStackKey,
-          children: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 240,
-              child: IgnorePointer(
-                child: RepaintBoundary(
-                  child: ValueListenableBuilder<double>(
-                    valueListenable: _scrollOffset,
-                    builder: (context, offset, _) {
-                      final fade = (1.0 - offset / 110.0).clamp(0.0, 1.0);
-                      if (fade <= 0.01) {
-                        return const SizedBox.shrink();
-                      }
-                      return CustomPaint(
-                        key: const ValueKey('home-ambient-glow'),
-                        painter: HomeAmbientGlowPainter(
-                          primaryGlow: journal.ambientPrimaryGlow,
-                          warmGlow: journal.ambientWarmGlow,
-                          fade: fade,
-                        ),
-                      );
-                    },
-                  ),
+      final nextClass = recoveryScope == null
+          ? widget.campusStore?.nextClass(now)
+          : null;
+      final listView = HomeTimelineList(
+        scrollController: _scrollController,
+        store: store,
+        now: now,
+        recoveryQueryParameter: AssignmentRecoveryScope.queryParameter,
+        recoveryQueryValue: recoveryScope?.queryValue,
+        headerBlock: headerBlock,
+        campusSlot: nextClass == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: JournalGroupedCard(
+                  children: [
+                    JournalGroupTile(
+                      title: '今日下节课 · ${nextClass.$1.title}',
+                      subtitle: [
+                        if (nextClass.$1.room.isNotEmpty) nextClass.$1.room,
+                        '今日还剩 ${nextClass.$3} 节课',
+                      ].join(' · '),
+                      icon: Icons.schedule_rounded,
+                      onTap: () => context.push('/campus/schedule'),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            listView,
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: ValueListenableBuilder<double>(
-                valueListenable: _scrollOffset,
-                builder: (context, offset, _) => AnimatedBuilder(
-                  animation: controller,
-                  builder: (context, _) {
-                    final placement = _resolveHomeBubblePlacement(
-                      bubbleInputs,
-                      controller: controller,
-                    );
-                    final Widget? effectiveSliverStatus;
-                    if (syncBusyWithBuddy) {
-                      effectiveSliverStatus = sliverSyncStatus;
-                    } else if (placement.mode == _HomeBubbleMode.sliver) {
-                      final actionsWidth = headerActions.fold<double>(
-                        0.0,
-                        (sum, action) =>
-                            sum +
-                            (action is SizedBox ? (action.width ?? 0.0) : 48.0),
-                      );
-                      final titleAvailable = math.max(
-                        12.0,
-                        screenWidth - 36.0 - actionsWidth - 5.0 - 26.0,
-                      );
-                      final measuredTitleWidth = _measureSliverTitleWidth(
-                        context,
-                        journal.pageTitle,
-                      );
-                      final titleW =
-                          math.min(measuredTitleWidth, titleAvailable);
-                      final sliverMaxWidth =
-                          math.min(320.0, math.max(36.0, screenWidth - 36.0));
-                      effectiveSliverStatus = Align(
-                        alignment: Alignment.centerLeft,
-                        child: ClawdSpeechBubble(
-                          key: const ValueKey('clawd-speech-bubble'),
-                          message: controller.activeBubble!,
-                          maxWidth: sliverMaxWidth,
-                          pointerDirection: ClawdBubblePointerDirection.up,
-                          pointerOffsetFromLeft: titleW + 5.0 + 13.0,
-                          shortcutsAxis: (JournalLayout.isLargeText(context) ||
-                                  screenWidth < 360.0)
-                              ? Axis.vertical
-                              : Axis.horizontal,
-                          onTap: controller.onBubbleTapped,
-                          onOpenShortcuts: controller.openShortcuts,
-                          onShortcut: controller.tapShortcut,
-                        ),
-                      );
-                    } else {
-                      effectiveSliverStatus = null;
+        topPadding: homeTopPadding,
+        catalogAssignments: data.catalogAssignments,
+        displayAssignments: data.displayAssignments,
+        displayIndex: data.displayIndex,
+        coursework: data.coursework,
+        courseOptions: data.options,
+        sortedTimelineItems: data.sortedTimelineItems,
+        plannedIds: data.plannedIds,
+        openingAssignments: _openingAssignments,
+        pinPulseByKey: _pinPulseByKey,
+        completingPinnedKeyById: _completingPinnedKeyById,
+        completingPinnedSnapshot: _completingPinnedSnapshot,
+        manualActions: _manualActions,
+        courseKey: _courseKey,
+        typeFilter: _typeFilter,
+        sortOrder: data.sortOrder,
+        filtersActive: data.filtersActive,
+        selectedCourseIdle: data.selectedCourseIdle,
+        busy: busy,
+        onClearCourseFilter: () => _saveFilters(
+          HomeFilters(
+            query: _query,
+            deadline: _deadlineFilter,
+            type: _typeFilter,
+            sortOrder: _effectiveSortOrder(epoch),
+          ),
+          epoch,
+          account,
+        ),
+        onClearAllFilters: () => _saveFilters(
+          HomeFilters(sortOrder: _effectiveSortOrder(epoch)),
+          epoch,
+          account,
+        ),
+        onOpenAssignment: openAssignment,
+        onToggleTodayPlan: _toggleTodayPlan,
+        onTogglePin: _togglePin,
+        onOpenContextMenu: _openContextMenu,
+        onRefresh: () => refresh(syncAction),
+        onPullRefresh: canPullRefresh ? () => refresh(syncAction) : null,
+      );
+
+      final headerActions = buildHomeSliverActions(
+        context,
+        soundEnabled: store.display.soundEnabled,
+        recoveryActive: recoveryScope != null,
+        busy: busy,
+        onOpenAgenda: () => context.push('/agenda'),
+        onRefresh: () => refresh(syncAction),
+        onToggleSound: () => _toggleSound(context),
+        onOpenMoreMenu: (anchorContext) =>
+            unawaited(_openMoreMenu(anchorContext)),
+      );
+      final Widget? sliverSyncStatus = syncBusyWithBuddy
+          ? HomeSliverSyncStatus(
+              key: const ValueKey('home-sliver-sync-status'),
+              syncTick: controller.syncTick,
+              syncStage: store.homeSyncProgress?.stage,
+              reduceMotion: reduceMotion,
+            )
+          : null;
+
+      _scheduleSyncStatusMeasure();
+
+      return Stack(
+        key: _homeStackKey,
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 240,
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _scrollOffset,
+                  builder: (context, offset, _) {
+                    final fade = (1.0 - offset / 110.0).clamp(0.0, 1.0);
+                    if (fade <= 0.01) {
+                      return const SizedBox.shrink();
                     }
-                    return JournalSliverHeader(
-                      title: '课业手记',
-                      scrollOffset: offset,
-                      scrollThresholdOffset: homeRoofHeadroom,
-                      titleTrailing: showSliverBuddy
-                          ? JournalPixelBuddy(
-                              key: const ValueKey('home-sliver-pixel-buddy'),
-                              mood: data.buddyMood,
-                              mini: true,
-                              size: 20.0,
-                              prop: controller.propFor(data.buddyMood),
-                              onTap: () => controller.registerTap(
-                                snapshot: data.homeSnapshot,
-                                fromSliver: true,
-                              ),
-                              syncTickListenable: controller.syncTick,
-                              celebratePulse: controller.celebratePulse,
-                              allowTapCombo: !busy && !syncErrorOrPending,
-                              poseOverride: _poseForController(controller),
-                              posePulse: controller.transientPulse,
-                            )
-                          : null,
-                      statusContent: effectiveSliverStatus,
-                      actions: headerActions,
+                    return CustomPaint(
+                      key: const ValueKey('home-ambient-glow'),
+                      painter: HomeAmbientGlowPainter(
+                        primaryGlow: journal.ambientPrimaryGlow,
+                        warmGlow: journal.ambientWarmGlow,
+                        fade: fade,
+                      ),
                     );
                   },
                 ),
               ),
             ),
-            _buildClawdBubbleOverlay(
-              context,
-              controller: controller,
-              inputs: bubbleInputs,
-            ),
-            if (recoveryScope == null)
-              Positioned(
-                right: 16,
-                bottom: MediaQuery.paddingOf(context).bottom + 14.0,
-                child: Semantics(
-                  container: true,
-                  button: true,
-                  label: '添加课业或待办',
-                  excludeSemantics: true,
-                  onTap: () => _manualActions.openEditor(
-                    context,
-                    initialKind: _typeFilter == AssignmentTypeFilter.exam
-                        ? ManualEntry.kindExam
-                        : ManualEntry.kindTodo,
-                  ),
-                  child: Tooltip(
-                    message: '添加课业或待办',
-                    child: JournalPressableScale(
-                      pressScale: 0.96,
-                      child: Material(
-                        color: journal.primaryFill,
-                        elevation: 2,
-                        shadowColor: journal.cardShadowAmbient,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: JournalRadius.fullBorder,
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          key: const ValueKey('home-add-fab'),
-                          enableFeedback: false,
-                          onTap: () => _manualActions.openEditor(
-                            context,
-                            initialKind:
-                                _typeFilter == AssignmentTypeFilter.exam
-                                    ? ManualEntry.kindExam
-                                    : ManualEntry.kindTodo,
-                          ),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minWidth: 48,
-                              minHeight: 48,
+          ),
+          listView,
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ValueListenableBuilder<double>(
+              valueListenable: _scrollOffset,
+              builder: (context, offset, _) => AnimatedBuilder(
+                animation: controller,
+                builder: (context, _) {
+                  final placement = _resolveHomeBubblePlacement(
+                    bubbleInputs,
+                    controller: controller,
+                  );
+                  final Widget? effectiveSliverStatus;
+                  if (syncBusyWithBuddy) {
+                    effectiveSliverStatus = sliverSyncStatus;
+                  } else if (placement.mode == _HomeBubbleMode.sliver) {
+                    final actionsWidth = headerActions.fold<double>(
+                      0.0,
+                      (sum, action) =>
+                          sum +
+                          (action is SizedBox ? (action.width ?? 0.0) : 48.0),
+                    );
+                    final titleAvailable = math.max(
+                      12.0,
+                      screenWidth - 36.0 - actionsWidth - 5.0 - 26.0,
+                    );
+                    final measuredTitleWidth = _measureSliverTitleWidth(
+                      context,
+                      journal.pageTitle,
+                    );
+                    final titleW = math.min(measuredTitleWidth, titleAvailable);
+                    final sliverMaxWidth = math.min(
+                      320.0,
+                      math.max(36.0, screenWidth - 36.0),
+                    );
+                    effectiveSliverStatus = Align(
+                      alignment: Alignment.centerLeft,
+                      child: ClawdSpeechBubble(
+                        key: const ValueKey('clawd-speech-bubble'),
+                        message: controller.activeBubble!,
+                        maxWidth: sliverMaxWidth,
+                        pointerDirection: ClawdBubblePointerDirection.up,
+                        pointerOffsetFromLeft: titleW + 5.0 + 13.0,
+                        shortcutsAxis:
+                            (JournalLayout.isLargeText(context) ||
+                                screenWidth < 360.0)
+                            ? Axis.vertical
+                            : Axis.horizontal,
+                        onTap: controller.onBubbleTapped,
+                        onOpenShortcuts: controller.openShortcuts,
+                        onShortcut: controller.tapShortcut,
+                      ),
+                    );
+                  } else {
+                    effectiveSliverStatus = null;
+                  }
+                  return JournalSliverHeader(
+                    title: '课业手记',
+                    scrollOffset: offset,
+                    scrollThresholdOffset: homeRoofHeadroom,
+                    titleTrailing: showSliverBuddy
+                        ? JournalPixelBuddy(
+                            key: const ValueKey('home-sliver-pixel-buddy'),
+                            mood: data.buddyMood,
+                            mini: true,
+                            size: 20.0,
+                            prop: controller.propFor(data.buddyMood),
+                            onTap: () => controller.registerTap(
+                              snapshot: data.homeSnapshot,
+                              fromSliver: true,
                             ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 12,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.add_rounded,
-                                    size: 19,
+                            syncTickListenable: controller.syncTick,
+                            celebratePulse: controller.celebratePulse,
+                            allowTapCombo: !busy && !syncErrorOrPending,
+                            poseOverride: _poseForController(controller),
+                            posePulse: controller.transientPulse,
+                          )
+                        : null,
+                    statusContent: effectiveSliverStatus,
+                    actions: headerActions,
+                  );
+                },
+              ),
+            ),
+          ),
+          _buildClawdBubbleOverlay(
+            context,
+            controller: controller,
+            inputs: bubbleInputs,
+          ),
+          if (recoveryScope == null)
+            Positioned(
+              right: 16,
+              bottom: MediaQuery.paddingOf(context).bottom + 14.0,
+              child: Semantics(
+                container: true,
+                button: true,
+                label: '添加课业或待办',
+                excludeSemantics: true,
+                onTap: () => _manualActions.openEditor(
+                  context,
+                  initialKind: _typeFilter == AssignmentTypeFilter.exam
+                      ? ManualEntry.kindExam
+                      : ManualEntry.kindTodo,
+                ),
+                child: Tooltip(
+                  message: '添加课业或待办',
+                  child: JournalPressableScale(
+                    pressScale: 0.96,
+                    child: Material(
+                      color: journal.primaryFill,
+                      elevation: 2,
+                      shadowColor: journal.cardShadowAmbient,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: JournalRadius.fullBorder,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const ValueKey('home-add-fab'),
+                        enableFeedback: false,
+                        onTap: () => _manualActions.openEditor(
+                          context,
+                          initialKind: _typeFilter == AssignmentTypeFilter.exam
+                              ? ManualEntry.kindExam
+                              : ManualEntry.kindTodo,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.add_rounded,
+                                  size: 19,
+                                  color: journal.onPrimaryFill,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '记一条',
+                                  style: journal.dayHeading.copyWith(
                                     color: journal.onPrimaryFill,
+                                    height: 1.0,
+                                    fontWeight: FontWeight.w600,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '记一条',
-                                    style: journal.dayHeading.copyWith(
-                                      color: journal.onPrimaryFill,
-                                      height: 1.0,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -2202,7 +2239,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
                   ),
                 ),
               ),
-          ],
-        );
-      });
+            ),
+        ],
+      );
+    },
+  );
 }

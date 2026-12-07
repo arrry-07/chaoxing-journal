@@ -10,10 +10,7 @@ import 'package:study_assistant_mobile/src/features/widgets/clawd_speech_bubble.
 import 'package:study_assistant_mobile/src/features/widgets/clawd_title_stage.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_list_sections.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_header.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/models/sync_report.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/clawd_companion_controller.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
@@ -82,45 +79,43 @@ Assignment _work(
   DateTime? due,
   String status = 'pending',
   required DateTime syncedAt,
-}) =>
-    Assignment(
-      id: 'cx:work:1:2:$id',
-      courseName: course,
-      title: title,
-      deadlineAt: due,
-      deadlineTrusted: due != null,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: syncedAt,
-    );
+}) => Assignment(
+  id: 'cx:work:1:2:$id',
+  courseName: course,
+  title: title,
+  deadlineAt: due,
+  deadlineTrusted: due != null,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: syncedAt,
+);
 
 Assignment _exam(
   String id, {
   required String title,
   required DateTime startAt,
   required DateTime syncedAt,
-}) =>
-    Assignment(
-      id: 'cx:exam:1:2:$id',
-      courseName: '高等数学',
-      title: title,
-      deadlineAt: startAt,
-      deadlineTrusted: true,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: syncedAt,
-      exam: ExamInfo(
-        examId: id,
-        courseId: '1',
-        clazzId: '2',
-        startAt: startAt,
-        endAt: startAt.add(const Duration(hours: 2)),
-        startTrusted: true,
-        endTrusted: true,
-        location: '教一 201',
-        lifecycle: 'scheduled',
-      ),
-    );
+}) => Assignment(
+  id: 'cx:exam:1:2:$id',
+  courseName: '高等数学',
+  title: title,
+  deadlineAt: startAt,
+  deadlineTrusted: true,
+  requirementsText: '',
+  status: 'pending',
+  lastSyncedAt: syncedAt,
+  exam: ExamInfo(
+    examId: id,
+    courseId: '1',
+    clazzId: '2',
+    startAt: startAt,
+    endAt: startAt.add(const Duration(hours: 2)),
+    startTrusted: true,
+    endTrusted: true,
+    location: '教一 201',
+    lifecycle: 'scheduled',
+  ),
+);
 
 Future<AssignmentStore> _createStore({
   required DateTime now,
@@ -143,13 +138,11 @@ Future<AssignmentStore> _createStore({
     await store.restoreSession();
   }
   if (plans.isNotEmpty) {
-    await store.savePersonal(
-      (w) => w.withPlans(plans),
-      store.accountEpoch,
-    );
+    await store.savePersonal((w) => w.withPlans(plans), store.accountEpoch);
   }
   if (includeInitialSyncReport) {
-    store.syncReport = syncReport ??
+    store.syncReport =
+        syncReport ??
         SyncReport(phase: SyncPhase.success, lastDataSuccessAt: now);
     store.notifyListeners();
   }
@@ -161,41 +154,36 @@ GoRouter _buildRouter(
   required DateTime Function() clock,
   String initialLocation = '/assignments',
   ValueChanged<ClawdPageContextSnapshot>? onClawdBubbleTap,
-}) =>
-    GoRouter(
-      initialLocation: initialLocation,
+}) => GoRouter(
+  initialLocation: initialLocation,
+  routes: [
+    ShellRoute(
+      builder: (_, __, child) => AppShell(
+        assignmentStore: store,
+        clock: clock,
+        onClawdBubbleTap: onClawdBubbleTap,
+        child: child,
+      ),
       routes: [
-        ShellRoute(
-          builder: (_, __, child) => AppShell(
-            assignmentStore: store,
-            clock: clock,
-            onClawdBubbleTap: onClawdBubbleTap,
-            child: child,
-          ),
-          routes: [
-            GoRoute(
-              path: '/assignments',
-              builder: (_, __) =>
-                  AssignmentListScreen(store: store, clock: clock),
-            ),
-            GoRoute(
-              path: '/plan',
-              builder: (_, __) => const Scaffold(body: Text('计划页已打开')),
-            ),
-            GoRoute(
-              path: '/sync',
-              builder: (_, __) => const Scaffold(body: Text('同步详情页已打开')),
-            ),
-          ],
+        GoRoute(
+          path: '/assignments',
+          builder: (_, __) => AssignmentListScreen(store: store, clock: clock),
+        ),
+        GoRoute(
+          path: '/plan',
+          builder: (_, __) => const Scaffold(body: Text('计划页已打开')),
+        ),
+        GoRoute(
+          path: '/sync',
+          builder: (_, __) => const Scaffold(body: Text('同步详情页已打开')),
         ),
       ],
-    );
+    ),
+  ],
+);
 
 Rect _inkWellRectContaining(WidgetTester tester, Finder descendant) {
-  final inkWell = find.ancestor(
-    of: descendant,
-    matching: find.byType(InkWell),
-  );
+  final inkWell = find.ancestor(of: descendant, matching: find.byType(InkWell));
   expect(inkWell, findsAtLeastNWidgets(1));
   return tester.getRect(inkWell.first);
 }
@@ -211,11 +199,13 @@ void _expectNoHeaderOverlap(
   );
   final sortRect = _inkWellRectContaining(
     tester,
-    find.byWidgetPredicate((w) =>
-        w is Icon &&
-        (w.icon == Icons.arrow_upward_rounded ||
-            w.icon == Icons.arrow_downward_rounded ||
-            w.icon == Icons.menu_book_rounded)),
+    find.byWidgetPredicate(
+      (w) =>
+          w is Icon &&
+          (w.icon == Icons.arrow_upward_rounded ||
+              w.icon == Icons.arrow_downward_rounded ||
+              w.icon == Icons.menu_book_rounded),
+    ),
   );
   final addRect = tester.getRect(find.byKey(const ValueKey('home-add-fab')));
   expect(
@@ -310,8 +300,9 @@ void main() {
             await tester.pumpAndSettle();
 
             final buddyFinder = find.byKey(const ValueKey('home-pixel-buddy'));
-            final bubbleFinder =
-                find.byKey(const ValueKey('clawd-speech-bubble'));
+            final bubbleFinder = find.byKey(
+              const ValueKey('clawd-speech-bubble'),
+            );
             final statusRowFinder = find.byType(HomeSyncStatusRow);
 
             await tester.tap(buddyFinder);
@@ -352,16 +343,20 @@ void main() {
             // Due summary tap still toggles near-due filter on the very first tap.
             await tester.tap(find.byKey(const ValueKey('home-due-summary')));
             await tester.pumpAndSettle();
-            expect(find.byKey(const ValueKey('home-filter-pill-clear')),
-                findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('home-filter-pill-clear')),
+              findsOneWidget,
+            );
             // Clear filter back for next iteration.
-            await tester
-                .tap(find.byKey(const ValueKey('home-filter-pill-clear')));
+            await tester.tap(
+              find.byKey(const ValueKey('home-filter-pill-clear')),
+            );
             await tester.pumpAndSettle();
 
             // Dismiss bubble and confirm status text fades back to 1.0.
-            final controller =
-                ClawdCompanionScope.of(tester.element(buddyFinder));
+            final controller = ClawdCompanionScope.of(
+              tester.element(buddyFinder),
+            );
             controller.dismissBubble();
             await tester.pumpAndSettle();
             final restoredOpacity = tester.widget<AnimatedOpacity>(
@@ -413,7 +408,9 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
         await tester.pumpAndSettle();
         expect(
-            find.byKey(const ValueKey('clawd-speech-bubble')), findsOneWidget);
+          find.byKey(const ValueKey('clawd-speech-bubble')),
+          findsOneWidget,
+        );
 
         // First tap on filter chip MUST open the filter sheet directly, never intercepted by bubble.
         await tester.tap(find.byKey(const ValueKey('home-filter-pill-label')));
@@ -473,18 +470,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final bubbleRect =
-            tester.getRect(find.byKey(const ValueKey('clawd-speech-bubble')));
+        final bubbleRect = tester.getRect(
+          find.byKey(const ValueKey('clawd-speech-bubble')),
+        );
         // Tap inside the 6dp top pointer strip far from the pointer triangle at x=16+40=56.
-        await tester
-            .tapAt(Offset(bubbleRect.right - 16.0, bubbleRect.top + 3.0));
+        await tester.tapAt(
+          Offset(bubbleRect.right - 16.0, bubbleRect.top + 3.0),
+        );
         await tester.pump();
         expect(underlyingTaps, 1);
         expect(bubbleTaps, 0);
 
         // Tapping the bubble body itself still triggers onTap.
-        await tester
-            .tapAt(Offset(bubbleRect.center.dx, bubbleRect.bottom - 12.0));
+        await tester.tapAt(
+          Offset(bubbleRect.center.dx, bubbleRect.bottom - 12.0),
+        );
         await tester.pump();
         expect(bubbleTaps, 1);
       },
@@ -637,8 +637,9 @@ void main() {
         expect(r1.right, lessThanOrEqualTo(r2.left + 1.0));
         expect(r2.right, lessThanOrEqualTo(r3.left + 1.0));
 
-        final bubbleRect =
-            tester.getRect(find.byKey(const ValueKey('clawd-speech-bubble')));
+        final bubbleRect = tester.getRect(
+          find.byKey(const ValueKey('clawd-speech-bubble')),
+        );
         final statusRowRect = tester.getRect(find.byType(HomeSyncStatusRow));
         expect(
           bubbleRect.bottom,
@@ -691,9 +692,9 @@ void main() {
             theme: StudyAssistantTheme.light,
             routerConfig: router,
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: const TextScaler.linear(1.3),
-              ),
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.3)),
               child: child!,
             ),
           ),
@@ -738,10 +739,7 @@ void main() {
         );
         addTearDown(store.dispose);
 
-        for (final (width, scale) in const [
-          (360.0, 1.4),
-          (320.0, 1.0),
-        ]) {
+        for (final (width, scale) in const [(360.0, 1.4), (320.0, 1.0)]) {
           var fallbackTaps = 0;
           tester.view.physicalSize = Size(width, 800);
           tester.view.devicePixelRatio = 1.0;
@@ -759,9 +757,9 @@ void main() {
               theme: StudyAssistantTheme.light,
               routerConfig: router,
               builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  textScaler: TextScaler.linear(scale),
-                ),
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
                 child: child!,
               ),
             ),
@@ -769,10 +767,12 @@ void main() {
           await tester.pumpAndSettle();
 
           final buddyFinder = find.byKey(const ValueKey('home-pixel-buddy'));
-          final bubbleFinder =
-              find.byKey(const ValueKey('clawd-speech-bubble'));
-          final controller =
-              ClawdCompanionScope.of(tester.element(buddyFinder));
+          final bubbleFinder = find.byKey(
+            const ValueKey('clawd-speech-bubble'),
+          );
+          final controller = ClawdCompanionScope.of(
+            tester.element(buddyFinder),
+          );
 
           // Trigger a long tsundere line via 3 rapid taps.
           await tester.tap(buddyFinder);
@@ -785,8 +785,9 @@ void main() {
           expect(bubbleFinder, findsOneWidget);
           final bubbleRect = tester.getRect(bubbleFinder);
           final buddyRect = tester.getRect(buddyFinder);
-          final agendaRect =
-              tester.getRect(find.byKey(const ValueKey('home-agenda-entry')));
+          final agendaRect = tester.getRect(
+            find.byKey(const ValueKey('home-agenda-entry')),
+          );
           final hitHalf = ClawdTitleStage.hitWidthFor(buddyRect.width) * 0.5;
           final label = 'wrapped w=$width scale=$scale';
 
@@ -875,9 +876,9 @@ void main() {
             theme: StudyAssistantTheme.light,
             routerConfig: router,
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: const TextScaler.linear(2.0),
-              ),
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2.0)),
               child: child!,
             ),
           ),
@@ -901,8 +902,9 @@ void main() {
           ClawdBubblePointerDirection.up,
         );
         final bubbleRect = tester.getRect(bubbleFinder);
-        final agendaRect =
-            tester.getRect(find.byKey(const ValueKey('home-agenda-entry')));
+        final agendaRect = tester.getRect(
+          find.byKey(const ValueKey('home-agenda-entry')),
+        );
         expect(bubbleRect.top, greaterThanOrEqualTo(agendaRect.bottom - 0.5));
         expect(bubbleRect.left, greaterThanOrEqualTo(15.5));
         expect(bubbleRect.right, lessThanOrEqualTo(360.0 - 16.0 + 0.5));
@@ -991,8 +993,9 @@ void main() {
           matching: bubbleFinder,
         );
         expect(sliverBubble, findsOneWidget);
-        final sliverHeaderRect =
-            tester.getRect(find.byType(JournalSliverHeader));
+        final sliverHeaderRect = tester.getRect(
+          find.byType(JournalSliverHeader),
+        );
         final sliverBubbleRect = tester.getRect(sliverBubble);
         expect(sliverBubbleRect.top, greaterThanOrEqualTo(50.0));
         expect(
@@ -1006,9 +1009,9 @@ void main() {
             theme: StudyAssistantTheme.light,
             routerConfig: router,
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: const TextScaler.linear(1.5),
-              ),
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.5)),
               child: child!,
             ),
           ),
@@ -1328,23 +1331,25 @@ void main() {
             theme: StudyAssistantTheme.light,
             home: Builder(
               builder: (context) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  textScaler: const TextScaler.linear(1.0),
-                ),
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.0)),
                 child: Builder(
                   builder: (scaledContext) {
-                    line1xA =
-                        ClawdSpeechBubble.singleLineTextHeight(scaledContext);
-                    line1xB =
-                        ClawdSpeechBubble.singleLineTextHeight(scaledContext);
+                    line1xA = ClawdSpeechBubble.singleLineTextHeight(
+                      scaledContext,
+                    );
+                    line1xB = ClawdSpeechBubble.singleLineTextHeight(
+                      scaledContext,
+                    );
                     shortcuts1xA =
                         ClawdSpeechBubble.minHorizontalShortcutsWidth(
-                      scaledContext,
-                    );
+                          scaledContext,
+                        );
                     shortcuts1xB =
                         ClawdSpeechBubble.minHorizontalShortcutsWidth(
-                      scaledContext,
-                    );
+                          scaledContext,
+                        );
                     return const SizedBox.shrink();
                   },
                 ),
@@ -1357,17 +1362,18 @@ void main() {
             theme: StudyAssistantTheme.light,
             home: Builder(
               builder: (context) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  textScaler: const TextScaler.linear(1.5),
-                ),
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.5)),
                 child: Builder(
                   builder: (scaledContext) {
-                    line15x =
-                        ClawdSpeechBubble.singleLineTextHeight(scaledContext);
-                    shortcuts15x =
-                        ClawdSpeechBubble.minHorizontalShortcutsWidth(
+                    line15x = ClawdSpeechBubble.singleLineTextHeight(
                       scaledContext,
                     );
+                    shortcuts15x =
+                        ClawdSpeechBubble.minHorizontalShortcutsWidth(
+                          scaledContext,
+                        );
                     return const SizedBox.shrink();
                   },
                 ),

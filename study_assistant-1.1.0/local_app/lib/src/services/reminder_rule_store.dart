@@ -1,8 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
-import '../models/reminder_frequency_preset.dart';
-import '../models/reminder_rule_limits.dart';
+import 'package:journal_core/journal_core.dart';
 
-export '../models/reminder_frequency_preset.dart'
+export 'package:journal_core/journal_core.dart'
     show ReminderFrequencyPreset, ReminderRulePolicy;
 
 class ReminderRuleStore {
@@ -25,7 +24,8 @@ class ReminderRuleStore {
 
   Future<List<int>> saveOffsetsMinutes(List<int> offsetsMinutes) async {
     if (offsetsMinutes.any(
-        (item) => item < 1 || item > ReminderRuleLimits.maxOffsetMinutes)) {
+      (item) => item < 1 || item > ReminderRuleLimits.maxOffsetMinutes,
+    )) {
       throw ArgumentError.value(
         offsetsMinutes,
         'offsetsMinutes',
@@ -42,10 +42,7 @@ class ReminderRuleStore {
     }
     final prefs = await SharedPreferences.getInstance();
     final expected = normalized.map((item) => item.toString()).toList();
-    final saved = await prefs.setStringList(
-      _key,
-      expected,
-    );
+    final saved = await prefs.setStringList(_key, expected);
     if (!saved) {
       try {
         await prefs.reload();
@@ -55,8 +52,9 @@ class ReminderRuleStore {
       final persisted = prefs.getStringList(_key);
       if (persisted == null ||
           persisted.length != expected.length ||
-          Iterable<int>.generate(expected.length)
-              .any((index) => persisted[index] != expected[index])) {
+          Iterable<int>.generate(
+            expected.length,
+          ).any((index) => persisted[index] != expected[index])) {
         throw StateError('提醒设置未能保存，请重试');
       }
     }

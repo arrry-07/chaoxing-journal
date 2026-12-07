@@ -5,19 +5,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:study_assistant_mobile/src/local/chaoxing_exam_parser.dart';
-import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/models/sync_report.dart';
-import 'package:study_assistant_mobile/src/services/assignment_query.dart';
-import 'package:study_assistant_mobile/src/services/assignment_reminder_planner.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/exam_schedule_presentation.dart';
-import 'package:study_assistant_mobile/src/services/home_manual_timeline.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -34,15 +26,14 @@ ManualEntry _manual(
   String course = '个人',
   DateTime? at,
   bool done = false,
-}) =>
-    ManualEntry(
-      id: id,
-      title: title,
-      kind: kind,
-      course: course,
-      at: at,
-      done: done,
-    );
+}) => ManualEntry(
+  id: id,
+  title: title,
+  kind: kind,
+  course: course,
+  at: at,
+  done: done,
+);
 
 Assignment _work(
   String id, {
@@ -50,17 +41,16 @@ Assignment _work(
   String title = '学习通作业',
   String status = 'pending',
   String courseName = '合成课程',
-}) =>
-    Assignment(
-      id: 'cx:work:1:2:$id',
-      courseName: courseName,
-      title: title,
-      deadlineAt: deadline,
-      deadlineTrusted: true,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: _now,
-    );
+}) => Assignment(
+  id: 'cx:work:1:2:$id',
+  courseName: courseName,
+  title: title,
+  deadlineAt: deadline,
+  deadlineTrusted: true,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: _now,
+);
 
 Assignment _formalExam({
   required String id,
@@ -69,18 +59,17 @@ Assignment _formalExam({
   DateTime? end,
   String location = '',
   DateTime? syncAt,
-}) =>
-    ChaoxingExamParser.make(
-      id: id,
-      title: title,
-      courseId: '7',
-      clazzId: '11',
-      status: 'pending',
-      start: start,
-      end: end,
-      location: location,
-      now: syncAt ?? _now,
-    );
+}) => ChaoxingExamParser.make(
+  id: id,
+  title: title,
+  courseId: '7',
+  clazzId: '11',
+  status: 'pending',
+  start: start,
+  end: end,
+  location: location,
+  now: syncAt ?? _now,
+);
 
 Map<String, dynamic> _noticePayload(
   String body, {
@@ -89,35 +78,34 @@ Map<String, dynamic> _noticePayload(
   String examId = '99',
   String sendTime = '',
   String completeTime = '2040-01-02',
-}) =>
-    {
-      'status': true,
-      'notices': {
-        'list': [
+}) => {
+  'status': true,
+  'notices': {
+    'list': [
+      {
+        'uuid': uuid,
+        'title': title,
+        'content': body,
+        'attachment': jsonEncode([
           {
-            'uuid': uuid,
-            'title': title,
-            'content': body,
-            'attachment': jsonEncode([
-              {
-                'attachmentType': 15,
-                'att_web': {
-                  'examOrWork': 'exam',
-                  'examOrWorkId': int.parse(examId),
-                  'courseId': 7,
-                  'clazzId': 11,
-                  'title': title,
-                  'url':
-                      'https://mooc1-api.chaoxing.com/examApi/intoexamorwork?taskrefId=$examId&courseId=7&classId=11&workOrExam=exam&enc=synthetic',
-                }
-              }
-            ]),
-            'sendTime': sendTime,
-            'completeTime': completeTime,
-          }
-        ]
-      }
-    };
+            'attachmentType': 15,
+            'att_web': {
+              'examOrWork': 'exam',
+              'examOrWorkId': int.parse(examId),
+              'courseId': 7,
+              'clazzId': 11,
+              'title': title,
+              'url':
+                  'https://mooc1-api.chaoxing.com/examApi/intoexamorwork?taskrefId=$examId&courseId=7&classId=11&workOrExam=exam&enc=synthetic',
+            },
+          },
+        ]),
+        'sendTime': sendTime,
+        'completeTime': completeTime,
+      },
+    ],
+  },
+};
 
 Assignment _notice(
   String body, {
@@ -125,19 +113,16 @@ Assignment _notice(
   String title = '合成期末考试',
   String examId = '99',
   String sendTime = '',
-}) =>
-    ChaoxingExamParser.notices(
-      _noticePayload(
-        body,
-        uuid: uuid,
-        title: title,
-        examId: examId,
-        sendTime: sendTime,
-      ),
-      now: _now,
-    )!
-        .rows
-        .single;
+}) => ChaoxingExamParser.notices(
+  _noticePayload(
+    body,
+    uuid: uuid,
+    title: title,
+    examId: examId,
+    sendTime: sendTime,
+  ),
+  now: _now,
+)!.rows.single;
 
 class _Session extends SecureSessionStore {
   String? account = 'A';
@@ -193,13 +178,13 @@ class _Widgets extends WidgetSnapshotService {
 
 class _OfflineClient extends ChaoxingLocalClient {
   _OfflineClient(Dio dio)
-      : super(
-          dio: dio,
-          wait: (_) async {},
-          sessionVerifier: ExternalLinkService.verifySession,
-          enableExams: true,
-          enableClassroomTasks: false,
-        );
+    : super(
+        dio: dio,
+        wait: (_) async {},
+        sessionVerifier: ExternalLinkService.verifySession,
+        enableExams: true,
+        enableClassroomTasks: false,
+      );
 
   @override
   Future<ChaoxingLoginResult> login({
@@ -214,63 +199,72 @@ class _OfflineClient extends ChaoxingLocalClient {
 class _FixtureServer {
   _FixtureServer() {
     dio = Dio()
-      ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
-        requests.add(options.uri.path);
-        requestCookies[options.uri.path] =
-            options.headers['Cookie']?.toString() ?? '';
-        final cookie = requestCookies[options.uri.path]!;
-        final unlockedByCookie = cookie.contains('challenge=solved');
-        dynamic body;
-        var status = 200;
-        switch (options.uri.path) {
-          case '/mycourse/backclazzdata':
-            if (failCourseList) {
-              handler.reject(DioException(
-                requestOptions: options,
-                type: DioExceptionType.connectionError,
-              ));
-              return;
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            requests.add(options.uri.path);
+            requestCookies[options.uri.path] =
+                options.headers['Cookie']?.toString() ?? '';
+            final cookie = requestCookies[options.uri.path]!;
+            final unlockedByCookie = cookie.contains('challenge=solved');
+            dynamic body;
+            var status = 200;
+            switch (options.uri.path) {
+              case '/mycourse/backclazzdata':
+                if (failCourseList) {
+                  handler.reject(
+                    DioException(
+                      requestOptions: options,
+                      type: DioExceptionType.connectionError,
+                    ),
+                  );
+                  return;
+                }
+                body = {
+                  'courses': [
+                    {'courseId': '1', 'clazzId': '2', 'courseName': '合成课程'},
+                  ],
+                };
+              case '/visit/stucoursemiddle':
+                body = '<input id="workEnc" value="synthetic-work">';
+              case '/mooc2/work/list':
+                body =
+                    '<ul><li onclick="goTask()" data="/mooc2/work/doHomeWorkNew?courseId=1&amp;classId=2&amp;workId=10"><p class="overHidden2">在线作业</p><span class="status">未提交</span></li></ul>';
+              case '/mooc2/work/doHomeWorkNew':
+                if (detailTimeout) {
+                  handler.reject(
+                    DioException(
+                      requestOptions: options,
+                      type: DioExceptionType.receiveTimeout,
+                    ),
+                  );
+                  return;
+                }
+                if (detail9010 && !unlockedByCookie) {
+                  status = 202;
+                  body = {'status': false, 'code': 9010, 'msg': '【9010】操作异常'};
+                } else {
+                  body = '<div>截止时间：$detailDeadline</div>';
+                }
+              case '/pc/notice/getNoticeList':
+                body = {'status': true};
+              case '/phone/moocAnalysis/examList':
+                body = '<p class="blankTips">您好，本课程下暂未收到考试</p>';
+              case '/exam/test':
+                body =
+                    '<input id="courseId" value="1"><input id="classId" value="2"><div>暂无内容</div>';
+              case '/exam-ans/exam/test/examcode/examlist':
+                body =
+                    '<table class="dataTable"><tr><th>作答状态</th></tr></table>';
+              default:
+                throw StateError('unexpected ${options.uri.path}');
             }
-            body = {
-              'courses': [
-                {'courseId': '1', 'clazzId': '2', 'courseName': '合成课程'}
-              ]
-            };
-          case '/visit/stucoursemiddle':
-            body = '<input id="workEnc" value="synthetic-work">';
-          case '/mooc2/work/list':
-            body =
-                '<ul><li onclick="goTask()" data="/mooc2/work/doHomeWorkNew?courseId=1&amp;classId=2&amp;workId=10"><p class="overHidden2">在线作业</p><span class="status">未提交</span></li></ul>';
-          case '/mooc2/work/doHomeWorkNew':
-            if (detailTimeout) {
-              handler.reject(DioException(
-                requestOptions: options,
-                type: DioExceptionType.receiveTimeout,
-              ));
-              return;
-            }
-            if (detail9010 && !unlockedByCookie) {
-              status = 202;
-              body = {'status': false, 'code': 9010, 'msg': '【9010】操作异常'};
-            } else {
-              body = '<div>截止时间：$detailDeadline</div>';
-            }
-          case '/pc/notice/getNoticeList':
-            body = {'status': true};
-          case '/phone/moocAnalysis/examList':
-            body = '<p class="blankTips">您好，本课程下暂未收到考试</p>';
-          case '/exam/test':
-            body =
-                '<input id="courseId" value="1"><input id="classId" value="2"><div>暂无内容</div>';
-          case '/exam-ans/exam/test/examcode/examlist':
-            body = '<table class="dataTable"><tr><th>作答状态</th></tr></table>';
-          default:
-            throw StateError('unexpected ${options.uri.path}');
-        }
-        handler.resolve(
-          Response(requestOptions: options, statusCode: status, data: body),
-        );
-      }));
+            handler.resolve(
+              Response(requestOptions: options, statusCode: status, data: body),
+            );
+          },
+        ),
+      );
   }
 
   late final Dio dio;
@@ -304,8 +298,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test(
-      'unique missing-year exam mixes with manual entries while overdue stays '
+  test('unique missing-year exam mixes with manual entries while overdue stays '
       'bottom in both sort orders', () {
     final uniqueFormal = _formalExam(id: '99', title: '缺年考试');
     final uniqueNotice = _notice(
@@ -344,8 +337,9 @@ void main() {
         sendTime: '',
       ),
     ];
-    final conflictDisplay =
-        AssignmentQuery.projectDisplay(conflictRecords).single;
+    final conflictDisplay = AssignmentQuery.projectDisplay(
+      conflictRecords,
+    ).single;
     expect(conflictDisplay.timelineTrusted, isFalse);
     expect(
       AssignmentQuery.displayTimelineAt(
@@ -372,27 +366,19 @@ void main() {
       title: '手动逾期',
       at: DateTime.utc(2026, 11, 23, 6),
     );
-    final assignments = [
-      uniqueDisplay,
-      conflictDisplay,
-      overdueWork,
-    ];
-    final sources = [
-      ...uniqueRecords,
-      ...conflictRecords,
-      overdueWork,
-    ];
+    final assignments = [uniqueDisplay, conflictDisplay, overdueWork];
+    final sources = [...uniqueRecords, ...conflictRecords, overdueWork];
 
     List<String> titles(HomeSortOrder order) => [
-          for (final item in HomeManualTimeline.mergeAndSort(
-            assignments: assignments,
-            manualEntries: [sameDayManual, overdueManual],
-            sourceRecords: sources,
-            order: order,
-            now: _now,
-          ))
-            item.title,
-        ];
+      for (final item in HomeManualTimeline.mergeAndSort(
+        assignments: assignments,
+        manualEntries: [sameDayManual, overdueManual],
+        sourceRecords: sources,
+        order: order,
+        now: _now,
+      ))
+        item.title,
+    ];
 
     for (final order in [
       HomeSortOrder.deadlineAsc,
@@ -414,8 +400,7 @@ void main() {
     expect(byCourse, contains('冲突考试'));
   });
 
-  test(
-      'missing-year exam retains unconfirmed trust across repository '
+  test('missing-year exam retains unconfirmed trust across repository '
       'persistence round-trip', () async {
     final notice = _notice(
       '考试时间：11-25 09:00 至 11-25 11:00',
@@ -433,62 +418,66 @@ void main() {
   });
 
   test(
-      'completeTime-only reschedule notice never overrides trusted formal exam '
-      'or reminder anchor', () async {
-    timezone_data.initializeTimeZones();
-    final shanghai = tz.getLocation('Asia/Shanghai');
-    final formal = _formalExam(
-      id: '99',
-      title: '正式期末考试',
-      start: DateTime.utc(2026, 12, 20, 1),
-      end: DateTime.utc(2026, 12, 20, 3),
-      location: '原地点',
-    );
-    final notice = _notice(
-      '考试时间：2026-12-21 09:00 至 2026-12-21 11:00\r考试地点：新地点',
-      uuid: 'complete-time-only',
-      examId: '99',
-      sendTime: '',
-    );
-    expect(notice.publishedAt, isNull);
-    final enriched = ChaoxingExamParser.enrichNotices([formal, notice]);
-    final repo = LocalAssignmentRepository();
-    await repo.mergeAndSave(enriched, completeSync: true);
-    final loaded = await repo.loadJournal();
-    final display = AssignmentQuery.projectDisplay(loaded).single;
-    expect(display.exam!.startAt!.toUtc(), formal.exam!.startAt!.toUtc());
-    expect(display.reminderAnchorAt!.toUtc(), formal.reminderAnchorAt!.toUtc());
-    expect(display.exam!.location, '原地点');
-    expect(display.isCompleted, isFalse);
+    'completeTime-only reschedule notice never overrides trusted formal exam '
+    'or reminder anchor',
+    () async {
+      timezone_data.initializeTimeZones();
+      final shanghai = tz.getLocation('Asia/Shanghai');
+      final formal = _formalExam(
+        id: '99',
+        title: '正式期末考试',
+        start: DateTime.utc(2026, 12, 20, 1),
+        end: DateTime.utc(2026, 12, 20, 3),
+        location: '原地点',
+      );
+      final notice = _notice(
+        '考试时间：2026-12-21 09:00 至 2026-12-21 11:00\r考试地点：新地点',
+        uuid: 'complete-time-only',
+        examId: '99',
+        sendTime: '',
+      );
+      expect(notice.publishedAt, isNull);
+      final enriched = ChaoxingExamParser.enrichNotices([formal, notice]);
+      final repo = LocalAssignmentRepository();
+      await repo.mergeAndSave(enriched, completeSync: true);
+      final loaded = await repo.loadJournal();
+      final display = AssignmentQuery.projectDisplay(loaded).single;
+      expect(display.exam!.startAt!.toUtc(), formal.exam!.startAt!.toUtc());
+      expect(
+        display.reminderAnchorAt!.toUtc(),
+        formal.reminderAnchorAt!.toUtc(),
+      );
+      expect(display.exam!.location, '原地点');
+      expect(display.isCompleted, isFalse);
 
-    final plan = AssignmentReminderPlanner.planAfterSync(
-      accountHash: 'hash',
-      sessionEpoch: 1,
-      assignments: loaded,
-      hiddenAssignmentIds: const {},
-      unfollowedCourseKeys: const {},
-      knownAssignmentIds: const {},
-      sentNewAssignmentIds: const {},
-      baselineCompleted: true,
-      completeSync: true,
-      detectNewAssignments: false,
-      newAssignmentReminderEnabled: false,
-      reminderOffsetsMinutes: const [30],
-      now: _now,
-      location: shanghai,
-    );
-    expect(plan.deadlineEvents, isNotEmpty);
-    expect(
-      plan.deadlineEvents.every(
-        (event) =>
-            event.deadlineAt?.toUtc() == formal.reminderAnchorAt!.toUtc(),
-      ),
-      isTrue,
-    );
-  });
+      final plan = AssignmentReminderPlanner.planAfterSync(
+        accountHash: 'hash',
+        sessionEpoch: 1,
+        assignments: loaded,
+        hiddenAssignmentIds: const {},
+        unfollowedCourseKeys: const {},
+        knownAssignmentIds: const {},
+        sentNewAssignmentIds: const {},
+        baselineCompleted: true,
+        completeSync: true,
+        detectNewAssignments: false,
+        newAssignmentReminderEnabled: false,
+        reminderOffsetsMinutes: const [30],
+        now: _now,
+        location: shanghai,
+      );
+      expect(plan.deadlineEvents, isNotEmpty);
+      expect(
+        plan.deadlineEvents.every(
+          (event) =>
+              event.deadlineAt?.toUtc() == formal.reminderAnchorAt!.toUtc(),
+        ),
+        isTrue,
+      );
+    },
+  );
 
-  test(
-      'newer sendTime reschedule notice surfaces verification note without '
+  test('newer sendTime reschedule notice surfaces verification note without '
       'inventing completion', () async {
     final formal = _formalExam(
       id: '99',
@@ -515,12 +504,13 @@ void main() {
     expect(projected.exam!.location, '新通知地点：新地点（请核对）');
     final display = ExamSchedulePresentation.build(projected, records: records);
     expect(display.verificationNote, '有较新的通知与本机考试时间不一致，请核对官方最新安排');
-    expect(display.detailTimeLines,
-        contains('考试时间：2026-11-26 09:00 至 2026-11-26 11:00'));
+    expect(
+      display.detailTimeLines,
+      contains('考试时间：2026-11-26 09:00 至 2026-11-26 11:00'),
+    );
   });
 
-  test(
-      'store 9010 pauses downstream sources, preserves prior journal, and '
+  test('store 9010 pauses downstream sources, preserves prior journal, and '
       'recovers cleanly after verifyInBrowser', () async {
     final server = _FixtureServer()..detail9010 = true;
     final client = _OfflineClient(server.dio);
@@ -543,20 +533,25 @@ void main() {
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, (call) async {
-      expect(call.method, 'verifySession');
-      return [
-        {'url': 'https://mooc1.chaoxing.com/', 'cookies': 'challenge=solved'},
-      ];
-    });
-    addTearDown(() => TestDefaultBinaryMessengerBinding
-        .instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_channel, null));
+          expect(call.method, 'verifySession');
+          return [
+            {
+              'url': 'https://mooc1.chaoxing.com/',
+              'cookies': 'challenge=solved',
+            },
+          ];
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, null),
+    );
 
     await store.syncAssignments();
     expect(store.syncReport.phase, SyncPhase.failed);
     expect(
-      store.syncReport.issues
-          .any((issue) => issue.kind == SyncIssueKind.verificationRequired),
+      store.syncReport.issues.any(
+        (issue) => issue.kind == SyncIssueKind.verificationRequired,
+      ),
       isTrue,
     );
     expect(store.assignments.single.deadlineTrusted, isTrue);
@@ -582,8 +577,7 @@ void main() {
     expect(server.requests, contains('/pc/notice/getNoticeList'));
   });
 
-  test(
-      'logout or account switch during pending verifyInBrowser drops stale '
+  test('logout or account switch during pending verifyInBrowser drops stale '
       'cookies and isolates target account', () async {
     final server = _FixtureServer()..detail9010 = true;
     final client = _OfflineClient(server.dio);
@@ -606,15 +600,16 @@ void main() {
     var hold = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, (call) {
-      expect(call.method, 'verifySession');
-      if (!hold) return Future.value(null);
-      final completer = Completer<List<Map<String, dynamic>>?>();
-      pending.add(completer);
-      return completer.future;
-    });
-    addTearDown(() => TestDefaultBinaryMessengerBinding
-        .instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_channel, null));
+          expect(call.method, 'verifySession');
+          if (!hold) return Future.value(null);
+          final completer = Completer<List<Map<String, dynamic>>?>();
+          pending.add(completer);
+          return completer.future;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, null),
+    );
 
     await store.syncAssignments();
     hold = true;
@@ -654,14 +649,15 @@ void main() {
 
     server.detail9010 = false;
     await store.syncAssignments();
-    expect(server.requestCookies['/mycourse/backclazzdata'],
-        isNot(contains('stale=leak')));
+    expect(
+      server.requestCookies['/mycourse/backclazzdata'],
+      isNot(contains('stale=leak')),
+    );
     expect(store.assignments.single.title, isNot('账号 A 作业'));
     expect(store.pinnedKeys, isEmpty);
   });
 
-  test(
-      'cold start 9010 without cached cookies keeps verification target '
+  test('cold start 9010 without cached cookies keeps verification target '
       'across user cancel', () async {
     final server = _FixtureServer()..detail9010 = true;
     final client = _OfflineClient(server.dio);
@@ -675,16 +671,20 @@ void main() {
     var round = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, (call) async {
-      expect(call.method, 'verifySession');
-      round++;
-      if (round == 1) return null;
-      return [
-        {'url': 'https://mooc1.chaoxing.com/', 'cookies': 'challenge=solved'},
-      ];
-    });
-    addTearDown(() => TestDefaultBinaryMessengerBinding
-        .instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_channel, null));
+          expect(call.method, 'verifySession');
+          round++;
+          if (round == 1) return null;
+          return [
+            {
+              'url': 'https://mooc1.chaoxing.com/',
+              'cookies': 'challenge=solved',
+            },
+          ];
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, null),
+    );
 
     await store.syncAssignments();
     expect(store.syncReport.phase, SyncPhase.failed);
@@ -696,50 +696,52 @@ void main() {
   });
 
   test(
-      'network connectionError during sync keeps existing assignments, pins and '
-      'lastSyncAt, then recovers', () async {
-    final server = _FixtureServer();
-    final client = _OfflineClient(server.dio);
-    final repo = LocalAssignmentRepository();
-    final session = _Session();
-    final store = await _store(
-      session: session,
-      repository: repo,
-      client: client,
-    );
+    'network connectionError during sync keeps existing assignments, pins and '
+    'lastSyncAt, then recovers',
+    () async {
+      final server = _FixtureServer();
+      final client = _OfflineClient(server.dio);
+      final repo = LocalAssignmentRepository();
+      final session = _Session();
+      final store = await _store(
+        session: session,
+        repository: repo,
+        client: client,
+      );
 
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.success);
-    expect(store.assignments, hasLength(1));
-    final pinned = store.assignments.single;
-    expect(await store.togglePin(pinned), isTrue);
-    final beforeSyncAt = store.lastSyncAt;
-    expect(beforeSyncAt, isNotNull);
+      await store.syncAssignments();
+      expect(store.syncReport.phase, SyncPhase.success);
+      expect(store.assignments, hasLength(1));
+      final pinned = store.assignments.single;
+      expect(await store.togglePin(pinned), isTrue);
+      final beforeSyncAt = store.lastSyncAt;
+      expect(beforeSyncAt, isNotNull);
 
-    server.failCourseList = true;
-    await Future<void>.delayed(const Duration(milliseconds: 25));
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.failed);
-    expect(
-      store.syncReport.issues
-          .any((issue) => issue.kind == SyncIssueKind.network),
-      isTrue,
-    );
-    expect(store.assignments.single.id, pinned.id);
-    expect(store.pinnedKeys, contains(AssignmentStore.pinKeyOf(pinned)));
-    expect(store.lastSyncAt, beforeSyncAt);
+      server.failCourseList = true;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      await store.syncAssignments();
+      expect(store.syncReport.phase, SyncPhase.failed);
+      expect(
+        store.syncReport.issues.any(
+          (issue) => issue.kind == SyncIssueKind.network,
+        ),
+        isTrue,
+      );
+      expect(store.assignments.single.id, pinned.id);
+      expect(store.pinnedKeys, contains(AssignmentStore.pinKeyOf(pinned)));
+      expect(store.lastSyncAt, beforeSyncAt);
 
-    server.failCourseList = false;
-    await Future<void>.delayed(const Duration(milliseconds: 25));
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.success);
-    expect(store.syncReport.issues, isEmpty);
-    expect(store.lastSyncAt, isNotNull);
-    expect(store.lastSyncAt!.isAfter(beforeSyncAt!), isTrue);
-  });
+      server.failCourseList = false;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      await store.syncAssignments();
+      expect(store.syncReport.phase, SyncPhase.success);
+      expect(store.syncReport.issues, isEmpty);
+      expect(store.lastSyncAt, isNotNull);
+      expect(store.lastSyncAt!.isAfter(beforeSyncAt!), isTrue);
+    },
+  );
 
-  test(
-      'detail receiveTimeout produces partial sync without losing trusted '
+  test('detail receiveTimeout produces partial sync without losing trusted '
       'prior deadline and clears after recovery', () async {
     final server = _FixtureServer();
     final client = _OfflineClient(server.dio);

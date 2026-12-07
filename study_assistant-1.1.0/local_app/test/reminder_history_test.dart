@@ -1,11 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/reminder_history.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
-import 'package:study_assistant_mobile/src/services/daily_summary.dart';
-import 'package:study_assistant_mobile/src/services/reminder_explanation.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -20,53 +16,50 @@ void main() {
     var listCalls = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-      switch (call.method) {
-        case 'getReminderHistoryControl':
-          return {
-            'historyGeneration': 4,
-            'recordingEnabled': true,
-            'ownerMatches': true,
-            'purgePending': false,
-            'purgeToken': null,
-          };
-        case 'listReminderHistory':
-          listCalls++;
-          expect(
-            (call.arguments as Map)['context'],
-            {
-              'accountHash': 'hash',
-              'sessionEpoch': 2,
-              'historyGeneration': 4,
-              'operationSequence': 0,
-            },
-          );
-          return {
-            'items': [
-              {
-                'id': 9,
-                'observationId': '4:7:0',
-                'operationSequence': 7,
-                'subjectKind': 'assignment',
-                'subjectId': 'cx:work:1:2:3',
-                'logicalKey': 'event-1',
-                'category': 'deadline',
-                'stage': 'scheduled',
-                'reasonCode': null,
-                'observedAt': 1000,
-                'scheduledAt': 2000,
-                'notificationId': 11,
-                'batchKey': null,
-              },
-            ],
-            'snapshotMaxId': 9,
-            'nextBeforeId': null,
-            'checkedAt': 3000,
-            'historyGeneration': 4,
-          };
-        default:
-          fail('unexpected ${call.method}');
-      }
-    });
+          switch (call.method) {
+            case 'getReminderHistoryControl':
+              return {
+                'historyGeneration': 4,
+                'recordingEnabled': true,
+                'ownerMatches': true,
+                'purgePending': false,
+                'purgeToken': null,
+              };
+            case 'listReminderHistory':
+              listCalls++;
+              expect((call.arguments as Map)['context'], {
+                'accountHash': 'hash',
+                'sessionEpoch': 2,
+                'historyGeneration': 4,
+                'operationSequence': 0,
+              });
+              return {
+                'items': [
+                  {
+                    'id': 9,
+                    'observationId': '4:7:0',
+                    'operationSequence': 7,
+                    'subjectKind': 'assignment',
+                    'subjectId': 'cx:work:1:2:3',
+                    'logicalKey': 'event-1',
+                    'category': 'deadline',
+                    'stage': 'scheduled',
+                    'reasonCode': null,
+                    'observedAt': 1000,
+                    'scheduledAt': 2000,
+                    'notificationId': 11,
+                    'batchKey': null,
+                  },
+                ],
+                'snapshotMaxId': 9,
+                'nextBeforeId': null,
+                'checkedAt': 3000,
+                'historyGeneration': 4,
+              };
+            default:
+              fail('unexpected ${call.method}');
+          }
+        });
     const gateway = BackgroundReminderGateway();
     final control = await gateway.getReminderHistoryControl(
       accountHash: 'hash',
@@ -85,20 +78,24 @@ void main() {
     );
     expect(listCalls, 1);
     expect(page.items.single.category, 'deadline');
-    expect(page.items.single.scheduledAt,
-        DateTime.fromMillisecondsSinceEpoch(2000, isUtc: true).toLocal());
-    expect(page.checkedAt,
-        DateTime.fromMillisecondsSinceEpoch(3000, isUtc: true).toLocal());
+    expect(
+      page.items.single.scheduledAt,
+      DateTime.fromMillisecondsSinceEpoch(2000, isUtc: true).toLocal(),
+    );
+    expect(
+      page.checkedAt,
+      DateTime.fromMillisecondsSinceEpoch(3000, isUtc: true).toLocal(),
+    );
   });
 
   test('history platform errors keep their reason code', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-      throw PlatformException(
-        code: 'stale_history_generation',
-        message: '提醒历史代次已变化',
-      );
-    });
+          throw PlatformException(
+            code: 'stale_history_generation',
+            message: '提醒历史代次已变化',
+          );
+        });
     const gateway = BackgroundReminderGateway();
     await expectLater(
       gateway.getReminderHistoryControl(),
@@ -144,35 +141,33 @@ void main() {
       DateTime? deadline,
       bool trusted = true,
       bool readFailed = false,
-    }) =>
-        Assignment(
-          id: id,
-          courseName: '课程',
-          title: '作业',
-          deadlineAt: deadline ?? now.add(const Duration(days: 2)),
-          requirementsText: '',
-          status: status,
-          lastSyncedAt: now,
-          deadlineTrusted: trusted,
-          deadlineReadFailed: readFailed,
-        );
+    }) => Assignment(
+      id: id,
+      courseName: '课程',
+      title: '作业',
+      deadlineAt: deadline ?? now.add(const Duration(days: 2)),
+      requirementsText: '',
+      status: status,
+      lastSyncedAt: now,
+      deadlineTrusted: trusted,
+      deadlineReadFailed: readFailed,
+    );
 
     ReminderPlanState plan({
       bool baseline = true,
       Set<String> known = const {},
       Set<String> sent = const {},
-    }) =>
-        ReminderPlanState(
-          accountHash: 'hash',
-          sessionEpoch: 1,
-          baselineCompleted: baseline,
-          knownAssignmentIds: known,
-          sentNewAssignmentIds: sent,
-          lastAttemptAt: null,
-          lastFullSuccessAt: null,
-          pendingUpdate: false,
-          mutationVersion: 1,
-        );
+    }) => ReminderPlanState(
+      accountHash: 'hash',
+      sessionEpoch: 1,
+      baselineCompleted: baseline,
+      knownAssignmentIds: known,
+      sentNewAssignmentIds: sent,
+      lastAttemptAt: null,
+      lastFullSuccessAt: null,
+      pendingUpdate: false,
+      mutationVersion: 1,
+    );
 
     ReminderExplanation explain(
       Assignment item, {
@@ -181,22 +176,21 @@ void main() {
       ReminderSubjectEvidence? evidence,
       ReminderHealth? health,
       PluginScheduleEvidenceSnapshot? plugin,
-    }) =>
-        ReminderExplanationService.forAssignment(
-          primary: item,
-          sources: [item],
-          groupHidden: hidden,
-          hiddenAssignmentIds: hidden ? {item.id} : const {},
-          unfollowedCourseKeys: const {},
-          plan: planState ?? plan(),
-          offsets: const [30],
-          newReminderEnabled: true,
-          now: now,
-          evidence: evidence,
-          health: health,
-          pluginEvidence: plugin,
-          queryWarnings: const [],
-        );
+    }) => ReminderExplanationService.forAssignment(
+      primary: item,
+      sources: [item],
+      groupHidden: hidden,
+      hiddenAssignmentIds: hidden ? {item.id} : const {},
+      unfollowedCourseKeys: const {},
+      plan: planState ?? plan(),
+      offsets: const [30],
+      newReminderEnabled: true,
+      now: now,
+      evidence: evidence,
+      health: health,
+      pluginEvidence: plugin,
+      queryWarnings: const [],
+    );
 
     test('eligible assignment is unconfirmed without system evidence', () {
       final result = explain(
@@ -208,16 +202,17 @@ void main() {
           ),
         ),
       );
-      final deadline =
-          result.categories.firstWhere((item) => item.category == 'deadline');
-      final added = result.categories
-          .firstWhere((item) => item.category == 'newAssignment');
+      final deadline = result.categories.firstWhere(
+        (item) => item.category == 'deadline',
+      );
+      final added = result.categories.firstWhere(
+        (item) => item.category == 'newAssignment',
+      );
       expect(deadline.status, ReminderExplanationStatus.unconfirmed);
       expect(
-          deadline.nextScheduledAt,
-          now
-              .add(const Duration(days: 2))
-              .subtract(const Duration(minutes: 30)));
+        deadline.nextScheduledAt,
+        now.add(const Duration(days: 2)).subtract(const Duration(minutes: 30)),
+      );
       expect(added.status, ReminderExplanationStatus.unconfirmed);
       expect(result.queryWarnings, isEmpty);
     });
@@ -232,8 +227,9 @@ void main() {
           ),
         ),
       );
-      final deadline =
-          result.categories.firstWhere((item) => item.category == 'deadline');
+      final deadline = result.categories.firstWhere(
+        (item) => item.category == 'deadline',
+      );
       expect(deadline.status, ReminderExplanationStatus.deferred);
       expect(deadline.reasonCodes, contains('notificationPermissionOff'));
     });
@@ -294,8 +290,9 @@ void main() {
           checkedAt: now,
         ),
       );
-      final deadline =
-          result.categories.firstWhere((item) => item.category == 'deadline');
+      final deadline = result.categories.firstWhere(
+        (item) => item.category == 'deadline',
+      );
       expect(deadline.status, ReminderExplanationStatus.planned);
       expect(deadline.nextScheduledAt, at);
     });
@@ -318,10 +315,14 @@ void main() {
         pluginEvidence: null,
         queryWarnings: const [],
       );
-      expect(result.categories.single.status,
-          ReminderExplanationStatus.ineligible);
       expect(
-          result.categories.single.reasonCodes, contains('offsetWindowPassed'));
+        result.categories.single.status,
+        ReminderExplanationStatus.ineligible,
+      );
+      expect(
+        result.categories.single.reasonCodes,
+        contains('offsetWindowPassed'),
+      );
     });
 
     test('removed manual entry uses a generic name', () {
@@ -412,13 +413,15 @@ void main() {
         assignment(),
         health: const ReminderHealth(
           notifications: true,
-          assignmentChannel:
-              ReminderChannelHealth(ReminderChannelStatus.enabled),
+          assignmentChannel: ReminderChannelHealth(
+            ReminderChannelStatus.enabled,
+          ),
         ),
         evidence: evidence,
       );
-      final deadline =
-          result.categories.firstWhere((item) => item.category == 'deadline');
+      final deadline = result.categories.firstWhere(
+        (item) => item.category == 'deadline',
+      );
       expect(deadline.status, ReminderExplanationStatus.planned);
       expect(deadline.nextScheduledAt, at);
     });
@@ -449,13 +452,15 @@ void main() {
         assignment(),
         health: const ReminderHealth(
           notifications: true,
-          assignmentChannel:
-              ReminderChannelHealth(ReminderChannelStatus.enabled),
+          assignmentChannel: ReminderChannelHealth(
+            ReminderChannelStatus.enabled,
+          ),
         ),
         evidence: evidence,
       );
-      final deadline =
-          result.categories.firstWhere((item) => item.category == 'deadline');
+      final deadline = result.categories.firstWhere(
+        (item) => item.category == 'deadline',
+      );
       expect(deadline.status, ReminderExplanationStatus.unconfirmed);
       expect(deadline.reasonCodes, contains('scheduleUnconfirmed'));
     });
@@ -485,13 +490,15 @@ void main() {
         planState: plan(known: const {'cx:work:1:2:3'}),
         health: const ReminderHealth(
           notifications: true,
-          assignmentChannel:
-              ReminderChannelHealth(ReminderChannelStatus.enabled),
+          assignmentChannel: ReminderChannelHealth(
+            ReminderChannelStatus.enabled,
+          ),
         ),
         evidence: evidence,
       );
-      final added = result.categories
-          .firstWhere((item) => item.category == 'newAssignment');
+      final added = result.categories.firstWhere(
+        (item) => item.category == 'newAssignment',
+      );
       expect(added.reasonCodes, isNot(contains('alreadyKnown')));
       expect(added.status, ReminderExplanationStatus.planned);
     });
@@ -508,8 +515,9 @@ void main() {
         deadlineTrusted: true,
       );
       final result = explain(noDeadline);
-      final deadline =
-          result.categories.firstWhere((item) => item.category == 'deadline');
+      final deadline = result.categories.firstWhere(
+        (item) => item.category == 'deadline',
+      );
       expect(deadline.status, ReminderExplanationStatus.ineligible);
       expect(deadline.reasonCodes, contains('noDeadline'));
       expect(deadline.reasonCodes, isNot(contains('anchorPassed')));
@@ -550,150 +558,157 @@ void main() {
           mutationVersion: 1,
         ),
       );
-      final added = result.categories
-          .firstWhere((item) => item.category == 'newAssignment');
+      final added = result.categories.firstWhere(
+        (item) => item.category == 'newAssignment',
+      );
       expect(added.status, ReminderExplanationStatus.ineligible);
       expect(added.reasonCodes, contains('baselinePending'));
       expect(added.reasonCodes, isNot(contains('alreadyKnown')));
     });
 
-    test('H5: _nextPlanned shifts quiet trigger to 07:30 and drops >= deadline',
-        () {
-      final atTen = DateTime(2026, 11, 19, 10, 0);
-      final earlyItem = assignment(deadline: atTen);
-      final earlyExplain = ReminderExplanationService.forAssignment(
-        primary: earlyItem,
-        sources: [earlyItem],
-        groupHidden: false,
-        hiddenAssignmentIds: const {},
-        unfollowedCourseKeys: const {},
-        plan: plan(),
-        offsets: const [240], // 06:00 -> shifted to 07:30 < 10:00
-        newReminderEnabled: true,
-        now: DateTime(2026, 11, 19, 2, 0),
-        evidence: null,
-        health: const ReminderHealth(
-          notifications: true,
-          assignmentChannel: ReminderChannelHealth(
-            ReminderChannelStatus.enabled,
+    test(
+      'H5: _nextPlanned shifts quiet trigger to 07:30 and drops >= deadline',
+      () {
+        final atTen = DateTime(2026, 11, 19, 10, 0);
+        final earlyItem = assignment(deadline: atTen);
+        final earlyExplain = ReminderExplanationService.forAssignment(
+          primary: earlyItem,
+          sources: [earlyItem],
+          groupHidden: false,
+          hiddenAssignmentIds: const {},
+          unfollowedCourseKeys: const {},
+          plan: plan(),
+          offsets: const [240], // 06:00 -> shifted to 07:30 < 10:00
+          newReminderEnabled: true,
+          now: DateTime(2026, 11, 19, 2, 0),
+          evidence: null,
+          health: const ReminderHealth(
+            notifications: true,
+            assignmentChannel: ReminderChannelHealth(
+              ReminderChannelStatus.enabled,
+            ),
           ),
-        ),
-        pluginEvidence: null,
-        queryWarnings: const [],
-      );
-      final validDeadline = earlyExplain.categories
-          .firstWhere((item) => item.category == 'deadline');
-      expect(validDeadline.nextScheduledAt, DateTime(2026, 11, 19, 7, 30));
+          pluginEvidence: null,
+          queryWarnings: const [],
+        );
+        final validDeadline = earlyExplain.categories.firstWhere(
+          (item) => item.category == 'deadline',
+        );
+        expect(validDeadline.nextScheduledAt, DateTime(2026, 11, 19, 7, 30));
 
-      final utcItem = assignment(deadline: atTen.toUtc());
-      final utcExplain = ReminderExplanationService.forAssignment(
-        primary: utcItem,
-        sources: [utcItem],
-        groupHidden: false,
-        hiddenAssignmentIds: const {},
-        unfollowedCourseKeys: const {},
-        plan: plan(),
-        offsets: const [240],
-        newReminderEnabled: true,
-        now: DateTime(2026, 11, 19, 2),
-        evidence: null,
-        health: const ReminderHealth(
-          notifications: true,
-          assignmentChannel: ReminderChannelHealth(
-            ReminderChannelStatus.enabled,
+        final utcItem = assignment(deadline: atTen.toUtc());
+        final utcExplain = ReminderExplanationService.forAssignment(
+          primary: utcItem,
+          sources: [utcItem],
+          groupHidden: false,
+          hiddenAssignmentIds: const {},
+          unfollowedCourseKeys: const {},
+          plan: plan(),
+          offsets: const [240],
+          newReminderEnabled: true,
+          now: DateTime(2026, 11, 19, 2),
+          evidence: null,
+          health: const ReminderHealth(
+            notifications: true,
+            assignmentChannel: ReminderChannelHealth(
+              ReminderChannelStatus.enabled,
+            ),
           ),
-        ),
-        pluginEvidence: null,
-        queryWarnings: const [],
-      );
-      expect(
-        utcExplain.categories
-            .singleWhere((item) => item.category == 'deadline')
-            .nextScheduledAt,
-        DateTime(2026, 11, 19, 7, 30),
-      );
+          pluginEvidence: null,
+          queryWarnings: const [],
+        );
+        expect(
+          utcExplain.categories
+              .singleWhere((item) => item.category == 'deadline')
+              .nextScheduledAt,
+          DateTime(2026, 11, 19, 7, 30),
+        );
 
-      final atSevenThirty = DateTime(2026, 11, 19, 7, 30);
-      final invalidItem = assignment(deadline: atSevenThirty);
-      final expiredShiftExplain = ReminderExplanationService.forAssignment(
-        primary: invalidItem,
-        sources: [invalidItem],
-        groupHidden: false,
-        hiddenAssignmentIds: const {},
-        unfollowedCourseKeys: const {},
-        plan: plan(),
-        offsets: const [60], // 06:30 -> shifted to 07:30 >= 07:30 -> dropped
-        newReminderEnabled: true,
-        now: DateTime(2026, 11, 19, 2, 0),
-        evidence: null,
-        health: const ReminderHealth(
-          notifications: true,
-          assignmentChannel: ReminderChannelHealth(
-            ReminderChannelStatus.enabled,
+        final atSevenThirty = DateTime(2026, 11, 19, 7, 30);
+        final invalidItem = assignment(deadline: atSevenThirty);
+        final expiredShiftExplain = ReminderExplanationService.forAssignment(
+          primary: invalidItem,
+          sources: [invalidItem],
+          groupHidden: false,
+          hiddenAssignmentIds: const {},
+          unfollowedCourseKeys: const {},
+          plan: plan(),
+          offsets: const [60], // 06:30 -> shifted to 07:30 >= 07:30 -> dropped
+          newReminderEnabled: true,
+          now: DateTime(2026, 11, 19, 2, 0),
+          evidence: null,
+          health: const ReminderHealth(
+            notifications: true,
+            assignmentChannel: ReminderChannelHealth(
+              ReminderChannelStatus.enabled,
+            ),
           ),
-        ),
-        pluginEvidence: null,
-        queryWarnings: const [],
-      );
-      final droppedDeadline = expiredShiftExplain.categories
-          .firstWhere((item) => item.category == 'deadline');
-      expect(droppedDeadline.status, ReminderExplanationStatus.ineligible);
-      expect(droppedDeadline.reasonCodes, contains('offsetWindowPassed'));
-      expect(droppedDeadline.nextScheduledAt, isNull);
-    });
+          pluginEvidence: null,
+          queryWarnings: const [],
+        );
+        final droppedDeadline = expiredShiftExplain.categories.firstWhere(
+          (item) => item.category == 'deadline',
+        );
+        expect(droppedDeadline.status, ReminderExplanationStatus.ineligible);
+        expect(droppedDeadline.reasonCodes, contains('offsetWindowPassed'));
+        expect(droppedDeadline.nextScheduledAt, isNull);
+      },
+    );
 
     test(
-        'H5: pre-08:00 newAssignment shows 08:00 and omits notification settings CTA',
-        () {
-      final preWindowNow = DateTime(2026, 11, 19, 2, 0);
-      final futureItem = assignment(deadline: DateTime(2026, 11, 20, 12, 0));
-      final evidence = ReminderSubjectEvidence(
-        checkedAt: preWindowNow,
-        nativeEvents: [
-          ReminderNativeSubjectEvidence(
-            subjectKind: 'assignment',
-            subjectId: futureItem.id,
-            eventId: 'e-new',
-            logicalKey: 'e-new',
-            category: 'newAssignment',
-            state: 'pending',
-            scheduledAt: preWindowNow,
-            notificationId: 77,
-            evidenceAt: preWindowNow,
-            alarmScheduled: true,
+      'H5: pre-08:00 newAssignment shows 08:00 and omits notification settings CTA',
+      () {
+        final preWindowNow = DateTime(2026, 11, 19, 2, 0);
+        final futureItem = assignment(deadline: DateTime(2026, 11, 20, 12, 0));
+        final evidence = ReminderSubjectEvidence(
+          checkedAt: preWindowNow,
+          nativeEvents: [
+            ReminderNativeSubjectEvidence(
+              subjectKind: 'assignment',
+              subjectId: futureItem.id,
+              eventId: 'e-new',
+              logicalKey: 'e-new',
+              category: 'newAssignment',
+              state: 'pending',
+              scheduledAt: preWindowNow,
+              notificationId: 77,
+              evidenceAt: preWindowNow,
+              alarmScheduled: true,
+            ),
+          ],
+          pluginEvidence: const [],
+          queryWarnings: const [],
+          historyGeneration: 1,
+        );
+        final result = ReminderExplanationService.forAssignment(
+          primary: futureItem,
+          sources: [futureItem],
+          groupHidden: false,
+          hiddenAssignmentIds: const {},
+          unfollowedCourseKeys: const {},
+          plan: plan(),
+          offsets: const [30],
+          newReminderEnabled: true,
+          now: preWindowNow,
+          evidence: evidence,
+          health: const ReminderHealth(
+            notifications: true,
+            assignmentUpdatesChannel: ReminderChannelHealth(
+              ReminderChannelStatus.enabled,
+            ),
           ),
-        ],
-        pluginEvidence: const [],
-        queryWarnings: const [],
-        historyGeneration: 1,
-      );
-      final result = ReminderExplanationService.forAssignment(
-        primary: futureItem,
-        sources: [futureItem],
-        groupHidden: false,
-        hiddenAssignmentIds: const {},
-        unfollowedCourseKeys: const {},
-        plan: plan(),
-        offsets: const [30],
-        newReminderEnabled: true,
-        now: preWindowNow,
-        evidence: evidence,
-        health: const ReminderHealth(
-          notifications: true,
-          assignmentUpdatesChannel: ReminderChannelHealth(
-            ReminderChannelStatus.enabled,
-          ),
-        ),
-        pluginEvidence: null,
-        queryWarnings: const [],
-      );
-      final added = result.categories
-          .firstWhere((item) => item.category == 'newAssignment');
-      expect(added.status, ReminderExplanationStatus.deferred);
-      expect(added.reasonCodes, contains('outsideWindow'));
-      expect(added.nextScheduledAt, DateTime(2026, 11, 19, 8, 0));
-      expect(added.actionLabel, isNull);
-    });
+          pluginEvidence: null,
+          queryWarnings: const [],
+        );
+        final added = result.categories.firstWhere(
+          (item) => item.category == 'newAssignment',
+        );
+        expect(added.status, ReminderExplanationStatus.deferred);
+        expect(added.reasonCodes, contains('outsideWindow'));
+        expect(added.nextScheduledAt, DateTime(2026, 11, 19, 8, 0));
+        expect(added.actionLabel, isNull);
+      },
+    );
 
     test('H5: untrusted deadline with null date does not emit noDeadline', () {
       final unknown = Assignment(
@@ -707,8 +722,9 @@ void main() {
         deadlineTrusted: false,
       );
       final result = explain(unknown);
-      final deadline =
-          result.categories.firstWhere((item) => item.category == 'deadline');
+      final deadline = result.categories.firstWhere(
+        (item) => item.category == 'deadline',
+      );
       expect(deadline.reasonCodes, contains('deadlineUnknown'));
       expect(deadline.reasonCodes, isNot(contains('noDeadline')));
     });

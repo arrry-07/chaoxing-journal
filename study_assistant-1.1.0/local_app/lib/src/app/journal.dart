@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 import 'journal_motion.dart';
 
 /// Unified 6-tier M3 Expressive corner radius scale (`UI-131`).
@@ -20,8 +20,9 @@ abstract final class JournalRadius {
   static const BorderRadius mdBorder = BorderRadius.all(Radius.circular(md));
   static const BorderRadius lgBorder = BorderRadius.all(Radius.circular(lg));
   static const BorderRadius xlBorder = BorderRadius.all(Radius.circular(xl));
-  static const BorderRadius fullBorder =
-      BorderRadius.all(Radius.circular(full));
+  static const BorderRadius fullBorder = BorderRadius.all(
+    Radius.circular(full),
+  );
 }
 
 class Journal {
@@ -74,9 +75,9 @@ class Journal {
   /// leaves it unset so the platform default (and [bodyFallback]) applies;
   /// sizes, weights and line heights never depend on the choice.
   static String? familyFor(FontChoice choice) => switch (choice) {
-        FontChoice.wenkai => displayFamily,
-        FontChoice.system => null,
-      };
+    FontChoice.wenkai => displayFamily,
+    FontChoice.system => null,
+  };
 
   /// Explicit family for previewing `system` while WenKai is still active.
   /// A `null` family inherits the surrounding default style, which there is
@@ -87,32 +88,32 @@ class Journal {
   /// [TextStyle.copyWith] keeps the old family when passed `null`, so the
   /// style is rebuilt field by field to let `system` really drop WenKai.
   static TextStyle withFamily(TextStyle style, FontChoice choice) => TextStyle(
-        inherit: style.inherit,
-        color: style.color,
-        backgroundColor: style.backgroundColor,
-        fontSize: style.fontSize,
-        fontWeight: style.fontWeight,
-        fontStyle: style.fontStyle,
-        letterSpacing: style.letterSpacing,
-        wordSpacing: style.wordSpacing,
-        textBaseline: style.textBaseline,
-        height: style.height,
-        leadingDistribution: style.leadingDistribution,
-        locale: style.locale,
-        foreground: style.foreground,
-        background: style.background,
-        shadows: style.shadows,
-        fontFeatures: style.fontFeatures,
-        fontVariations: style.fontVariations,
-        decoration: style.decoration,
-        decorationColor: style.decorationColor,
-        decorationStyle: style.decorationStyle,
-        decorationThickness: style.decorationThickness,
-        debugLabel: style.debugLabel,
-        overflow: style.overflow,
-        fontFamily: familyFor(choice),
-        fontFamilyFallback: bodyFallback,
-      );
+    inherit: style.inherit,
+    color: style.color,
+    backgroundColor: style.backgroundColor,
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    fontStyle: style.fontStyle,
+    letterSpacing: style.letterSpacing,
+    wordSpacing: style.wordSpacing,
+    textBaseline: style.textBaseline,
+    height: style.height,
+    leadingDistribution: style.leadingDistribution,
+    locale: style.locale,
+    foreground: style.foreground,
+    background: style.background,
+    shadows: style.shadows,
+    fontFeatures: style.fontFeatures,
+    fontVariations: style.fontVariations,
+    decoration: style.decoration,
+    decorationColor: style.decorationColor,
+    decorationStyle: style.decorationStyle,
+    decorationThickness: style.decorationThickness,
+    debugLabel: style.debugLabel,
+    overflow: style.overflow,
+    fontFamily: familyFor(choice),
+    fontFamilyFallback: bodyFallback,
+  );
 
   static const display = TextStyle(
     fontFamily: titleFamily,
@@ -641,7 +642,8 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
   /// Soft paper-pastel palette triple `(bg, fg, border)` for timetable course
   /// blocks, deterministically keyed by course name across app restarts.
   ({Color bg, Color fg, Color border}) courseBlockColors(
-      String courseIdentity) {
+    String courseIdentity,
+  ) {
     final dot = courseDotColor(courseIdentity);
     final fg = Color.lerp(dot, ink, isDark ? 0.30 : 0.42)!;
     final bg = Color.lerp(sheet, dot, isDark ? 0.18 : 0.10)!;
@@ -765,81 +767,79 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
     Color? buddyHighlight,
     Color? buddyEye,
     Color? buddyHeart,
-  }) =>
-      JournalPalette(
-        isDark: isDark ?? this.isDark,
-        fontChoice: fontChoice ?? this.fontChoice,
-        isHomeStyle: isHomeStyle ?? this.isHomeStyle,
-        paper: paper ?? this.paper,
-        sheet: sheet ?? this.sheet,
-        sheetElevated: sheetElevated ?? this.sheetElevated,
-        parchment: parchment ?? this.parchment,
-        ink: ink ?? this.ink,
-        primaryFill: primaryFill ?? this.primaryFill,
-        accentPressed: accentPressed ?? this.accentPressed,
-        onPrimaryFill: onPrimaryFill ?? this.onPrimaryFill,
-        muted: muted ?? this.muted,
-        subtle: subtle ?? this.subtle,
-        sage: sage ?? this.sage,
-        sageBorder: sageBorder ?? this.sageBorder,
-        rule: rule ?? this.rule,
-        ruleStrong: ruleStrong ?? this.ruleStrong,
-        controlBorder: controlBorder ?? this.controlBorder,
-        controlBorderOnWell: controlBorderOnWell ?? this.controlBorderOnWell,
-        cardBorder: cardBorder ?? this.cardBorder,
-        divider: divider ?? this.divider,
-        berry: berry ?? this.berry,
-        berryBg: berryBg ?? this.berryBg,
-        berryBorder: berryBorder ?? this.berryBorder,
-        overdueSky: overdueSky ?? this.overdueSky,
-        overdueSkyBg: overdueSkyBg ?? this.overdueSkyBg,
-        examOrange: examOrange ?? this.examOrange,
-        examOrangeBg: examOrangeBg ?? this.examOrangeBg,
-        examOrangeBorder: examOrangeBorder ?? this.examOrangeBorder,
-        todoGreen: todoGreen ?? this.todoGreen,
-        todoGreenBg: todoGreenBg ?? this.todoGreenBg,
-        todoGreenBorder: todoGreenBorder ?? this.todoGreenBorder,
-        ochre: ochre ?? this.ochre,
-        ochreBg: ochreBg ?? this.ochreBg,
-        ochreBorder: ochreBorder ?? this.ochreBorder,
-        slate: slate ?? this.slate,
-        slateBg: slateBg ?? this.slateBg,
-        navGlassFill: navGlassFill ?? this.navGlassFill,
-        navGlassBorder: navGlassBorder ?? this.navGlassBorder,
-        navGlassHighlight: navGlassHighlight ?? this.navGlassHighlight,
-        ambientPrimaryGlow: ambientPrimaryGlow ?? this.ambientPrimaryGlow,
-        ambientWarmGlow: ambientWarmGlow ?? this.ambientWarmGlow,
-        cardShadowContact: cardShadowContact ?? this.cardShadowContact,
-        cardShadowAmbient: cardShadowAmbient ?? this.cardShadowAmbient,
-        cardTopHighlight: cardTopHighlight ?? this.cardTopHighlight,
-        cardEmphasisTintStart:
-            cardEmphasisTintStart ?? this.cardEmphasisTintStart,
-        cardEmphasisTintEnd: cardEmphasisTintEnd ?? this.cardEmphasisTintEnd,
-        cardEmphasisBar: cardEmphasisBar ?? this.cardEmphasisBar,
-        cardEmphasisBarGlow: cardEmphasisBarGlow ?? this.cardEmphasisBarGlow,
-        urgencySoonBar: urgencySoonBar ?? this.urgencySoonBar,
-        urgencyUpcomingBar: urgencyUpcomingBar ?? this.urgencyUpcomingBar,
-        overdueBar: overdueBar ?? this.overdueBar,
-        stateLayerPressed: stateLayerPressed ?? this.stateLayerPressed,
-        focusRing: focusRing ?? this.focusRing,
-        scrim: scrim ?? this.scrim,
-        mediaViewerBg: mediaViewerBg ?? this.mediaViewerBg,
-        mediaViewerInk: mediaViewerInk ?? this.mediaViewerInk,
-        mediaViewerMuted: mediaViewerMuted ?? this.mediaViewerMuted,
-        onInvertedSurface: onInvertedSurface ?? this.onInvertedSurface,
-        snackActionColor: snackActionColor ?? this.snackActionColor,
-        segmentTrack: segmentTrack ?? this.segmentTrack,
-        segmentThumb: segmentThumb ?? this.segmentThumb,
-        segmentBorderColor: segmentBorderColor ?? this.segmentBorderColor,
-        segmentThumbBorderColor:
-            segmentThumbBorderColor ?? this.segmentThumbBorderColor,
-        sectionHeaderFill: sectionHeaderFill ?? this.sectionHeaderFill,
-        buddyBody: buddyBody ?? this.buddyBody,
-        buddyShadow: buddyShadow ?? this.buddyShadow,
-        buddyHighlight: buddyHighlight ?? this.buddyHighlight,
-        buddyEye: buddyEye ?? this.buddyEye,
-        buddyHeart: buddyHeart ?? this.buddyHeart,
-      );
+  }) => JournalPalette(
+    isDark: isDark ?? this.isDark,
+    fontChoice: fontChoice ?? this.fontChoice,
+    isHomeStyle: isHomeStyle ?? this.isHomeStyle,
+    paper: paper ?? this.paper,
+    sheet: sheet ?? this.sheet,
+    sheetElevated: sheetElevated ?? this.sheetElevated,
+    parchment: parchment ?? this.parchment,
+    ink: ink ?? this.ink,
+    primaryFill: primaryFill ?? this.primaryFill,
+    accentPressed: accentPressed ?? this.accentPressed,
+    onPrimaryFill: onPrimaryFill ?? this.onPrimaryFill,
+    muted: muted ?? this.muted,
+    subtle: subtle ?? this.subtle,
+    sage: sage ?? this.sage,
+    sageBorder: sageBorder ?? this.sageBorder,
+    rule: rule ?? this.rule,
+    ruleStrong: ruleStrong ?? this.ruleStrong,
+    controlBorder: controlBorder ?? this.controlBorder,
+    controlBorderOnWell: controlBorderOnWell ?? this.controlBorderOnWell,
+    cardBorder: cardBorder ?? this.cardBorder,
+    divider: divider ?? this.divider,
+    berry: berry ?? this.berry,
+    berryBg: berryBg ?? this.berryBg,
+    berryBorder: berryBorder ?? this.berryBorder,
+    overdueSky: overdueSky ?? this.overdueSky,
+    overdueSkyBg: overdueSkyBg ?? this.overdueSkyBg,
+    examOrange: examOrange ?? this.examOrange,
+    examOrangeBg: examOrangeBg ?? this.examOrangeBg,
+    examOrangeBorder: examOrangeBorder ?? this.examOrangeBorder,
+    todoGreen: todoGreen ?? this.todoGreen,
+    todoGreenBg: todoGreenBg ?? this.todoGreenBg,
+    todoGreenBorder: todoGreenBorder ?? this.todoGreenBorder,
+    ochre: ochre ?? this.ochre,
+    ochreBg: ochreBg ?? this.ochreBg,
+    ochreBorder: ochreBorder ?? this.ochreBorder,
+    slate: slate ?? this.slate,
+    slateBg: slateBg ?? this.slateBg,
+    navGlassFill: navGlassFill ?? this.navGlassFill,
+    navGlassBorder: navGlassBorder ?? this.navGlassBorder,
+    navGlassHighlight: navGlassHighlight ?? this.navGlassHighlight,
+    ambientPrimaryGlow: ambientPrimaryGlow ?? this.ambientPrimaryGlow,
+    ambientWarmGlow: ambientWarmGlow ?? this.ambientWarmGlow,
+    cardShadowContact: cardShadowContact ?? this.cardShadowContact,
+    cardShadowAmbient: cardShadowAmbient ?? this.cardShadowAmbient,
+    cardTopHighlight: cardTopHighlight ?? this.cardTopHighlight,
+    cardEmphasisTintStart: cardEmphasisTintStart ?? this.cardEmphasisTintStart,
+    cardEmphasisTintEnd: cardEmphasisTintEnd ?? this.cardEmphasisTintEnd,
+    cardEmphasisBar: cardEmphasisBar ?? this.cardEmphasisBar,
+    cardEmphasisBarGlow: cardEmphasisBarGlow ?? this.cardEmphasisBarGlow,
+    urgencySoonBar: urgencySoonBar ?? this.urgencySoonBar,
+    urgencyUpcomingBar: urgencyUpcomingBar ?? this.urgencyUpcomingBar,
+    overdueBar: overdueBar ?? this.overdueBar,
+    stateLayerPressed: stateLayerPressed ?? this.stateLayerPressed,
+    focusRing: focusRing ?? this.focusRing,
+    scrim: scrim ?? this.scrim,
+    mediaViewerBg: mediaViewerBg ?? this.mediaViewerBg,
+    mediaViewerInk: mediaViewerInk ?? this.mediaViewerInk,
+    mediaViewerMuted: mediaViewerMuted ?? this.mediaViewerMuted,
+    onInvertedSurface: onInvertedSurface ?? this.onInvertedSurface,
+    snackActionColor: snackActionColor ?? this.snackActionColor,
+    segmentTrack: segmentTrack ?? this.segmentTrack,
+    segmentThumb: segmentThumb ?? this.segmentThumb,
+    segmentBorderColor: segmentBorderColor ?? this.segmentBorderColor,
+    segmentThumbBorderColor:
+        segmentThumbBorderColor ?? this.segmentThumbBorderColor,
+    sectionHeaderFill: sectionHeaderFill ?? this.sectionHeaderFill,
+    buddyBody: buddyBody ?? this.buddyBody,
+    buddyShadow: buddyShadow ?? this.buddyShadow,
+    buddyHighlight: buddyHighlight ?? this.buddyHighlight,
+    buddyEye: buddyEye ?? this.buddyEye,
+    buddyHeart: buddyHeart ?? this.buddyHeart,
+  );
 
   @override
   JournalPalette lerp(covariant JournalPalette? other, double t) {
@@ -866,8 +866,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       rule: Color.lerp(rule, other.rule, t)!,
       ruleStrong: Color.lerp(ruleStrong, other.ruleStrong, t)!,
       controlBorder: Color.lerp(controlBorder, other.controlBorder, t)!,
-      controlBorderOnWell:
-          Color.lerp(controlBorderOnWell, other.controlBorderOnWell, t)!,
+      controlBorderOnWell: Color.lerp(
+        controlBorderOnWell,
+        other.controlBorderOnWell,
+        t,
+      )!,
       cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
       divider: Color.lerp(divider, other.divider, t)!,
       berry: Color.lerp(berry, other.berry, t)!,
@@ -877,8 +880,11 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       overdueSkyBg: Color.lerp(overdueSkyBg, other.overdueSkyBg, t)!,
       examOrange: Color.lerp(examOrange, other.examOrange, t)!,
       examOrangeBg: Color.lerp(examOrangeBg, other.examOrangeBg, t)!,
-      examOrangeBorder:
-          Color.lerp(examOrangeBorder, other.examOrangeBorder, t)!,
+      examOrangeBorder: Color.lerp(
+        examOrangeBorder,
+        other.examOrangeBorder,
+        t,
+      )!,
       todoGreen: Color.lerp(todoGreen, other.todoGreen, t)!,
       todoGreenBg: Color.lerp(todoGreenBg, other.todoGreenBg, t)!,
       todoGreenBorder: Color.lerp(todoGreenBorder, other.todoGreenBorder, t)!,
@@ -889,51 +895,96 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
       slateBg: Color.lerp(slateBg, other.slateBg, t)!,
       navGlassFill: Color.lerp(navGlassFill, other.navGlassFill, t)!,
       navGlassBorder: Color.lerp(navGlassBorder, other.navGlassBorder, t)!,
-      navGlassHighlight:
-          Color.lerp(navGlassHighlight, other.navGlassHighlight, t)!,
-      ambientPrimaryGlow:
-          Color.lerp(ambientPrimaryGlow, other.ambientPrimaryGlow, t)!,
+      navGlassHighlight: Color.lerp(
+        navGlassHighlight,
+        other.navGlassHighlight,
+        t,
+      )!,
+      ambientPrimaryGlow: Color.lerp(
+        ambientPrimaryGlow,
+        other.ambientPrimaryGlow,
+        t,
+      )!,
       ambientWarmGlow: Color.lerp(ambientWarmGlow, other.ambientWarmGlow, t)!,
-      cardShadowContact:
-          Color.lerp(cardShadowContact, other.cardShadowContact, t)!,
-      cardShadowAmbient:
-          Color.lerp(cardShadowAmbient, other.cardShadowAmbient, t)!,
-      cardTopHighlight:
-          Color.lerp(cardTopHighlight, other.cardTopHighlight, t)!,
-      cardEmphasisTintStart:
-          Color.lerp(cardEmphasisTintStart, other.cardEmphasisTintStart, t)!,
-      cardEmphasisTintEnd:
-          Color.lerp(cardEmphasisTintEnd, other.cardEmphasisTintEnd, t)!,
+      cardShadowContact: Color.lerp(
+        cardShadowContact,
+        other.cardShadowContact,
+        t,
+      )!,
+      cardShadowAmbient: Color.lerp(
+        cardShadowAmbient,
+        other.cardShadowAmbient,
+        t,
+      )!,
+      cardTopHighlight: Color.lerp(
+        cardTopHighlight,
+        other.cardTopHighlight,
+        t,
+      )!,
+      cardEmphasisTintStart: Color.lerp(
+        cardEmphasisTintStart,
+        other.cardEmphasisTintStart,
+        t,
+      )!,
+      cardEmphasisTintEnd: Color.lerp(
+        cardEmphasisTintEnd,
+        other.cardEmphasisTintEnd,
+        t,
+      )!,
       cardEmphasisBar: Color.lerp(cardEmphasisBar, other.cardEmphasisBar, t)!,
-      cardEmphasisBarGlow:
-          Color.lerp(cardEmphasisBarGlow, other.cardEmphasisBarGlow, t)!,
+      cardEmphasisBarGlow: Color.lerp(
+        cardEmphasisBarGlow,
+        other.cardEmphasisBarGlow,
+        t,
+      )!,
       urgencySoonBar: Color.lerp(urgencySoonBar, other.urgencySoonBar, t)!,
-      urgencyUpcomingBar:
-          Color.lerp(urgencyUpcomingBar, other.urgencyUpcomingBar, t)!,
+      urgencyUpcomingBar: Color.lerp(
+        urgencyUpcomingBar,
+        other.urgencyUpcomingBar,
+        t,
+      )!,
       overdueBar: Color.lerp(overdueBar, other.overdueBar, t)!,
-      stateLayerPressed:
-          Color.lerp(stateLayerPressed, other.stateLayerPressed, t)!,
+      stateLayerPressed: Color.lerp(
+        stateLayerPressed,
+        other.stateLayerPressed,
+        t,
+      )!,
       focusRing: Color.lerp(focusRing, other.focusRing, t)!,
       scrim: Color.lerp(scrim, other.scrim, t)!,
       mediaViewerBg: Color.lerp(mediaViewerBg, other.mediaViewerBg, t)!,
       mediaViewerInk: Color.lerp(mediaViewerInk, other.mediaViewerInk, t)!,
-      mediaViewerMuted:
-          Color.lerp(mediaViewerMuted, other.mediaViewerMuted, t)!,
-      onInvertedSurface:
-          Color.lerp(onInvertedSurface, other.onInvertedSurface, t)!,
-      snackActionColor:
-          Color.lerp(snackActionColor, other.snackActionColor, t)!,
+      mediaViewerMuted: Color.lerp(
+        mediaViewerMuted,
+        other.mediaViewerMuted,
+        t,
+      )!,
+      onInvertedSurface: Color.lerp(
+        onInvertedSurface,
+        other.onInvertedSurface,
+        t,
+      )!,
+      snackActionColor: Color.lerp(
+        snackActionColor,
+        other.snackActionColor,
+        t,
+      )!,
       segmentTrack: Color.lerp(segmentTrack, other.segmentTrack, t)!,
       segmentThumb: Color.lerp(segmentThumb, other.segmentThumb, t)!,
-      segmentBorderColor:
-          Color.lerp(segmentBorderColor, other.segmentBorderColor, t)!,
+      segmentBorderColor: Color.lerp(
+        segmentBorderColor,
+        other.segmentBorderColor,
+        t,
+      )!,
       segmentThumbBorderColor: Color.lerp(
         segmentThumbBorderColor,
         other.segmentThumbBorderColor,
         t,
       )!,
-      sectionHeaderFill:
-          Color.lerp(sectionHeaderFill, other.sectionHeaderFill, t)!,
+      sectionHeaderFill: Color.lerp(
+        sectionHeaderFill,
+        other.sectionHeaderFill,
+        t,
+      )!,
       buddyBody: Color.lerp(buddyBody, other.buddyBody, t)!,
       buddyShadow: Color.lerp(buddyShadow, other.buddyShadow, t)!,
       buddyHighlight: Color.lerp(buddyHighlight, other.buddyHighlight, t)!,
@@ -1018,76 +1069,76 @@ class JournalPalette extends ThemeExtension<JournalPalette> {
 
   @override
   int get hashCode => Object.hashAll([
-        isDark,
-        fontChoice,
-        paper,
-        sheet,
-        sheetElevated,
-        parchment,
-        ink,
-        primaryFill,
-        accentPressed,
-        onPrimaryFill,
-        muted,
-        subtle,
-        sage,
-        sageBorder,
-        rule,
-        ruleStrong,
-        controlBorder,
-        controlBorderOnWell,
-        cardBorder,
-        divider,
-        berry,
-        berryBg,
-        berryBorder,
-        overdueSky,
-        overdueSkyBg,
-        examOrange,
-        examOrangeBg,
-        examOrangeBorder,
-        todoGreen,
-        todoGreenBg,
-        todoGreenBorder,
-        ochre,
-        ochreBg,
-        ochreBorder,
-        slate,
-        slateBg,
-        navGlassFill,
-        navGlassBorder,
-        navGlassHighlight,
-        ambientPrimaryGlow,
-        ambientWarmGlow,
-        cardShadowContact,
-        cardShadowAmbient,
-        cardTopHighlight,
-        cardEmphasisTintStart,
-        cardEmphasisTintEnd,
-        cardEmphasisBar,
-        cardEmphasisBarGlow,
-        urgencySoonBar,
-        urgencyUpcomingBar,
-        overdueBar,
-        stateLayerPressed,
-        focusRing,
-        scrim,
-        mediaViewerBg,
-        mediaViewerInk,
-        mediaViewerMuted,
-        onInvertedSurface,
-        snackActionColor,
-        segmentTrack,
-        segmentThumb,
-        segmentBorderColor,
-        segmentThumbBorderColor,
-        sectionHeaderFill,
-        buddyBody,
-        buddyShadow,
-        buddyHighlight,
-        buddyEye,
-        buddyHeart,
-      ]);
+    isDark,
+    fontChoice,
+    paper,
+    sheet,
+    sheetElevated,
+    parchment,
+    ink,
+    primaryFill,
+    accentPressed,
+    onPrimaryFill,
+    muted,
+    subtle,
+    sage,
+    sageBorder,
+    rule,
+    ruleStrong,
+    controlBorder,
+    controlBorderOnWell,
+    cardBorder,
+    divider,
+    berry,
+    berryBg,
+    berryBorder,
+    overdueSky,
+    overdueSkyBg,
+    examOrange,
+    examOrangeBg,
+    examOrangeBorder,
+    todoGreen,
+    todoGreenBg,
+    todoGreenBorder,
+    ochre,
+    ochreBg,
+    ochreBorder,
+    slate,
+    slateBg,
+    navGlassFill,
+    navGlassBorder,
+    navGlassHighlight,
+    ambientPrimaryGlow,
+    ambientWarmGlow,
+    cardShadowContact,
+    cardShadowAmbient,
+    cardTopHighlight,
+    cardEmphasisTintStart,
+    cardEmphasisTintEnd,
+    cardEmphasisBar,
+    cardEmphasisBarGlow,
+    urgencySoonBar,
+    urgencyUpcomingBar,
+    overdueBar,
+    stateLayerPressed,
+    focusRing,
+    scrim,
+    mediaViewerBg,
+    mediaViewerInk,
+    mediaViewerMuted,
+    onInvertedSurface,
+    snackActionColor,
+    segmentTrack,
+    segmentThumb,
+    segmentBorderColor,
+    segmentThumbBorderColor,
+    sectionHeaderFill,
+    buddyBody,
+    buddyShadow,
+    buddyHighlight,
+    buddyEye,
+    buddyHeart,
+  ]);
 }
 
 class JournalLayout {
@@ -1122,21 +1173,19 @@ class JournalLayout {
   static double subpageBottomPadding(
     BuildContext context, [
     double base = 24.0,
-  ]) =>
-      base + MediaQuery.paddingOf(context).bottom;
+  ]) => base + MediaQuery.paddingOf(context).bottom;
 
   static EdgeInsets subpagePadding(
     BuildContext context, {
     double horizontal = 16.0,
     double top = 10.0,
     double bottom = 24.0,
-  }) =>
-      EdgeInsets.fromLTRB(
-        horizontal,
-        top,
-        horizontal,
-        subpageBottomPadding(context, bottom),
-      );
+  }) => EdgeInsets.fromLTRB(
+    horizontal,
+    top,
+    horizontal,
+    subpageBottomPadding(context, bottom),
+  );
 
   static bool isLargeText(BuildContext context) =>
       MediaQuery.textScalerOf(context).scale(14) >= 18.0;
@@ -1144,8 +1193,7 @@ class JournalLayout {
   static Duration motionDuration(
     BuildContext context, [
     Duration normal = const Duration(milliseconds: 180),
-  ]) =>
-      JournalMotion.duration(context, normal);
+  ]) => JournalMotion.duration(context, normal);
 }
 
 /// Caps system text scaling for primary tab titles so every tab title keeps
@@ -1156,17 +1204,19 @@ class JournalTabTitleScale extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
-        maxScaleFactor: Journal.tabTitleMaxScale,
-        child: child,
-      );
+    maxScaleFactor: Journal.tabTitleMaxScale,
+    child: child,
+  );
 }
 
 class JournalHeading extends StatelessWidget {
-  const JournalHeading(this.title,
-      {super.key,
-      this.bookTitle = false,
-      this.trailing,
-      this.trailingWidth = 48});
+  const JournalHeading(
+    this.title, {
+    super.key,
+    this.bookTitle = false,
+    this.trailing,
+    this.trailingWidth = 48,
+  });
   final String title;
   final bool bookTitle;
   final Widget? trailing;
@@ -1187,14 +1237,13 @@ class JournalHeading extends StatelessWidget {
                   )
                 : Text(
                     title,
-                    style:
-                        journal.pageTitle.copyWith(fontSize: 28, height: 1.28),
+                    style: journal.pageTitle.copyWith(
+                      fontSize: 28,
+                      height: 1.28,
+                    ),
                   ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 8),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
       ),
     );
@@ -1208,7 +1257,7 @@ final _courseIconRules = <(RegExp, IconData)>[
   (RegExp(r'化学|生物|医学|实验|药'), Icons.science_rounded),
   (
     RegExp(r'计算机|信息|安全|软件|数据|程序|编程|算法|网络|人工智能|AI|ai|Python|Java|C\+\+'),
-    Icons.terminal_rounded
+    Icons.terminal_rounded,
   ),
   (RegExp(r'英语|外语|口语|听力|语言|写作|语文|文学'), Icons.translate_rounded),
   (RegExp(r'史|纲要|马原|毛概|习概|思政|政治|法|哲学|思想'), Icons.account_balance_rounded),

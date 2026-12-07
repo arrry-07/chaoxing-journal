@@ -5,13 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
-import '../models/assignment.dart';
-import '../services/assignment_grouping.dart';
-import '../services/assignment_query.dart';
-import '../services/assignment_statistics.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
-import '../services/course_term_catalog.dart';
-import '../services/exam_schedule_presentation.dart';
 import '../services/local_record_query.dart';
 import 'widgets/assignment_card.dart';
 import 'widgets/journal_grouped_card.dart';
@@ -83,7 +78,8 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
     }
     final oldInit = oldWidget.initialFilter;
     final nextInit = widget.initialFilter;
-    final filterChanged = oldInit.from != nextInit.from ||
+    final filterChanged =
+        oldInit.from != nextInit.from ||
         oldInit.category != nextInit.category ||
         oldInit.status != nextInit.status ||
         oldInit.scope != nextInit.scope ||
@@ -122,8 +118,9 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
     _searchDebounce?.cancel();
     _searchController.clear();
     setState(() {
-      _spec =
-          resetFilters ? _spec.resetToAllLocal() : _spec.copyWith(query: '');
+      _spec = resetFilters
+          ? _spec.resetToAllLocal()
+          : _spec.copyWith(query: '');
     });
   }
 
@@ -144,16 +141,19 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
   }
 
   void _openDetail(BuildContext context, String assignmentId) {
-    GoRouter.maybeOf(context)
-        ?.push('/assignments/${Uri.encodeComponent(assignmentId)}');
+    GoRouter.maybeOf(
+      context,
+    )?.push('/assignments/${Uri.encodeComponent(assignmentId)}');
   }
 
   String _businessTimeText(Assignment primary, List<Assignment> sources) {
     if (primary.isExam) {
       final projected =
           AssignmentQuery.projectDisplay(sources).firstOrNull ?? primary;
-      final schedule =
-          ExamSchedulePresentation.build(projected, records: sources);
+      final schedule = ExamSchedulePresentation.build(
+        projected,
+        records: sources,
+      );
       if (schedule.detailTimeLines.isNotEmpty) {
         return schedule.detailTimeLines.join(' · ');
       }
@@ -167,16 +167,18 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
       coursework: widget.store.courseworkState,
     );
     if (resolved != null && resolved.isManual) {
-      final formatted = DateFormat('yyyy年M月d日 HH:mm')
-          .format(AssignmentQuery.beijing(resolved.at));
+      final formatted = DateFormat(
+        'yyyy年M月d日 HH:mm',
+      ).format(AssignmentQuery.beijing(resolved.at));
       return '手动截止 $formatted（官方待确认）';
     }
     final deadline = primary.deadlineAt;
     if (deadline == null) {
       return primary.deadlineLabel;
     }
-    final formatted =
-        DateFormat('yyyy年M月d日 HH:mm').format(AssignmentQuery.beijing(deadline));
+    final formatted = DateFormat(
+      'yyyy年M月d日 HH:mm',
+    ).format(AssignmentQuery.beijing(deadline));
     if (primary.deadlineReadFailed) {
       return '历史截止 $formatted（上次读取）';
     }
@@ -205,30 +207,29 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
             AssignmentStatBucket.completed =>
               localDoneOnly ? '已完成' : primary.statusLabel,
             AssignmentStatBucket.pending ||
-            AssignmentStatBucket.unknown =>
-              primary.statusLabel,
+            AssignmentStatBucket.unknown => primary.statusLabel,
           };
     return switch (bucket) {
       AssignmentStatBucket.completed => (
-          label: label,
-          bg: journal.sage,
-          fg: journal.ink,
-        ),
+        label: label,
+        bg: journal.sage,
+        fg: journal.ink,
+      ),
       AssignmentStatBucket.expired => (
-          label: label,
-          bg: journal.overdueSkyBg,
-          fg: journal.overdueSky,
-        ),
+        label: label,
+        bg: journal.overdueSkyBg,
+        fg: journal.overdueSky,
+      ),
       AssignmentStatBucket.pending => (
-          label: label,
-          bg: journal.parchment,
-          fg: journal.ink,
-        ),
+        label: label,
+        bg: journal.parchment,
+        fg: journal.ink,
+      ),
       AssignmentStatBucket.unknown => (
-          label: label,
-          bg: journal.parchment,
-          fg: journal.muted,
-        ),
+        label: label,
+        bg: journal.parchment,
+        fg: journal.muted,
+      ),
     };
   }
 
@@ -266,274 +267,259 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
   }
 
   String _sourceLabel(AssignmentSource source) => switch (source) {
-        AssignmentSource.courseWork => '正式作业',
-        AssignmentSource.classroomActivity => '课堂活动',
-        AssignmentSource.exam => '考试与通知',
-        AssignmentSource.manual => '自己添加',
-        AssignmentSource.legacyUnknown => '历史来源',
-      };
+    AssignmentSource.courseWork => '正式作业',
+    AssignmentSource.classroomActivity => '课堂活动',
+    AssignmentSource.exam => '考试与通知',
+    AssignmentSource.manual => '自己添加',
+    AssignmentSource.legacyUnknown => '历史来源',
+  };
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: widget.store,
-        builder: (context, _) {
-          final journal = Journal.of(context);
-          final now = _now;
-          final result = LocalRecordQuery.query(widget.store, _spec, now);
-          final courseLabels = {
-            for (final option in result.courseOptions)
-              option.courseKey: option.label,
-          };
-          final selectedCourseKey = courseLabels.containsKey(_spec.courseKey)
-              ? _spec.courseKey
-              : null;
-          final selectedCourseLabel = courseLabels[selectedCourseKey] ?? '全部课程';
-          final duplicateCourseNames = <String>{
-            for (final opt in result.courseOptions)
-              if (opt.label.contains(' · 班级 '))
-                opt.label.split(' · 班级 ').first.trim(),
-          };
+    animation: widget.store,
+    builder: (context, _) {
+      final journal = Journal.of(context);
+      final now = _now;
+      final result = LocalRecordQuery.query(widget.store, _spec, now);
+      final courseLabels = {
+        for (final option in result.courseOptions)
+          option.courseKey: option.label,
+      };
+      final selectedCourseKey = courseLabels.containsKey(_spec.courseKey)
+          ? _spec.courseKey
+          : null;
+      final selectedCourseLabel = courseLabels[selectedCourseKey] ?? '全部课程';
+      final duplicateCourseNames = <String>{
+        for (final opt in result.courseOptions)
+          if (opt.label.contains(' · 班级 '))
+            opt.label.split(' · 班级 ').first.trim(),
+      };
 
-          final header = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final category in LocalRecordCategory.values) ...[
-                      ChoiceChip(
-                        label: Text(category.label),
-                        selected: _spec.category == category,
-                        onSelected: (_) => setState(
-                          () => _spec = _spec.copyWith(category: category),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (_spec.category == LocalRecordCategory.coursework &&
-                  _spec.isStatsScoped) ...[
-                JournalGroupedCard(
-                  backgroundColor: Color.lerp(
-                    journal.sheet,
-                    journal.sage,
-                    journal.isDark ? 0.28 : 0.36,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  children: [
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          _scopeBannerSummary(courseLabels),
-                          style: journal.metadata.copyWith(color: journal.ink),
-                        ),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            minimumSize: const Size(0, 32),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: () => _clearSearch(resetFilters: true),
-                          icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                          label: const Text('查看全部本机记录'),
-                        ),
-                      ],
+      final header = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final category in LocalRecordCategory.values) ...[
+                  ChoiceChip(
+                    label: Text(category.label),
+                    selected: _spec.category == category,
+                    onSelected: (_) => setState(
+                      () => _spec = _spec.copyWith(category: category),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
+                  ),
+                  const SizedBox(width: 8),
+                ],
               ],
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final stackCourseFilter =
-                      MediaQuery.sizeOf(context).width < 360 ||
-                          constraints.maxWidth < 332 ||
-                          JournalLayout.isLargeText(context);
-                  final searchField = ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _searchController,
-                    builder: (context, value, _) => TextField(
-                      controller: _searchController,
-                      onChanged: _onSearchChanged,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 11,
-                        ),
-                        hintText: '搜索标题或课程',
-                        prefixIcon: const Icon(Icons.search_rounded, size: 19),
-                        suffixIcon: value.text.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: '清除搜索',
-                                icon: const Icon(Icons.close_rounded, size: 18),
-                                onPressed: _clearSearch,
-                              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (_spec.category == LocalRecordCategory.coursework &&
+              _spec.isStatsScoped) ...[
+            JournalGroupedCard(
+              backgroundColor: Color.lerp(
+                journal.sheet,
+                journal.sage,
+                journal.isDark ? 0.28 : 0.36,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              children: [
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      _scopeBannerSummary(courseLabels),
+                      style: journal.metadata.copyWith(color: journal.ink),
+                    ),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(0, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
+                      onPressed: () => _clearSearch(resetFilters: true),
+                      icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                      label: const Text('查看全部本机记录'),
                     ),
-                  );
-                  if (_spec.category != LocalRecordCategory.coursework) {
-                    return searchField;
-                  }
-                  final coursePill = JournalFilterPill(
-                    key: ValueKey(
-                      'records-course-${selectedCourseKey ?? 'all'}-${_spec.scope.name}-${result.courseOptions.length}',
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stackCourseFilter =
+                  MediaQuery.sizeOf(context).width < 360 ||
+                  constraints.maxWidth < 332 ||
+                  JournalLayout.isLargeText(context);
+              final searchField = ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _searchController,
+                builder: (context, value, _) => TextField(
+                  controller: _searchController,
+                  onChanged: _onSearchChanged,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 11,
                     ),
-                    label: selectedCourseLabel,
-                    active: selectedCourseKey != null,
-                    onTap: () async {
-                      final picked = await showJournalPickerSheet<String>(
-                        context,
-                        title: '按课程筛选',
-                        selectedValue: selectedCourseKey ?? '',
-                        searchable: result.courseOptions.length > 5,
-                        searchHint: '搜索课程名称...',
-                        displayPrefs: widget.store.display,
-                        options: [
-                          const JournalPickerOption(
-                            value: '',
-                            label: '全部课程',
+                    hintText: '搜索标题或课程',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                    suffixIcon: value.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: '清除搜索',
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: _clearSearch,
                           ),
-                          for (final option in result.courseOptions)
-                            JournalPickerOption(
-                              value: option.courseKey,
-                              label: option.label,
-                              icon: courseIconFor(option.label),
-                            ),
-                        ],
-                      );
-                      if (picked == null || !mounted) return;
-                      setState(
-                        () => picked.isEmpty
-                            ? _spec = _spec.copyWith(clearCourseKey: true)
-                            : _spec = _spec.copyWith(courseKey: picked),
-                      );
-                    },
-                  );
-                  if (stackCourseFilter) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        searchField,
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: coursePill,
+                  ),
+                ),
+              );
+              if (_spec.category != LocalRecordCategory.coursework) {
+                return searchField;
+              }
+              final coursePill = JournalFilterPill(
+                key: ValueKey(
+                  'records-course-${selectedCourseKey ?? 'all'}-${_spec.scope.name}-${result.courseOptions.length}',
+                ),
+                label: selectedCourseLabel,
+                active: selectedCourseKey != null,
+                onTap: () async {
+                  final picked = await showJournalPickerSheet<String>(
+                    context,
+                    title: '按课程筛选',
+                    selectedValue: selectedCourseKey ?? '',
+                    searchable: result.courseOptions.length > 5,
+                    searchHint: '搜索课程名称...',
+                    displayPrefs: widget.store.display,
+                    options: [
+                      const JournalPickerOption(value: '', label: '全部课程'),
+                      for (final option in result.courseOptions)
+                        JournalPickerOption(
+                          value: option.courseKey,
+                          label: option.label,
+                          icon: courseIconFor(option.label),
                         ),
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: searchField),
-                      const SizedBox(width: 8),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 168),
-                        child: coursePill,
-                      ),
                     ],
+                  );
+                  if (picked == null || !mounted) return;
+                  setState(
+                    () => picked.isEmpty
+                        ? _spec = _spec.copyWith(clearCourseKey: true)
+                        : _spec = _spec.copyWith(courseKey: picked),
                   );
                 },
-              ),
-              if (_spec.category == LocalRecordCategory.coursework) ...[
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final status in LocalRecordStatusFilter.values) ...[
-                        ChoiceChip(
-                          label: Text(status.label),
-                          selected: _spec.status == status,
-                          onSelected: (_) => setState(
-                            () => _spec = _spec.copyWith(status: status),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              Padding(
-                padding: const EdgeInsets.only(left: 2),
-                child: Text(
-                  '${result.count} 条记录',
-                  style: journal.metadata,
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (result.count == 0)
-                JournalGroupedCard(
-                  padding: const EdgeInsets.all(18),
+              );
+              if (stackCourseFilter) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          switch (_spec.category) {
-                            LocalRecordCategory.hidden => '暂无隐藏作业',
-                            LocalRecordCategory.otherSources => '暂无历史与其他来源记录',
-                            LocalRecordCategory.coursework =>
-                              _spec.isStatsScoped ||
-                                      _spec.query.isNotEmpty ||
-                                      _spec.status !=
-                                          LocalRecordStatusFilter.all ||
-                                      _spec.courseKey != null
-                                  ? '当前筛选条件下没有课业记录'
-                                  : '本机暂未保存课业记录',
-                          },
-                          style: journal.entryTitle,
-                        ),
-                        if (_spec.category == LocalRecordCategory.coursework &&
-                            !_spec.isStatsScoped &&
-                            (_spec.query.isNotEmpty ||
-                                _spec.status != LocalRecordStatusFilter.all ||
-                                _spec.courseKey != null)) ...[
-                          const SizedBox(height: 8),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                            ),
-                            onPressed: () => _clearSearch(resetFilters: true),
-                            child: const Text('查看全部本机记录'),
-                          ),
-                        ],
-                      ],
+                    searchField,
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: coursePill,
                     ),
                   ],
-                ),
-            ],
-          );
-
-          return Scaffold(
-            backgroundColor: journal.paper,
-            appBar: AppBar(
-              backgroundColor: journal.paper,
-              leading: IconButton(
-                tooltip: '返回',
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => _handleBack(context),
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: searchField),
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 168),
+                    child: coursePill,
+                  ),
+                ],
+              );
+            },
+          ),
+          if (_spec.category == LocalRecordCategory.coursework) ...[
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final status in LocalRecordStatusFilter.values) ...[
+                    ChoiceChip(
+                      label: Text(status.label),
+                      selected: _spec.status == status,
+                      onSelected: (_) => setState(
+                        () => _spec = _spec.copyWith(status: status),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ],
               ),
-              title: const Text('本地记录'),
-              actions: [
-                IconButton(
-                  tooltip: '排序方式',
-                  icon: const Icon(Icons.swap_vert_rounded),
-                  onPressed: () async {
-                    final picked =
-                        await showJournalPickerSheet<LocalRecordSortOrder>(
+            ),
+          ],
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: Text('${result.count} 条记录', style: journal.metadata),
+          ),
+          const SizedBox(height: 8),
+          if (result.count == 0)
+            JournalGroupedCard(
+              padding: const EdgeInsets.all(18),
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(switch (_spec.category) {
+                      LocalRecordCategory.hidden => '暂无隐藏作业',
+                      LocalRecordCategory.otherSources => '暂无历史与其他来源记录',
+                      LocalRecordCategory.coursework =>
+                        _spec.isStatsScoped ||
+                                _spec.query.isNotEmpty ||
+                                _spec.status != LocalRecordStatusFilter.all ||
+                                _spec.courseKey != null
+                            ? '当前筛选条件下没有课业记录'
+                            : '本机暂未保存课业记录',
+                    }, style: journal.entryTitle),
+                    if (_spec.category == LocalRecordCategory.coursework &&
+                        !_spec.isStatsScoped &&
+                        (_spec.query.isNotEmpty ||
+                            _spec.status != LocalRecordStatusFilter.all ||
+                            _spec.courseKey != null)) ...[
+                      const SizedBox(height: 8),
+                      TextButton(
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                        onPressed: () => _clearSearch(resetFilters: true),
+                        child: const Text('查看全部本机记录'),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+        ],
+      );
+
+      return Scaffold(
+        backgroundColor: journal.paper,
+        appBar: AppBar(
+          backgroundColor: journal.paper,
+          leading: IconButton(
+            tooltip: '返回',
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () => _handleBack(context),
+          ),
+          title: const Text('本地记录'),
+          actions: [
+            IconButton(
+              tooltip: '排序方式',
+              icon: const Icon(Icons.swap_vert_rounded),
+              onPressed: () async {
+                final picked =
+                    await showJournalPickerSheet<LocalRecordSortOrder>(
                       context,
                       title: '排序方式',
                       selectedValue: _spec.sort,
@@ -547,51 +533,51 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                           ),
                       ],
                     );
-                    if (picked != null && mounted) {
-                      setState(() => _spec = _spec.copyWith(sort: picked));
-                    }
-                  },
-                ),
-              ],
+                if (picked != null && mounted) {
+                  setState(() => _spec = _spec.copyWith(sort: picked));
+                }
+              },
             ),
-            body: CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: JournalLayout.subpagePadding(context, top: 8),
-                  sliver: SliverMainAxisGroup(
-                    slivers: [
-                      SliverToBoxAdapter(child: header),
-                      if (result.otherSources.isNotEmpty)
-                        JournalSliverGroupedCard(
-                          dividerIndent: 52,
-                          itemCount: result.otherSources.length,
-                          itemBuilder: (context, index) => _buildOtherSourceRow(
-                            context,
-                            result.otherSources[index],
-                            now,
-                            journal,
-                          ),
-                        )
-                      else if (result.groups.isNotEmpty)
-                        JournalSliverGroupedCard(
-                          dividerIndent: 52,
-                          itemCount: result.groups.length,
-                          itemBuilder: (context, index) => _buildGroupRow(
-                            context,
-                            result.groups[index],
-                            now,
-                            journal,
-                            duplicateCourseNames: duplicateCourseNames,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+          ],
+        ),
+        body: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: JournalLayout.subpagePadding(context, top: 8),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  SliverToBoxAdapter(child: header),
+                  if (result.otherSources.isNotEmpty)
+                    JournalSliverGroupedCard(
+                      dividerIndent: 52,
+                      itemCount: result.otherSources.length,
+                      itemBuilder: (context, index) => _buildOtherSourceRow(
+                        context,
+                        result.otherSources[index],
+                        now,
+                        journal,
+                      ),
+                    )
+                  else if (result.groups.isNotEmpty)
+                    JournalSliverGroupedCard(
+                      dividerIndent: 52,
+                      itemCount: result.groups.length,
+                      itemBuilder: (context, index) => _buildGroupRow(
+                        context,
+                        result.groups[index],
+                        now,
+                        journal,
+                        duplicateCourseNames: duplicateCourseNames,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          );
-        },
+          ],
+        ),
       );
+    },
+  );
 
   Widget _buildOtherSourceRow(
     BuildContext context,
@@ -628,11 +614,7 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                 ],
               ),
             ),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 18,
-              color: journal.muted,
-            ),
+            Icon(Icons.chevron_right_rounded, size: 18, color: journal.muted),
           ],
         ),
       ),
@@ -649,7 +631,8 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
     final primary = group.primary;
     final badge = _statusBadge(primary, now);
     final localDoneOnly = widget.store.isLocallyCompleted(primary);
-    final canToggleLocalDone = !group.hidden &&
+    final canToggleLocalDone =
+        !group.hidden &&
         !primary.isExam &&
         !primary.isCompleted &&
         primary.isInAssignmentScope;
@@ -659,7 +642,8 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
     final timeText = _businessTimeText(primary, group.sources);
     final isHiddenTab = _spec.category == LocalRecordCategory.hidden;
     final courseName = primary.courseName.trim();
-    final showClass = duplicateCourseNames.contains(courseName) &&
+    final showClass =
+        duplicateCourseNames.contains(courseName) &&
         primary.clazzId != null &&
         primary.clazzId!.isNotEmpty;
 
@@ -669,7 +653,8 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final stackLocalDone = constraints.maxWidth < 340 ||
+            final stackLocalDone =
+                constraints.maxWidth < 340 ||
                 JournalLayout.isLargeText(context);
             final localDoneAction = !isHiddenTab && canToggleLocalDone
                 ? _LocalDoneActionButton(
@@ -678,9 +663,9 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                     onPressed: widget.store.isLoading
                         ? null
                         : () => widget.store.setLocallyCompleted(
-                              primary,
-                              !localDoneOnly,
-                            ),
+                            primary,
+                            !localDoneOnly,
+                          ),
                   )
                 : null;
 
@@ -714,12 +699,18 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                               runSpacing: 4,
                               children: [
                                 if (group.hidden)
-                                  _pill('已隐藏',
-                                      bg: journal.parchment, fg: journal.muted),
+                                  _pill(
+                                    '已隐藏',
+                                    bg: journal.parchment,
+                                    fg: journal.muted,
+                                  ),
                                 _pill(badge.label, bg: badge.bg, fg: badge.fg),
                                 if (localDoneOnly)
-                                  _pill('本机标记',
-                                      bg: journal.parchment, fg: journal.ink),
+                                  _pill(
+                                    '本机标记',
+                                    bg: journal.parchment,
+                                    fg: journal.ink,
+                                  ),
                                 if (primary.isExam || group.sources.length > 1)
                                   _pill(
                                     '${primary.isExam ? '考试' : _sourceLabel(primary.source)}${group.sources.length > 1 ? ' · ${group.sources.length} 条来源' : ''}',
@@ -745,8 +736,10 @@ class _LocalRecordsScreenState extends State<LocalRecordsScreen> {
                   TextButton(
                     onPressed: widget.store.isLoading
                         ? null
-                        : () =>
-                            widget.store.setCourseworkGroupHidden(group, false),
+                        : () => widget.store.setCourseworkGroupHidden(
+                            group,
+                            false,
+                          ),
                     child: const Text('恢复'),
                   ),
                 ] else ...[
@@ -795,8 +788,10 @@ class _LocalDoneActionButton extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         backgroundColor: localDone ? journal.parchment : journal.sheet,
         foregroundColor: localDone ? journal.muted : journal.primaryFill,
-        textStyle: journal.metaCompact
-            .copyWith(fontWeight: FontWeight.w600, color: journal.ink),
+        textStyle: journal.metaCompact.copyWith(
+          fontWeight: FontWeight.w600,
+          color: journal.ink,
+        ),
         side: localDone
             ? BorderSide(color: journal.ruleStrong, width: 0.9)
             : BorderSide(

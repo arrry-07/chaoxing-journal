@@ -9,19 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
-import '../models/assignment.dart';
-import '../models/app_deep_links.dart';
-import '../models/campus/campus_data.dart';
-import '../models/platform_channels.dart';
-import '../models/local_coursework_state.dart';
-import '../models/personal_workspace.dart';
-import '../models/reminder_history.dart';
-import '../models/study_notebook.dart';
-import 'assignment_reminder_planner.dart';
-import 'coursework_deadline.dart';
-import 'daily_summary.dart';
-import 'deadline_quiet_hours_policy.dart';
-import 'notification_schedule_policy.dart';
+import 'package:journal_core/journal_core.dart';
 import 'reminder_rule_store.dart';
 
 part 'local_notification_channels.dart';
@@ -65,10 +53,10 @@ class LocalNotificationService {
     FlutterLocalNotificationsPlugin? plugin,
     DateTime Function()? clock,
     tz.Location? location,
-  })  : _onPayload = onPayload,
-        _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
-        _clock = clock ?? DateTime.now,
-        _location = location;
+  }) : _onPayload = onPayload,
+       _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+       _clock = clock ?? DateTime.now,
+       _location = location;
 
   final FlutterLocalNotificationsPlugin _plugin;
   final DateTime Function() _clock;
@@ -103,14 +91,21 @@ class LocalNotificationService {
   static const manualV2Channel = NotificationSchedulePolicy.manualV2Channel;
   static const manualV3Channel = NotificationSchedulePolicy.manualV3Channel;
   static const campusChannel = NotificationSchedulePolicy.campusChannel;
-  static const chimeSound =
-      RawResourceAndroidNotificationSound('journal_chime');
-  static final Int64List defaultVibrationPattern =
-      Int64List.fromList(const [0, 180, 90, 180]);
-  static const _permissionsChannel =
-      MethodChannel(PlatformChannels.permissions);
-  static const _legacyMigrationChannel =
-      MethodChannel(PlatformChannels.legacyAssignmentMigration);
+  static const chimeSound = RawResourceAndroidNotificationSound(
+    'journal_chime',
+  );
+  static final Int64List defaultVibrationPattern = Int64List.fromList(const [
+    0,
+    180,
+    90,
+    180,
+  ]);
+  static const _permissionsChannel = MethodChannel(
+    PlatformChannels.permissions,
+  );
+  static const _legacyMigrationChannel = MethodChannel(
+    PlatformChannels.legacyAssignmentMigration,
+  );
 
   static final _androidChannels = _buildAndroidChannels();
   static final _extraChannels = _buildExtraChannels();
@@ -123,7 +118,7 @@ class LocalNotificationService {
   static const _learningScheduleCategories = [
     'assignments',
     'manual',
-    'summary'
+    'summary',
   ];
   static const _scheduleCategories = [..._learningScheduleCategories, 'campus'];
   static const _scheduleJournalPrefix = 'notification_schedule_v2_journal_';
@@ -140,13 +135,12 @@ class LocalNotificationService {
     required DateTime now,
     bool allowUrgentNightBreakthrough = false,
     tz.Location? location,
-  }) =>
-      NotificationSchedulePolicy.isManualReminderQuietHoursSkipped(
-        entry,
-        now: now,
-        allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,
-        location: location,
-      );
+  }) => NotificationSchedulePolicy.isManualReminderQuietHoursSkipped(
+    entry,
+    now: now,
+    allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,
+    location: location,
+  );
 
   static bool isManualReminderWindowMissed(
     ManualEntry entry, {
@@ -154,12 +148,13 @@ class LocalNotificationService {
   }) =>
       NotificationSchedulePolicy.isManualReminderWindowMissed(entry, now: now);
 
-  static String formatDeadlineRemainingText(int offsetMinutes,
-          {bool examStart = false}) =>
-      NotificationSchedulePolicy.formatDeadlineRemainingText(
-        offsetMinutes,
-        examStart: examStart,
-      );
+  static String formatDeadlineRemainingText(
+    int offsetMinutes, {
+    bool examStart = false,
+  }) => NotificationSchedulePolicy.formatDeadlineRemainingText(
+    offsetMinutes,
+    examStart: examStart,
+  );
 
   void setPayloadHandler(NotificationPayloadHandler? onPayload) =>
       _setPayloadHandler(onPayload);
@@ -173,8 +168,7 @@ class LocalNotificationService {
   Future<void> rescheduleAssignments(
     List<Assignment> assignments, {
     List<int>? offsetsMinutes,
-  }) =>
-      _rescheduleAssignments(assignments, offsetsMinutes: offsetsMinutes);
+  }) => _rescheduleAssignments(assignments, offsetsMinutes: offsetsMinutes);
 
   Future<void> rescheduleManual(List<ManualEntry> entries) =>
       _rescheduleManual(entries);
@@ -183,16 +177,17 @@ class LocalNotificationService {
     List<CampusEntry> events, {
     required bool clearVisible,
     List<int>? courseworkOffsets,
-  }) =>
-      _rescheduleCampus(events,
-          clearVisible: clearVisible, courseworkOffsets: courseworkOffsets);
+  }) => _rescheduleCampus(
+    events,
+    clearVisible: clearVisible,
+    courseworkOffsets: courseworkOffsets,
+  );
 
   Future<void> rescheduleSummary(
     List<Assignment> assignments,
     PersonalWorkspace personal,
     DateTime? lastSync,
-  ) =>
-      _rescheduleSummary(assignments, personal, lastSync);
+  ) => _rescheduleSummary(assignments, personal, lastSync);
 
   Future<bool> showTestManualNotification({Duration delay = Duration.zero}) =>
       _showTestManualNotification(delay: delay);
@@ -217,17 +212,15 @@ class LocalNotificationService {
     List<Assignment> assignments,
     PersonalWorkspace personal,
     DateTime? lastSync,
-  ) =>
-      _migrateLegacySummaryChannelIfNeeded(assignments, personal, lastSync);
+  ) => _migrateLegacySummaryChannelIfNeeded(assignments, personal, lastSync);
 
   Future<void> retireLegacyUpdatesAndDeadlineChannelsIfNeeded({
     required bool retireDeadlineV1,
     Future<bool> Function()? beforeRetireDeadlineV1,
-  }) =>
-      _retireLegacyUpdatesAndDeadlineChannelsIfNeeded(
-        retireDeadlineV1: retireDeadlineV1,
-        beforeRetireDeadlineV1: beforeRetireDeadlineV1,
-      );
+  }) => _retireLegacyUpdatesAndDeadlineChannelsIfNeeded(
+    retireDeadlineV1: retireDeadlineV1,
+    beforeRetireDeadlineV1: beforeRetireDeadlineV1,
+  );
 
   /// Privacy tightening must not retain detailed alarms if replacement fails.
   Future<void> cancelPrivateSchedules() => _cancelPrivateSchedules();

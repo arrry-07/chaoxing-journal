@@ -7,8 +7,7 @@ import 'package:flutter/physics.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../models/assignment_sync_progress.dart';
-import '../../models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/clawd_companion_controller.dart';
 
 export '../../services/clawd_companion_controller.dart'
@@ -158,7 +157,7 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
     super.initState();
     _appResumed =
         (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
-            AppLifecycleState.resumed;
+        AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     _jumpController = AnimationController.unbounded(vsync: this, value: 0.0);
     _actionController = AnimationController(
@@ -193,7 +192,8 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
         _resetActionAndJump();
       }
     }
-    final poseChanged = widget.poseOverride != oldWidget.poseOverride ||
+    final poseChanged =
+        widget.poseOverride != oldWidget.poseOverride ||
         widget.posePulse != oldWidget.posePulse;
     if (poseChanged &&
         _hasPoseOverride &&
@@ -394,29 +394,29 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
       };
 
   Duration _durationForAction(_BuddyActionKind kind) => switch (kind) {
-        _BuddyActionKind.none => const Duration(milliseconds: 420),
-        _BuddyActionKind.idleBreathe => const Duration(milliseconds: 420),
-        _BuddyActionKind.idleDoubleBlink => const Duration(milliseconds: 440),
-        _BuddyActionKind.idlePeek => const Duration(milliseconds: 460),
-        _BuddyActionKind.idleSteps => const Duration(milliseconds: 440),
-        _BuddyActionKind.idleWave => const Duration(milliseconds: 460),
-        _BuddyActionKind.idleAllClearStar => const Duration(milliseconds: 460),
-        _BuddyActionKind.tapWave => const Duration(milliseconds: 420),
-        _BuddyActionKind.tapDoubleStar => const Duration(milliseconds: 460),
-        _BuddyActionKind.tapDoubleHeart => const Duration(milliseconds: 480),
-        _BuddyActionKind.cheer => const Duration(milliseconds: 440),
-        _BuddyActionKind.sitDangle => const Duration(milliseconds: 700),
-        _BuddyActionKind.napZzz => const Duration(milliseconds: 850),
-        _BuddyActionKind.climbEdge => const Duration(milliseconds: 700),
-        _BuddyActionKind.hangSlipFlip => const Duration(milliseconds: 820),
-        _BuddyActionKind.peekDown => const Duration(milliseconds: 760),
-        _BuddyActionKind.hopBounce => const Duration(milliseconds: 640),
-        _BuddyActionKind.stretchYawn => const Duration(milliseconds: 820),
-        _BuddyActionKind.petSquint => const Duration(milliseconds: 620),
-        _BuddyActionKind.grabbedFlail => const Duration(milliseconds: 560),
-        _BuddyActionKind.tsunderePuff => const Duration(milliseconds: 520),
-        _BuddyActionKind.landing => const Duration(milliseconds: 280),
-      };
+    _BuddyActionKind.none => const Duration(milliseconds: 420),
+    _BuddyActionKind.idleBreathe => const Duration(milliseconds: 420),
+    _BuddyActionKind.idleDoubleBlink => const Duration(milliseconds: 440),
+    _BuddyActionKind.idlePeek => const Duration(milliseconds: 460),
+    _BuddyActionKind.idleSteps => const Duration(milliseconds: 440),
+    _BuddyActionKind.idleWave => const Duration(milliseconds: 460),
+    _BuddyActionKind.idleAllClearStar => const Duration(milliseconds: 460),
+    _BuddyActionKind.tapWave => const Duration(milliseconds: 420),
+    _BuddyActionKind.tapDoubleStar => const Duration(milliseconds: 460),
+    _BuddyActionKind.tapDoubleHeart => const Duration(milliseconds: 480),
+    _BuddyActionKind.cheer => const Duration(milliseconds: 440),
+    _BuddyActionKind.sitDangle => const Duration(milliseconds: 700),
+    _BuddyActionKind.napZzz => const Duration(milliseconds: 850),
+    _BuddyActionKind.climbEdge => const Duration(milliseconds: 700),
+    _BuddyActionKind.hangSlipFlip => const Duration(milliseconds: 820),
+    _BuddyActionKind.peekDown => const Duration(milliseconds: 760),
+    _BuddyActionKind.hopBounce => const Duration(milliseconds: 640),
+    _BuddyActionKind.stretchYawn => const Duration(milliseconds: 820),
+    _BuddyActionKind.petSquint => const Duration(milliseconds: 620),
+    _BuddyActionKind.grabbedFlail => const Duration(milliseconds: 560),
+    _BuddyActionKind.tsunderePuff => const Duration(milliseconds: 520),
+    _BuddyActionKind.landing => const Duration(milliseconds: 280),
+  };
 
   void _startAction(_BuddyActionKind kind, Duration duration) {
     _idleTimer?.cancel();
@@ -432,7 +432,9 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
       _jumpController.value = 0.0;
     }
     _startAction(
-        _BuddyActionKind.cheer, _durationForAction(_BuddyActionKind.cheer));
+      _BuddyActionKind.cheer,
+      _durationForAction(_BuddyActionKind.cheer),
+    );
   }
 
   void _cancelAllTimers() {
@@ -488,29 +490,29 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
     final minHitWidth = widget.mini
         ? math.max(effectiveSize + 6.0, 26.0)
         : effectiveSize >= 30.0
-            ? math.max(effectiveSize + 6.0, 44.0)
-            : math.max(effectiveSize + 10.0, 40.0);
+        ? math.max(effectiveSize + 6.0, 44.0)
+        : math.max(effectiveSize + 10.0, 40.0);
     final minHitHeight = widget.mini
         ? math.max(effectiveSize + 6.0, 26.0)
         : effectiveSize >= 30.0
-            ? math.max(effectiveSize + 6.0, 44.0)
-            : 42.0;
+        ? math.max(effectiveSize + 6.0, 44.0)
+        : 42.0;
 
     final effectiveAction = _reducedMotion
         ? _BuddyActionKind.none
         : _hasPoseOverride
-            ? _mapPoseOverride(widget.poseOverride!)
-            : _activeAction;
+        ? _mapPoseOverride(widget.poseOverride!)
+        : _activeAction;
     final effectiveProgress = _reducedMotion
         ? 0.0
         : _hasPoseOverride
-            ? (widget.poseProgress ??
-                (_actionController.isAnimating
-                    ? _actionController.value
-                    : (_actionController.status == AnimationStatus.completed
+        ? (widget.poseProgress ??
+              (_actionController.isAnimating
+                  ? _actionController.value
+                  : (_actionController.status == AnimationStatus.completed
                         ? 1.0
                         : 0.0)))
-            : _actionController.value;
+        : _actionController.value;
 
     final paintBox = RepaintBoundary(
       child: SizedBox.square(
@@ -521,19 +523,19 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
             final currentAction = _reducedMotion
                 ? _BuddyActionKind.none
                 : _hasPoseOverride
-                    ? _mapPoseOverride(widget.poseOverride!)
-                    : _activeAction;
+                ? _mapPoseOverride(widget.poseOverride!)
+                : _activeAction;
             final currentProgress = _reducedMotion
                 ? 0.0
                 : _hasPoseOverride
-                    ? (widget.poseProgress ??
-                        (_actionController.isAnimating
-                            ? _actionController.value
-                            : (_actionController.status ==
+                ? (widget.poseProgress ??
+                      (_actionController.isAnimating
+                          ? _actionController.value
+                          : (_actionController.status ==
                                     AnimationStatus.completed
                                 ? 1.0
                                 : 0.0)))
-                    : _actionController.value;
+                : _actionController.value;
             return CustomPaint(
               painter: _JournalPixelBuddyPainter(
                 mood: widget.mood,
@@ -561,16 +563,13 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
     );
 
     if (!widget.handleGestures) {
-      return Center(
-        widthFactor: 1.0,
-        heightFactor: 1.0,
-        child: paintBox,
-      );
+      return Center(widthFactor: 1.0, heightFactor: 1.0, child: paintBox);
     }
 
     // Keep reference to effectiveAction/effectiveProgress for clarity when static.
     assert(
-        effectiveAction == _BuddyActionKind.none || effectiveProgress >= 0.0);
+      effectiveAction == _BuddyActionKind.none || effectiveProgress >= 0.0,
+    );
 
     return Semantics(
       button: widget.onTap != null,
@@ -585,11 +584,7 @@ class _JournalPixelBuddyState extends State<JournalPixelBuddy>
             minWidth: minHitWidth,
             minHeight: minHitHeight,
           ),
-          child: Center(
-            widthFactor: 1.0,
-            heightFactor: 1.0,
-            child: paintBox,
-          ),
+          child: Center(widthFactor: 1.0, heightFactor: 1.0, child: paintBox),
         ),
       ),
     );
@@ -1075,19 +1070,24 @@ class _JournalPixelBuddyPainter extends CustomPainter {
         final floatY = snap(starBottomY - 2 * sCell);
         final floatX = snap(originX + 10.5 * cell);
         paint.color = accent.withValues(alpha: alpha);
-        canvas.drawRect(
-          Rect.fromLTWH(floatX, floatY, sCell, sCell),
-          paint,
-        );
+        canvas.drawRect(Rect.fromLTWH(floatX, floatY, sCell, sCell), paint);
         paint.color = highlightColor.withValues(alpha: alpha);
         canvas.drawRect(
           Rect.fromLTWH(
-              snap(floatX + sCell), snap(floatY - sCell), sCell, sCell),
+            snap(floatX + sCell),
+            snap(floatY - sCell),
+            sCell,
+            sCell,
+          ),
           paint,
         );
         canvas.drawRect(
           Rect.fromLTWH(
-              snap(floatX - sCell), snap(floatY + sCell), sCell, sCell),
+            snap(floatX - sCell),
+            snap(floatY + sCell),
+            sCell,
+            sCell,
+          ),
           paint,
         );
       } else if (actionKind == _BuddyActionKind.tapDoubleHeart ||

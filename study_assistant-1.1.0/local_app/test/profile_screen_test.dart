@@ -15,9 +15,7 @@ import 'package:study_assistant_mobile/src/features/open_source_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/course.dart';
-import 'package:study_assistant_mobile/src/models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/app_update_service.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
@@ -28,36 +26,41 @@ import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart
 
 void main() {
   testWidgets(
-      'github copy control is a 48x48 frameless muted icon button with tooltip',
-      (t) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    'github copy control is a 48x48 frameless muted icon button with tooltip',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService());
-    addTearDown(store.dispose);
-    await t.pumpWidget(
-        MaterialApp(home: Scaffold(body: ProfileScreen(store: store))));
-    await t.scrollUntilVisible(find.text('GitHub 项目'), 400);
-    final copyFinder = find.byKey(const ValueKey('profile-github-copy'));
-    expect(copyFinder, findsOneWidget);
-    final button = t.widget<IconButton>(
-      find.descendant(of: copyFinder, matching: find.byType(IconButton)),
-    );
-    expect(button.tooltip, '复制仓库链接');
-    expect(t.getSize(copyFinder), const Size(48, 48));
-    final icon = t.widget<Icon>(
-      find.descendant(of: copyFinder, matching: find.byType(Icon)),
-    );
-    expect(icon.icon, Icons.copy_rounded);
-    expect(icon.size, 18);
-    expect(icon.color, JournalPalette.light.muted);
-    expect(
-      find.ancestor(of: copyFinder, matching: find.byType(OutlinedButton)),
-      findsNothing,
-    );
-    expect(find.text('复制链接'), findsNothing);
-  });
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(store.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ProfileScreen(store: store)),
+        ),
+      );
+      await t.scrollUntilVisible(find.text('GitHub 项目'), 400);
+      final copyFinder = find.byKey(const ValueKey('profile-github-copy'));
+      expect(copyFinder, findsOneWidget);
+      final button = t.widget<IconButton>(
+        find.descendant(of: copyFinder, matching: find.byType(IconButton)),
+      );
+      expect(button.tooltip, '复制仓库链接');
+      expect(t.getSize(copyFinder), const Size(48, 48));
+      final icon = t.widget<Icon>(
+        find.descendant(of: copyFinder, matching: find.byType(Icon)),
+      );
+      expect(icon.icon, Icons.copy_rounded);
+      expect(icon.size, 18);
+      expect(icon.color, JournalPalette.light.muted);
+      expect(
+        find.ancestor(of: copyFinder, matching: find.byType(OutlinedButton)),
+        findsNothing,
+      );
+      expect(find.text('复制链接'), findsNothing);
+    },
+  );
 
   testWidgets('profile copy aligns with settings at 360dp and 1.3x', (t) async {
     SharedPreferences.setMockInitialValues({});
@@ -73,15 +76,18 @@ void main() {
     addTearDown(store.dispose);
     for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
       await t.pumpWidget(const SizedBox.shrink());
-      await t.pumpWidget(MaterialApp(
-        theme: theme,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: const TextScaler.linear(1.3)),
-          child: child!,
+      await t.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: Scaffold(body: ProfileScreen(store: store)),
         ),
-        home: Scaffold(body: ProfileScreen(store: store)),
-      ));
+      );
       await t.scrollUntilVisible(find.text('检查更新'), 200);
       final settings = find.ancestor(
         of: find.text('检查更新'),
@@ -111,8 +117,9 @@ void main() {
     }
   });
 
-  testWidgets('profile uses tinted groups and berry destructive actions',
-      (tester) async {
+  testWidgets('profile uses tinted groups and berry destructive actions', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
@@ -124,13 +131,16 @@ void main() {
       widgetSnapshotService: _NoopWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
-    await tester.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: Scaffold(body: ProfileScreen(store: store)),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: Scaffold(body: ProfileScreen(store: store)),
+      ),
+    );
 
     final courses = tester.widget<JournalGroupedCard>(
-        find.byKey(const ValueKey('profile-group-courses')));
+      find.byKey(const ValueKey('profile-group-courses')),
+    );
     expect(courses.backgroundColor, isNull);
     expect(
       tester.widget<Icon>(find.byIcon(Icons.school_rounded)).color,
@@ -155,8 +165,9 @@ void main() {
       final foreground = Color.lerp(Journal.ink, accent, .50);
       expect(titleText.style?.fontFamily, Journal.bodyFamily);
       expect(titleText.style?.color, foreground);
-      final headerBox = tester
-          .widget<Container>(find.byKey(ValueKey('profile-group-$title')));
+      final headerBox = tester.widget<Container>(
+        find.byKey(ValueKey('profile-group-$title')),
+      );
       expect(
         (headerBox.decoration as BoxDecoration?)?.color,
         JournalPalette.light.sectionHeaderFill,
@@ -194,8 +205,9 @@ void main() {
       BorderSide(color: JournalPalette.light.berryBorder, width: 1.0),
     );
     expect(
-      StudyAssistantTheme.light.textButtonTheme.style?.foregroundColor
-          ?.resolve(const <WidgetState>{}),
+      StudyAssistantTheme.light.textButtonTheme.style?.foregroundColor?.resolve(
+        const <WidgetState>{},
+      ),
       Journal.ink,
     );
     await tester.tap(find.text('退出登录并清理本机记录'));
@@ -215,45 +227,51 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('hidden assignments can be restored from profile',
-      (tester) async {
+  testWidgets('hidden assignments can be restored from profile', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService());
+      sessionStore: _MemorySessionStore(),
+      notificationService: _NoopNotificationService(),
+      widgetSnapshotService: _NoopWidgetSnapshotService(),
+    );
     addTearDown(store.dispose);
     await store.restoreSession();
     await store.repository.mergeAndSave([
       Assignment(
-          id: 'cx:work:1:2:hidden-1',
-          courseName: '数学',
-          title: '隐藏样例',
-          deadlineAt: null,
-          requirementsText: '',
-          status: 'pending',
-          lastSyncedAt: DateTime.now())
+        id: 'cx:work:1:2:hidden-1',
+        courseName: '数学',
+        title: '隐藏样例',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: DateTime.now(),
+      ),
     ]);
     await store.updateCompletion('cx:work:1:2:hidden-1', true);
-    final router = GoRouter(initialLocation: '/profile', routes: [
-      GoRoute(
-        path: '/profile',
-        builder: (_, __) => Scaffold(body: ProfileScreen(store: store)),
-      ),
-      GoRoute(
-        path: '/profile/records',
-        builder: (_, __) => ProfileRecordsScreen(store: store),
-      ),
-      GoRoute(
-        path: '/records',
-        builder: (_, state) => LocalRecordsScreen(
-          store: store,
-          initialFilter: LocalRecordFilterSpec.fromQueryParameters(
-            state.uri.queryParameters,
+    final router = GoRouter(
+      initialLocation: '/profile',
+      routes: [
+        GoRoute(
+          path: '/profile',
+          builder: (_, __) => Scaffold(body: ProfileScreen(store: store)),
+        ),
+        GoRoute(
+          path: '/profile/records',
+          builder: (_, __) => ProfileRecordsScreen(store: store),
+        ),
+        GoRoute(
+          path: '/records',
+          builder: (_, state) => LocalRecordsScreen(
+            store: store,
+            initialFilter: LocalRecordFilterSpec.fromQueryParameters(
+              state.uri.queryParameters,
+            ),
           ),
         ),
-      ),
-    ]);
+      ],
+    );
     addTearDown(router.dispose);
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     await tester.scrollUntilVisible(find.text('学习记录').hitTestable(), 180);
@@ -269,8 +287,9 @@ void main() {
     expect(find.text('暂无隐藏作业'), findsOneWidget);
     expect(store.visibleAssignments.single.id, 'cx:work:1:2:hidden-1');
   });
-  testWidgets('profile exposes appearance controls before learning settings',
-      (tester) async {
+  testWidgets('profile exposes appearance controls before learning settings', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
@@ -283,9 +302,14 @@ void main() {
     );
     addTearDown(store.dispose);
     await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: ProfileScreen(store: store))));
-    expect(tester.getTopLeft(find.text('外观与交互')).dy,
-        lessThan(tester.getTopLeft(find.text('同步与提醒')).dy));
+      MaterialApp(
+        home: Scaffold(body: ProfileScreen(store: store)),
+      ),
+    );
+    expect(
+      tester.getTopLeft(find.text('外观与交互')).dy,
+      lessThan(tester.getTopLeft(find.text('同步与提醒')).dy),
+    );
     await tester.tap(find.text('深色'));
     await tester.pumpAndSettle();
     expect(store.display.themeMode, JournalThemeMode.dark);
@@ -298,8 +322,9 @@ void main() {
     expect(find.text('紧凑密度'), findsOneWidget);
   });
 
-  testWidgets('profile offers learning account synchronization',
-      (tester) async {
+  testWidgets('profile offers learning account synchronization', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -331,8 +356,10 @@ void main() {
     expect(find.text('李雷'), findsOneWidget);
     expect(find.text('小明同学'), findsNothing);
     final image = tester.widget<Image>(find.byType(Image));
-    expect((image.image as NetworkImage).url,
-        'https://photo.chaoxing.com/p/998877_160?psize=160_160c&ext=png');
+    expect(
+      (image.image as NetworkImage).url,
+      'https://photo.chaoxing.com/p/998877_160?psize=160_160c&ext=png',
+    );
   });
 
   testWidgets('profile avatar sends Chaoxing image headers', (tester) async {
@@ -360,8 +387,9 @@ void main() {
     expect(provider.headers?['User-Agent'], contains('Mozilla/5.0'));
   });
 
-  testWidgets('profile avatar normalizes old Chaoxing photo URLs',
-      (tester) async {
+  testWidgets('profile avatar normalizes old Chaoxing photo URLs', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(
@@ -385,8 +413,9 @@ void main() {
     expect(provider.headers?['Referer'], 'https://photo.chaoxing.com/');
   });
 
-  testWidgets('profile checks app update and offers apk download',
-      (tester) async {
+  testWidgets('profile checks app update and offers apk download', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final downloadedApk = File(
       '${Directory.systemTemp.path}/study-assistant-v1.0.7.apk',
@@ -434,8 +463,10 @@ void main() {
     await tester.tap(find.text('下载并安装'));
     await tester.pumpAndSettle();
 
-    expect(updateService.downloadedUpdate?.apkDownloadUrl,
-        contains('github.com/arrry-07/chaoxing-journal/releases/download'));
+    expect(
+      updateService.downloadedUpdate?.apkDownloadUrl,
+      contains('github.com/arrry-07/chaoxing-journal/releases/download'),
+    );
     expect(externalLinkService.openedUrls, isEmpty);
     expect(externalLinkService.installedApkPaths, [downloadedApk.path]);
   });
@@ -487,84 +518,102 @@ void main() {
   });
 
   testWidgets(
-      'source copies link while independent button opens it; about keeps credits accessible',
-      (t) async {
-    SharedPreferences.setMockInitialValues({});
-    final external = _FakeExternalLinkService();
-    final store = AssignmentStore(
+    'source copies link while independent button opens it; about keeps credits accessible',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final external = _FakeExternalLinkService();
+      final store = AssignmentStore(
         sessionStore: _MemorySessionStore(),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _NoopWidgetSnapshotService());
-    addTearDown(store.dispose);
-    final copied = <String>[];
-    final feedbackCalls = <Map<Object?, Object?>>[];
-    const soundChannel = MethodChannel('study_assistant/interaction_sound');
-    t.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied.add((call.arguments as Map)['text'] as String);
-      }
-      return null;
-    });
-    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(soundChannel,
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(store.dispose);
+      final copied = <String>[];
+      final feedbackCalls = <Map<Object?, Object?>>[];
+      const soundChannel = MethodChannel('study_assistant/interaction_sound');
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
         (call) async {
-      if (call.method == 'feedback' && call.arguments is Map) {
-        feedbackCalls.add(Map<Object?, Object?>.from(call.arguments as Map));
-      }
-      return null;
-    });
-    addTearDown(() {
-      t.binding.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null);
-      t.binding.defaultBinaryMessenger
-          .setMockMethodCallHandler(soundChannel, null);
-    });
-    await t.pumpWidget(MaterialApp(
-        home: Scaffold(
-            body: ProfileScreen(store: store, externalLinkService: external))));
-    await t.scrollUntilVisible(find.text('GitHub 项目'), 400);
-    await t.pumpAndSettle();
-    await t.tap(find.text('GitHub 项目'));
-    await t.pumpAndSettle();
-    expect(
-        external.openedUrls, ['https://github.com/arrry-07/chaoxing-journal']);
-    expect(copied, isEmpty);
-    feedbackCalls.clear();
-    await t.tap(find.byKey(const ValueKey('profile-github-copy')));
-    await t.pumpAndSettle();
-    expect(copied, ['https://github.com/arrry-07/chaoxing-journal']);
-    expect(feedbackCalls, isNotEmpty);
-    expect(feedbackCalls.last['kind'], 'tap');
-    expect(find.text('链接已复制'), findsOneWidget);
-    expect(external.openedUrls.length, 1);
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        },
+      );
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(soundChannel, (
+        call,
+      ) async {
+        if (call.method == 'feedback' && call.arguments is Map) {
+          feedbackCalls.add(Map<Object?, Object?>.from(call.arguments as Map));
+        }
+        return null;
+      });
+      addTearDown(() {
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          soundChannel,
+          null,
+        );
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ProfileScreen(store: store, externalLinkService: external),
+          ),
+        ),
+      );
+      await t.scrollUntilVisible(find.text('GitHub 项目'), 400);
+      await t.pumpAndSettle();
+      await t.tap(find.text('GitHub 项目'));
+      await t.pumpAndSettle();
+      expect(external.openedUrls, [
+        'https://github.com/arrry-07/chaoxing-journal',
+      ]);
+      expect(copied, isEmpty);
+      feedbackCalls.clear();
+      await t.tap(find.byKey(const ValueKey('profile-github-copy')));
+      await t.pumpAndSettle();
+      expect(copied, ['https://github.com/arrry-07/chaoxing-journal']);
+      expect(feedbackCalls, isNotEmpty);
+      expect(feedbackCalls.last['kind'], 'tap');
+      expect(find.text('链接已复制'), findsOneWidget);
+      expect(external.openedUrls.length, 1);
 
-    // When opening external link fails, snackbar offers fallback '复制链接' action.
-    external.openUrlResult = false;
-    await t.tap(find.text('GitHub 项目'));
-    await t.pumpAndSettle();
-    expect(find.text('无法打开 GitHub 链接，请检查浏览器或网络'), findsOneWidget);
-    expect(find.text('复制链接'), findsOneWidget);
-    await t.tap(find.text('复制链接'));
-    await t.pumpAndSettle();
-    expect(copied, [
-      'https://github.com/arrry-07/chaoxing-journal',
-      'https://github.com/arrry-07/chaoxing-journal',
-    ]);
-    expect(find.text('链接已复制'), findsOneWidget);
+      // When opening external link fails, snackbar offers fallback '复制链接' action.
+      external.openUrlResult = false;
+      await t.tap(find.text('GitHub 项目'));
+      await t.pumpAndSettle();
+      expect(find.text('无法打开 GitHub 链接，请检查浏览器或网络'), findsOneWidget);
+      expect(find.text('复制链接'), findsOneWidget);
+      await t.tap(find.text('复制链接'));
+      await t.pumpAndSettle();
+      expect(copied, [
+        'https://github.com/arrry-07/chaoxing-journal',
+        'https://github.com/arrry-07/chaoxing-journal',
+      ]);
+      expect(find.text('链接已复制'), findsOneWidget);
 
-    await t.ensureVisible(find.text('关于我们'));
-    await t.tap(find.text('关于我们'));
-    await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('profile-about-dialog')), findsOneWidget);
-    expect(find.text('查看许可'), findsNothing);
-    expect(find.textContaining('基于 HY'), findsNothing);
-    expect(find.textContaining('维护者 arrry-07'), findsOneWidget);
-    await t.tap(find.text('知道了'));
-    await t.pumpAndSettle();
-  });
+      await t.ensureVisible(find.text('关于我们'));
+      await t.tap(find.text('关于我们'));
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('profile-about-dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('查看许可'), findsNothing);
+      expect(find.textContaining('基于 HY'), findsNothing);
+      expect(find.textContaining('维护者 arrry-07'), findsOneWidget);
+      await t.tap(find.text('知道了'));
+      await t.pumpAndSettle();
+    },
+  );
 
-  testWidgets('profile settings contain reminder and sync entries',
-      (tester) async {
+  testWidgets('profile settings contain reminder and sync entries', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -591,8 +640,9 @@ void main() {
     expect(find.text('关于我们'), findsOneWidget);
   });
 
-  testWidgets('compact course entry updates count and opens all courses',
-      (tester) async {
+  testWidgets('compact course entry updates count and opens all courses', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -601,26 +651,42 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    final router = GoRouter(initialLocation: '/profile', routes: [
-      GoRoute(
+    final router = GoRouter(
+      initialLocation: '/profile',
+      routes: [
+        GoRoute(
           path: '/profile',
-          builder: (_, __) => Scaffold(body: ProfileScreen(store: store))),
-      GoRoute(
-          path: '/courses', builder: (_, __) => CourseListScreen(store: store)),
-    ]);
+          builder: (_, __) => Scaffold(body: ProfileScreen(store: store)),
+        ),
+        GoRoute(
+          path: '/courses',
+          builder: (_, __) => CourseListScreen(store: store),
+        ),
+      ],
+    );
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(
-        theme: StudyAssistantTheme.light, routerConfig: router));
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: StudyAssistantTheme.light,
+        routerConfig: router,
+      ),
+    );
 
     for (final count in [0, 1, 5, 40]) {
       await store.repository.saveCourses([
         for (var index = 1; index <= count; index += 1)
-          CourseRef(courseId: '$index', clazzId: '${index}0', name: '课程 $index')
+          CourseRef(
+            courseId: '$index',
+            clazzId: '${index}0',
+            name: '课程 $index',
+          ),
       ], account: 'student');
       await store.restoreSession();
       await tester.pumpAndSettle();
-      expect(find.text(count == 0 ? '暂无课程，前往查看与同步' : '已同步 $count 门课程'),
-          findsOneWidget);
+      expect(
+        find.text(count == 0 ? '暂无课程，前往查看与同步' : '已同步 $count 门课程'),
+        findsOneWidget,
+      );
       expect(find.byType(CourseMark), findsNothing);
       expect(find.text('查看全部课程'), findsNothing);
     }
@@ -640,17 +706,19 @@ void main() {
 
   for (final width in [320.0, 360.0]) {
     for (final scale in [1.0, 2.0]) {
-      testWidgets('profile subtitles and routes fit $width at scale $scale',
-          (tester) async {
+      testWidgets('profile subtitles and routes fit $width at scale $scale', (
+        tester,
+      ) async {
         tester.view.physicalSize = Size(width, 740);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         SharedPreferences.setMockInitialValues({});
         final store = AssignmentStore(
-            sessionStore: _MemorySessionStore(),
-            notificationService: _NoopNotificationService(),
-            widgetSnapshotService: _NoopWidgetSnapshotService());
+          sessionStore: _MemorySessionStore(),
+          notificationService: _NoopNotificationService(),
+          widgetSnapshotService: _NoopWidgetSnapshotService(),
+        );
         addTearDown(store.dispose);
         const entries = {
           '同步学习通': ('更新课业与调整白天后台检查', '/sync'),
@@ -658,27 +726,38 @@ void main() {
           '帮助与反馈': ('查看使用说明，反馈问题与建议', '/help'),
           '开源许可': ('查看应用使用的开源组件及许可证', null),
         };
-        final router = GoRouter(initialLocation: '/profile', routes: [
-          GoRoute(
-              path: '/profile',
-              builder: (_, __) => Scaffold(body: ProfileScreen(store: store))),
-          for (final path in ['/sync', '/reminders', '/help'])
+        final router = GoRouter(
+          initialLocation: '/profile',
+          routes: [
             GoRoute(
+              path: '/profile',
+              builder: (_, __) => Scaffold(body: ProfileScreen(store: store)),
+            ),
+            for (final path in ['/sync', '/reminders', '/help'])
+              GoRoute(
                 path: path,
                 builder: (_, __) =>
-                    Scaffold(appBar: AppBar(title: Text('目标 $path')))),
-          GoRoute(
+                    Scaffold(appBar: AppBar(title: Text('目标 $path'))),
+              ),
+            GoRoute(
               path: '/open-source',
-              builder: (_, __) => const OpenSourceScreen()),
-        ]);
+              builder: (_, __) => const OpenSourceScreen(),
+            ),
+          ],
+        );
         addTearDown(router.dispose);
-        await tester.pumpWidget(MaterialApp.router(
+        await tester.pumpWidget(
+          MaterialApp.router(
             theme: StudyAssistantTheme.light,
             builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(scale)),
-                child: child!),
-            routerConfig: router));
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            routerConfig: router,
+          ),
+        );
         for (final entry in entries.entries) {
           final row = find.widgetWithText(JournalGroupTile, entry.key);
           await tester.scrollUntilVisible(row, 180);
@@ -721,7 +800,9 @@ void main() {
     addTearDown(store.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: ProfileScreen(store: store))),
+      MaterialApp(
+        home: Scaffold(body: ProfileScreen(store: store)),
+      ),
     );
 
     for (final title in ['外观与交互', '同步与提醒', '记录与备份', '关于与更新']) {
@@ -730,8 +811,9 @@ void main() {
     }
   });
 
-  testWidgets('profile masks 11-digit mobile accounts while keeping others',
-      (tester) async {
+  testWidgets('profile masks 11-digit mobile accounts while keeping others', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final phoneStore = AssignmentStore(
       sessionStore: _MemorySessionStore(
@@ -744,8 +826,9 @@ void main() {
     addTearDown(phoneStore.dispose);
     await phoneStore.restoreSession();
 
-    await tester
-        .pumpWidget(MaterialApp(home: ProfileScreen(store: phoneStore)));
+    await tester.pumpWidget(
+      MaterialApp(home: ProfileScreen(store: phoneStore)),
+    );
     expect(find.text('139****7522'), findsOneWidget);
     expect(find.text('13974737522'), findsNothing);
 
@@ -760,13 +843,15 @@ void main() {
     addTearDown(plainStore.dispose);
     await plainStore.restoreSession();
 
-    await tester
-        .pumpWidget(MaterialApp(home: ProfileScreen(store: plainStore)));
+    await tester.pumpWidget(
+      MaterialApp(home: ProfileScreen(store: plainStore)),
+    );
     expect(find.text('student'), findsOneWidget);
   });
 
-  testWidgets('theme swatch selects light mode and adapts to large text',
-      (tester) async {
+  testWidgets('theme swatch selects light mode and adapts to large text', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(360, 900);
     tester.view.devicePixelRatio = 1;
@@ -808,13 +893,13 @@ class _FakeUpdateService extends AppUpdateService {
   AppUpdateInfo? downloadedUpdate;
 
   @override
-  Future<UpdateCheckResult> checkConfigured(
-          {required int currentVersionCode, CancelToken? cancelToken}) async =>
-      UpdateCheckResult(
-          update == null
-              ? UpdateCheckStatus.upToDate
-              : UpdateCheckStatus.available,
-          update: update);
+  Future<UpdateCheckResult> checkConfigured({
+    required int currentVersionCode,
+    CancelToken? cancelToken,
+  }) async => UpdateCheckResult(
+    update == null ? UpdateCheckStatus.upToDate : UpdateCheckStatus.available,
+    update: update,
+  );
 
   @override
   Future<File> downloadApk(
@@ -840,18 +925,22 @@ class _SlowUpdateService extends AppUpdateService {
   Completer<File>? downloadCompleter;
 
   @override
-  Future<UpdateCheckResult> checkConfigured(
-      {required int currentVersionCode, CancelToken? cancelToken}) async {
-    return const UpdateCheckResult(UpdateCheckStatus.available,
-        update: AppUpdateInfo(
-          versionName: '1.0.11',
-          releaseUrl:
-              'https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.0.11',
-          apkName: 'study-assistant-v1.0.11.apk',
-          apkDownloadUrl:
-              'https://github.com/arrry-07/chaoxing-journal/releases/download/v1.0.11/study-assistant-v1.0.11.apk',
-          releaseNotes: '',
-        ));
+  Future<UpdateCheckResult> checkConfigured({
+    required int currentVersionCode,
+    CancelToken? cancelToken,
+  }) async {
+    return const UpdateCheckResult(
+      UpdateCheckStatus.available,
+      update: AppUpdateInfo(
+        versionName: '1.0.11',
+        releaseUrl:
+            'https://github.com/arrry-07/chaoxing-journal/releases/tag/v1.0.11',
+        apkName: 'study-assistant-v1.0.11.apk',
+        apkDownloadUrl:
+            'https://github.com/arrry-07/chaoxing-journal/releases/download/v1.0.11/study-assistant-v1.0.11.apk',
+        releaseNotes: '',
+      ),
+    );
   }
 
   @override
@@ -881,8 +970,9 @@ class _FakeExternalLinkService extends ExternalLinkService {
   bool openUrlResult = true;
 
   @override
-  Future<Map<String, dynamic>> inspectApk(String filePath) async =>
-      {'compatible': true};
+  Future<Map<String, dynamic>> inspectApk(String filePath) async => {
+    'compatible': true,
+  };
   @override
   Future<bool> openUrl(String url) async {
     openedUrls.add(url);

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
@@ -25,56 +25,62 @@ void main() {
       'cx:work:1:2:pending',
       'cx:work:1:2:overdue',
     ]);
-    expect(store.findAssignment('cx:work:1:2:completed')?.id,
-        'cx:work:1:2:completed');
+    expect(
+      store.findAssignment('cx:work:1:2:completed')?.id,
+      'cx:work:1:2:completed',
+    );
   });
 
   test(
-      'Phase 2C locallyCompleted hides from visible todo, prunes pin, keeps official status untouched, and official completed wins',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    const account = 'vis-2c-student';
-    final session = _VisSession(account);
-    final repo = LocalAssignmentRepository();
-    await repo.activateAccount(account);
-    final pending = _assignment(id: 'local-done', status: 'pending');
-    final officialDone = _assignment(id: 'official-done', status: 'submitted');
-    await repo.mergeAndSave([pending, officialDone], completeSync: true);
+    'Phase 2C locallyCompleted hides from visible todo, prunes pin, keeps official status untouched, and official completed wins',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      const account = 'vis-2c-student';
+      final session = _VisSession(account);
+      final repo = LocalAssignmentRepository();
+      await repo.activateAccount(account);
+      final pending = _assignment(id: 'local-done', status: 'pending');
+      final officialDone = _assignment(
+        id: 'official-done',
+        status: 'submitted',
+      );
+      await repo.mergeAndSave([pending, officialDone], completeSync: true);
 
-    final store = AssignmentStore(
-      sessionStore: session,
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      repository: repo,
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
+      final store = AssignmentStore(
+        sessionStore: session,
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        repository: repo,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
 
-    expect(await store.togglePin(pending), isTrue);
-    expect(store.isPinned(pending), isTrue);
+      expect(await store.togglePin(pending), isTrue);
+      expect(store.isPinned(pending), isTrue);
 
-    expect(await store.setLocallyCompleted(pending, true), isTrue);
-    expect(store.isLocallyCompleted(pending), isTrue);
-    expect(store.isEffectivelyCompleted(pending), isTrue);
-    expect(store.isPinned(pending), isFalse);
-    expect(store.findAssignment(pending.id)!.isCompleted, isFalse);
-    expect(store.hiddenCourseworkGroups, isEmpty);
-    expect(
-      store.visibleAssignments.map((a) => a.id),
-      isNot(contains(pending.id)),
-    );
+      expect(await store.setLocallyCompleted(pending, true), isTrue);
+      expect(store.isLocallyCompleted(pending), isTrue);
+      expect(store.isEffectivelyCompleted(pending), isTrue);
+      expect(store.isPinned(pending), isFalse);
+      expect(store.findAssignment(pending.id)!.isCompleted, isFalse);
+      expect(store.hiddenCourseworkGroups, isEmpty);
+      expect(
+        store.visibleAssignments.map((a) => a.id),
+        isNot(contains(pending.id)),
+      );
 
-    // Undo restores to visible todo.
-    expect(await store.setLocallyCompleted(pending, false), isTrue);
-    expect(store.visibleAssignments.map((a) => a.id), contains(pending.id));
+      // Undo restores to visible todo.
+      expect(await store.setLocallyCompleted(pending, false), isTrue);
+      expect(store.visibleAssignments.map((a) => a.id), contains(pending.id));
 
-    // When official status is already completed, official priority holds even if local bit is set & undone.
-    expect(await store.setLocallyCompleted(officialDone, true), isTrue);
-    expect(store.isLocallyCompleted(officialDone), isFalse);
-    expect(store.isEffectivelyCompleted(officialDone), isTrue);
-    expect(await store.setLocallyCompleted(officialDone, false), isTrue);
-    expect(store.isEffectivelyCompleted(officialDone), isTrue);
-  });
+      // When official status is already completed, official priority holds even if local bit is set & undone.
+      expect(await store.setLocallyCompleted(officialDone, true), isTrue);
+      expect(store.isLocallyCompleted(officialDone), isFalse);
+      expect(store.isEffectivelyCompleted(officialDone), isTrue);
+      expect(await store.setLocallyCompleted(officialDone, false), isTrue);
+      expect(store.isEffectivelyCompleted(officialDone), isTrue);
+    },
+  );
 }
 
 Assignment _assignment({required String id, required String status}) {

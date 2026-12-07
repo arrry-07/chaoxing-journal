@@ -3,10 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
-import '../models/cloud_sync_state.dart';
-import '../models/checkpoint_recovery_copy.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
-import '../services/cloud_sync_crypto.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
 
@@ -23,43 +21,41 @@ String cloudSyncEntrySummary(ManualCloudSyncState state) {
 const _settingsOutboxRecoveryText = '本机设置发件箱已损坏。请先保存恢复码，再用「重置本机同步密钥」重置云同步。';
 
 String? _failureText(CloudSyncResult result) => switch (result.status) {
-      CloudSyncStatus.vaultNotFound =>
-        '云端没有与此恢复码匹配的数据。请核对恢复码，或先在原设备同步待办、置顶或课程设置。',
-      CloudSyncStatus.vaultIdentityUnverified =>
-        '无法确认恢复码是否对应原来的云库。未同步的删除仍保留在本机，请保留当前同步设置并联系维护者。',
-      CloudSyncStatus.authenticationFailed => '恢复码与云端数据不匹配，请核对后重新输入。',
-      CloudSyncStatus.invalidRemoteData =>
-        '云端数据无法解密或已损坏，本机待办未改动。请确认恢复码正确；若曾重置过密钥，请使用新的恢复码。',
-      CloudSyncStatus.invalidLocalData => '本机待办数据异常，已停止同步，本机待办未改动。',
-      CloudSyncStatus.settingsOutboxDamaged => _settingsOutboxRecoveryText,
-      CloudSyncStatus.capacityExceeded => '待办数据超过本机或云端容量上限。本机待办未改动，请联系维护者。',
-      CloudSyncStatus.unavailable => '云同步服务暂时无法连接，请检查网络后重试。未同步的修改会保留在本机。',
-      CloudSyncStatus.rateLimited => '操作过于频繁，请稍等片刻再同步。',
-      CloudSyncStatus.sessionChanged => '账号已切换，本次操作已取消。请在当前账号重新操作。',
-      CloudSyncStatus.notConfigured => '云同步服务暂未启用或配置未就绪，本机待办不受影响。',
-      CloudSyncStatus.disabled => '云同步已暂停。',
-      CloudSyncStatus.synced ||
-      CloudSyncStatus.conflictsPending ||
-      CloudSyncStatus.recoveredPending =>
-        null,
-    };
+  CloudSyncStatus.vaultNotFound => '云端没有与此恢复码匹配的数据。请核对恢复码，或先在原设备同步待办、置顶或课程设置。',
+  CloudSyncStatus.vaultIdentityUnverified =>
+    '无法确认恢复码是否对应原来的云库。未同步的删除仍保留在本机，请保留当前同步设置并联系维护者。',
+  CloudSyncStatus.authenticationFailed => '恢复码与云端数据不匹配，请核对后重新输入。',
+  CloudSyncStatus.invalidRemoteData =>
+    '云端数据无法解密或已损坏，本机待办未改动。请确认恢复码正确；若曾重置过密钥，请使用新的恢复码。',
+  CloudSyncStatus.invalidLocalData => '本机待办数据异常，已停止同步，本机待办未改动。',
+  CloudSyncStatus.settingsOutboxDamaged => _settingsOutboxRecoveryText,
+  CloudSyncStatus.capacityExceeded => '待办数据超过本机或云端容量上限。本机待办未改动，请联系维护者。',
+  CloudSyncStatus.unavailable => '云同步服务暂时无法连接，请检查网络后重试。未同步的修改会保留在本机。',
+  CloudSyncStatus.rateLimited => '操作过于频繁，请稍等片刻再同步。',
+  CloudSyncStatus.sessionChanged => '账号已切换，本次操作已取消。请在当前账号重新操作。',
+  CloudSyncStatus.notConfigured => '云同步服务暂未启用或配置未就绪，本机待办不受影响。',
+  CloudSyncStatus.disabled => '云同步已暂停。',
+  CloudSyncStatus.synced ||
+  CloudSyncStatus.conflictsPending ||
+  CloudSyncStatus.recoveredPending => null,
+};
 
 String _syncedAt(DateTime? time) => time == null
     ? '尚未同步'
     : time.toLocal().toString().substring(0, 16).replaceFirst('T', ' ');
 
 String _settingsStatusText(CloudSyncStatus? status) => switch (status) {
-      CloudSyncStatus.synced => '已同步',
-      CloudSyncStatus.conflictsPending => '有修改待同步',
-      CloudSyncStatus.unavailable || CloudSyncStatus.notConfigured => '服务暂不可用',
-      CloudSyncStatus.rateLimited => '稍后重试',
-      CloudSyncStatus.capacityExceeded => '超过容量上限',
-      CloudSyncStatus.invalidLocalData => '本机设置暂无法同步',
-      CloudSyncStatus.settingsOutboxDamaged => _settingsOutboxRecoveryText,
-      CloudSyncStatus.invalidRemoteData => '云端设置校验失败',
-      CloudSyncStatus.authenticationFailed => '恢复码验证失败',
-      _ => '尚未同步',
-    };
+  CloudSyncStatus.synced => '已同步',
+  CloudSyncStatus.conflictsPending => '有修改待同步',
+  CloudSyncStatus.unavailable || CloudSyncStatus.notConfigured => '服务暂不可用',
+  CloudSyncStatus.rateLimited => '稍后重试',
+  CloudSyncStatus.capacityExceeded => '超过容量上限',
+  CloudSyncStatus.invalidLocalData => '本机设置暂无法同步',
+  CloudSyncStatus.settingsOutboxDamaged => _settingsOutboxRecoveryText,
+  CloudSyncStatus.invalidRemoteData => '云端设置校验失败',
+  CloudSyncStatus.authenticationFailed => '恢复码验证失败',
+  _ => '尚未同步',
+};
 
 /// Local form validation only; an invalid code never reaches the store.
 CloudSyncRecoveryCode? _parseCode(String text) {
@@ -233,11 +229,12 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     });
   }
 
-  Future<bool> _confirm(
-      {required String title,
-      required String message,
-      required String confirmLabel,
-      bool destructive = false}) async {
+  Future<bool> _confirm({
+    required String title,
+    required String message,
+    required String confirmLabel,
+    bool destructive = false,
+  }) async {
     final journal = Journal.of(context);
     return await showDialog<bool>(
           context: context,
@@ -306,9 +303,11 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
       destructive: true,
     );
     if (!confirmed || !mounted || _session != session) return;
-    await _run(() => widget.store.disableCloudSync(forgetKey: true),
-        notice: (result) =>
-            result.status == CloudSyncStatus.disabled ? '已重置本机同步设置。' : null);
+    await _run(
+      () => widget.store.disableCloudSync(forgetKey: true),
+      notice: (result) =>
+          result.status == CloudSyncStatus.disabled ? '已重置本机同步设置。' : null,
+    );
   }
 
   Future<void> _clearCheckpointBackup() async {
@@ -325,8 +324,10 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     if (!confirmed || !mounted || session != _session || _busy) return;
     setState(() => _busy = true);
     try {
-      final cleared = await widget.store
-          .clearCloudCheckpointRecoveryBackup(epoch, fingerprint);
+      final cleared = await widget.store.clearCloudCheckpointRecoveryBackup(
+        epoch,
+        fingerprint,
+      );
       if (!mounted || session != _session) return;
       setState(() {
         _notice = cleared ? '检查点备份已清除，可以重新同步。' : '未能清除检查点备份，请重试。';
@@ -450,22 +451,23 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     final journal = Journal.of(context);
     final state = widget.store.cloudSyncState;
     final result = state.lastResult;
-    final failure = _storageFailed ||
+    final failure =
+        _storageFailed ||
             (state.hasStorageError &&
                 result?.status != CloudSyncStatus.vaultIdentityUnverified)
         ? '本机同步设置读写失败，请重试。本机待办不受影响。'
         : result == null
-            ? null
-            : _failureText(result);
+        ? null
+        : _failureText(result);
     final compactCode = _code.text.replaceAll(RegExp(r'[\s-]'), '');
     final codeValid = _parseCode(_code.text) != null;
     final codeHint = compactCode.isEmpty
         ? '输入或粘贴 54 位恢复码，连字符可省略'
         : codeValid
-            ? '格式正确，可以恢复'
-            : compactCode.length == 54
-                ? '恢复码校验未通过，请核对后重新输入'
-                : '已输入 ${compactCode.length} / 54 位';
+        ? '格式正确，可以恢复'
+        : compactCode.length == 54
+        ? '恢复码校验未通过，请核对后重新输入'
+        : '已输入 ${compactCode.length} / 54 位';
     final codeRejected = compactCode.length == 54 && !codeValid;
     final locked = _busy || _pausing || state.isSyncing;
     // Pausing is the one action allowed during a sync: the store guard
@@ -473,36 +475,34 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     final pauseLocked = _pausing;
     final inkMetadata = journal.metadata.copyWith(color: journal.ink);
 
-    final showFailureNearCode = failure != null &&
+    final showFailureNearCode =
+        failure != null &&
         state.isConfigured &&
         state.hasRecoveryCode &&
         state.enabled &&
         _revealedCode != null;
     Widget buildFailureCard(String message) => Semantics(
-          liveRegion: true,
-          child: JournalGroupedCard(
-            backgroundColor: journal.berryBg,
-            padding: const EdgeInsets.all(14),
+      liveRegion: true,
+      child: JournalGroupedCard(
+        backgroundColor: journal.berryBg,
+        padding: const EdgeInsets.all(14),
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.error_outline_rounded,
-                      size: 20, color: journal.berry),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      message,
-                      style: journal.metadata.copyWith(
-                        color: journal.berry,
-                      ),
-                    ),
-                  ),
-                ],
+              Icon(Icons.error_outline_rounded, size: 20, color: journal.berry),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message,
+                  style: journal.metadata.copyWith(color: journal.berry),
+                ),
               ),
             ],
           ),
-        );
+        ],
+      ),
+    );
 
     return Scaffold(
       backgroundColor: journal.paper,
@@ -523,12 +523,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 liveRegion: true,
                 child: JournalGroupedCard(
                   padding: const EdgeInsets.all(14),
-                  children: [
-                    Text(
-                      _notice!,
-                      style: journal.entryTitle,
-                    ),
-                  ],
+                  children: [Text(_notice!, style: journal.entryTitle)],
                 ),
               ),
               const SizedBox(height: 12),
@@ -564,16 +559,10 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         ),
                       if (state.enabled &&
                           widget.store.courseworkCloudSyncDropped > 0)
-                        Text(
-                          '云端课业同步名额已满，新增的课业状态只保存在本机。',
-                          style: inkMetadata,
-                        ),
+                        Text('云端课业同步名额已满，新增的课业状态只保存在本机。', style: inkMetadata),
                       if (state.enabled &&
                           widget.store.courseworkCloudSyncUnabsorbed > 0)
-                        Text(
-                          '本机课业状态已达上限，云端新增的课业状态没能存到本机。',
-                          style: inkMetadata,
-                        ),
+                        Text('本机课业状态已达上限，云端新增的课业状态没能存到本机。', style: inkMetadata),
                       if (state.lastResult case final result?
                           when result.conflictCount > 0 ||
                               result.deleteConflictCount > 0) ...[
@@ -622,7 +611,8 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         const SizedBox(height: 6),
                         TextButton(
                           style: TextButton.styleFrom(
-                              foregroundColor: journal.berry),
+                            foregroundColor: journal.berry,
+                          ),
                           onPressed: locked ? null : _resetSync,
                           child: const Text('重置本机同步密钥'),
                         ),
@@ -695,7 +685,8 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         const SizedBox(height: 6),
                         TextButton(
                           style: TextButton.styleFrom(
-                              foregroundColor: journal.berry),
+                            foregroundColor: journal.berry,
+                          ),
                           onPressed: locked ? null : _resetSync,
                           child: const Text('重置本机同步密钥'),
                         ),
@@ -718,10 +709,12 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         label: '首次开启并生成恢复码',
                         onPressed: locked
                             ? null
-                            : () => _run(widget.store.enableCloudSyncWithNewKey,
+                            : () => _run(
+                                widget.store.enableCloudSyncWithNewKey,
                                 revealNewCode: true,
                                 notice: (result) =>
-                                    _isSuccess(result) ? '云同步已开启。' : null),
+                                    _isSuccess(result) ? '云同步已开启。' : null,
+                              ),
                       ),
                       const SizedBox(height: 18),
                       Text('已有恢复码，立即恢复同步', style: journal.compactSection),
@@ -761,21 +754,22 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         onPressed: locked || !codeValid
                             ? null
                             : () => _run(
-                                  () => widget.store
-                                      .enableCloudSyncWithRecoveryCode(
-                                          _code.text),
-                                  notice: (result) {
-                                    if (!_isSuccess(result)) return null;
-                                    // The store now holds the key; the input
-                                    // must not linger in memory.
-                                    _code.clear();
-                                    if (result.status ==
-                                        CloudSyncStatus.recoveredPending) {
-                                      return '已恢复云同步，还有 ${result.pendingCount} 条本机修改待上传。点「立即同步」继续。';
-                                    }
-                                    return '已恢复云同步，另一台设备的待办已合并到本机。';
-                                  },
-                                ),
+                                () => widget.store
+                                    .enableCloudSyncWithRecoveryCode(
+                                      _code.text,
+                                    ),
+                                notice: (result) {
+                                  if (!_isSuccess(result)) return null;
+                                  // The store now holds the key; the input
+                                  // must not linger in memory.
+                                  _code.clear();
+                                  if (result.status ==
+                                      CloudSyncStatus.recoveredPending) {
+                                    return '已恢复云同步，还有 ${result.pendingCount} 条本机修改待上传。点「立即同步」继续。';
+                                  }
+                                  return '已恢复云同步，另一台设备的待办已合并到本机。';
+                                },
+                              ),
                       ),
                     ],
                   ),
@@ -795,9 +789,11 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                   title: '检查点恢复',
                   padding: const EdgeInsets.all(16),
                   children: [
-                    Text(widget.store.hasCloudCheckpointRecoveryBackup
-                        ? '检查点损坏，已暂停云同步。请先核对本机记录。'
-                        : '有一份账号切换时留下的本机副本，可核对可导出的记录。'),
+                    Text(
+                      widget.store.hasCloudCheckpointRecoveryBackup
+                          ? '检查点损坏，已暂停云同步。请先核对本机记录。'
+                          : '有一份账号切换时留下的本机副本，可核对可导出的记录。',
+                    ),
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: JournalSecondaryButton(

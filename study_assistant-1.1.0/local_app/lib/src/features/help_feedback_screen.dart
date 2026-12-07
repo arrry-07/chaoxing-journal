@@ -8,13 +8,12 @@ import 'package:flutter/services.dart';
 import '../app/app_version.dart';
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
-import '../services/feedback_report.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/app_log_recorder.dart';
 import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';
 import '../services/external_link_service.dart';
 import '../services/feedback_submission_service.dart';
-import '../services/privacy_redactor.dart';
 import 'agreement_screen.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_expansion_tile.dart';
@@ -136,9 +135,10 @@ class HelpFeedbackScreen extends StatelessWidget {
                       SelectableText(
                         body,
                         style: journal.compactSection.copyWith(
-                            color: journal.ink,
-                            height: 1.7,
-                            fontWeight: FontWeight.w400),
+                          color: journal.ink,
+                          height: 1.7,
+                          fontWeight: FontWeight.w400,
+                        ),
                       ),
                     ],
                   ),
@@ -153,8 +153,12 @@ class HelpFeedbackScreen extends StatelessWidget {
 enum _FeedbackStatusKind { info, success, warning, error }
 
 class _FeedbackStatus {
-  const _FeedbackStatus(this.kind, this.title, this.message,
-      {this.canRetry = false});
+  const _FeedbackStatus(
+    this.kind,
+    this.title,
+    this.message, {
+    this.canRetry = false,
+  });
 
   final _FeedbackStatusKind kind;
   final String title;
@@ -301,8 +305,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       'ios' ||
       'windows' ||
       'macos' ||
-      'linux' =>
-        Platform.operatingSystem,
+      'linux' => Platform.operatingSystem,
       _ => 'unknown',
     };
   }
@@ -311,14 +314,14 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       widget.systemInfo?.osVersion ?? Platform.operatingSystemVersion;
 
   FeedbackContent _buildContent({String? problemOverride}) => FeedbackContent(
-        category: _category,
-        problem: problemOverride ?? problem.text,
-        steps: steps.text,
-        contact: contact.text,
-        diagnostics: _includeDiagnostics ? _diagnostics.text : '',
-        platform: _resolvedPlatform(),
-        osVersion: _resolvedOsVersion(),
-      );
+    category: _category,
+    problem: problemOverride ?? problem.text,
+    steps: steps.text,
+    contact: contact.text,
+    diagnostics: _includeDiagnostics ? _diagnostics.text : '',
+    platform: _resolvedPlatform(),
+    osVersion: _resolvedOsVersion(),
+  );
 
   (String, String, String, String) _feedbackText(FeedbackContent content) =>
       (content.problem, content.steps, content.contact, content.osVersion);
@@ -340,7 +343,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     FeedbackDraft? nextRetained = previousRetained;
     String? nextValidation;
 
-    final hasAnyText = problem.text.isNotEmpty ||
+    final hasAnyText =
+        problem.text.isNotEmpty ||
         steps.text.isNotEmpty ||
         contact.text.isNotEmpty;
 
@@ -378,7 +382,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       }
     }
 
-    final switchedDraft = nextActive != null &&
+    final switchedDraft =
+        nextActive != null &&
         previousRetained != null &&
         !identical(nextActive, previousRetained);
 
@@ -749,49 +754,50 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
 
     final status = switch (result) {
       FeedbackSubmissionResult.rateLimited => _FeedbackStatus(
-          _FeedbackStatusKind.warning,
-          '提交过于频繁',
-          '原内容与回执 ${draft.reportId} 已保留，请稍后重试或改用复制、系统邮件、GitHub。',
-          canRetry: true,
-        ),
+        _FeedbackStatusKind.warning,
+        '提交过于频繁',
+        '原内容与回执 ${draft.reportId} 已保留，请稍后重试或改用复制、系统邮件、GitHub。',
+        canRetry: true,
+      ),
       FeedbackSubmissionResult.unavailable => _FeedbackStatus(
-          _FeedbackStatusKind.warning,
-          '反馈通道暂无法访问',
-          '草稿和回执 ${draft.reportId} 已保留，可改用复制、系统邮件或 GitHub。',
-        ),
+        _FeedbackStatusKind.warning,
+        '反馈通道暂无法访问',
+        '草稿和回执 ${draft.reportId} 已保留，可改用复制、系统邮件或 GitHub。',
+      ),
       FeedbackSubmissionResult.maintenance => _FeedbackStatus(
-          _FeedbackStatusKind.warning,
-          '反馈通道临时维护中',
-          '草稿和回执 ${draft.reportId} 已保留，请稍后重试，或改用复制、系统邮件或 GitHub。',
-          canRetry: true,
-        ),
+        _FeedbackStatusKind.warning,
+        '反馈通道临时维护中',
+        '草稿和回执 ${draft.reportId} 已保留，请稍后重试，或改用复制、系统邮件或 GitHub。',
+        canRetry: true,
+      ),
       FeedbackSubmissionResult.unconfirmed => _FeedbackStatus(
-          _FeedbackStatusKind.warning,
-          '暂未确认是否收到',
-          '草稿和回执 ${draft.reportId} 已保留。重试会沿用同一回执，避免重复入库。',
-          canRetry: true,
-        ),
+        _FeedbackStatusKind.warning,
+        '暂未确认是否收到',
+        '草稿和回执 ${draft.reportId} 已保留。重试会沿用同一回执，避免重复入库。',
+        canRetry: true,
+      ),
       FeedbackSubmissionResult.rejected => _FeedbackStatus(
-          _FeedbackStatusKind.error,
-          '未能完成提交',
-          '服务端未接收本次提交，原内容与回执 ${draft.reportId} 已保留，可修改后重试或用备用渠道。',
-        ),
+        _FeedbackStatusKind.error,
+        '未能完成提交',
+        '服务端未接收本次提交，原内容与回执 ${draft.reportId} 已保留，可修改后重试或用备用渠道。',
+      ),
       FeedbackSubmissionResult.cancelled => _FeedbackStatus(
-          _FeedbackStatusKind.warning,
-          '已取消发送',
-          '若请求已发出仍可能已入库；原内容与回执 ${draft.reportId} 已保留。',
-          canRetry: true,
-        ),
+        _FeedbackStatusKind.warning,
+        '已取消发送',
+        '若请求已发出仍可能已入库；原内容与回执 ${draft.reportId} 已保留。',
+        canRetry: true,
+      ),
       FeedbackSubmissionResult.connectionFailed => _FeedbackStatus(
-          _FeedbackStatusKind.error,
-          '网络连接失败',
-          '草稿和回执 ${draft.reportId} 已保留。恢复网络后可重试，或先复制反馈、改用邮件。',
-          canRetry: true,
-        ),
+        _FeedbackStatusKind.error,
+        '网络连接失败',
+        '草稿和回执 ${draft.reportId} 已保留。恢复网络后可重试，或先复制反馈、改用邮件。',
+        canRetry: true,
+      ),
       FeedbackSubmissionResult.received ||
       FeedbackSubmissionResult.reportIdConflict ||
-      FeedbackSubmissionResult.sensitiveContent =>
-        throw StateError('Handled above'),
+      FeedbackSubmissionResult.sensitiveContent => throw StateError(
+        'Handled above',
+      ),
     };
     setState(() {
       if (result == FeedbackSubmissionResult.unconfirmed ||
@@ -820,8 +826,9 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     final size = MediaQuery.sizeOf(context);
     final wideLayout = size.width >= 520 && !JournalLayout.isLargeText(context);
     final compactViewport = size.height < 700;
-    final fieldFillColor =
-        journal.isDark ? Color.lerp(journal.paper, journal.sheet, 0.45) : null;
+    final fieldFillColor = journal.isDark
+        ? Color.lerp(journal.paper, journal.sheet, 0.45)
+        : null;
 
     return Scaffold(
       backgroundColor: journal.paper,
@@ -936,7 +943,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                     if (_validationMessage != null) ...[
                       const SizedBox(height: 10),
                       Divider(
-                          height: 0.6, thickness: 0.6, color: journal.divider),
+                        height: 0.6,
+                        thickness: 0.6,
+                        color: journal.divider,
+                      ),
                       const SizedBox(height: 10),
                       Semantics(
                         liveRegion: true,
@@ -1004,8 +1014,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                         _loadingDiagnostics
                             ? '正在读取本机诊断…'
                             : _diagnostics.text.isEmpty
-                                ? '本次没有可附带的诊断信息'
-                                : _diagnostics.text,
+                            ? '本次没有可附带的诊断信息'
+                            : _diagnostics.text,
                         style: journal.metadata.copyWith(color: journal.ink),
                       ),
                     ],
@@ -1029,8 +1039,9 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                               Text('待发送完整预览', style: journal.entryTitle),
                               Text(
                                 '直发·复制·邮件共用',
-                                style: journal.metadata
-                                    .copyWith(color: journal.subtle),
+                                style: journal.metadata.copyWith(
+                                  color: journal.subtle,
+                                ),
                               ),
                             ],
                           ),
@@ -1045,7 +1056,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                     ),
                     const SizedBox(height: 8),
                     Divider(
-                        height: 0.6, thickness: 0.6, color: journal.divider),
+                      height: 0.6,
+                      thickness: 0.6,
+                      color: journal.divider,
+                    ),
                     const SizedBox(height: 8),
                     Container(
                       key: const ValueKey('feedback-preview'),
@@ -1148,16 +1162,21 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   key: const ValueKey('feedback-fallback-channels'),
                   initiallyExpanded: !configured,
                   tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title:
-                      Text('备用反馈渠道（系统邮件 / GitHub）', style: journal.entryTitle),
-                  subtitle: Text('无法直发时可改用系统邮件或 GitHub Issues',
-                      style: journal.metadata),
+                  title: Text(
+                    '备用反馈渠道（系统邮件 / GitHub）',
+                    style: journal.entryTitle,
+                  ),
+                  subtitle: Text(
+                    '无法直发时可改用系统邮件或 GitHub Issues',
+                    style: journal.metadata,
+                  ),
                   children: [
                     JournalGroupTile(
                       icon: Icons.mail_outline_rounded,
                       title: '尝试用系统邮件发送',
-                      subtitle:
-                          _isSubmitting ? '正在提交直发请求，请稍候' : '打开本机邮件客户端草稿，不会自动发送',
+                      subtitle: _isSubmitting
+                          ? '正在提交直发请求，请稍候'
+                          : '打开本机邮件客户端草稿，不会自动发送',
                       onTap: _isSubmitting ? null : composeEmail,
                     ),
                     JournalGroupTile(
@@ -1230,8 +1249,9 @@ class _ReceiptCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     status?.title ?? '已保存最近回执号',
-                    style: journal.entryTitle
-                        .copyWith(fontWeight: FontWeight.w600),
+                    style: journal.entryTitle.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -1272,25 +1292,25 @@ class _FeedbackNoticeCard extends StatelessWidget {
     final journal = Journal.of(context);
     final (bg, fg, icon) = switch (status.kind) {
       _FeedbackStatusKind.success => (
-          journal.todoGreenBg,
-          journal.todoGreen,
-          Icons.check_circle_outline_rounded,
-        ),
+        journal.todoGreenBg,
+        journal.todoGreen,
+        Icons.check_circle_outline_rounded,
+      ),
       _FeedbackStatusKind.warning => (
-          journal.examOrangeBg,
-          journal.examOrange,
-          Icons.info_outline_rounded,
-        ),
+        journal.examOrangeBg,
+        journal.examOrange,
+        Icons.info_outline_rounded,
+      ),
       _FeedbackStatusKind.error => (
-          journal.berryBg,
-          journal.berry,
-          Icons.error_outline_rounded,
-        ),
+        journal.berryBg,
+        journal.berry,
+        Icons.error_outline_rounded,
+      ),
       _FeedbackStatusKind.info => (
-          journal.sage,
-          journal.accent,
-          Icons.sync_rounded,
-        ),
+        journal.sage,
+        journal.accent,
+        Icons.sync_rounded,
+      ),
     };
 
     return Semantics(
@@ -1311,9 +1331,7 @@ class _FeedbackNoticeCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       status.title,
-                      style: journal.compactSection.copyWith(
-                        color: fg,
-                      ),
+                      style: journal.compactSection.copyWith(color: fg),
                     ),
                   ),
                 ],
@@ -1321,9 +1339,7 @@ class _FeedbackNoticeCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 status.message,
-                style: journal.metadata.copyWith(
-                  color: journal.ink,
-                ),
+                style: journal.metadata.copyWith(color: journal.ink),
               ),
             ],
           ),

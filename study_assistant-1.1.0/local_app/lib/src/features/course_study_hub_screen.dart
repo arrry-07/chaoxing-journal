@@ -8,14 +8,8 @@ import 'package:intl/intl.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
-import '../models/app_deep_links.dart';
-import '../models/assignment.dart';
-import '../models/course.dart';
-import '../models/course_chapter_progress.dart';
-import '../models/course_notice.dart';
-import '../services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
-import '../services/coursework_deadline.dart';
 import '../services/interaction_feedback_service.dart';
 import 'widgets/data_recovery_warning.dart';
 import 'widgets/journal_buttons.dart';
@@ -44,14 +38,8 @@ class CourseStudyHubScreen extends StatefulWidget {
     final trimmed = summary.trim();
     if (trimmed.isEmpty) return '';
     return trimmed
-        .replaceFirst(
-          RegExp(r'^课程名称\s*[:：][^\r\n]*(?:\r?\n)+'),
-          '',
-        )
-        .replaceFirst(
-          RegExp(r'^课程名称\s*[:：][^\r\n]*$'),
-          '',
-        )
+        .replaceFirst(RegExp(r'^课程名称\s*[:：][^\r\n]*(?:\r?\n)+'), '')
+        .replaceFirst(RegExp(r'^课程名称\s*[:：][^\r\n]*$'), '')
         .trim();
   }
 
@@ -270,14 +258,15 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               animation: widget.store,
               builder: (context, _) {
                 final journal = Journal.of(context);
-                final accountChanged = !widget.store.isAuthenticated ||
+                final accountChanged =
+                    !widget.store.isAuthenticated ||
                     widget.store.accountEpoch != openingEpoch ||
                     widget.store.accountHash != openingHash;
                 final latest = accountChanged
                     ? null
                     : widget.store.courseNotices.items
-                        .where((item) => item.id == notice.id)
-                        .firstOrNull;
+                          .where((item) => item.id == notice.id)
+                          .firstOrNull;
                 if (latest == null) {
                   scheduleClose();
                   return const SizedBox.shrink();
@@ -285,8 +274,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 final manualEntryIds = {
                   for (final entry in widget.store.notebook.entries) entry.id,
                 };
-                final linked =
-                    manualEntryIds.contains(latest.linkedManualEntryId);
+                final linked = manualEntryIds.contains(
+                  latest.linkedManualEntryId,
+                );
                 final timeText = latest.publishedAt == null
                     ? '发布时间待确认'
                     : DateFormat(
@@ -294,8 +284,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                             ? 'yyyy-MM-dd HH:mm'
                             : 'yyyy-MM-dd',
                       ).format(AssignmentQuery.beijing(latest.publishedAt!));
-                final cleanBody =
-                    CourseStudyHubScreen.cleanNoticeSummary(latest.summary);
+                final cleanBody = CourseStudyHubScreen.cleanNoticeSummary(
+                  latest.summary,
+                );
 
                 return ListView(
                   controller: scrollController,
@@ -334,8 +325,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                         decoration: BoxDecoration(
                           color: journal.sage.withValues(alpha: 0.55),
                           borderRadius: BorderRadius.circular(12),
-                          border:
-                              Border.all(color: journal.cardBorder, width: 0.8),
+                          border: Border.all(
+                            color: journal.cardBorder,
+                            width: 0.8,
+                          ),
                         ),
                         child: Text(
                           '识别时间：${DateFormat('yyyy-MM-dd HH:mm').format(AssignmentQuery.beijing(latest.extractedEventAt!))}（北京时间）',
@@ -399,10 +392,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                                     }
                                     final created = await widget.store
                                         .createReminderFromNotice(
-                                      latest,
-                                      remindAt: picked,
-                                      expectedEpoch: openingEpoch,
-                                    );
+                                          latest,
+                                          remindAt: picked,
+                                          expectedEpoch: openingEpoch,
+                                        );
                                     if (!mounted ||
                                         widget.store.accountEpoch !=
                                             openingEpoch ||
@@ -545,8 +538,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               if (widget.store.isLoading) return;
               unawaited(
                 widget.store.markAllNoticesLocalRead(
-                  noticeIds:
-                      primaryScoped.where((n) => !n.localRead).map((n) => n.id),
+                  noticeIds: primaryScoped
+                      .where((n) => !n.localRead)
+                      .map((n) => n.id),
                 ),
               );
             },
@@ -587,8 +581,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         final notices = widget.store.courseNotices.items;
         final scoped = _scopedNotices(notices);
         final primaryScoped = scoped.where((n) => !n.isSystemReminder).toList();
-        final primaryScopedUnread =
-            primaryScoped.where((n) => !n.localRead).length;
+        final primaryScopedUnread = primaryScoped
+            .where((n) => !n.localRead)
+            .length;
 
         return Scaffold(
           backgroundColor: journal.paper,
@@ -628,8 +623,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                   onPressed: widget.store.isChapterSyncing
                       ? widget.store.cancelSynchronization
                       : widget.store.isLoading || widget.store.courses.isEmpty
-                          ? null
-                          : () => _syncChapters(courseKey: _selectedCourseKey),
+                      ? null
+                      : () => _syncChapters(courseKey: _selectedCourseKey),
                 ),
               Builder(
                 builder: (btnContext) => IconButton(
@@ -649,8 +644,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           ),
           body: LayoutBuilder(
             builder: (context, constraints) {
-              final horizontal =
-                  math.max(16.0, (constraints.maxWidth - 680.0) / 2.0);
+              final horizontal = math.max(
+                16.0,
+                (constraints.maxWidth - 680.0) / 2.0,
+              );
               return CustomScrollView(
                 slivers: [
                   SliverPadding(
@@ -710,8 +707,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         decoration: InputDecoration(
           hintText: '搜索标题、正文或发布人',
           isDense: true,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 11,
+          ),
           prefixIcon: const Icon(Icons.search_rounded, size: 19),
           suffixIcon: _searchController.text.trim().isEmpty
               ? null
@@ -789,7 +788,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     final systemFiltered = filtered.where((n) => n.isSystemReminder).toList();
     final systemUnreadCount = systemFiltered.where((n) => !n.localRead).length;
 
-    final showCourseSlice = widget.store.isAuthenticated &&
+    final showCourseSlice =
+        widget.store.isAuthenticated &&
         _noticeScope == _NoticeScope.course &&
         _selectedCourseKey != null;
 
@@ -804,7 +804,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           context,
           title: '通知范围',
           selectedValue: currentScopeKey,
-          searchable: courseOptions.length > 4 ||
+          searchable:
+              courseOptions.length > 4 ||
               catalogByKey.values.any((c) => c.teacherNames.isNotEmpty),
           searchHint: '搜索课程或教师...',
           displayPrefs: widget.store.display,
@@ -837,12 +838,13 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 return JournalPickerOption(
                   value: entry.key,
                   label: entry.value,
-                  subtitle:
-                      subtitleParts.isEmpty ? null : subtitleParts.join(' · '),
+                  subtitle: subtitleParts.isEmpty
+                      ? null
+                      : subtitleParts.join(' · '),
                   keywords:
                       courseMeta == null || courseMeta.teacherNames.isEmpty
-                          ? null
-                          : courseMeta.teacherNames.join(' '),
+                      ? null
+                      : courseMeta.teacherNames.join(' '),
                   group: '按课程筛选',
                   icon: courseIconFor(entry.value),
                 );
@@ -877,10 +879,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               children: [
                 _buildNoticeSearch(),
                 const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: scopePill,
-                ),
+                Align(alignment: Alignment.centerLeft, child: scopePill),
               ],
             );
           }
@@ -944,10 +943,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 notices.isEmpty
                     ? '暂无课程通知记录，点击右上角同步图标读取。'
                     : scoped.isEmpty
-                        ? '当前通知范围内没有记录，可切换到「收件箱」查看平台消息。'
-                        : systemFiltered.isNotEmpty
-                            ? '当前范围内没有人工或考试通知，系统作业提醒已折叠在下方「系统提醒」。'
-                            : '当前筛选条件下没有匹配的通知。',
+                    ? '当前通知范围内没有记录，可切换到「收件箱」查看平台消息。'
+                    : systemFiltered.isNotEmpty
+                    ? '当前范围内没有人工或考试通知，系统作业提醒已折叠在下方「系统提醒」。'
+                    : '当前筛选条件下没有匹配的通知。',
                 style: journal.metadata,
               ),
             ],
@@ -983,28 +982,33 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     final coursework = widget.store.courseworkState;
     final hiddenIds = {for (final a in widget.store.hiddenAssignments) a.id};
     final seenIds = <String>{};
-    final sliceItems = [
-      for (final a in [
-        ...widget.store.assignments,
-        ...widget.store.hiddenAssignments,
-      ])
-        if (a.courseKey == targetKey && seenIds.add(a.id)) a,
-    ]..sort((a, b) {
-        final doneA = hiddenIds.contains(a.id) ||
-            CourseworkDeadline.isEffectivelyCompleted(a, coursework);
-        final doneB = hiddenIds.contains(b.id) ||
-            CourseworkDeadline.isEffectivelyCompleted(b, coursework);
-        if (doneA != doneB) return doneA ? 1 : -1;
-        return Assignment.compareByDeadline(a, b);
-      });
+    final sliceItems =
+        [
+          for (final a in [
+            ...widget.store.assignments,
+            ...widget.store.hiddenAssignments,
+          ])
+            if (a.courseKey == targetKey && seenIds.add(a.id)) a,
+        ]..sort((a, b) {
+          final doneA =
+              hiddenIds.contains(a.id) ||
+              CourseworkDeadline.isEffectivelyCompleted(a, coursework);
+          final doneB =
+              hiddenIds.contains(b.id) ||
+              CourseworkDeadline.isEffectivelyCompleted(b, coursework);
+          if (doneA != doneB) return doneA ? 1 : -1;
+          return Assignment.compareByDeadline(a, b);
+        });
 
     final termEntry = widget.store.termCatalog.entryFor(targetKey);
-    final title = courseMeta?.name ??
+    final title =
+        courseMeta?.name ??
         termEntry?.courseName ??
         sliceItems.firstOrNull?.courseName ??
         '当前课程';
-    final visibleItems =
-        _courseSliceExpanded ? sliceItems : sliceItems.take(4).toList();
+    final visibleItems = _courseSliceExpanded
+        ? sliceItems
+        : sliceItems.take(4).toList();
 
     String formatSliceTime(Assignment item) {
       if (hiddenIds.contains(item.id)) return '已在本机隐藏';
@@ -1030,8 +1034,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         CourseworkDeadline.entryFor(item, coursework),
       );
       if (resolved != null) {
-        final tag =
-            resolved.source == CourseworkDeadlineSource.manual ? '手动截止' : '截止';
+        final tag = resolved.source == CourseworkDeadlineSource.manual
+            ? '手动截止'
+            : '截止';
         return '$tag · ${DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(resolved.at))}';
       }
       return '截止时间待确认';
@@ -1080,8 +1085,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 icon: const Icon(Icons.refresh_rounded, size: 20),
                 onPressed:
                     widget.store.isLoading || !widget.store.isAuthenticated
-                        ? null
-                        : () => widget.store.refreshSingleCourse(targetKey),
+                    ? null
+                    : () => widget.store.refreshSingleCourse(targetKey),
               ),
             ],
           ),
@@ -1089,23 +1094,22 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         if (sliceItems.isEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-            child: Text(
-              '本机暂无该班级的已缓存作业或考试记录',
-              style: journal.metadata,
-            ),
+            child: Text('本机暂无该班级的已缓存作业或考试记录', style: journal.metadata),
           )
         else ...[
           for (final item in visibleItems)
             InkWell(
               onTap: () {
                 JournalMotion.tap(widget.store.display);
-                GoRouter.maybeOf(context)?.push(
-                  AppDeepLinks.assignmentLocation(item.id),
-                );
+                GoRouter.maybeOf(
+                  context,
+                )?.push(AppDeepLinks.assignmentLocation(item.id));
               },
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 11,
+                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -1119,10 +1123,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                             style: journal.entryTitle,
                           ),
                           const SizedBox(height: 2),
-                          Text(
-                            formatSliceTime(item),
-                            style: journal.metadata,
-                          ),
+                          Text(formatSliceTime(item), style: journal.metadata),
                         ],
                       ),
                     ),
@@ -1192,10 +1193,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                   onPressed: widget.store.isLoading
                       ? null
                       : () => widget.store.markAllNoticesLocalRead(
-                            noticeIds: systemFiltered
-                                .where((n) => !n.localRead)
-                                .map((n) => n.id),
-                          ),
+                          noticeIds: systemFiltered
+                              .where((n) => !n.localRead)
+                              .map((n) => n.id),
+                        ),
                   child: const Text('全部已读'),
                 )
               : null,
@@ -1219,8 +1220,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     CourseNotice notice,
     JournalPalette journal,
   ) {
-    final cleanSummary =
-        CourseStudyHubScreen.cleanNoticeSummary(notice.summary);
+    final cleanSummary = CourseStudyHubScreen.cleanNoticeSummary(
+      notice.summary,
+    );
     return InkWell(
       onTap: () => _openNoticeDetail(notice),
       child: Padding(
@@ -1235,16 +1237,19 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                   child: Text(
                     notice.title,
                     style: journal.entryTitle.copyWith(
-                      fontWeight:
-                          notice.localRead ? FontWeight.w500 : FontWeight.w600,
+                      fontWeight: notice.localRead
+                          ? FontWeight.w500
+                          : FontWeight.w600,
                     ),
                   ),
                 ),
                 if (!notice.localRead) ...[
                   const SizedBox(width: 8),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: journal.slateBg,
                       borderRadius: BorderRadius.circular(8),
@@ -1328,8 +1333,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
       JournalGroupedCard(
         children: [
           SwitchListTile(
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 2,
+            ),
             title: Text('仅看待完成任务点小节', style: journal.entryTitle),
             value: _pendingChaptersOnly,
             onChanged: (v) => setState(() => _pendingChaptersOnly = v),
@@ -1345,8 +1352,11 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.error_outline_rounded,
-                    size: 18, color: journal.berry),
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 18,
+                  color: journal.berry,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1369,10 +1379,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           child: JournalGroupedCard(
             padding: const EdgeInsets.all(18),
             children: [
-              Text(
-                '暂无课程资料，请先前往「同步学习通」同步课程列表。',
-                style: journal.metadata,
-              ),
+              Text('暂无课程资料，请先前往「同步学习通」同步课程列表。', style: journal.metadata),
             ],
           ),
         )
@@ -1406,8 +1413,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     final progressLabel = snapshot == null
         ? '尚未读取章节'
         : snapshot.progressTrusted
-            ? '已完成 ${snapshot.completedPoints}/${snapshot.totalPoints} 任务点'
-            : '平台未提供总计 · 待完成小节 ${snapshot.pendingSectionCount} 处';
+        ? '已完成 ${snapshot.completedPoints}/${snapshot.totalPoints} 任务点'
+        : '平台未提供总计 · 待完成小节 ${snapshot.pendingSectionCount} 处';
     final visibleNodes = snapshot == null
         ? const <ChapterNode>[]
         : snapshot.nodes.where((node) {
@@ -1433,8 +1440,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 : '$progressLabel · 更新于 ${DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(snapshot.lastSyncedAt))}',
           ].join(' · '),
           maxLines: JournalLayout.isLargeText(context) ? null : 2,
-          overflow:
-              JournalLayout.isLargeText(context) ? null : TextOverflow.ellipsis,
+          overflow: JournalLayout.isLargeText(context)
+              ? null
+              : TextOverflow.ellipsis,
           style: journal.metadata.copyWith(
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
@@ -1448,13 +1456,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         ),
         children: [
           if (snapshot == null)
-            ListTile(
-              title: Text('尚未读取该课程章节目录', style: journal.metadata),
-            )
+            ListTile(title: Text('尚未读取该课程章节目录', style: journal.metadata))
           else if (visibleNodes.isEmpty)
-            ListTile(
-              title: Text('当前筛选下没有可显示的章节小节', style: journal.metadata),
-            )
+            ListTile(title: Text('当前筛选下没有可显示的章节小节', style: journal.metadata))
           else
             for (final node in visibleNodes)
               if (node.level == 0)
@@ -1495,32 +1499,32 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                   ),
                   trailing: node.state == ChapterTaskState.pendingPoints
                       ? (manualEntryIds.contains(node.linkedManualEntryId)
-                          ? Semantics(
-                              button: true,
-                              label: '查看 ${node.code} ${node.title} 已加待办',
-                              excludeSemantics: true,
-                              onTap: () => context.push('/agenda'),
-                              child: TextButton(
-                                onPressed: () => context.push('/agenda'),
-                                child: const Text('已加待办'),
-                              ),
-                            )
-                          : () {
-                              final addTodo = widget.store.isLoading
-                                  ? null
-                                  : () => _addChapterTodo(snapshot, node);
-                              return Semantics(
+                            ? Semantics(
                                 button: true,
-                                enabled: addTodo != null,
-                                label: '为 ${node.code} ${node.title} 设待办',
+                                label: '查看 ${node.code} ${node.title} 已加待办',
                                 excludeSemantics: true,
-                                onTap: addTodo,
+                                onTap: () => context.push('/agenda'),
                                 child: TextButton(
-                                  onPressed: addTodo,
-                                  child: const Text('设待办'),
+                                  onPressed: () => context.push('/agenda'),
+                                  child: const Text('已加待办'),
                                 ),
-                              );
-                            }())
+                              )
+                            : () {
+                                final addTodo = widget.store.isLoading
+                                    ? null
+                                    : () => _addChapterTodo(snapshot, node);
+                                return Semantics(
+                                  button: true,
+                                  enabled: addTodo != null,
+                                  label: '为 ${node.code} ${node.title} 设待办',
+                                  excludeSemantics: true,
+                                  onTap: addTodo,
+                                  child: TextButton(
+                                    onPressed: addTodo,
+                                    child: const Text('设待办'),
+                                  ),
+                                );
+                              }())
                       : null,
                 ),
         ],

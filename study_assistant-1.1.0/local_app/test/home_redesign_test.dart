@@ -7,13 +7,7 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
-import 'package:study_assistant_mobile/src/models/home_filters.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/models/sync_report.dart';
-import 'package:study_assistant_mobile/src/services/home_upcoming_exam.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -66,10 +60,10 @@ class _Store extends AssignmentStore {
     LocalNotificationService? notificationService,
     WidgetSnapshotService? widgetSnapshotService,
   }) : super(
-          sessionStore: sessionStore ?? SecureSessionStore(),
-          notificationService: notificationService ?? _Batch2Notifications(),
-          widgetSnapshotService: widgetSnapshotService ?? _Batch2Snapshot(),
-        );
+         sessionStore: sessionStore ?? SecureSessionStore(),
+         notificationService: notificationService ?? _Batch2Notifications(),
+         widgetSnapshotService: widgetSnapshotService ?? _Batch2Snapshot(),
+       );
   int syncCalls = 0;
   int testEpoch = 0;
   List<Assignment> previewAssignments = [];
@@ -86,8 +80,10 @@ class _Store extends AssignmentStore {
   List<Assignment> get homeCatalogAssignments => previewAssignments.isEmpty
       ? super.homeCatalogAssignments
       : List<Assignment>.unmodifiable([
-          ...super.homeCatalogAssignments.where((base) =>
-              !previewAssignments.any((preview) => preview.id == base.id)),
+          ...super.homeCatalogAssignments.where(
+            (base) =>
+                !previewAssignments.any((preview) => preview.id == base.id),
+          ),
           ...previewAssignments,
         ]);
   @override
@@ -113,19 +109,26 @@ class _Store extends AssignmentStore {
   void changed() => notifyListeners();
 }
 
-Assignment work(int i,
-        {String status = 'pending', DateTime? due, String? title}) =>
-    Assignment(
-        id: 'cx:work:1:${i.isEven ? '8888' : '9999'}:$i',
-        courseName: '高等数学2（下）',
-        title: title ?? '作业$i',
-        deadlineAt: due,
-        requirementsText: '',
-        status: status,
-        lastSyncedAt: DateTime.now());
+Assignment work(
+  int i, {
+  String status = 'pending',
+  DateTime? due,
+  String? title,
+}) => Assignment(
+  id: 'cx:work:1:${i.isEven ? '8888' : '9999'}:$i',
+  courseName: '高等数学2（下）',
+  title: title ?? '作业$i',
+  deadlineAt: due,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: DateTime.now(),
+);
 
-Future<void> tapSheetOption(WidgetTester tester, String label,
-    {Key? key}) async {
+Future<void> tapSheetOption(
+  WidgetTester tester,
+  String label, {
+  Key? key,
+}) async {
   final target = key == null ? find.text(label) : find.byKey(key);
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
@@ -140,38 +143,49 @@ void main() {
   setUp(resetHomeOverdueGroupExpandedForTesting);
 
   testWidgets(
-      'expanded cards share exact list bounds and keep numeric course titles',
-      (t) async {
-    final s = _Store()
-      ..replaceAssignmentsForTest(
-          [work(0, title: '短题'), work(1, title: '这是一份明显更长的实验报告标题与阅读任务')]);
-    addTearDown(s.dispose);
-    await t.pumpWidget(
-        MaterialApp(home: Scaffold(body: AssignmentListScreen(store: s))));
-    await t.pump();
-    final cards = find.byType(AssignmentCard);
-    expect(cards, findsNWidgets(2));
-    final first = t.getRect(cards.first), last = t.getRect(cards.last);
-    expect((first.left - last.left).abs(), lessThanOrEqualTo(1));
-    expect((first.right - last.right).abs(), lessThanOrEqualTo(1));
-    expect(first.width, greaterThan(700));
-    expect(find.text('高等数学2（下）'), findsNWidgets(2));
-    expect(find.textContaining('班级'), findsNothing);
-    expect(s.assignments.first.courseKey, '1:8888');
-    expect(find.textContaining('未来30天暂无'), findsNothing);
-    s.changed();
-    await t.pumpAndSettle();
-    expect(find.text('短题'), findsOneWidget);
-  });
-  testWidgets('retry performs sync and running state disables refresh',
-      (t) async {
+    'expanded cards share exact list bounds and keep numeric course titles',
+    (t) async {
+      final s = _Store()
+        ..replaceAssignmentsForTest([
+          work(0, title: '短题'),
+          work(1, title: '这是一份明显更长的实验报告标题与阅读任务'),
+        ]);
+      addTearDown(s.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: AssignmentListScreen(store: s)),
+        ),
+      );
+      await t.pump();
+      final cards = find.byType(AssignmentCard);
+      expect(cards, findsNWidgets(2));
+      final first = t.getRect(cards.first), last = t.getRect(cards.last);
+      expect((first.left - last.left).abs(), lessThanOrEqualTo(1));
+      expect((first.right - last.right).abs(), lessThanOrEqualTo(1));
+      expect(first.width, greaterThan(700));
+      expect(find.text('高等数学2（下）'), findsNWidgets(2));
+      expect(find.textContaining('班级'), findsNothing);
+      expect(s.assignments.first.courseKey, '1:8888');
+      expect(find.textContaining('未来30天暂无'), findsNothing);
+      s.changed();
+      await t.pumpAndSettle();
+      expect(find.text('短题'), findsOneWidget);
+    },
+  );
+  testWidgets('retry performs sync and running state disables refresh', (
+    t,
+  ) async {
     final s = _Store()
       ..syncReport = const SyncReport(
-          phase: SyncPhase.failed,
-          issues: [SyncIssue(SyncIssueKind.network, 'fixture')]);
+        phase: SyncPhase.failed,
+        issues: [SyncIssue(SyncIssueKind.network, 'fixture')],
+      );
     addTearDown(s.dispose);
     await t.pumpWidget(
-        MaterialApp(home: Scaffold(body: AssignmentListScreen(store: s))));
+      MaterialApp(
+        home: Scaffold(body: AssignmentListScreen(store: s)),
+      ),
+    );
     await t.tap(find.byTooltip('刷新作业'));
     expect(s.syncCalls, 1);
     s.syncReport = const SyncReport(phase: SyncPhase.running);
@@ -179,14 +193,19 @@ void main() {
     await t.pump();
     expect(find.text('重试'), findsNothing);
     expect(
-        t
-            .widget<IconButton>(find.byWidgetPredicate(
-                (w) => w is IconButton && w.tooltip == '刷新作业'))
-            .onPressed,
-        isNull);
+      t
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (w) => w is IconButton && w.tooltip == '刷新作业',
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
   });
-  testWidgets('home supports search deadline filters and visible freshness',
-      (t) async {
+  testWidgets('home supports search deadline filters and visible freshness', (
+    t,
+  ) async {
     final now = _filterTestClock();
     final s = _Store(clock: _filterTestClock)
       ..replaceAssignmentsForTest([
@@ -196,8 +215,9 @@ void main() {
         work(4, title: '待确认作业', status: 'unknown'),
       ])
       ..syncReport = SyncReport(
-          phase: SyncPhase.success,
-          lastDataSuccessAt: now.subtract(const Duration(hours: 25)));
+        phase: SyncPhase.success,
+        lastDataSuccessAt: now.subtract(const Duration(hours: 25)),
+      );
     addTearDown(s.dispose);
     await t.pumpWidget(
       MaterialApp(
@@ -258,8 +278,9 @@ void main() {
     expect(find.text('高等数学练习'), findsOneWidget);
     expect(find.text('English Essay'), findsOneWidget);
     // Back on "全部" the overdue row is folded into the bottom group.
-    final overdueHeader =
-        find.byKey(const ValueKey('home-overdue-group-header'));
+    final overdueHeader = find.byKey(
+      const ValueKey('home-overdue-group-header'),
+    );
     expect(
       find.descendant(of: overdueHeader, matching: find.text('已逾期 1 项')),
       findsOneWidget,
@@ -280,104 +301,119 @@ void main() {
   });
 
   testWidgets(
-      'time sort uses one chronological list and survives clearing filters',
-      (t) async {
-    final now = _filterTestClock();
-    final alpha =
-        work(1, title: 'Alpha 作业', due: now.add(const Duration(days: 2)));
-    final mike =
-        work(2, title: 'Mike 作业', due: now.add(const Duration(days: 1)));
-    final zulu =
-        work(3, title: 'Zulu 作业', due: now.add(const Duration(days: 10)));
-    final s = _Store(clock: _filterTestClock)
-      ..replaceAssignmentsForTest([zulu, mike, alpha]);
-    addTearDown(s.dispose);
-    t.view.devicePixelRatio = 1;
-    t.view.physicalSize = const Size(1000, 2000);
-    addTearDown(t.view.resetDevicePixelRatio);
-    addTearDown(t.view.resetPhysicalSize);
-    await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: AssignmentListScreen(store: s, clock: _filterTestClock),
+    'time sort uses one chronological list and survives clearing filters',
+    (t) async {
+      final now = _filterTestClock();
+      final alpha = work(
+        1,
+        title: 'Alpha 作业',
+        due: now.add(const Duration(days: 2)),
+      );
+      final mike = work(
+        2,
+        title: 'Mike 作业',
+        due: now.add(const Duration(days: 1)),
+      );
+      final zulu = work(
+        3,
+        title: 'Zulu 作业',
+        due: now.add(const Duration(days: 10)),
+      );
+      final s = _Store(clock: _filterTestClock)
+        ..replaceAssignmentsForTest([zulu, mike, alpha]);
+      addTearDown(s.dispose);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1000, 2000);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AssignmentListScreen(store: s, clock: _filterTestClock),
+          ),
         ),
-      ),
-    );
-    await t.pumpAndSettle();
+      );
+      await t.pumpAndSettle();
 
-    await t.tap(find.text('搜索与筛选'));
-    await t.pumpAndSettle();
-    expect(find.text('搜索、筛选与排序'), findsOneWidget);
-    for (final label in [
-      '时间：近到远（考试按开考）',
-      '时间：远到近（考试按开考）',
-      '按课程',
-    ]) {
-      expect(find.text(label), findsOneWidget);
-    }
-    await tapSheetOption(t, '时间：远到近（考试按开考）');
-    await tapSheetOption(t, '应用');
+      await t.tap(find.text('搜索与筛选'));
+      await t.pumpAndSettle();
+      expect(find.text('搜索、筛选与排序'), findsOneWidget);
+      for (final label in ['时间：近到远（考试按开考）', '时间：远到近（考试按开考）', '按课程']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      await tapSheetOption(t, '时间：远到近（考试按开考）');
+      await tapSheetOption(t, '应用');
 
-    expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
-    expect(find.byKey(const ValueKey('current-home-sort')), findsOneWidget);
-    expect(find.text('时间远到近'), findsOneWidget);
-    expect(find.text('已筛选'), findsNothing);
-    expect(find.text('搜索与筛选'), findsOneWidget);
-    expect(
+      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(find.byKey(const ValueKey('current-home-sort')), findsOneWidget);
+      expect(find.text('时间远到近'), findsOneWidget);
+      expect(find.text('已筛选'), findsNothing);
+      expect(find.text('搜索与筛选'), findsOneWidget);
+      expect(
         t
             .widgetList<AssignmentCard>(find.byType(AssignmentCard))
             .every((card) => !card.showFullDeadline),
-        isTrue);
+        isTrue,
+      );
 
-    final alphaTop =
-        t.getTopLeft(find.byKey(ValueKey('assignment-${alpha.id}'))).dy;
-    final mikeTop =
-        t.getTopLeft(find.byKey(ValueKey('assignment-${mike.id}'))).dy;
-    final zuluTop =
-        t.getTopLeft(find.byKey(ValueKey('assignment-${zulu.id}'))).dy;
-    expect(zuluTop, lessThan(alphaTop));
-    expect(alphaTop, lessThan(mikeTop));
-    expect(
-        find.byWidgetPredicate((widget) =>
-            widget is Text &&
-            RegExp(r'^(?:\d{4}年)?\d+月\d+日 周[一二三四五六日]$')
-                .hasMatch(widget.data ?? widget.textSpan?.toPlainText() ?? '')),
-        findsNWidgets(3));
+      final alphaTop = t
+          .getTopLeft(find.byKey(ValueKey('assignment-${alpha.id}')))
+          .dy;
+      final mikeTop = t
+          .getTopLeft(find.byKey(ValueKey('assignment-${mike.id}')))
+          .dy;
+      final zuluTop = t
+          .getTopLeft(find.byKey(ValueKey('assignment-${zulu.id}')))
+          .dy;
+      expect(zuluTop, lessThan(alphaTop));
+      expect(alphaTop, lessThan(mikeTop));
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              RegExp(
+                r'^(?:\d{4}年)?\d+月\d+日 周[一二三四五六日]$',
+              ).hasMatch(widget.data ?? widget.textSpan?.toPlainText() ?? ''),
+        ),
+        findsNWidgets(3),
+      );
 
-    await t.tap(find.text('搜索与筛选'));
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField), '不存在');
-    await tapSheetOption(t, '应用');
-    // A single active condition is shown inside the filter pill itself.
-    expect(find.text('关键词：不存在'), findsOneWidget);
-    expect(find.text('没有符合搜索、类型或期限条件的记录'), findsOneWidget);
-    // No separate condition row for a single condition; the pill carries a
-    // 48dp clear button instead.
-    expect(find.text('重置条件'), findsNothing);
-    final clear = find.byKey(const ValueKey('home-filter-pill-clear'));
-    expect(t.getSize(clear).height, greaterThanOrEqualTo(48));
-    await t.tap(clear);
-    await t.pumpAndSettle();
-    expect(s.homeFilters.query, '');
-    expect(find.text('搜索与筛选'), findsOneWidget);
+      await t.tap(find.text('搜索与筛选'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), '不存在');
+      await tapSheetOption(t, '应用');
+      // A single active condition is shown inside the filter pill itself.
+      expect(find.text('关键词：不存在'), findsOneWidget);
+      expect(find.text('没有符合搜索、类型或期限条件的记录'), findsOneWidget);
+      // No separate condition row for a single condition; the pill carries a
+      // 48dp clear button instead.
+      expect(find.text('重置条件'), findsNothing);
+      final clear = find.byKey(const ValueKey('home-filter-pill-clear'));
+      expect(t.getSize(clear).height, greaterThanOrEqualTo(48));
+      await t.tap(clear);
+      await t.pumpAndSettle();
+      expect(s.homeFilters.query, '');
+      expect(find.text('搜索与筛选'), findsOneWidget);
 
-    await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField), '不存在');
-    await tapSheetOption(t, '应用');
+      await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), '不存在');
+      await tapSheetOption(t, '应用');
 
-    await t.tap(find.text('清除搜索与筛选条件'));
-    await t.pumpAndSettle();
-    expect(s.homeFilters.query, '');
-    expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
-    expect(find.text('Alpha 作业'), findsOneWidget);
-    expect(find.text('Mike 作业'), findsOneWidget);
-    expect(find.text('Zulu 作业'), findsOneWidget);
-    await t.pumpWidget(const SizedBox.shrink());
-  });
+      await t.tap(find.text('清除搜索与筛选条件'));
+      await t.pumpAndSettle();
+      expect(s.homeFilters.query, '');
+      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(find.text('Alpha 作业'), findsOneWidget);
+      expect(find.text('Mike 作业'), findsOneWidget);
+      expect(find.text('Zulu 作业'), findsOneWidget);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
-  testWidgets('home preview distinguishes pending, saving and openable rows',
-      (t) async {
+  testWidgets('home preview distinguishes pending, saving and openable rows', (
+    t,
+  ) async {
     final pending = work(7, title: '新同步作业');
     final s = _Store()
       ..syncReport = const SyncReport(phase: SyncPhase.running)
@@ -393,7 +429,10 @@ void main() {
       );
     addTearDown(s.dispose);
     await t.pumpWidget(
-        MaterialApp(home: Scaffold(body: AssignmentListScreen(store: s))));
+      MaterialApp(
+        home: Scaffold(body: AssignmentListScreen(store: s)),
+      ),
+    );
     await t.pump();
 
     expect(find.text('正在确认截止时间，已处理 1 项详情'), findsOneWidget);
@@ -436,34 +475,39 @@ void main() {
   });
 
   testWidgets(
-      'statistics keep same-name classes separate and no fake empty percentage',
-      (t) async {
-    final s = _Store();
-    addTearDown(s.dispose);
-    await t
-        .pumpWidget(MaterialApp(home: Scaffold(body: StatsScreen(store: s))));
-    expect(find.text('暂无可统计的作业'), findsOneWidget);
-    expect(find.byKey(const ValueKey('stats-overview-card')), findsNothing);
-    s.replaceAssignmentsForTest([work(0), work(1, status: 'unknown')]);
-    s.changed();
-    await t.pumpAndSettle();
-    expect(find.text('高等数学2（下） · 分组1'), findsOneWidget);
-    expect(find.text('高等数学2（下） · 分组2'), findsOneWidget);
-    expect(find.byKey(const ValueKey('stats-overview-card')), findsOneWidget);
-    s.replaceAssignmentsForTest([work(0, status: 'unknown')]);
-    s.changed();
-    await t.pumpAndSettle();
-    expect(find.text('状态待确认'), findsNWidgets(2));
-    expect(
-      find.byWidgetPredicate(
-        (w) => w is Text && w.data == '0%' && (w.style?.fontSize ?? 0) >= 24,
-      ),
-      findsNothing,
-    );
-  });
+    'statistics keep same-name classes separate and no fake empty percentage',
+    (t) async {
+      final s = _Store();
+      addTearDown(s.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: StatsScreen(store: s)),
+        ),
+      );
+      expect(find.text('暂无可统计的作业'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stats-overview-card')), findsNothing);
+      s.replaceAssignmentsForTest([work(0), work(1, status: 'unknown')]);
+      s.changed();
+      await t.pumpAndSettle();
+      expect(find.text('高等数学2（下） · 分组1'), findsOneWidget);
+      expect(find.text('高等数学2（下） · 分组2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stats-overview-card')), findsOneWidget);
+      s.replaceAssignmentsForTest([work(0, status: 'unknown')]);
+      s.changed();
+      await t.pumpAndSettle();
+      expect(find.text('状态待确认'), findsNWidgets(2));
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Text && w.data == '0%' && (w.style?.fontSize ?? 0) >= 24,
+        ),
+        findsNothing,
+      );
+    },
+  );
 
-  testWidgets('Home local completion and undo use the long-press menu',
-      (t) async {
+  testWidgets('Home local completion and undo use the long-press menu', (
+    t,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     FlutterSecureStorage.setMockInitialValues({});
     final now = _filterTestClock();
@@ -474,8 +518,11 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    final item =
-        work(1, title: '今天待办作业', due: now.add(const Duration(hours: 4)));
+    final item = work(
+      1,
+      title: '今天待办作业',
+      due: now.add(const Duration(hours: 4)),
+    );
     await store.repository.mergeAndSave([item]);
     await store.restoreSession();
     store
@@ -543,7 +590,9 @@ void main() {
       ),
     );
     expect(
-        HomeUpcomingExam.select([exam], now: now)?.label, '3 天后考试 · 《期末集中机试》');
+      HomeUpcomingExam.select([exam], now: now)?.label,
+      '3 天后考试 · 《期末集中机试》',
+    );
 
     // UI-060: unsynced/empty home exposes immediate refresh CTA that triggers sync.
     store

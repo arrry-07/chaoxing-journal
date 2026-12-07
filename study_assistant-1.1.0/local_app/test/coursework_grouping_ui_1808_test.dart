@@ -4,7 +4,7 @@ import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dar
 import 'package:study_assistant_mobile/src/features/local_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -17,42 +17,37 @@ Assignment _exam({
   bool notice = false,
   required String title,
   String status = 'unknown',
-}) =>
-    Assignment(
-      id: id,
-      source: AssignmentSource.exam,
-      exam: ExamInfo(
-        examId: examId,
-        relatedExamId: related,
-        courseId: '1',
-        clazzId: '2',
-        startAt: DateTime.utc(2026, 11, 20, 1),
-        endAt: DateTime.utc(2026, 11, 20, 2),
-        startTrusted: !notice,
-        endTrusted: !notice,
-        lifecycle: notice ? 'unknown' : 'scheduled',
-        noticeOnly: notice,
-      ),
-      courseName: '高等数学',
-      title: title,
-      deadlineAt: null,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
-    );
+}) => Assignment(
+  id: id,
+  source: AssignmentSource.exam,
+  exam: ExamInfo(
+    examId: examId,
+    relatedExamId: related,
+    courseId: '1',
+    clazzId: '2',
+    startAt: DateTime.utc(2026, 11, 20, 1),
+    endAt: DateTime.utc(2026, 11, 20, 2),
+    startTrusted: !notice,
+    endTrusted: !notice,
+    lifecycle: notice ? 'unknown' : 'scheduled',
+    noticeOnly: notice,
+  ),
+  courseName: '高等数学',
+  title: title,
+  deadlineAt: null,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
+);
 
 AssignmentStore _store() => AssignmentStore(
-      sessionStore: SecureSessionStore(),
-      notificationService: LocalNotificationService(),
-      widgetSnapshotService: WidgetSnapshotService(),
-    );
+  sessionStore: SecureSessionStore(),
+  notificationService: LocalNotificationService(),
+  widgetSnapshotService: WidgetSnapshotService(),
+);
 
 void main() {
-  final formal = _exam(
-    id: 'cx:exam:1:2:3',
-    examId: '3',
-    title: '高等数学期末考试',
-  );
+  final formal = _exam(id: 'cx:exam:1:2:3', examId: '3', title: '高等数学期末考试');
   final noticeA = _exam(
     id: 'cx:examNotice:inbox:801',
     examId: '801',
@@ -77,8 +72,9 @@ void main() {
     lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
   );
 
-  testWidgets('local records count one exam group and show source count',
-      (tester) async {
+  testWidgets('local records count one exam group and show source count', (
+    tester,
+  ) async {
     final store = _store();
     addTearDown(store.dispose);
     store.replaceAssignmentsForTest([formal, noticeA, noticeB, work]);
@@ -100,7 +96,9 @@ void main() {
     final now = DateTime.utc(2026, 11, 16, 8);
 
     await tester.pumpWidget(
-      MaterialApp(home: StatsScreen(store: store, clock: () => now)),
+      MaterialApp(
+        home: StatsScreen(store: store, clock: () => now),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -122,19 +120,22 @@ void main() {
     expect(find.textContaining('3 条作业'), findsNothing);
   });
 
-  testWidgets('detail page exposes every original source read-only',
-      (tester) async {
+  testWidgets('detail page exposes every original source read-only', (
+    tester,
+  ) async {
     final store = _store();
     addTearDown(store.dispose);
     store.replaceAssignmentsForTest([formal, noticeA, noticeB, work]);
 
-    await tester.pumpWidget(MaterialApp(
-      home: AssignmentDetailScreen(
-        store: store,
-        assignmentId: formal.id,
-        clock: () => DateTime.utc(2026, 11, 16, 8),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AssignmentDetailScreen(
+          store: store,
+          assignmentId: formal.id,
+          clock: () => DateTime.utc(2026, 11, 16, 8),
+        ),
       ),
-    ));
+    );
     await tester.tap(find.byKey(const ValueKey('assignment-source-records')));
     await tester.pumpAndSettle();
 

@@ -2,18 +2,13 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-import '../models/cloud_sync_state.dart';
-import '../models/manual_entry_hash.dart';
-import '../models/study_notebook.dart';
-import 'cloud_sync_crypto.dart';
+import 'package:journal_core/journal_core.dart';
 import 'cloud_sync_transport.dart';
 
 /// Persists both values together, or throws before acknowledging the commit.
 /// Recheck account ownership inside the caller's write lock.
-typedef CloudSyncCommit = Future<void> Function(
-  StudyNotebook notebook,
-  CloudSyncMetadata metadata,
-);
+typedef CloudSyncCommit =
+    Future<void> Function(StudyNotebook notebook, CloudSyncMetadata metadata);
 
 /// In-memory synchronization. The caller owns single-flight execution, the
 /// final atomic commit, account ownership at write time, and local side effects.
@@ -31,10 +26,12 @@ class ManualCloudSyncEngine {
   static const _pullLimit = cloudSyncPullLimit;
   static const _pushLimit = cloudSyncPushLimit;
   static const _conflictRetries = 2;
-  static const _invalidRemote =
-      CloudSyncTransportException(CloudSyncStatus.invalidRemoteData);
-  static const _invalidLocal =
-      CloudSyncTransportException(CloudSyncStatus.invalidLocalData);
+  static const _invalidRemote = CloudSyncTransportException(
+    CloudSyncStatus.invalidRemoteData,
+  );
+  static const _invalidLocal = CloudSyncTransportException(
+    CloudSyncStatus.invalidLocalData,
+  );
   static final _writeProofFormat = RegExp(r'^[0-9a-f]{32}$');
 
   // The payload includes the entry ID, CAS version, and all synced fields.
@@ -43,12 +40,12 @@ class ManualCloudSyncEngine {
     Hmac writer,
     String vaultId,
     Map<String, Object?> payload,
-  ) =>
-      writer
-          .convert(utf8
-              .encode(jsonEncode(['cxj-manual-write-v1', vaultId, payload])))
-          .toString()
-          .substring(0, 32);
+  ) => writer
+      .convert(
+        utf8.encode(jsonEncode(['cxj-manual-write-v1', vaultId, payload])),
+      )
+      .toString()
+      .substring(0, 32);
 
   /// Also used by the Store to distinguish local edits from attachment-only
   /// changes and timestamp changes.
@@ -71,10 +68,8 @@ class ManualCloudSyncEngine {
     var state = metadata;
     var conflictCount = 0;
     var deleteConflictCount = 0;
-    CloudSyncResult unchanged(CloudSyncStatus status) => CloudSyncResult(
-          status,
-          pendingCount: metadata.dirtyEntryIds.length,
-        );
+    CloudSyncResult unchanged(CloudSyncStatus status) =>
+        CloudSyncResult(status, pendingCount: metadata.dirtyEntryIds.length);
 
     void checkSession() {
       if (!ownsSession()) {
@@ -100,8 +95,12 @@ class ManualCloudSyncEngine {
 
     try {
       for (var round = 0; round <= _conflictRetries; round++) {
-        final (records, cursor) =
-            await _pull(keys, writer, state.lastServerSeq, checkSession);
+        final (records, cursor) = await _pull(
+          keys,
+          writer,
+          state.lastServerSeq,
+          checkSession,
+        );
         if (requireExistingVault && round == 0 && records.isEmpty) {
           if (probeSettingsVault == null || !await probeSettingsVault()) {
             return unchanged(CloudSyncStatus.vaultNotFound);
@@ -185,8 +184,8 @@ class ManualCloudSyncEngine {
         synced
             ? CloudSyncStatus.synced
             : bindWriter
-                ? CloudSyncStatus.recoveredPending
-                : CloudSyncStatus.conflictsPending,
+            ? CloudSyncStatus.recoveredPending
+            : CloudSyncStatus.conflictsPending,
         pendingCount: state.dirtyEntryIds.length,
         conflictCount: conflictCount,
         deleteConflictCount: deleteConflictCount,
@@ -309,8 +308,9 @@ class ManualCloudSyncEngine {
           entryId: id,
           deleted: entry == null,
           payload: payload,
-          writeProof:
-              entry == null ? null : _writeProof(writer, keys.vaultId, payload),
+          writeProof: entry == null
+              ? null
+              : _writeProof(writer, keys.vaultId, payload),
         );
         prepared.add((
           CloudSyncPushOperation(
@@ -348,10 +348,10 @@ final _deletedHash = _hash('deleted');
 
 class _Merge {
   _Merge(StudyNotebook notebook, CloudSyncMetadata state)
-      : entries = {for (final entry in notebook.entries) entry.id: entry},
-        versions = {...state.itemVersions},
-        tombstones = {...state.tombstones},
-        dirty = {...state.dirtyEntryIds};
+    : entries = {for (final entry in notebook.entries) entry.id: entry},
+      versions = {...state.itemVersions},
+      tombstones = {...state.tombstones},
+      dirty = {...state.dirtyEntryIds};
 
   final Map<String, ManualEntry> entries;
   final Map<String, CloudSyncItemState> versions;
@@ -390,8 +390,9 @@ class _Merge {
   ) {
     final (:id, :version, :entry, :deletedAt, :ownWrite) = record;
     final known = versions[id];
-    final remoteHash =
-        entry == null ? _deletedHash : ManualCloudSyncEngine.payloadHash(entry);
+    final remoteHash = entry == null
+        ? _deletedHash
+        : ManualCloudSyncEngine.payloadHash(entry);
     if (known != null && version <= known.version) {
       if (version == known.version &&
           (known.deleted != (entry == null) ||
@@ -434,7 +435,8 @@ class _Merge {
       final remoteTime = entry.updatedAt;
       entries[id] = entry.copyWith(
         attachments: local?.attachments,
-        updatedAt: localTime != null &&
+        updatedAt:
+            localTime != null &&
                 (remoteTime == null || localTime.isAfter(remoteTime))
             ? localTime
             : remoteTime,
@@ -455,9 +457,11 @@ class _Merge {
       // and reattach files still held by the original, even if it was deleted.
       final attachments = [...existing.attachments];
       for (final attachment in entry.attachments) {
-        if (!attachments.any((item) =>
-            item.id == attachment.id ||
-            item.relativePath == attachment.relativePath)) {
+        if (!attachments.any(
+          (item) =>
+              item.id == attachment.id ||
+              item.relativePath == attachment.relativePath,
+        )) {
           attachments.add(attachment);
         }
       }

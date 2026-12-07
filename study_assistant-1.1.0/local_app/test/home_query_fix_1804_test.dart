@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/home_filters.dart';
-import 'package:study_assistant_mobile/src/services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -17,59 +15,54 @@ Assignment _work(
   String title,
   DateTime due, {
   String status = 'pending',
-}) =>
-    Assignment(
-      id: 'cx:work:1:2:$id',
-      courseName: '高等数学',
-      title: title,
-      deadlineAt: due,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: _now,
-    );
+}) => Assignment(
+  id: 'cx:work:1:2:$id',
+  courseName: '高等数学',
+  title: title,
+  deadlineAt: due,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: _now,
+);
 
 Assignment _examNotice() => Assignment(
-      id: 'cx:examNotice:inbox:notice',
-      source: AssignmentSource.exam,
-      courseName: '大学英语',
-      title: '开放性期中考试',
-      deadlineAt: null,
-      requirementsText: '考试时间：11-16 07:06:00 至 11-30 07:06:31',
-      status: 'unknown',
-      lastSyncedAt: _now,
-      exam: const ExamInfo(
-        examId: 'notice',
-        relatedExamId: '3',
-        courseId: '4',
-        clazzId: '5',
-        noticeOnly: true,
-        durationMinutes: 60,
-      ),
-    );
+  id: 'cx:examNotice:inbox:notice',
+  source: AssignmentSource.exam,
+  courseName: '大学英语',
+  title: '开放性期中考试',
+  deadlineAt: null,
+  requirementsText: '考试时间：11-16 07:06:00 至 11-30 07:06:31',
+  status: 'unknown',
+  lastSyncedAt: _now,
+  exam: const ExamInfo(
+    examId: 'notice',
+    relatedExamId: '3',
+    courseId: '4',
+    clazzId: '5',
+    noticeOnly: true,
+    durationMinutes: 60,
+  ),
+);
 
 Assignment _formalExam() => Assignment(
-      id: 'cx:exam:4:5:3',
-      source: AssignmentSource.exam,
-      courseName: '大学英语',
-      title: '开放性期中考试',
-      deadlineAt: null,
-      requirementsText: '以官方考试列表为准',
-      status: 'unknown',
-      lastSyncedAt: _now,
-      exam: const ExamInfo(
-        examId: '3',
-        courseId: '4',
-        clazzId: '5',
-      ),
-    );
+  id: 'cx:exam:4:5:3',
+  source: AssignmentSource.exam,
+  courseName: '大学英语',
+  title: '开放性期中考试',
+  deadlineAt: null,
+  requirementsText: '以官方考试列表为准',
+  status: 'unknown',
+  lastSyncedAt: _now,
+  exam: const ExamInfo(examId: '3', courseId: '4', clazzId: '5'),
+);
 
 class _Store extends AssignmentStore {
   _Store(this.rows)
-      : super(
-          sessionStore: SecureSessionStore(),
-          notificationService: LocalNotificationService(),
-          widgetSnapshotService: WidgetSnapshotService(),
-        );
+    : super(
+        sessionStore: SecureSessionStore(),
+        notificationService: LocalNotificationService(),
+        widgetSnapshotService: WidgetSnapshotService(),
+      );
 
   final List<Assignment> rows;
 
@@ -95,8 +88,11 @@ class _Store extends AssignmentStore {
   }
 }
 
-Future<void> _pump(WidgetTester tester, _Store store,
-    {DateTime Function()? clock}) async {
+Future<void> _pump(
+  WidgetTester tester,
+  _Store store, {
+  DateTime Function()? clock,
+}) async {
   tester.view.physicalSize = const Size(900, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -104,7 +100,9 @@ Future<void> _pump(WidgetTester tester, _Store store,
   addTearDown(store.dispose);
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: AssignmentListScreen(store: store, clock: clock)),
+      home: Scaffold(
+        body: AssignmentListScreen(store: store, clock: clock),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -116,15 +114,15 @@ List<String> _visibleTitles(WidgetTester tester) => tester
     .toList();
 
 void main() {
-  testWidgets('yearless exam is mixed chronologically instead of placed last',
-      (tester) async {
+  testWidgets('yearless exam is mixed chronologically instead of placed last', (
+    tester,
+  ) async {
     final store = _Store([
       _examNotice(),
       _formalExam(),
       _work('dec', '十二月作业', DateTime.utc(2026, 12, 2)),
       _work('jan', '一月作业', DateTime.utc(2027, 1, 30)),
-    ])
-      ..homeFilters = const HomeFilters(sortOrder: HomeSortOrder.deadlineAsc);
+    ])..homeFilters = const HomeFilters(sortOrder: HomeSortOrder.deadlineAsc);
 
     await _pump(tester, store, clock: () => _now);
 
@@ -134,8 +132,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('home keeps submitted homework out of default and type filters',
-      (tester) async {
+  testWidgets('home keeps submitted homework out of default and type filters', (
+    tester,
+  ) async {
     final rows = [
       _work('done-1', '已提交一', DateTime.utc(2026, 11, 1), status: 'submitted'),
       _work('done-2', '已提交二', DateTime.utc(2026, 11, 2), status: 'submitted'),
@@ -158,18 +157,25 @@ void main() {
     expect(find.text('已提交'), findsNothing);
   });
 
-  testWidgets('not-expired excludes yearless exams and completed work',
-      (tester) async {
-    final store = _Store([
-      _examNotice(),
-      _formalExam(),
-      _work('pending', '未截止作业', DateTime.utc(2030, 1, 15)),
-      _work('done', '已完成作业', DateTime.utc(2026, 11, 21), status: 'submitted'),
-    ])
-      ..homeFilters = const HomeFilters(
-        deadline: AssignmentDeadlineFilter.notExpired,
-        sortOrder: HomeSortOrder.deadlineAsc,
-      );
+  testWidgets('not-expired excludes yearless exams and completed work', (
+    tester,
+  ) async {
+    final store =
+        _Store([
+            _examNotice(),
+            _formalExam(),
+            _work('pending', '未截止作业', DateTime.utc(2030, 1, 15)),
+            _work(
+              'done',
+              '已完成作业',
+              DateTime.utc(2026, 11, 21),
+              status: 'submitted',
+            ),
+          ])
+          ..homeFilters = const HomeFilters(
+            deadline: AssignmentDeadlineFilter.notExpired,
+            sortOrder: HomeSortOrder.deadlineAsc,
+          );
 
     await _pump(tester, store);
 
@@ -178,21 +184,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('course dropdown omits a course that only has historical records',
-      (tester) async {
-    final store = _Store([
-      _work('done', '历史作业', DateTime.utc(2026, 11, 1), status: 'submitted'),
-    ]);
-    await _pump(tester, store);
-    expect(find.text('历史作业'), findsNothing);
+  testWidgets(
+    'course dropdown omits a course that only has historical records',
+    (tester) async {
+      final store = _Store([
+        _work('done', '历史作业', DateTime.utc(2026, 11, 1), status: 'submitted'),
+      ]);
+      await _pump(tester, store);
+      expect(find.text('历史作业'), findsNothing);
 
-    await tester.tap(find.text('搜索与筛选'));
-    await tester.pumpAndSettle();
-    await tester
-        .ensureVisible(find.byKey(const ValueKey('home-course-filter')));
-    await tester.tap(find.byKey(const ValueKey('home-course-filter')));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('搜索与筛选'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('home-course-filter')),
+      );
+      await tester.tap(find.byKey(const ValueKey('home-course-filter')));
+      await tester.pumpAndSettle();
 
-    expect(find.text('高等数学'), findsNothing);
-  });
+      expect(find.text('高等数学'), findsNothing);
+    },
+  );
 }

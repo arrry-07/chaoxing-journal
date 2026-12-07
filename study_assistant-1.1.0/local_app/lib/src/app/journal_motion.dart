@@ -5,7 +5,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/interaction_feedback_service.dart';
 
 class JournalMotion {
@@ -76,23 +76,22 @@ class JournalMotion {
   static Duration duration(
     BuildContext context, [
     Duration normal = const Duration(milliseconds: 220),
-  ]) =>
-      isReducedMotion(context) ? Duration.zero : normal;
+  ]) => isReducedMotion(context) ? Duration.zero : normal;
 
   static Duration themeTransitionDuration(BuildContext context) =>
       isReducedMotion(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 220);
+      ? Duration.zero
+      : const Duration(milliseconds: 220);
 
   static AnimationStyle modalSheetAnimationStyle(BuildContext context) =>
       isReducedMotion(context)
-          ? AnimationStyle.noAnimation
-          : const AnimationStyle(
-              curve: criticalCurve,
-              reverseCurve: easeOut,
-              duration: Duration(milliseconds: 280),
-              reverseDuration: Duration(milliseconds: 180),
-            );
+      ? AnimationStyle.noAnimation
+      : const AnimationStyle(
+          curve: criticalCurve,
+          reverseCurve: easeOut,
+          duration: Duration(milliseconds: 280),
+          reverseDuration: Duration(milliseconds: 180),
+        );
 
   static SpringSimulation springFor(
     SpringDescription description, {
@@ -101,15 +100,14 @@ class JournalMotion {
     double velocity = 0.0,
     Tolerance tolerance = springTolerance,
     bool snapToEnd = true,
-  }) =>
-      SpringSimulation(
-        description,
-        start,
-        end,
-        velocity,
-        snapToEnd: snapToEnd,
-        tolerance: tolerance,
-      );
+  }) => SpringSimulation(
+    description,
+    start,
+    end,
+    velocity,
+    snapToEnd: snapToEnd,
+    tolerance: tolerance,
+  );
 
   static void tap(DisplayPreferences prefs) {
     InteractionFeedback.trigger(prefs, kind: InteractionSoundKind.tap);

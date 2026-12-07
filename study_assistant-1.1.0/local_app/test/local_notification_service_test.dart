@@ -7,11 +7,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/daily_summary.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -45,8 +42,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Android notification plugin behavior', () {
-    const notifications =
-        MethodChannel('dexterous.com/flutter/local_notifications');
+    const notifications = MethodChannel(
+      'dexterous.com/flutter/local_notifications',
+    );
     const permissions = MethodChannel('study_assistant/permissions');
     final calls = <MethodCall>[];
     String? failingQuery;
@@ -68,12 +66,12 @@ void main() {
         }
         return switch (call.method) {
           'getNotificationAppLaunchDetails' => {
-              'notificationLaunchedApp': false
-            },
+            'notificationLaunchedApp': false,
+          },
           'getNotificationChannels' => [
-              fixture.channelRow('assignment_deadlines_v3', '作业截止提醒', 4),
-              fixture.channelRow('personal_schedule_v3', '待办与考试提醒', 4),
-            ],
+            fixture.channelRow('assignment_deadlines_v3', '作业截止提醒', 4),
+            fixture.channelRow('personal_schedule_v3', '待办与考试提醒', 4),
+          ],
           'pendingNotificationRequests' || 'getActiveNotifications' => [],
           _ => true,
         };
@@ -88,356 +86,389 @@ void main() {
     });
 
     ManualEntry entry() => ManualEntry(
-          id: 'sample',
-          title: '合成提醒详情',
-          kind: 'todo',
-          at: DateTime(2030, 11, 6, 18, 0),
-          remind: true,
-        );
-
-    test('scheduled details keep private Android lock screen visibility',
-        () async {
-      final service = LocalNotificationService()..showDetails = true;
-      await service.rescheduleManual([entry()]);
-      final args = calls
-          .singleWhere((call) => call.method == 'zonedSchedule')
-          .arguments as Map;
-      expect(args['body'], contains('合成提醒详情'));
-      expect((args['platformSpecifics'] as Map)['visibility'],
-          NotificationVisibility.private.index);
-    });
+      id: 'sample',
+      title: '合成提醒详情',
+      kind: 'todo',
+      at: DateTime(2030, 11, 6, 18, 0),
+      remind: true,
+    );
 
     test(
-        'campus callbacks deduplicate quiet-hours delivery and keep records private',
-        () async {
-      timezone_data.initializeTimeZones();
-      final china = tz.getLocation('Asia/Shanghai');
-      final service = LocalNotificationService(
-        clock: () => DateTime.utc(2026, 12, 7, 8),
-        location: china,
-      );
-      final start = DateTime.utc(2026, 12, 8, 0);
-      await service.rescheduleCampus([
-        CampusEntry(
+      'scheduled details keep private Android lock screen visibility',
+      () async {
+        final service = LocalNotificationService()..showDetails = true;
+        await service.rescheduleManual([entry()]);
+        final args =
+            calls
+                    .singleWhere((call) => call.method == 'zonedSchedule')
+                    .arguments
+                as Map;
+        expect(args['body'], contains('合成提醒详情'));
+        expect(
+          (args['platformSpecifics'] as Map)['visibility'],
+          NotificationVisibility.private.index,
+        );
+      },
+    );
+
+    test(
+      'campus callbacks deduplicate quiet-hours delivery and keep records private',
+      () async {
+        timezone_data.initializeTimeZones();
+        final china = tz.getLocation('Asia/Shanghai');
+        final service = LocalNotificationService(
+          clock: () => DateTime.utc(2026, 12, 7, 8),
+          location: china,
+        );
+        final start = DateTime.utc(2026, 12, 8, 0);
+        await service.rescheduleCampus([
+          CampusEntry(
             id: 'b' * 32,
             title: '合成实验名称',
             startAt: start,
             endAt: start.add(const Duration(hours: 2)),
-            eventKind: CampusEventKind.phy),
-      ], clearVisible: true);
-      final schedule =
-          calls.where((call) => call.method == 'zonedSchedule').toList();
-      expect(schedule, hasLength(1));
-      final args = schedule.single.arguments as Map;
-      expect(args['payload'], 'c:phy:${'b' * 32}');
-      expect(args['body'], isNot(contains('合成实验名称')));
-      expect((args['platformSpecifics'] as Map)['channelId'],
-          'campus_schedule_v1');
-      expect(
-          calls.any((call) => call.method == 'getActiveNotifications'), isTrue);
-    });
+            eventKind: CampusEventKind.phy,
+          ),
+        ], clearVisible: true);
+        final schedule = calls
+            .where((call) => call.method == 'zonedSchedule')
+            .toList();
+        expect(schedule, hasLength(1));
+        final args = schedule.single.arguments as Map;
+        expect(args['payload'], 'c:phy:${'b' * 32}');
+        expect(args['body'], isNot(contains('合成实验名称')));
+        expect(
+          (args['platformSpecifics'] as Map)['channelId'],
+          'campus_schedule_v1',
+        );
+        expect(
+          calls.any((call) => call.method == 'getActiveNotifications'),
+          isTrue,
+        );
+      },
+    );
 
     test('test notification explicitly uses private visibility', () async {
       final service = LocalNotificationService()..showDetails = true;
       expect(await service.showTestNotification(), isTrue);
       final args =
           calls.singleWhere((call) => call.method == 'show').arguments as Map;
-      expect((args['platformSpecifics'] as Map)['visibility'],
-          NotificationVisibility.private.index);
+      expect(
+        (args['platformSpecifics'] as Map)['visibility'],
+        NotificationVisibility.private.index,
+      );
     });
 
     test(
-        'campus privacy cleanup cancels pending and payload-free campus alerts',
-        () async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(notifications, (call) async {
-        calls.add(call);
-        return switch (call.method) {
-          'getNotificationAppLaunchDetails' => {
-              'notificationLaunchedApp': false
+      'campus privacy cleanup cancels pending and payload-free campus alerts',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(notifications, (call) async {
+          calls.add(call);
+          return switch (call.method) {
+            'getNotificationAppLaunchDetails' => {
+              'notificationLaunchedApp': false,
             },
-          'getNotificationChannels' => [],
-          'pendingNotificationRequests' => [
+            'getNotificationChannels' => [],
+            'pendingNotificationRequests' => [
               {'id': 2000000001, 'payload': 'c:exam:${'a' * 32}'},
               {'id': 2000000002, 'payload': 'p:fixture'},
             ],
-          'getActiveNotifications' => [
+            'getActiveNotifications' => [
               {'id': 2000000003, 'channelId': 'campus_schedule_v1'},
               {'id': 2000000004, 'channelId': 'personal_schedule_v3'},
             ],
-          _ => true,
-        };
-      });
-      await LocalNotificationService().cancelCampusDetails();
-      expect(
-        calls
-            .where((call) => call.method == 'cancel')
-            .map((call) => (call.arguments as Map)['id']),
-        unorderedEquals([2000000001, 2000000003]),
-      );
-    });
+            _ => true,
+          };
+        });
+        await LocalNotificationService().cancelCampusDetails();
+        expect(
+          calls
+              .where((call) => call.method == 'cancel')
+              .map((call) => (call.arguments as Map)['id']),
+          unorderedEquals([2000000001, 2000000003]),
+        );
+      },
+    );
 
     test('invalid schedule arguments do not retry with inexact mode', () async {
       final plugin = _InvalidSchedulePlugin();
       FlutterLocalNotificationsPlatform.instance = plugin;
       final service = LocalNotificationService();
       await expectLater(
-          service.rescheduleManual([entry()]), throwsArgumentError);
+        service.rescheduleManual([entry()]),
+        throwsArgumentError,
+      );
       expect(plugin.modes, [AndroidScheduleMode.exactAllowWhileIdle]);
     });
 
-    test('partial health channel failure is disclosed by reminder explanation',
-        () async {
-      failingQuery = 'getNotificationChannels';
-      final service = LocalNotificationService();
-      final health = await service.inspectHealth();
-      expect(health.queryErrors, ['通知渠道状态读取失败']);
-      final store = AssignmentStore(
-        sessionStore: SecureSessionStore(),
-        notificationService: service,
-        widgetSnapshotService: WidgetSnapshotService(),
-        manageBackgroundSchedule: false,
-      );
-      addTearDown(store.dispose);
-      final result =
-          await store.explainReminder(kind: 'assignment', id: 'gone');
-      expect(result.queryWarnings, contains('通知渠道状态读取失败'));
-      expect(result.queryWarnings.join(),
-          isNot(contains('synthetic_query_error')));
-    });
+    test(
+      'partial health channel failure is disclosed by reminder explanation',
+      () async {
+        failingQuery = 'getNotificationChannels';
+        final service = LocalNotificationService();
+        final health = await service.inspectHealth();
+        expect(health.queryErrors, ['通知渠道状态读取失败']);
+        final store = AssignmentStore(
+          sessionStore: SecureSessionStore(),
+          notificationService: service,
+          widgetSnapshotService: WidgetSnapshotService(),
+          manageBackgroundSchedule: false,
+        );
+        addTearDown(store.dispose);
+        final result = await store.explainReminder(
+          kind: 'assignment',
+          id: 'gone',
+        );
+        expect(result.queryWarnings, contains('通知渠道状态读取失败'));
+        expect(
+          result.queryWarnings.join(),
+          isNot(contains('synthetic_query_error')),
+        );
+      },
+    );
 
     test(
-        'manual and assignment schedules obey quiet hours and night breakthrough',
-        () async {
-      timezone_data.initializeTimeZones();
-      final shanghai = tz.getLocation('Asia/Shanghai');
-      final now = tz.TZDateTime(shanghai, 2030, 11, 20, 20, 0);
-      final service = LocalNotificationService(
-        clock: () => now,
-        location: shanghai,
-      )..showDetails = true;
+      'manual and assignment schedules obey quiet hours and night breakthrough',
+      () async {
+        timezone_data.initializeTimeZones();
+        final shanghai = tz.getLocation('Asia/Shanghai');
+        final now = tz.TZDateTime(shanghai, 2030, 11, 20, 20, 0);
+        final service = LocalNotificationService(
+          clock: () => now,
+          location: shanghai,
+        )..showDetails = true;
 
-      await service.rescheduleManual([
-        ManualEntry(
-          id: 'night-todo',
-          title: '凌晨待办',
-          kind: 'todo',
-          at: tz.TZDateTime(shanghai, 2030, 11, 21, 0, 45),
-          remind: true,
-        ),
-        ManualEntry(
-          id: 'shiftable-todo',
-          title: '八点待办',
-          kind: 'todo',
-          at: tz.TZDateTime(shanghai, 2030, 11, 21, 7, 50),
-          remind: true,
-        ),
-      ]);
-      var scheduledTimes = calls
-          .where((call) => call.method == 'zonedSchedule')
-          .map((call) => DateTime.parse(
-              (call.arguments as Map)['scheduledDateTime'] as String))
-          .toList();
-      expect(scheduledTimes, hasLength(1));
-      // The plugin receives wall-clock time; compare it without assuming the
-      // host process timezone matches Asia/Shanghai.
-      expect(scheduledTimes.single, DateTime(2030, 11, 21, 7, 30));
+        await service.rescheduleManual([
+          ManualEntry(
+            id: 'night-todo',
+            title: '凌晨待办',
+            kind: 'todo',
+            at: tz.TZDateTime(shanghai, 2030, 11, 21, 0, 45),
+            remind: true,
+          ),
+          ManualEntry(
+            id: 'shiftable-todo',
+            title: '八点待办',
+            kind: 'todo',
+            at: tz.TZDateTime(shanghai, 2030, 11, 21, 7, 50),
+            remind: true,
+          ),
+        ]);
+        var scheduledTimes = calls
+            .where((call) => call.method == 'zonedSchedule')
+            .map(
+              (call) => DateTime.parse(
+                (call.arguments as Map)['scheduledDateTime'] as String,
+              ),
+            )
+            .toList();
+        expect(scheduledTimes, hasLength(1));
+        // The plugin receives wall-clock time; compare it without assuming the
+        // host process timezone matches Asia/Shanghai.
+        expect(scheduledTimes.single, DateTime(2030, 11, 21, 7, 30));
 
-      calls.clear();
-      service.allowUrgentNightBreakthrough = true;
-      await service.rescheduleManual([
-        ManualEntry(
-          id: 'night-todo',
-          title: '凌晨待办',
-          kind: 'todo',
-          at: tz.TZDateTime(shanghai, 2030, 11, 21, 0, 45),
-          remind: true,
-        ),
-      ]);
-      scheduledTimes = calls
-          .where((call) => call.method == 'zonedSchedule')
-          .map((call) => DateTime.parse(
-              (call.arguments as Map)['scheduledDateTime'] as String))
-          .toList();
-      expect(scheduledTimes.single, DateTime(2030, 11, 21, 0, 15));
+        calls.clear();
+        service.allowUrgentNightBreakthrough = true;
+        await service.rescheduleManual([
+          ManualEntry(
+            id: 'night-todo',
+            title: '凌晨待办',
+            kind: 'todo',
+            at: tz.TZDateTime(shanghai, 2030, 11, 21, 0, 45),
+            remind: true,
+          ),
+        ]);
+        scheduledTimes = calls
+            .where((call) => call.method == 'zonedSchedule')
+            .map(
+              (call) => DateTime.parse(
+                (call.arguments as Map)['scheduledDateTime'] as String,
+              ),
+            )
+            .toList();
+        expect(scheduledTimes.single, DateTime(2030, 11, 21, 0, 15));
 
-      calls.clear();
-      await service.rescheduleAssignments([
-        Assignment(
-          id: 'cx:work:1:2:night',
-          courseName: '计算机网络',
-          title: '实验报告',
-          deadlineAt: tz.TZDateTime(shanghai, 2030, 11, 21, 0, 30),
-          requirementsText: '',
-          status: 'pending',
-          lastSyncedAt: now,
-          deadlineTrusted: true,
-        ),
-      ], offsetsMinutes: [
-        30
-      ]);
-      scheduledTimes = calls
-          .where((call) => call.method == 'zonedSchedule')
-          .map((call) => DateTime.parse(
-              (call.arguments as Map)['scheduledDateTime'] as String))
-          .toList();
-      expect(scheduledTimes, [
-        DateTime(2030, 11, 20, 22, 30),
-        DateTime(2030, 11, 21, 0, 0),
-      ]);
-    });
+        calls.clear();
+        await service.rescheduleAssignments(
+          [
+            Assignment(
+              id: 'cx:work:1:2:night',
+              courseName: '计算机网络',
+              title: '实验报告',
+              deadlineAt: tz.TZDateTime(shanghai, 2030, 11, 21, 0, 30),
+              requirementsText: '',
+              status: 'pending',
+              lastSyncedAt: now,
+              deadlineTrusted: true,
+            ),
+          ],
+          offsetsMinutes: [30],
+        );
+        scheduledTimes = calls
+            .where((call) => call.method == 'zonedSchedule')
+            .map(
+              (call) => DateTime.parse(
+                (call.arguments as Map)['scheduledDateTime'] as String,
+              ),
+            )
+            .toList();
+        expect(scheduledTimes, [
+          DateTime(2030, 11, 20, 22, 30),
+          DateTime(2030, 11, 21, 0, 0),
+        ]);
+      },
+    );
 
     test(
-        'resolveDefaultDeadlineChannel defaults to v3 and honors explicit stored selection',
-        () async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      var channels = <Map<String, Object?>>[];
-      var failChannelQuery = false;
-      messenger.setMockMethodCallHandler(notifications, (call) async {
-        calls.add(call);
-        if (call.method == 'getNotificationChannels') {
-          if (failChannelQuery) {
-            throw PlatformException(code: 'channels_unavailable');
+      'resolveDefaultDeadlineChannel defaults to v3 and honors explicit stored selection',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var channels = <Map<String, Object?>>[];
+        var failChannelQuery = false;
+        messenger.setMockMethodCallHandler(notifications, (call) async {
+          calls.add(call);
+          if (call.method == 'getNotificationChannels') {
+            if (failChannelQuery) {
+              throw PlatformException(code: 'channels_unavailable');
+            }
+            return channels;
           }
-          return channels;
-        }
-        return switch (call.method) {
-          'getNotificationAppLaunchDetails' => {
-              'notificationLaunchedApp': false
+          return switch (call.method) {
+            'getNotificationAppLaunchDetails' => {
+              'notificationLaunchedApp': false,
             },
-          'pendingNotificationRequests' || 'getActiveNotifications' => [],
-          _ => true,
-        };
-      });
+            'pendingNotificationRequests' || 'getActiveNotifications' => [],
+            _ => true,
+          };
+        });
 
-      SharedPreferences.setMockInitialValues({});
-      final freshService = LocalNotificationService();
-      await freshService.initializeSafely();
-      channels = [
-        fixture.channelRow('assignment_deadlines', '作业截止提醒', 4),
-      ];
-      expect(
-        await freshService.resolveDefaultDeadlineChannel(),
-        LocalNotificationService.assignmentV3Channel,
-      );
+        SharedPreferences.setMockInitialValues({});
+        final freshService = LocalNotificationService();
+        await freshService.initializeSafely();
+        channels = [fixture.channelRow('assignment_deadlines', '作业截止提醒', 4)];
+        expect(
+          await freshService.resolveDefaultDeadlineChannel(),
+          LocalNotificationService.assignmentV3Channel,
+        );
 
-      SharedPreferences.setMockInitialValues({});
-      channels = [
-        fixture.channelRow('assignment_deadlines', '作业截止提醒', 4),
-      ];
-      final upgradeByChannel = LocalNotificationService();
-      await upgradeByChannel.initializeSafely();
-      expect(
-        await upgradeByChannel.resolveDefaultDeadlineChannel(),
-        LocalNotificationService.assignmentV3Channel,
-      );
-      expect(
-        await upgradeByChannel.resolveDefaultDeadlineChannel(
-          storedChannelId: LocalNotificationService.assignmentChannel,
-        ),
-        LocalNotificationService.assignmentChannel,
-      );
-      expect(
-        await upgradeByChannel.resolveDefaultDeadlineChannel(
-          storedChannelId: LocalNotificationService.assignmentV2Channel,
-        ),
-        LocalNotificationService.assignmentV2Channel,
-      );
-      expect(
-        await upgradeByChannel.resolveDefaultDeadlineChannel(
-          storedChannelId: LocalNotificationService.assignmentV3Channel,
-        ),
-        LocalNotificationService.assignmentV3Channel,
-      );
+        SharedPreferences.setMockInitialValues({});
+        channels = [fixture.channelRow('assignment_deadlines', '作业截止提醒', 4)];
+        final upgradeByChannel = LocalNotificationService();
+        await upgradeByChannel.initializeSafely();
+        expect(
+          await upgradeByChannel.resolveDefaultDeadlineChannel(),
+          LocalNotificationService.assignmentV3Channel,
+        );
+        expect(
+          await upgradeByChannel.resolveDefaultDeadlineChannel(
+            storedChannelId: LocalNotificationService.assignmentChannel,
+          ),
+          LocalNotificationService.assignmentChannel,
+        );
+        expect(
+          await upgradeByChannel.resolveDefaultDeadlineChannel(
+            storedChannelId: LocalNotificationService.assignmentV2Channel,
+          ),
+          LocalNotificationService.assignmentV2Channel,
+        );
+        expect(
+          await upgradeByChannel.resolveDefaultDeadlineChannel(
+            storedChannelId: LocalNotificationService.assignmentV3Channel,
+          ),
+          LocalNotificationService.assignmentV3Channel,
+        );
 
-      SharedPreferences.setMockInitialValues(
-          {'notification_details_v1': false});
-      channels = <Map<String, Object?>>[];
-      final upgradeByLegacyKey = LocalNotificationService();
-      await upgradeByLegacyKey.initializeSafely();
-      expect(
-        await upgradeByLegacyKey.resolveDefaultDeadlineChannel(),
-        LocalNotificationService.assignmentV3Channel,
-      );
+        SharedPreferences.setMockInitialValues({
+          'notification_details_v1': false,
+        });
+        channels = <Map<String, Object?>>[];
+        final upgradeByLegacyKey = LocalNotificationService();
+        await upgradeByLegacyKey.initializeSafely();
+        expect(
+          await upgradeByLegacyKey.resolveDefaultDeadlineChannel(),
+          LocalNotificationService.assignmentV3Channel,
+        );
 
-      SharedPreferences.setMockInitialValues({});
-      failChannelQuery = true;
-      expect(
-        await LocalNotificationService().resolveDefaultDeadlineChannel(),
-        LocalNotificationService.assignmentV3Channel,
-      );
+        SharedPreferences.setMockInitialValues({});
+        failChannelQuery = true;
+        expect(
+          await LocalNotificationService().resolveDefaultDeadlineChannel(),
+          LocalNotificationService.assignmentV3Channel,
+        );
 
-      final failedInit = LocalNotificationService();
-      await failedInit.initializeSafely();
-      expect(
-        await failedInit.resolveDefaultDeadlineChannel(),
-        LocalNotificationService.assignmentV3Channel,
-      );
+        final failedInit = LocalNotificationService();
+        await failedInit.initializeSafely();
+        expect(
+          await failedInit.resolveDefaultDeadlineChannel(),
+          LocalNotificationService.assignmentV3Channel,
+        );
 
-      failChannelQuery = false;
-      SharedPreferences.setMockInitialValues({});
-      messenger.setMockMethodCallHandler(permissions, (call) async {
-        throw MissingPluginException('missing permissions in worker');
-      });
-      expect(
-        await LocalNotificationService().resolveDefaultDeadlineChannel(),
-        LocalNotificationService.assignmentV3Channel,
-      );
-      messenger.setMockMethodCallHandler(permissions, (call) async => 35);
-    });
+        failChannelQuery = false;
+        SharedPreferences.setMockInitialValues({});
+        messenger.setMockMethodCallHandler(permissions, (call) async {
+          throw MissingPluginException('missing permissions in worker');
+        });
+        expect(
+          await LocalNotificationService().resolveDefaultDeadlineChannel(),
+          LocalNotificationService.assignmentV3Channel,
+        );
+        messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+      },
+    );
 
     test(
-        'inspectHealth merges native channel details silently without polluting queryErrors',
-        () async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(permissions, (call) async {
-        if (call.method == 'getAndroidSdkInt') return 35;
-        if (call.method == 'inspectNotificationHealthDetails') {
-          return {
-            'channels': {
-              'assignment_deadlines': {
-                'exists': true,
-                'importance': 4,
-                'soundMuted': true,
-                'customSound': false,
-                'vibrationEnabled': false,
-                'lockscreenVisibility': 0,
+      'inspectHealth merges native channel details silently without polluting queryErrors',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(permissions, (call) async {
+          if (call.method == 'getAndroidSdkInt') return 35;
+          if (call.method == 'inspectNotificationHealthDetails') {
+            return {
+              'channels': {
+                'assignment_deadlines': {
+                  'exists': true,
+                  'importance': 4,
+                  'soundMuted': true,
+                  'customSound': false,
+                  'vibrationEnabled': false,
+                  'lockscreenVisibility': 0,
+                },
+                'assignment_deadlines_v3': {
+                  'exists': true,
+                  'importance': 4,
+                  'soundMuted': false,
+                  'customSound': true,
+                  'vibrationEnabled': true,
+                  'lockscreenVisibility': 1,
+                },
+                'assignment_silent': {
+                  'exists': true,
+                  'importance': 2,
+                  'soundMuted': true,
+                  'customSound': false,
+                  'vibrationEnabled': false,
+                  'lockscreenVisibility': 0,
+                },
               },
-              'assignment_deadlines_v3': {
-                'exists': true,
-                'importance': 4,
-                'soundMuted': false,
-                'customSound': true,
-                'vibrationEnabled': true,
-                'lockscreenVisibility': 1,
-              },
-              'assignment_silent': {
-                'exists': true,
-                'importance': 2,
-                'soundMuted': true,
-                'customSound': false,
-                'vibrationEnabled': false,
-                'lockscreenVisibility': 0,
-              },
-            },
-            'ignoringBatteryOptimizations': false,
-            'lockscreenShowNotifications': true,
-            'lockscreenAllowPrivateNotifications': false,
-            'ringerMode': 'normal',
-            'notificationStreamVolume': 0,
-            'notificationStreamMaxVolume': 7,
-            'notificationStreamMuted': false,
-          };
-        }
-        return null;
-      });
-      messenger.setMockMethodCallHandler(notifications, (call) async {
-        calls.add(call);
-        return switch (call.method) {
-          'getNotificationChannels' => [
+              'ignoringBatteryOptimizations': false,
+              'lockscreenShowNotifications': true,
+              'lockscreenAllowPrivateNotifications': false,
+              'ringerMode': 'normal',
+              'notificationStreamVolume': 0,
+              'notificationStreamMaxVolume': 7,
+              'notificationStreamMuted': false,
+            };
+          }
+          return null;
+        });
+        messenger.setMockMethodCallHandler(notifications, (call) async {
+          calls.add(call);
+          return switch (call.method) {
+            'getNotificationChannels' => [
               fixture.channelRow('assignment_deadlines', '作业截止提醒', 4),
               fixture.channelRow('assignment_deadlines_v3', '作业截止提醒', 4),
               fixture.channelRow('assignment_silent', '静默作业通知', 2),
@@ -445,171 +476,185 @@ void main() {
               fixture.channelRow('daily_summary_v3', '每日课业摘要', 4),
               fixture.channelRow('personal_schedule_v3', '待办与考试提醒', 4),
             ],
-          'areNotificationsEnabled' || 'canScheduleExactNotifications' => true,
-          'pendingNotificationRequests' || 'getActiveNotifications' => [],
-          _ => true,
-        };
-      });
+            'areNotificationsEnabled' ||
+            'canScheduleExactNotifications' => true,
+            'pendingNotificationRequests' || 'getActiveNotifications' => [],
+            _ => true,
+          };
+        });
 
-      final service = LocalNotificationService()
-        ..activeDeadlineChannelId =
-            LocalNotificationService.assignmentV3Channel;
-      final health = await service.inspectHealth();
-      expect(health.queryErrors, isEmpty);
-      expect(health.activeDeadlineChannelId,
-          LocalNotificationService.assignmentV3Channel);
-      expect(health.assignmentChannel?.channelId,
-          LocalNotificationService.assignmentV3Channel);
-      expect(health.assignmentChannel?.customSound, isTrue);
-      expect(health.legacyDeadlineChannel?.soundMuted, isTrue);
-      expect(health.legacyDeadlineChannel?.vibrationEnabled, isFalse);
-      expect(health.silentChannel?.importance, 2);
-      expect(health.ignoringBatteryOptimizations, isFalse);
-      expect(health.lockscreenShowNotifications, isTrue);
-      expect(health.lockscreenAllowPrivateNotifications, isFalse);
-      expect(health.isPhoneMutedOrVibrate, isFalse);
-      expect(health.isNotificationVolumeZero, isTrue);
-      expect(health.notificationStreamVolume, 0);
-      expect(health.notificationStreamMaxVolume, 7);
+        final service = LocalNotificationService()
+          ..activeDeadlineChannelId =
+              LocalNotificationService.assignmentV3Channel;
+        final health = await service.inspectHealth();
+        expect(health.queryErrors, isEmpty);
+        expect(
+          health.activeDeadlineChannelId,
+          LocalNotificationService.assignmentV3Channel,
+        );
+        expect(
+          health.assignmentChannel?.channelId,
+          LocalNotificationService.assignmentV3Channel,
+        );
+        expect(health.assignmentChannel?.customSound, isTrue);
+        expect(health.legacyDeadlineChannel?.soundMuted, isTrue);
+        expect(health.legacyDeadlineChannel?.vibrationEnabled, isFalse);
+        expect(health.silentChannel?.importance, 2);
+        expect(health.ignoringBatteryOptimizations, isFalse);
+        expect(health.lockscreenShowNotifications, isTrue);
+        expect(health.lockscreenAllowPrivateNotifications, isFalse);
+        expect(health.isPhoneMutedOrVibrate, isFalse);
+        expect(health.isNotificationVolumeZero, isTrue);
+        expect(health.notificationStreamVolume, 0);
+        expect(health.notificationStreamMaxVolume, 7);
 
-      messenger.setMockMethodCallHandler(permissions, (call) async {
-        if (call.method == 'getAndroidSdkInt') return 35;
-        if (call.method == 'inspectNotificationHealthDetails') {
-          throw MissingPluginException('missing details handler');
-        }
-        return null;
-      });
-      final fallbackHealth = await service.inspectHealth();
-      expect(fallbackHealth.queryErrors, isEmpty);
-      expect(fallbackHealth.assignmentChannel?.status,
-          ReminderChannelStatus.enabled);
-    });
+        messenger.setMockMethodCallHandler(permissions, (call) async {
+          if (call.method == 'getAndroidSdkInt') return 35;
+          if (call.method == 'inspectNotificationHealthDetails') {
+            throw MissingPluginException('missing details handler');
+          }
+          return null;
+        });
+        final fallbackHealth = await service.inspectHealth();
+        expect(fallbackHealth.queryErrors, isEmpty);
+        expect(
+          fallbackHealth.assignmentChannel?.status,
+          ReminderChannelStatus.enabled,
+        );
+      },
+    );
 
     test(
-        'previewNotificationChime returns volume/mute state and degrades cleanly when unsupported',
-        () async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(permissions, (call) async {
-        if (call.method == 'previewNotificationChime') {
-          return {
-            'played': false,
-            'notificationStreamVolume': 0,
-            'notificationStreamMaxVolume': 7,
-            'notificationStreamMuted': false,
-            'ringerMode': 'normal',
-            'interruptionFilter': 'all',
-          };
-        }
-        return 35;
-      });
-      final zeroResult =
-          await LocalNotificationService().previewNotificationChime();
-      expect(zeroResult.supported, isTrue);
-      expect(zeroResult.played, isFalse);
-      expect(zeroResult.isNotificationVolumeZero, isTrue);
-      expect(zeroResult.isPhoneMutedOrVibrate, isFalse);
-      expect(zeroResult.isDoNotDisturbActive, isFalse);
-
-      for (final dndFilter in ['none', 'alarms', 'priority']) {
+      'previewNotificationChime returns volume/mute state and degrades cleanly when unsupported',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
         messenger.setMockMethodCallHandler(permissions, (call) async {
           if (call.method == 'previewNotificationChime') {
             return {
               'played': false,
-              'notificationStreamVolume': 5,
+              'notificationStreamVolume': 0,
               'notificationStreamMaxVolume': 7,
               'notificationStreamMuted': false,
               'ringerMode': 'normal',
-              'interruptionFilter': dndFilter,
+              'interruptionFilter': 'all',
             };
           }
           return 35;
         });
-        final dndResult =
-            await LocalNotificationService().previewNotificationChime();
-        expect(dndResult.supported, isTrue);
-        expect(dndResult.played, isFalse);
-        expect(dndResult.interruptionFilter, dndFilter);
-        expect(dndResult.isDoNotDisturbActive, isTrue);
-      }
+        final zeroResult = await LocalNotificationService()
+            .previewNotificationChime();
+        expect(zeroResult.supported, isTrue);
+        expect(zeroResult.played, isFalse);
+        expect(zeroResult.isNotificationVolumeZero, isTrue);
+        expect(zeroResult.isPhoneMutedOrVibrate, isFalse);
+        expect(zeroResult.isDoNotDisturbActive, isFalse);
 
-      messenger.setMockMethodCallHandler(permissions, (call) async {
-        if (call.method == 'previewNotificationChime') {
-          throw MissingPluginException('not available');
+        for (final dndFilter in ['none', 'alarms', 'priority']) {
+          messenger.setMockMethodCallHandler(permissions, (call) async {
+            if (call.method == 'previewNotificationChime') {
+              return {
+                'played': false,
+                'notificationStreamVolume': 5,
+                'notificationStreamMaxVolume': 7,
+                'notificationStreamMuted': false,
+                'ringerMode': 'normal',
+                'interruptionFilter': dndFilter,
+              };
+            }
+            return 35;
+          });
+          final dndResult = await LocalNotificationService()
+              .previewNotificationChime();
+          expect(dndResult.supported, isTrue);
+          expect(dndResult.played, isFalse);
+          expect(dndResult.interruptionFilter, dndFilter);
+          expect(dndResult.isDoNotDisturbActive, isTrue);
         }
-        return 35;
-      });
-      final unsupported =
-          await LocalNotificationService().previewNotificationChime();
-      expect(unsupported.supported, isFalse);
-      expect(unsupported.played, isFalse);
-      messenger.setMockMethodCallHandler(permissions, (call) async => 35);
-    });
+
+        messenger.setMockMethodCallHandler(permissions, (call) async {
+          if (call.method == 'previewNotificationChime') {
+            throw MissingPluginException('not available');
+          }
+          return 35;
+        });
+        final unsupported = await LocalNotificationService()
+            .previewNotificationChime();
+        expect(unsupported.supported, isFalse);
+        expect(unsupported.played, isFalse);
+        messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+      },
+    );
 
     test(
-        'showTestNotification uses activeDeadlineChannelId and keeps private visibility',
-        () async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final channelList = <Map<String, Object?>>[
-        fixture.channelRow('assignment_deadlines', '作业截止提醒', 4),
-        fixture.channelRow('personal_schedule_v3', '待办与考试提醒', 4),
-      ];
-      messenger.setMockMethodCallHandler(notifications, (call) async {
-        calls.add(call);
-        if (call.method == 'createNotificationChannel') {
-          final args = call.arguments as Map;
-          final id = args['id'] as String;
-          if (!channelList.any((item) => item['id'] == id)) {
-            channelList.add(
-              fixture.channelRow(
-                id,
-                args['name'] as String? ?? '',
-                args['importance'] as int? ?? 4,
-              ),
-            );
+      'showTestNotification uses activeDeadlineChannelId and keeps private visibility',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final channelList = <Map<String, Object?>>[
+          fixture.channelRow('assignment_deadlines', '作业截止提醒', 4),
+          fixture.channelRow('personal_schedule_v3', '待办与考试提醒', 4),
+        ];
+        messenger.setMockMethodCallHandler(notifications, (call) async {
+          calls.add(call);
+          if (call.method == 'createNotificationChannel') {
+            final args = call.arguments as Map;
+            final id = args['id'] as String;
+            if (!channelList.any((item) => item['id'] == id)) {
+              channelList.add(
+                fixture.channelRow(
+                  id,
+                  args['name'] as String? ?? '',
+                  args['importance'] as int? ?? 4,
+                ),
+              );
+            }
+            return null;
           }
-          return null;
-        }
-        return switch (call.method) {
-          'getNotificationAppLaunchDetails' => {
-              'notificationLaunchedApp': false
+          return switch (call.method) {
+            'getNotificationAppLaunchDetails' => {
+              'notificationLaunchedApp': false,
             },
-          'getNotificationChannels' => channelList,
-          'pendingNotificationRequests' || 'getActiveNotifications' => [],
-          _ => true,
-        };
-      });
+            'getNotificationChannels' => channelList,
+            'pendingNotificationRequests' || 'getActiveNotifications' => [],
+            _ => true,
+          };
+        });
 
-      final service = LocalNotificationService()
-        ..activeDeadlineChannelId =
-            LocalNotificationService.assignmentV3Channel;
-      expect(await service.showTestNotification(), isTrue);
+        final service = LocalNotificationService()
+          ..activeDeadlineChannelId =
+              LocalNotificationService.assignmentV3Channel;
+        expect(await service.showTestNotification(), isTrue);
 
-      final createdChannels = calls
-          .where((call) => call.method == 'createNotificationChannel')
-          .map((call) => (call.arguments as Map)['id'])
-          .toList();
-      expect(createdChannels,
-          contains(LocalNotificationService.assignmentV3Channel));
-      final showArgs =
-          calls.singleWhere((call) => call.method == 'show').arguments as Map;
-      final specifics = showArgs['platformSpecifics'] as Map;
-      expect(
-          specifics['channelId'], LocalNotificationService.assignmentV3Channel);
-      expect(specifics['visibility'], NotificationVisibility.private.index);
-    });
+        final createdChannels = calls
+            .where((call) => call.method == 'createNotificationChannel')
+            .map((call) => (call.arguments as Map)['id'])
+            .toList();
+        expect(
+          createdChannels,
+          contains(LocalNotificationService.assignmentV3Channel),
+        );
+        final showArgs =
+            calls.singleWhere((call) => call.method == 'show').arguments as Map;
+        final specifics = showArgs['platformSpecifics'] as Map;
+        expect(
+          specifics['channelId'],
+          LocalNotificationService.assignmentV3Channel,
+        );
+        expect(specifics['visibility'], NotificationVisibility.private.index);
+      },
+    );
   });
 
   test('exam start reminder text never describes a deadline', () {
     expect(
-        LocalNotificationService.formatDeadlineRemainingText(90,
-            examStart: true),
-        '还剩 1 小时 30 分钟开考');
+      LocalNotificationService.formatDeadlineRemainingText(90, examStart: true),
+      '还剩 1 小时 30 分钟开考',
+    );
     expect(
-        LocalNotificationService.formatDeadlineRemainingText(30,
-            examStart: true),
-        '还剩 30 分钟开考');
+      LocalNotificationService.formatDeadlineRemainingText(30, examStart: true),
+      '还剩 30 分钟开考',
+    );
   });
   test('formats deadline remaining text with days hours and minutes', () {
     expect(
@@ -660,7 +705,9 @@ void main() {
     expect(service, contains("'a:studyassistant:///assignments/"));
     expect(service, contains("payload?.startsWith('a:')"));
     expect(
-        transactions, contains('NotificationSchedulePolicy.isPrivatePayload'));
+      transactions,
+      contains('NotificationSchedulePolicy.isPrivatePayload'),
+    );
   });
 
   test('notification taps are wired to route payloads', () {

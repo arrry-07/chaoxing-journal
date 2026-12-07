@@ -2,23 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/sync_report.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import 'package:study_assistant_mobile/src/services/sync_issue_presentation.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
 Assignment _course(String id, String name) => Assignment(
-      id: 'cx:work:$id:$id:one',
-      courseName: name,
-      title: '作业',
-      deadlineAt: null,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime(2026, 11, 16),
-    );
+  id: 'cx:work:$id:$id:one',
+  courseName: name,
+  title: '作业',
+  deadlineAt: null,
+  requirementsText: '',
+  status: 'pending',
+  lastSyncedAt: DateTime(2026, 11, 16),
+);
 
 void main() {
   test('FB-003 identical issues group by stage, kind and message', () {
@@ -30,11 +28,7 @@ void main() {
           stage: 'exam',
           courseKey: 'c$i:k$i',
         ),
-      const SyncIssue(
-        SyncIssueKind.network,
-        '网络不可用',
-        stage: 'request',
-      ),
+      const SyncIssue(SyncIssueKind.network, '网络不可用', stage: 'request'),
     ];
 
     final groups = groupSyncIssues(issues);
@@ -47,8 +41,9 @@ void main() {
     expect(syncIssueNextAction(SyncIssueKind.schemaChanged), contains('原始条目'));
   });
 
-  testWidgets('FB-003 sync screen exposes grouped courses and raw entries',
-      (tester) async {
+  testWidgets('FB-003 sync screen exposes grouped courses and raw entries', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -81,7 +76,9 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: SyncStatusScreen(store: store))),
+      MaterialApp(
+        home: Scaffold(body: SyncStatusScreen(store: store)),
+      ),
     );
     await tester.scrollUntilVisible(
       find.text('问题明细（1 组，共 6 条）'),

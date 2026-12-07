@@ -3,8 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
-import '../models/assignment_change.dart';
-import '../services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
@@ -36,135 +35,129 @@ class AssignmentChangesScreen extends StatelessWidget {
     final publishedLabel = item == null
         ? '新增课业'
         : item.isExam
-            ? '新增考试'
-            : item.isSupportedClassroomTask
-                ? '新增课堂任务'
-                : '新增课业';
+        ? '新增考试'
+        : item.isSupportedClassroomTask
+        ? '新增课堂任务'
+        : '新增课业';
     return switch (event.kind) {
       AssignmentChangeKind.published => (
-          label: publishedLabel,
-          icon: Icons.add_circle_outline_rounded,
-          color: journal.accent,
-          pillBg: journal.sage,
-        ),
+        label: publishedLabel,
+        icon: Icons.add_circle_outline_rounded,
+        color: journal.accent,
+        pillBg: journal.sage,
+      ),
       AssignmentChangeKind.deadline => (
-          label: '截止调整',
-          icon: Icons.event_rounded,
-          color: journal.ochre,
-          pillBg: journal.ochreBg,
-        ),
+        label: '截止调整',
+        icon: Icons.event_rounded,
+        color: journal.ochre,
+        pillBg: journal.ochreBg,
+      ),
       AssignmentChangeKind.status => (
-          label: '状态变更',
-          icon: Icons.task_alt_rounded,
-          color: journal.ink,
-          pillBg: journal.parchment,
-        ),
+        label: '状态变更',
+        icon: Icons.task_alt_rounded,
+        color: journal.ink,
+        pillBg: journal.parchment,
+      ),
     };
   }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: store,
-        builder: (context, _) {
-          final journal = Journal.of(context);
-          final events = store.changes;
-          return Scaffold(
-            backgroundColor: journal.paper,
-            appBar: AppBar(
-              backgroundColor: journal.paper,
-              leading: IconButton(
-                tooltip: '返回',
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () {
-                  final router = GoRouter.maybeOf(context);
-                  if (router != null && router.canPop()) {
-                    router.pop();
-                  } else if (Navigator.of(context).canPop()) {
-                    Navigator.of(context).pop();
-                  } else {
-                    router?.go('/profile/records');
-                  }
-                },
-              ),
-              title: const Text('作业变化'),
-              actions: const [
-                JournalInfoButton(
-                  title: '变化记录说明',
-                  items: [
-                    '保留最近 200 条本机课业变化记录。',
-                    '首次完整同步会建立基线；同步读取失败不代表没有作业。',
-                  ],
-                ),
-                SizedBox(width: 4),
-              ],
+    animation: store,
+    builder: (context, _) {
+      final journal = Journal.of(context);
+      final events = store.changes;
+      return Scaffold(
+        backgroundColor: journal.paper,
+        appBar: AppBar(
+          backgroundColor: journal.paper,
+          leading: IconButton(
+            tooltip: '返回',
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () {
+              final router = GoRouter.maybeOf(context);
+              if (router != null && router.canPop()) {
+                router.pop();
+              } else if (Navigator.of(context).canPop()) {
+                Navigator.of(context).pop();
+              } else {
+                router?.go('/profile/records');
+              }
+            },
+          ),
+          title: const Text('作业变化'),
+          actions: const [
+            JournalInfoButton(
+              title: '变化记录说明',
+              items: ['保留最近 200 条本机课业变化记录。', '首次完整同步会建立基线；同步读取失败不代表没有作业。'],
             ),
-            body: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 540),
-                child: Builder(
-                  builder: (context) {
-                    final pad = JournalLayout.subpagePadding(context);
-                    final nowBeijing = AssignmentQuery.beijing(DateTime.now());
-                    return CustomScrollView(
-                      slivers: [
-                        if (events.isEmpty)
-                          SliverPadding(
-                            padding: pad,
-                            sliver: SliverToBoxAdapter(
-                              child: JournalGroupedCard(
-                                padding: const EdgeInsets.all(20),
-                                children: [
-                                  Text(
-                                    '暂无变化记录。下次同步后，有新增课业或可信时间、提交状态变化时会显示在这里。',
-                                    style: journal.metadata,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        else ...[
-                          SliverPadding(
-                            padding: EdgeInsets.fromLTRB(
-                              pad.left + 4,
-                              pad.top,
-                              pad.right,
-                              8,
-                            ),
-                            sliver: SliverToBoxAdapter(
-                              child: Text(
-                                '以下时间均为北京时间',
+            SizedBox(width: 4),
+          ],
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: Builder(
+              builder: (context) {
+                final pad = JournalLayout.subpagePadding(context);
+                final nowBeijing = AssignmentQuery.beijing(DateTime.now());
+                return CustomScrollView(
+                  slivers: [
+                    if (events.isEmpty)
+                      SliverPadding(
+                        padding: pad,
+                        sliver: SliverToBoxAdapter(
+                          child: JournalGroupedCard(
+                            padding: const EdgeInsets.all(20),
+                            children: [
+                              Text(
+                                '暂无变化记录。下次同步后，有新增课业或可信时间、提交状态变化时会显示在这里。',
                                 style: journal.metadata,
                               ),
-                            ),
+                            ],
                           ),
-                          SliverPadding(
-                            padding: EdgeInsets.fromLTRB(
-                              pad.left,
-                              0,
-                              pad.right,
-                              pad.bottom,
-                            ),
-                            sliver: JournalSliverGroupedCard(
-                              dividerIndent: 52,
-                              itemCount: events.length,
-                              itemBuilder: (context, index) => _buildEventTile(
-                                context,
-                                journal,
-                                events[index],
-                                nowBeijing,
-                              ),
-                            ),
+                        ),
+                      )
+                    else ...[
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          pad.left + 4,
+                          pad.top,
+                          pad.right,
+                          8,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: Text('以下时间均为北京时间', style: journal.metadata),
+                        ),
+                      ),
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          pad.left,
+                          0,
+                          pad.right,
+                          pad.bottom,
+                        ),
+                        sliver: JournalSliverGroupedCard(
+                          dividerIndent: 52,
+                          itemCount: events.length,
+                          itemBuilder: (context, index) => _buildEventTile(
+                            context,
+                            journal,
+                            events[index],
+                            nowBeijing,
                           ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
-              ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
-          );
-        },
+          ),
+        ),
       );
+    },
+  );
 
   Widget _buildEventTile(
     BuildContext context,
@@ -182,9 +175,9 @@ class AssignmentChangesScreen extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => GoRouter.maybeOf(context)?.push(
-          '/assignments/${Uri.encodeComponent(event.assignmentId)}',
-        ),
+        onTap: () => GoRouter.maybeOf(
+          context,
+        )?.push('/assignments/${Uri.encodeComponent(event.assignmentId)}'),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
@@ -216,7 +209,9 @@ class AssignmentChangesScreen extends StatelessWidget {
                           child: Text(
                             meta.label,
                             style: journal.caption.copyWith(
-                                color: meta.color, fontWeight: FontWeight.w500),
+                              color: meta.color,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
                         Text(

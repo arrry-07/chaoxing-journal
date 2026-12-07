@@ -43,8 +43,7 @@ import 'src/features/reminder_settings_screen.dart';
 import 'src/features/stats_screen.dart';
 import 'src/features/sync_status_screen.dart';
 import 'src/features/widgets/update_dialog.dart';
-import 'src/models/display_preferences.dart';
-import 'src/models/platform_channels.dart';
+import 'package:journal_core/journal_core.dart';
 import 'src/services/app_log_recorder.dart';
 import 'src/services/assignment_store.dart';
 import 'src/services/background_reminder_gateway.dart';
@@ -70,8 +69,9 @@ Future<void> main() async {
       'xuexitong-cli': 'assets/licenses/xuexitong-cli.txt',
       'LXGW WenKai Screen / 霞鹜文楷': 'assets/type/OFL-WenKai.txt',
     }.entries) {
-      yield LicenseEntryWithLineBreaks(
-          [entry.key], await rootBundle.loadString(entry.value));
+      yield LicenseEntryWithLineBreaks([
+        entry.key,
+      ], await rootBundle.loadString(entry.value));
     }
   });
   final sessionStore = SecureSessionStore();
@@ -91,21 +91,25 @@ Future<void> main() async {
   InteractionFeedback.systemClickPrefs = () => assignmentStore.display;
   final campusStore = CampusStore(
     writeNotifications: (events, {required clearVisible}) =>
-        notificationService.rescheduleCampus(events,
-            clearVisible: clearVisible,
-            courseworkOffsets: assignmentStore.isAuthenticated
-                ? assignmentStore.reminderOffsetsMinutes
-                : null),
+        notificationService.rescheduleCampus(
+          events,
+          clearVisible: clearVisible,
+          courseworkOffsets: assignmentStore.isAuthenticated
+              ? assignmentStore.reminderOffsetsMinutes
+              : null,
+        ),
   );
 
   await launchRestoredApp(
     assignmentStore,
     () {
-      runApp(StudyAssistantApp(
-        assignmentStore: assignmentStore,
-        notificationService: notificationService,
-        campusStore: campusStore,
-      ));
+      runApp(
+        StudyAssistantApp(
+          assignmentStore: assignmentStore,
+          notificationService: notificationService,
+          campusStore: campusStore,
+        ),
+      );
     },
     startupTasks: [
       () => initializeDateFormatting('zh_CN'),
@@ -117,34 +121,40 @@ Future<void> main() async {
 
 void _installAppLogHandlers(AppLogRecorder recorder) {
   assignmentStoreLogWarning = (tag, code, message, stackTrace) {
-    unawaited(recorder.recordWarning(
-      tag: tag,
-      code: code,
-      message: message,
-      stackTrace: stackTrace,
-    ));
+    unawaited(
+      recorder.recordWarning(
+        tag: tag,
+        code: code,
+        message: message,
+        stackTrace: stackTrace,
+      ),
+    );
   };
 
   final previousFlutterHandler = FlutterError.onError;
   FlutterError.onError = (details) {
-    unawaited(recorder.recordError(
-      tag: 'flutter',
-      code: details.exception.runtimeType.toString(),
-      message: 'Unhandled Flutter framework error',
-      stackTrace: details.stack,
-    ));
+    unawaited(
+      recorder.recordError(
+        tag: 'flutter',
+        code: details.exception.runtimeType.toString(),
+        message: 'Unhandled Flutter framework error',
+        stackTrace: details.stack,
+      ),
+    );
     previousFlutterHandler?.call(details);
   };
 
   final dispatcher = PlatformDispatcher.instance;
   final previousPlatformHandler = dispatcher.onError;
   dispatcher.onError = (error, stack) {
-    unawaited(recorder.recordError(
-      tag: 'platform',
-      code: error.runtimeType.toString(),
-      message: 'Unhandled platform error',
-      stackTrace: stack,
-    ));
+    unawaited(
+      recorder.recordError(
+        tag: 'platform',
+        code: error.runtimeType.toString(),
+        message: 'Unhandled platform error',
+        stackTrace: stack,
+      ),
+    );
     return previousPlatformHandler?.call(error, stack) ?? false;
   };
 }
@@ -181,9 +191,9 @@ Future<void> backgroundMain() async {
     // The native worker can destroy this engine immediately after completion.
     // Bound the wait so local diagnostic IO cannot hold up the result.
     await recorder.flush().timeout(
-          const Duration(milliseconds: 250),
-          onTimeout: () {},
-        );
+      const Duration(milliseconds: 250),
+      onTimeout: () {},
+    );
     if (!cancelled) await channel.invokeMethod<void>('finished', result);
   }
 
@@ -194,7 +204,8 @@ Future<void> backgroundMain() async {
     final expectedEpoch = (arguments['sessionEpoch'] as num?)?.toInt();
     final claimToken = arguments['claimToken'] as String?;
     final workerId = arguments['workerId'] as String?;
-    final remoteStart = expectedAccount != null &&
+    final remoteStart =
+        expectedAccount != null &&
             expectedEpoch != null &&
             expectedEpoch > 0 &&
             claimToken != null &&
@@ -251,12 +262,14 @@ Future<void> backgroundMain() async {
         'remoteReadInvoked': result.remoteReadInvoked,
       });
     } catch (error, stack) {
-      unawaited(recorder.recordError(
-        tag: 'background',
-        code: 'worker_failed',
-        message: 'Background check worker failed',
-        stackTrace: stack,
-      ));
+      unawaited(
+        recorder.recordError(
+          tag: 'background',
+          code: 'worker_failed',
+          message: 'Background check worker failed',
+          stackTrace: stack,
+        ),
+      );
       if (!cancelled) {
         await finish({
           'success': false,
@@ -318,10 +331,12 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
   final _leaveGuard = UnsavedEditGuard();
   final _notificationFeedback = TransientFeedbackController();
   final _overlayResetSignal = OverlayResetNotifier();
-  late final AppNavigationObserver _rootNavObserver =
-      AppNavigationObserver(_overlayResetSignal.markChanged);
-  late final AppNavigationObserver _shellNavObserver =
-      AppNavigationObserver(_overlayResetSignal.markChanged);
+  late final AppNavigationObserver _rootNavObserver = AppNavigationObserver(
+    _overlayResetSignal.markChanged,
+  );
+  late final AppNavigationObserver _shellNavObserver = AppNavigationObserver(
+    _overlayResetSignal.markChanged,
+  );
   late final GoRouter _router;
   late final AppUpdateController _updates;
   bool _pendingUpdatePrompt = false;
@@ -413,7 +428,8 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
       final uri = AppShell.currentUriOf(_router);
       final isCleanRootTab =
           AppShell.primaryTabPaths.contains(uri.path) && !uri.hasQuery;
-      final isStaticRoute = uri.path == '/login' ||
+      final isStaticRoute =
+          uri.path == '/login' ||
           _isCampusRoute(uri.path) ||
           uri.path == '/help' ||
           uri.path == '/open-source';
@@ -465,30 +481,31 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     return UnsavedEditGuardScope(
       guard: _leaveGuard,
       child: AppUpdateScope(
-          controller: _updates,
-          child: MaterialApp.router(
-            title: '学习通课业手记',
-            debugShowCheckedModeBanner: false,
-            locale: const Locale('zh', 'CN'),
-            supportedLocales: const [Locale('zh', 'CN')],
-            localizationsDelegates: const [
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
-            theme: StudyAssistantTheme.forFont(_fontChoice, Brightness.light),
-            darkTheme:
-                StudyAssistantTheme.forFont(_fontChoice, Brightness.dark),
-            themeAnimationDuration:
-                JournalMotion.themeTransitionDuration(context),
-            themeAnimationCurve: JournalMotion.easeOut,
-            themeMode: switch (_themeMode) {
-              JournalThemeMode.system => ThemeMode.system,
-              JournalThemeMode.light => ThemeMode.light,
-              JournalThemeMode.dark => ThemeMode.dark,
-            },
-            routerConfig: _router,
-          )),
+        controller: _updates,
+        child: MaterialApp.router(
+          title: '学习通课业手记',
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: const [Locale('zh', 'CN')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: StudyAssistantTheme.forFont(_fontChoice, Brightness.light),
+          darkTheme: StudyAssistantTheme.forFont(_fontChoice, Brightness.dark),
+          themeAnimationDuration: JournalMotion.themeTransitionDuration(
+            context,
+          ),
+          themeAnimationCurve: JournalMotion.easeOut,
+          themeMode: switch (_themeMode) {
+            JournalThemeMode.system => ThemeMode.system,
+            JournalThemeMode.light => ThemeMode.light,
+            JournalThemeMode.dark => ThemeMode.dark,
+          },
+          routerConfig: _router,
+        ),
+      ),
     );
   }
 
@@ -515,15 +532,13 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     GoRouterState state,
     Widget child,
   ) {
-    return NoTransitionPage<void>(
-      key: state.pageKey,
-      child: child,
-    );
+    return NoTransitionPage<void>(key: state.pageKey, child: child);
   }
 
   GoRouter _buildRouter() {
     final platformUri = Uri.tryParse(
-        WidgetsBinding.instance.platformDispatcher.defaultRouteName);
+      WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+    );
     final ownedInitialLink =
         platformUri != null && AppDeepLinks.isOwnedNotificationUri(platformUri);
     return GoRouter(
@@ -538,8 +553,8 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
       initialLocation: ownedInitialLink
           ? _notificationTarget(platformUri.toString())
           : assignmentStore.isAuthenticated
-              ? '/assignments'
-              : '/login',
+          ? '/assignments'
+          : '/login',
       routes: [
         GoRoute(
           path: '/login',
@@ -551,15 +566,18 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
         ),
         if (widget.campusStore case final campus?) ...[
           GoRoute(
-              path: '/campus', builder: (_, __) => CampusScreen(store: campus)),
+            path: '/campus',
+            builder: (_, __) => CampusScreen(store: campus),
+          ),
           for (final entry in CampusScreen.paths.entries)
             GoRoute(
-                path: entry.value,
-                builder: (_, state) => CampusScreen(
-                      store: campus,
-                      source: entry.key,
-                      focusId: state.uri.queryParameters['event'],
-                    )),
+              path: entry.value,
+              builder: (_, state) => CampusScreen(
+                store: campus,
+                source: entry.key,
+                focusId: state.uri.queryParameters['event'],
+              ),
+            ),
         ],
         ShellRoute(
           observers: [_shellNavObserver],
@@ -573,32 +591,39 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
           ),
           routes: [
             GoRoute(
-                path: '/agenda',
-                onExit: (_, __) =>
-                    _leaveGuard.confirmLeave(routeScope: '/agenda'),
-                builder: (_, __) => ManualAgendaScreen(store: assignmentStore)),
+              path: '/agenda',
+              onExit: (_, __) =>
+                  _leaveGuard.confirmLeave(routeScope: '/agenda'),
+              builder: (_, __) => ManualAgendaScreen(store: assignmentStore),
+            ),
             GoRoute(
-                path: '/terms',
-                builder: (_, __) => TermArchivesScreen(store: assignmentStore)),
+              path: '/terms',
+              builder: (_, __) => TermArchivesScreen(store: assignmentStore),
+            ),
             GoRoute(
-                path: '/plan',
-                builder: (_, state) => DailyPlanScreen(
-                      store: assignmentStore,
-                      focusAssignmentId: state.uri.queryParameters['focus'],
-                    )),
+              path: '/plan',
+              builder: (_, state) => DailyPlanScreen(
+                store: assignmentStore,
+                focusAssignmentId: state.uri.queryParameters['focus'],
+              ),
+            ),
             GoRoute(
-                path: '/personal/:id',
-                onExit: (_, __) =>
-                    _leaveGuard.confirmLeave(routeScope: '/personal'),
-                builder: (_, s) => PersonalWorkScreen(
-                    store: assignmentStore,
-                    assignmentId: s.pathParameters['id']!)),
+              path: '/personal/:id',
+              onExit: (_, __) =>
+                  _leaveGuard.confirmLeave(routeScope: '/personal'),
+              builder: (_, s) => PersonalWorkScreen(
+                store: assignmentStore,
+                assignmentId: s.pathParameters['id']!,
+              ),
+            ),
             GoRoute(
-                path: '/reminder-health', redirect: (_, __) => '/reminders'),
+              path: '/reminder-health',
+              redirect: (_, __) => '/reminders',
+            ),
             GoRoute(
-                path: '/reminder-history',
-                builder: (_, __) =>
-                    ReminderHistoryScreen(store: assignmentStore)),
+              path: '/reminder-history',
+              builder: (_, __) => ReminderHistoryScreen(store: assignmentStore),
+            ),
             GoRoute(
               path: '/reminder-status/:kind/:id',
               builder: (_, state) => ReminderStatusScreen(
@@ -609,15 +634,18 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
               ),
             ),
             GoRoute(
-                path: '/changes',
-                builder: (_, __) =>
-                    AssignmentChangesScreen(store: assignmentStore)),
+              path: '/changes',
+              builder: (_, __) =>
+                  AssignmentChangesScreen(store: assignmentStore),
+            ),
             GoRoute(
-                path: '/backup',
-                builder: (_, __) => BackupScreen(store: assignmentStore)),
+              path: '/backup',
+              builder: (_, __) => BackupScreen(store: assignmentStore),
+            ),
             GoRoute(
-                path: '/settings/cloud-sync',
-                builder: (_, __) => CloudSyncScreen(store: assignmentStore)),
+              path: '/settings/cloud-sync',
+              builder: (_, __) => CloudSyncScreen(store: assignmentStore),
+            ),
             GoRoute(
               path: '/assignments',
               pageBuilder: (context, state) => _buildPrimaryTabPage(
@@ -625,10 +653,14 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
                 state,
                 Theme(
                   data: StudyAssistantTheme.forFont(
-                      _fontChoice, Theme.of(context).brightness,
-                      home: true),
+                    _fontChoice,
+                    Theme.of(context).brightness,
+                    home: true,
+                  ),
                   child: AssignmentListScreen(
-                      store: assignmentStore, campusStore: widget.campusStore),
+                    store: assignmentStore,
+                    campusStore: widget.campusStore,
+                  ),
                 ),
               ),
             ),
@@ -675,7 +707,9 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
                 context,
                 state,
                 CalendarScreen(
-                    store: assignmentStore, campusStore: widget.campusStore),
+                  store: assignmentStore,
+                  campusStore: widget.campusStore,
+                ),
               ),
             ),
             GoRoute(
@@ -706,9 +740,8 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
             ),
             GoRoute(
               path: '/reminders',
-              builder: (_, __) => ReminderSettingsScreen(
-                assignmentStore: assignmentStore,
-              ),
+              builder: (_, __) =>
+                  ReminderSettingsScreen(assignmentStore: assignmentStore),
             ),
             GoRoute(
               path: '/help',
@@ -724,15 +757,18 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
               ),
             ),
             GoRoute(
-                path: '/courses',
-                builder: (_, __) => CourseListScreen(store: assignmentStore)),
+              path: '/courses',
+              builder: (_, __) => CourseListScreen(store: assignmentStore),
+            ),
             GoRoute(
               path: '/profile',
               pageBuilder: (context, state) => _buildPrimaryTabPage(
                 context,
                 state,
                 ProfileScreen(
-                    store: assignmentStore, campusStore: widget.campusStore),
+                  store: assignmentStore,
+                  campusStore: widget.campusStore,
+                ),
               ),
             ),
             GoRoute(
@@ -768,12 +804,15 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
         final loggedIn = assignmentStore.isAuthenticated;
         final loggingIn = state.matchedLocation == '/login';
         if (!loggedIn && !loggingIn && !_isCampusRoute(state.matchedLocation)) {
-          final target =
-              AppDeepLinks.validatedAssignmentLocation(state.uri.toString());
+          final target = AppDeepLinks.validatedAssignmentLocation(
+            state.uri.toString(),
+          );
           return target == null
               ? '/login'
-              : Uri(path: '/login', queryParameters: {'from': target})
-                  .toString();
+              : Uri(
+                  path: '/login',
+                  queryParameters: {'from': target},
+                ).toString();
         }
         if (loggedIn &&
             loggingIn &&
@@ -815,14 +854,17 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
     );
     if (missing) {
       debugPrint(
-          '[NotificationRoute] assignment_missing_from_current_snapshot');
+        '[NotificationRoute] assignment_missing_from_current_snapshot',
+      );
       final epoch = assignmentStore.accountEpoch;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || epoch != assignmentStore.accountEpoch) return;
         final context = _navigatorKey.currentContext;
         if (context != null) {
           _notificationFeedback.show(
-              context, const SnackBar(content: Text('通知对应的课业暂不可用，已返回课业列表')));
+            context,
+            const SnackBar(content: Text('通知对应的课业暂不可用，已返回课业列表')),
+          );
         }
       });
     }
@@ -831,8 +873,9 @@ class _StudyAssistantAppState extends State<StudyAssistantApp>
 
   Future<void> _navigateForNotification(String payload) async {
     final epoch = assignmentStore.accountEpoch;
-    final campus =
-        AppDeepLinks.isCampusPayload(payload) ? widget.campusStore : null;
+    final campus = AppDeepLinks.isCampusPayload(payload)
+        ? widget.campusStore
+        : null;
     final campusEpoch = campus?.campusBindingEpoch;
     // Only a cached click delivered during initState needs the first frame.
     // Warm clicks must enter the shared guard immediately: delaying them a

@@ -6,7 +6,7 @@ import 'package:flutter/semantics.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 
 class JournalSwipeExclusionNotification extends Notification {
   const JournalSwipeExclusionNotification({
@@ -165,10 +165,14 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
     final media = MediaQuery.maybeOf(context);
     if (media == null) return false;
     final screenWidth = media.size.width;
-    final leftExclusion =
-        math.max(_minEdgeBackExclusionWidth, media.systemGestureInsets.left);
-    final rightExclusion =
-        math.max(_minEdgeBackExclusionWidth, media.systemGestureInsets.right);
+    final leftExclusion = math.max(
+      _minEdgeBackExclusionWidth,
+      media.systemGestureInsets.left,
+    );
+    final rightExclusion = math.max(
+      _minEdgeBackExclusionWidth,
+      media.systemGestureInsets.right,
+    );
     final dx = globalPosition.dx;
     return dx < leftExclusion || dx > screenWidth - rightExclusion;
   }
@@ -192,10 +196,12 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
   void _handleDragUpdate(DragUpdateDetails details) {
     if (!widget.enabled || _ignoredEdgeDrag) return;
     final delta = details.primaryDelta ?? 0.0;
-    final maxRightRaw =
-        widget.rightAction == null ? 0.0 : _maxRawFor(_rightThreshold);
-    final maxLeftRaw =
-        widget.leftAction == null ? 0.0 : _maxRawFor(_leftThreshold);
+    final maxRightRaw = widget.rightAction == null
+        ? 0.0
+        : _maxRawFor(_rightThreshold);
+    final maxLeftRaw = widget.leftAction == null
+        ? 0.0
+        : _maxRawFor(_leftThreshold);
     final nextRaw = (_rawOffset + delta).clamp(-maxLeftRaw, maxRightRaw);
     _rawOffset = nextRaw;
 
@@ -228,9 +234,11 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
       return;
     }
     final velocity = details.primaryVelocity ?? 0.0;
-    final triggerRight = widget.rightAction != null &&
+    final triggerRight =
+        widget.rightAction != null &&
         (_offset >= _rightThreshold || (_offset >= 42 && velocity > 750));
-    final triggerLeft = widget.leftAction != null &&
+    final triggerLeft =
+        widget.leftAction != null &&
         (_offset <= -_leftThreshold || (_offset <= -42 && velocity < -750));
 
     if (triggerRight) {
@@ -316,25 +324,26 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
             gestures: <Type, GestureRecognizerFactory>{
               _SwipeHorizontalDragGestureRecognizer:
                   GestureRecognizerFactoryWithHandlers<
-                      _SwipeHorizontalDragGestureRecognizer>(
-                () => _SwipeHorizontalDragGestureRecognizer(
-                  debugOwner: this,
-                  isPointerEventBlocked: (event) =>
-                      !widget.enabled ||
-                      _excludedPointers.contains(event.pointer) ||
-                      (_activePointer != null &&
-                          _activePointer != event.pointer) ||
-                      (event is PointerDownEvent &&
-                          _isInEdgeExclusion(event.position)),
-                ),
-                (_SwipeHorizontalDragGestureRecognizer instance) {
-                  instance
-                    ..onStart = _handleDragStart
-                    ..onUpdate = _handleDragUpdate
-                    ..onEnd = _handleDragEnd
-                    ..onCancel = () => _snapBack(0.0);
-                },
-              ),
+                    _SwipeHorizontalDragGestureRecognizer
+                  >(
+                    () => _SwipeHorizontalDragGestureRecognizer(
+                      debugOwner: this,
+                      isPointerEventBlocked: (event) =>
+                          !widget.enabled ||
+                          _excludedPointers.contains(event.pointer) ||
+                          (_activePointer != null &&
+                              _activePointer != event.pointer) ||
+                          (event is PointerDownEvent &&
+                              _isInEdgeExclusion(event.position)),
+                    ),
+                    (_SwipeHorizontalDragGestureRecognizer instance) {
+                      instance
+                        ..onStart = _handleDragStart
+                        ..onUpdate = _handleDragUpdate
+                        ..onEnd = _handleDragEnd
+                        ..onCancel = () => _snapBack(0.0);
+                    },
+                  ),
             },
             child: ClipRect(
               child: ValueListenableBuilder<double>(
@@ -348,10 +357,11 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
                   final activeAction = showingRight
                       ? widget.rightAction
                       : showingLeft
-                          ? widget.leftAction
-                          : null;
-                  final threshold =
-                      showingRight ? _rightThreshold : _leftThreshold;
+                      ? widget.leftAction
+                      : null;
+                  final threshold = showingRight
+                      ? _rightThreshold
+                      : _leftThreshold;
                   final progress = (offset.abs() / threshold).clamp(0.0, 1.0);
                   final reached = offset.abs() >= threshold;
                   final iconScale = reduced
@@ -370,8 +380,9 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
                               0.45 + 0.55 * progress,
                             )!,
                             child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 18),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                              ),
                               child: Align(
                                 alignment: showingRight
                                     ? Alignment.centerLeft
@@ -396,8 +407,9 @@ class _JournalSwipeTileState extends State<JournalSwipeTile>
                                         duration: reduced
                                             ? Duration.zero
                                             : Duration(
-                                                milliseconds:
-                                                    reached ? 160 : 90,
+                                                milliseconds: reached
+                                                    ? 160
+                                                    : 90,
                                               ),
                                         curve: reached
                                             ? Curves.easeOutBack

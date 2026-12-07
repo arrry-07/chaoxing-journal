@@ -3,9 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
-import '../models/reminder_history.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
-import '../services/reminder_health.dart';
 import '../services/permission_settings_service.dart';
 import 'reminder_history_screen.dart';
 import 'widgets/journal_buttons.dart';
@@ -46,11 +45,11 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
   int _historyGeneration = 0;
 
   (String?, int, int, int) _currentIdentity() => (
-        widget.store.accountHash,
-        widget.store.accountEpoch,
-        widget.store.nativeSessionEpoch,
-        widget.store.reminderHistoryGeneration,
-      );
+    widget.store.accountHash,
+    widget.store.accountEpoch,
+    widget.store.nativeSessionEpoch,
+    widget.store.reminderHistoryGeneration,
+  );
 
   @override
   void initState() {
@@ -147,39 +146,35 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
   }
 
   String _statusLabel(ReminderExplanationStatus status) => switch (status) {
-        ReminderExplanationStatus.planned => '已计划',
-        ReminderExplanationStatus.deferred => '暂缓',
-        ReminderExplanationStatus.ineligible => '不会提醒',
-        ReminderExplanationStatus.unconfirmed => '结果未确认',
-        ReminderExplanationStatus.queryFailed => '查询失败',
-      };
+    ReminderExplanationStatus.planned => '已计划',
+    ReminderExplanationStatus.deferred => '暂缓',
+    ReminderExplanationStatus.ineligible => '不会提醒',
+    ReminderExplanationStatus.unconfirmed => '结果未确认',
+    ReminderExplanationStatus.queryFailed => '查询失败',
+  };
 
   ({Color fg, Color bg}) _statusColors(
     JournalPalette journal,
     ReminderExplanationStatus status,
-  ) =>
-      switch (status) {
-        ReminderExplanationStatus.planned => (
-            fg: journal.accent,
-            bg: journal.sage,
-          ),
-        ReminderExplanationStatus.deferred => (
-            fg: journal.ochre,
-            bg: journal.ochreBg,
-          ),
-        ReminderExplanationStatus.ineligible => (
-            fg: journal.muted,
-            bg: journal.parchment,
-          ),
-        ReminderExplanationStatus.unconfirmed => (
-            fg: journal.ochre,
-            bg: journal.ochreBg,
-          ),
-        ReminderExplanationStatus.queryFailed => (
-            fg: journal.berry,
-            bg: journal.berryBg,
-          ),
-      };
+  ) => switch (status) {
+    ReminderExplanationStatus.planned => (fg: journal.accent, bg: journal.sage),
+    ReminderExplanationStatus.deferred => (
+      fg: journal.ochre,
+      bg: journal.ochreBg,
+    ),
+    ReminderExplanationStatus.ineligible => (
+      fg: journal.muted,
+      bg: journal.parchment,
+    ),
+    ReminderExplanationStatus.unconfirmed => (
+      fg: journal.ochre,
+      bg: journal.ochreBg,
+    ),
+    ReminderExplanationStatus.queryFailed => (
+      fg: journal.berry,
+      bg: journal.berryBg,
+    ),
+  };
 
   bool _needsRecovery(ReminderExplanation? explanation) {
     if (_error != null) return true;
@@ -194,8 +189,8 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
   }
 
   Future<void> _openSystemSettings() async {
-    final result =
-        await widget.permissionSettingsService.openNotificationSettingsResult();
+    final result = await widget.permissionSettingsService
+        .openNotificationSettingsResult();
     if (!mounted) return;
     final text = switch (result) {
       SettingsOpenResult.direct => '已打开系统通知设置',
@@ -275,8 +270,9 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
           if (_health?.isNotificationVolumeZero == true ||
               _health?.isPhoneMutedOrVibrate == true) ...[
             Container(
-              key:
-                  const ValueKey('reminder-status-notification-volume-warning'),
+              key: const ValueKey(
+                'reminder-status-notification-volume-warning',
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: journal.ochreBg,
@@ -343,10 +339,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    explanation.displayName,
-                    style: journal.detailTitle,
-                  ),
+                  Text(explanation.displayName, style: journal.detailTitle),
                   const SizedBox(height: 4),
                   Text(
                     '查询时间 ${DateFormat('yyyy-MM-dd HH:mm:ss').format(explanation.checkedAt.toLocal())}',
@@ -378,8 +371,9 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Text(
                             '· $warning',
-                            style:
-                                journal.metadata.copyWith(color: journal.ochre),
+                            style: journal.metadata.copyWith(
+                              color: journal.ochre,
+                            ),
                           ),
                         ),
                     ],
@@ -434,8 +428,10 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
             Padding(
               padding: const EdgeInsets.only(top: 14),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: journal.sage,
                   borderRadius: BorderRadius.circular(12),
@@ -484,7 +480,9 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 child: Text(
                   _statusLabel(category.status),
                   style: journal.metaCompact.copyWith(
-                      color: statusColors.fg, fontWeight: FontWeight.w500),
+                    color: statusColors.fg,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],

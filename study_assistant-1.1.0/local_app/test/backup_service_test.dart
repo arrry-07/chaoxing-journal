@@ -7,204 +7,199 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/course.dart';
-import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
-import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/backup_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('study_assistant/backup');
-  tearDown(() => TestDefaultBinaryMessengerBinding
-      .instance.defaultBinaryMessenger
-      .setMockMethodCallHandler(channel, null));
+  tearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null),
+  );
   test('cancelled picker returns null without decrypting', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-      expect(call.method, 'pick');
-      return null;
-    });
+          expect(call.method, 'pick');
+          return null;
+        });
     expect(await BackupService().pick(), isNull);
   });
-  test('empty password and oversized envelope fail before native call',
-      () async {
-    var called = false;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      called = true;
-      return '';
-    });
-    await expectLater(BackupService().decrypt('{}', ''), throwsArgumentError);
-    await expectLater(
+  test(
+    'empty password and oversized envelope fail before native call',
+    () async {
+      var called = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            called = true;
+            return '';
+          });
+      await expectLater(BackupService().decrypt('{}', ''), throwsArgumentError);
+      await expectLater(
         BackupService().decrypt('x' * (12 * 1024 * 1024 + 1), 'password'),
-        throwsFormatException);
-    expect(called, isFalse);
-  });
+        throwsFormatException,
+      );
+      expect(called, isFalse);
+    },
+  );
 
-  test('real crypto round trip preserves legacy rules and backup data',
-      () async {
-    final dir = await Directory.systemTemp.createTemp('backup-crypto-');
-    addTearDown(() => dir.delete(recursive: true));
-    final savedFile = File('${dir.path}/synthetic.xxtbackup');
-    final crypto = _NativeCompatibleBackupCrypto();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      final arguments = call.arguments as Map;
-      try {
-        switch (call.method) {
-          case 'encrypt':
-            return crypto.encrypt(
-              arguments['plaintext'] as String,
-              arguments['password'] as String,
-            );
-          case 'decrypt':
-            return crypto.decrypt(
-              arguments['envelope'] as String,
-              arguments['password'] as String,
-            );
-          case 'save':
-            await savedFile.writeAsString(arguments['content'] as String);
-            return true;
-          default:
-            throw UnsupportedError(call.method);
-        }
-      } catch (_) {
-        throw PlatformException(
-          code: 'backup_error',
-          message: '备份操作失败',
-        );
-      }
-    });
+  test(
+    'real crypto round trip preserves legacy rules and backup data',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('backup-crypto-');
+      addTearDown(() => dir.delete(recursive: true));
+      final savedFile = File('${dir.path}/synthetic.xxtbackup');
+      final crypto = _NativeCompatibleBackupCrypto();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            final arguments = call.arguments as Map;
+            try {
+              switch (call.method) {
+                case 'encrypt':
+                  return crypto.encrypt(
+                    arguments['plaintext'] as String,
+                    arguments['password'] as String,
+                  );
+                case 'decrypt':
+                  return crypto.decrypt(
+                    arguments['envelope'] as String,
+                    arguments['password'] as String,
+                  );
+                case 'save':
+                  await savedFile.writeAsString(arguments['content'] as String);
+                  return true;
+                default:
+                  throw UnsupportedError(call.method);
+              }
+            } catch (_) {
+              throw PlatformException(code: 'backup_error', message: '备份操作失败');
+            }
+          });
 
-    const password = 'synthetic-pass-123';
-    final legacyRules = [
-      for (var value = 1; value <= 32; value++) value,
-      400 * 24 * 60,
-    ];
-    SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 15,
-    });
-    final repository = LocalAssignmentRepository();
-    await repository.activateAccount('alice');
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      'reminder_offsets_minutes',
-      legacyRules.map((value) => '$value').toList(),
-    );
-    await prefs.setStringList(
-      'unfollowed_courses',
-      ['synthetic-course:class'],
-    );
-    await repository.saveCourses(
-      const [
-        CourseRef(
-          courseId: 'synthetic-course',
-          clazzId: 'class',
-          name: '合成课程',
-        )
-      ],
-      account: 'alice',
-    );
-    await repository.mergeAndSave([
-      Assignment(
-        id: 'cx:work:synthetic-course:class:1',
-        courseName: '合成课程',
-        title: '合成作业',
-        deadlineAt: DateTime.utc(2027, 1, 2, 4),
-        requirementsText: '不应出现在备份明文中的说明正文',
-        status: 'pending',
-        lastSyncedAt: DateTime.utc(2026, 11, 8),
-      )
-    ]);
-    await repository.savePinnedAssignments(
-      PinnedAssignments(
-        keys: ['cx:work:synthetic-course:class:1', 'cx:work:other:2:9'],
-        manuallyOrdered: true,
-      ),
-      'alice',
-    );
-    final manualAt = DateTime.utc(2027, 1, 3, 15, 59);
-    await repository.saveCourseworkState(
-      LocalCourseworkState()
-          .withManualDeadline(
-            'cx:work:synthetic-course:class:1',
-            const [],
-            manualAt,
-          )
-          .withLocallyCompleted(
-            'cx:work:synthetic-course:class:1',
-            const [],
-            true,
-          ),
-      'alice',
-    );
-    final snapshot = await repository.createBackupSnapshot('alice');
-    final service = BackupService();
+      const password = 'synthetic-pass-123'; // gitleaks:allow
+      final legacyRules = [
+        for (var value = 1; value <= 32; value++) value,
+        400 * 24 * 60,
+      ];
+      SharedPreferences.setMockInitialValues({
+        'auto_sync_interval_minutes': 15,
+      });
+      final repository = LocalAssignmentRepository();
+      await repository.activateAccount('alice');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        'reminder_offsets_minutes',
+        legacyRules.map((value) => '$value').toList(),
+      );
+      await prefs.setStringList('unfollowed_courses', [
+        'synthetic-course:class',
+      ]);
+      await repository.saveCourses(const [
+        CourseRef(courseId: 'synthetic-course', clazzId: 'class', name: '合成课程'),
+      ], account: 'alice');
+      await repository.mergeAndSave([
+        Assignment(
+          id: 'cx:work:synthetic-course:class:1',
+          courseName: '合成课程',
+          title: '合成作业',
+          deadlineAt: DateTime.utc(2027, 1, 2, 4),
+          requirementsText: '不应出现在备份明文中的说明正文',
+          status: 'pending',
+          lastSyncedAt: DateTime.utc(2026, 11, 8),
+        ),
+      ]);
+      await repository.savePinnedAssignments(
+        PinnedAssignments(
+          keys: ['cx:work:synthetic-course:class:1', 'cx:work:other:2:9'],
+          manuallyOrdered: true,
+        ),
+        'alice',
+      );
+      final manualAt = DateTime.utc(2027, 1, 3, 15, 59);
+      await repository.saveCourseworkState(
+        LocalCourseworkState()
+            .withManualDeadline(
+              'cx:work:synthetic-course:class:1',
+              const [],
+              manualAt,
+            )
+            .withLocallyCompleted(
+              'cx:work:synthetic-course:class:1',
+              const [],
+              true,
+            ),
+        'alice',
+      );
+      final snapshot = await repository.createBackupSnapshot('alice');
+      final service = BackupService();
 
-    final envelope = await service.encrypt(snapshot, password);
-    expect(envelope, isNot(contains('合成课程')));
-    expect(envelope, isNot(contains('合成作业')));
-    expect(envelope, isNot(contains('不应出现在备份明文中的说明正文')));
-    expect(
-      jsonDecode(envelope),
-      containsPair('format', 'study-assistant-backup'),
-    );
-    expect(await service.save(envelope, suggestedName: 'synthetic.xxtbackup'),
-        isTrue);
-    expect(await savedFile.readAsString(), envelope);
+      final envelope = await service.encrypt(snapshot, password);
+      expect(envelope, isNot(contains('合成课程')));
+      expect(envelope, isNot(contains('合成作业')));
+      expect(envelope, isNot(contains('不应出现在备份明文中的说明正文')));
+      expect(
+        jsonDecode(envelope),
+        containsPair('format', 'study-assistant-backup'),
+      );
+      expect(
+        await service.save(envelope, suggestedName: 'synthetic.xxtbackup'),
+        isTrue,
+      );
+      expect(await savedFile.readAsString(), envelope);
 
-    final restored = await service.decrypt(
-      await savedFile.readAsString(),
-      password,
-    );
-    expect(restored.reminderOffsets, unorderedEquals(legacyRules));
-    expect(restored.records.single.title, '合成作业');
-    expect(restored.records.single.requirementsText, isEmpty);
-    expect(restored.courses.single.name, '合成课程');
-    expect(restored.unfollowed, {'synthetic-course:class'});
-    expect(restored.autoSyncIntervalMinutes, 240);
-    expect(restored.pinned.manuallyOrdered, isTrue);
-    expect(restored.pinned.keys, [
-      'cx:work:synthetic-course:class:1',
-      'cx:work:other:2:9',
-    ]);
-    expect(
-      restored.courseworkState
-          .entryForAliases(const ['cx:work:synthetic-course:class:1'])!
-          .manualDeadlineAt!
-          .toUtc(),
-      manualAt,
-    );
-    expect(
-      restored.courseworkState.entryForAliases(
-          const ['cx:work:synthetic-course:class:1'])!.locallyCompleted,
-      isTrue,
-    );
+      final restored = await service.decrypt(
+        await savedFile.readAsString(),
+        password,
+      );
+      expect(restored.reminderOffsets, unorderedEquals(legacyRules));
+      expect(restored.records.single.title, '合成作业');
+      expect(restored.records.single.requirementsText, isEmpty);
+      expect(restored.courses.single.name, '合成课程');
+      expect(restored.unfollowed, {'synthetic-course:class'});
+      expect(restored.autoSyncIntervalMinutes, 240);
+      expect(restored.pinned.manuallyOrdered, isTrue);
+      expect(restored.pinned.keys, [
+        'cx:work:synthetic-course:class:1',
+        'cx:work:other:2:9',
+      ]);
+      expect(
+        restored.courseworkState
+            .entryForAliases(const ['cx:work:synthetic-course:class:1'])!
+            .manualDeadlineAt!
+            .toUtc(),
+        manualAt,
+      );
+      expect(
+        restored.courseworkState.entryForAliases(const [
+          'cx:work:synthetic-course:class:1',
+        ])!.locallyCompleted,
+        isTrue,
+      );
 
-    await expectLater(
-      service.decrypt(envelope, 'wrong-password'),
-      throwsA(isA<PlatformException>()),
-    );
-    final damaged = Map<String, dynamic>.from(
-      jsonDecode(envelope) as Map<String, dynamic>,
-    );
-    final ciphertext = base64Decode(damaged['ciphertext'] as String);
-    ciphertext[ciphertext.length - 1] ^= 1;
-    damaged['ciphertext'] = base64Encode(ciphertext);
-    final before = {for (final key in prefs.getKeys()) key: prefs.get(key)};
-    await expectLater(
-      service.decrypt(jsonEncode(damaged), password),
-      throwsA(isA<PlatformException>()),
-    );
-    final after = {for (final key in prefs.getKeys()) key: prefs.get(key)};
-    expect(after, before);
-    await expectLater(
-      repository.restoreBackupSnapshot(restored, 'bob'),
-      throwsStateError,
-    );
-    expect({for (final key in prefs.getKeys()) key: prefs.get(key)}, before);
-  });
+      await expectLater(
+        service.decrypt(envelope, 'wrong-password'),
+        throwsA(isA<PlatformException>()),
+      );
+      final damaged = Map<String, dynamic>.from(
+        jsonDecode(envelope) as Map<String, dynamic>,
+      );
+      final ciphertext = base64Decode(damaged['ciphertext'] as String);
+      ciphertext[ciphertext.length - 1] ^= 1;
+      damaged['ciphertext'] = base64Encode(ciphertext);
+      final before = {for (final key in prefs.getKeys()) key: prefs.get(key)};
+      await expectLater(
+        service.decrypt(jsonEncode(damaged), password),
+        throwsA(isA<PlatformException>()),
+      );
+      final after = {for (final key in prefs.getKeys()) key: prefs.get(key)};
+      expect(after, before);
+      await expectLater(
+        repository.restoreBackupSnapshot(restored, 'bob'),
+        throwsStateError,
+      );
+      expect({for (final key in prefs.getKeys()) key: prefs.get(key)}, before);
+    },
+  );
 }
 
 /// Mirrors Android BackupCrypto so this MethodChannel integration test can
@@ -214,9 +209,7 @@ class _NativeCompatibleBackupCrypto {
   static const _kdf = 'PBKDF2-HMAC-SHA256';
   static const _cipher = 'AES-256-GCM';
   static const _iterations = 600000;
-  static final _aad = utf8.encode(
-    '$_format\n1\n$_kdf\n$_iterations\n$_cipher',
-  );
+  static final _aad = utf8.encode('$_format\n1\n$_kdf\n$_iterations\n$_cipher');
   final _aes = AesGcm.with256bits();
   final _pbkdf2 = Pbkdf2.hmacSha256(iterations: _iterations, bits: 256);
   final _random = Random.secure();

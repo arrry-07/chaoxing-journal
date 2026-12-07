@@ -3,8 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/home_filters.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -22,11 +21,11 @@ class _Snapshot extends WidgetSnapshotService {
 
 class _Store extends AssignmentStore {
   _Store({this.failSaves = false})
-      : super(
-          sessionStore: SecureSessionStore(),
-          notificationService: _Notifications(),
-          widgetSnapshotService: _Snapshot(),
-        );
+    : super(
+        sessionStore: SecureSessionStore(),
+        notificationService: _Notifications(),
+        widgetSnapshotService: _Snapshot(),
+      );
 
   final bool failSaves;
   int saveCalls = 0;
@@ -46,17 +45,16 @@ Assignment _work({
   String courseName = '课程',
   String courseId = 'c',
   String classId = 'k',
-}) =>
-    Assignment(
-      id: 'cx:work:$courseId:$classId:$id',
-      courseName: courseName,
-      title: '作业',
-      requirementsText: '',
-      status: 'pending',
-      deadlineAt: DateTime.now().add(const Duration(days: 2)),
-      deadlineTrusted: true,
-      lastSyncedAt: DateTime.now(),
-    );
+}) => Assignment(
+  id: 'cx:work:$courseId:$classId:$id',
+  courseName: courseName,
+  title: '作业',
+  requirementsText: '',
+  status: 'pending',
+  deadlineAt: DateTime.now().add(const Duration(days: 2)),
+  deadlineTrusted: true,
+  lastSyncedAt: DateTime.now(),
+);
 
 Future<void> _pump(
   WidgetTester tester,
@@ -68,13 +66,15 @@ Future<void> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(MaterialApp(
-    theme: StudyAssistantTheme.light,
-    home: MediaQuery(
-      data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-      child: Scaffold(body: AssignmentListScreen(store: store)),
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: MediaQuery(
+        data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+        child: Scaffold(body: AssignmentListScreen(store: store)),
+      ),
     ),
-  ));
+  );
   await tester.pumpAndSettle();
 }
 
@@ -85,8 +85,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('active filter tags are 48dp targets and remove one condition',
-      (tester) async {
+  testWidgets('active filter tags are 48dp targets and remove one condition', (
+    tester,
+  ) async {
     final semantics = tester.ensureSemantics();
     try {
       final store = _Store()
@@ -105,14 +106,8 @@ void main() {
       final size = tester.getSize(queryTag);
       expect(size.width, greaterThanOrEqualTo(48));
       expect(size.height, greaterThanOrEqualTo(48));
-      expect(
-        find.semantics.byLabel('移除筛选：关键词：数学'),
-        findsOneWidget,
-      );
-      expect(
-        find.semantics.byLabel('移除筛选：课程：课程'),
-        findsOneWidget,
-      );
+      expect(find.semantics.byLabel('移除筛选：关键词：数学'), findsOneWidget);
+      expect(find.semantics.byLabel('移除筛选：课程：课程'), findsOneWidget);
 
       final rect = tester.getRect(queryTag);
       await tester.tapAt(rect.topLeft + const Offset(3, 3));
@@ -128,8 +123,9 @@ void main() {
     }
   });
 
-  testWidgets('filter tags activate through semantics exactly once',
-      (tester) async {
+  testWidgets('filter tags activate through semantics exactly once', (
+    tester,
+  ) async {
     final semantics = tester.ensureSemantics();
     try {
       final store = _Store()
@@ -147,8 +143,9 @@ void main() {
     }
   });
 
-  testWidgets('reset keeps sort, uses a 48dp target and reports save failure',
-      (tester) async {
+  testWidgets('reset keeps sort, uses a 48dp target and reports save failure', (
+    tester,
+  ) async {
     final store = _Store(failSaves: true)
       ..homeFilters = const HomeFilters(
         query: '数学',
@@ -191,17 +188,16 @@ void main() {
     expect(success.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
   });
 
-  testWidgets('long filter labels wrap at 320dp and 2x without overflow',
-      (tester) async {
+  testWidgets('long filter labels wrap at 320dp and 2x without overflow', (
+    tester,
+  ) async {
     final store = _Store()
       ..homeFilters = const HomeFilters(
         query: '非常长的关键词用于检查换行与触控区域是否仍然完整',
         courseKey: 'c:k',
         sortOrder: HomeSortOrder.deadlineDesc,
       )
-      ..replaceAssignmentsForTest([
-        _work(courseName: '计算方法与实践专题研讨课程（同名班级示例）'),
-      ]);
+      ..replaceAssignmentsForTest([_work(courseName: '计算方法与实践专题研讨课程（同名班级示例）')]);
     addTearDown(store.dispose);
     await _pump(tester, store, size: const Size(320, 900), scale: 2);
     expect(tester.takeException(), isNull);

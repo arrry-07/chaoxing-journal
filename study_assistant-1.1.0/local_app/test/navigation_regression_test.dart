@@ -3,12 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
-import 'package:study_assistant_mobile/src/models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/login_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -17,16 +16,23 @@ import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<_RouterStore> launch(WidgetTester tester, String location,
-      {bool authenticated = false}) async {
+  Future<_RouterStore> launch(
+    WidgetTester tester,
+    String location, {
+    bool authenticated = false,
+  }) async {
     tester.binding.platformDispatcher.defaultRouteNameTestValue = location;
     addTearDown(
-        tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
+      tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
+    );
     final store = _RouterStore()..authenticated = authenticated;
     addTearDown(store.dispose);
-    await tester.pumpWidget(StudyAssistantApp(
+    await tester.pumpWidget(
+      StudyAssistantApp(
         assignmentStore: store,
-        notificationService: LocalNotificationService()));
+        notificationService: LocalNotificationService(),
+      ),
+    );
     await tester.pumpAndSettle();
     return store;
   }
@@ -50,23 +56,28 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('real app router retains incoming assignment through login',
-      (tester) async {
+  testWidgets('real app router retains incoming assignment through login', (
+    tester,
+  ) async {
     await launch(tester, 'studyassistant:///assignments/cx%3Awork%3A1%3A2%3A3');
     expect(find.byType(LoginScreen), findsOneWidget);
     await login(tester);
     expect(find.byType(AssignmentDetailScreen), findsOneWidget);
     expect(
-        tester
-            .widget<AssignmentDetailScreen>(find.byType(AssignmentDetailScreen))
-            .assignmentId,
-        'cx:work:1:2:3');
+      tester
+          .widget<AssignmentDetailScreen>(find.byType(AssignmentDetailScreen))
+          .assignmentId,
+      'cx:work:1:2:3',
+    );
   });
 
-  testWidgets('real app router refuses external login return target',
-      (tester) async {
+  testWidgets('real app router refuses external login return target', (
+    tester,
+  ) async {
     await launch(
-        tester, '/login?from=https%3A%2F%2Fevil.example%2Fassignments%2F3');
+      tester,
+      '/login?from=https%3A%2F%2Fevil.example%2Fassignments%2F3',
+    );
     await login(tester);
     expect(find.byType(AssignmentListScreen), findsOneWidget);
   });
@@ -78,16 +89,18 @@ void main() {
   });
 
   testWidgets(
-      'malformed encoded internal login target falls back without crashing',
-      (tester) async {
-    await launch(tester, '/login?from=%2Fassignments%2F%25FF');
-    expect(tester.takeException(), isNull);
-    await login(tester);
-    expect(find.byType(AssignmentListScreen), findsOneWidget);
-  });
+    'malformed encoded internal login target falls back without crashing',
+    (tester) async {
+      await launch(tester, '/login?from=%2Fassignments%2F%25FF');
+      expect(tester.takeException(), isNull);
+      await login(tester);
+      expect(find.byType(AssignmentListScreen), findsOneWidget);
+    },
+  );
 
-  testWidgets('mounted home follows system and respects saved theme overrides',
-      (tester) async {
+  testWidgets('mounted home follows system and respects saved theme overrides', (
+    tester,
+  ) async {
     final dispatcher = tester.binding.platformDispatcher;
     dispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(dispatcher.clearPlatformBrightnessTestValue);
@@ -101,24 +114,31 @@ void main() {
     expect(soundToggle, findsOneWidget);
     expect(Journal.of(tester.element(soundToggle)).primaryFill, Journal.slate);
 
-    await store
-        .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.dark));
+    await store.saveDisplay(
+      store.display.copyWith(themeMode: JournalThemeMode.dark),
+    );
     await tester.pump();
     // Mid-transition lerp must interpolate cleanly without TextStyle assertions.
     await tester.pump(const Duration(milliseconds: 80));
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle();
     expect(homeHeadingColor(), JournalPalette.dark.ink);
-    expect(Theme.of(tester.element(soundToggle)).scaffoldBackgroundColor,
-        JournalPalette.dark.paper);
-    expect(Journal.of(tester.element(soundToggle)).primaryFill,
-        const Color(0xFFE56B55));
-    await store
-        .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.light));
+    expect(
+      Theme.of(tester.element(soundToggle)).scaffoldBackgroundColor,
+      JournalPalette.dark.paper,
+    );
+    expect(
+      Journal.of(tester.element(soundToggle)).primaryFill,
+      const Color(0xFFE56B55),
+    );
+    await store.saveDisplay(
+      store.display.copyWith(themeMode: JournalThemeMode.light),
+    );
     await tester.pumpAndSettle();
     expect(homeHeadingColor(), Journal.ink);
     await store.saveDisplay(
-        store.display.copyWith(themeMode: JournalThemeMode.system));
+      store.display.copyWith(themeMode: JournalThemeMode.system),
+    );
     await tester.pumpAndSettle();
     expect(store.display.themeMode, JournalThemeMode.system);
     expect(homeHeadingColor(), Journal.ink);
@@ -126,72 +146,84 @@ void main() {
     await tester.pumpAndSettle();
     expect(homeHeadingColor(), JournalPalette.dark.ink);
 
-    await store
-        .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.light));
+    await store.saveDisplay(
+      store.display.copyWith(themeMode: JournalThemeMode.light),
+    );
     await tester.pumpAndSettle();
     expect(homeHeadingColor(), Journal.ink);
 
-    await store
-        .saveDisplay(store.display.copyWith(themeMode: JournalThemeMode.dark));
+    await store.saveDisplay(
+      store.display.copyWith(themeMode: JournalThemeMode.dark),
+    );
     dispatcher.platformBrightnessTestValue = Brightness.light;
     await tester.pumpAndSettle();
     expect(homeHeadingColor(), JournalPalette.dark.ink);
     final prefs = await SharedPreferences.getInstance();
     expect(
-        DisplayPreferences.decode(prefs.getString('display_preferences_v1'))
-            .themeMode,
-        JournalThemeMode.dark);
+      DisplayPreferences.decode(
+        prefs.getString('display_preferences_v1'),
+      ).themeMode,
+      JournalThemeMode.dark,
+    );
 
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
-    expect(Journal.of(tester.element(find.text('检查更新'))).primaryFill,
-        JournalPalette.dark.primaryFill);
+    expect(
+      Journal.of(tester.element(find.text('检查更新'))).primaryFill,
+      JournalPalette.dark.primaryFill,
+    );
   });
 
   for (final location in ['/courses', '/records', '/help']) {
-    testWidgets('secondary subpage $location hides floating navigation bar',
-        (tester) async {
+    testWidgets('secondary subpage $location hides floating navigation bar', (
+      tester,
+    ) async {
       await launch(tester, location, authenticated: true);
       expect(find.byType(JournalFloatingNavBar), findsNothing);
     });
   }
 
-  testWidgets('profile root route displays floating navigation bar at index 3',
-      (tester) async {
-    tester.view.physicalSize = const Size(412, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    await launch(tester, '/assignments', authenticated: true);
-    final homeHeight =
-        tester.getRect(find.byType(JournalFloatingNavBar)).height;
-    await tester.tap(find.text('我的'));
-    await tester.pumpAndSettle();
-    final nav = tester
-        .widget<JournalFloatingNavBar>(find.byType(JournalFloatingNavBar));
-    expect(nav.selectedIndex, 3);
-    expect(
-      tester.getRect(find.byType(JournalFloatingNavBar)).height,
-      homeHeight,
-    );
-  });
+  testWidgets(
+    'profile root route displays floating navigation bar at index 3',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await launch(tester, '/assignments', authenticated: true);
+      final homeHeight = tester
+          .getRect(find.byType(JournalFloatingNavBar))
+          .height;
+      await tester.tap(find.text('我的'));
+      await tester.pumpAndSettle();
+      final nav = tester.widget<JournalFloatingNavBar>(
+        find.byType(JournalFloatingNavBar),
+      );
+      expect(nav.selectedIndex, 3);
+      expect(
+        tester.getRect(find.byType(JournalFloatingNavBar)).height,
+        homeHeight,
+      );
+    },
+  );
 }
 
 class _RouterStore extends AssignmentStore {
   _RouterStore()
-      : super(
-          sessionStore: SecureSessionStore(),
-          notificationService: LocalNotificationService(),
-          widgetSnapshotService: _NoWidgetSnapshot(),
-        );
+    : super(
+        sessionStore: SecureSessionStore(),
+        notificationService: LocalNotificationService(),
+        widgetSnapshotService: _NoWidgetSnapshot(),
+      );
 
   bool authenticated = false;
   @override
   bool get isAuthenticated => authenticated;
   @override
-  Future<void> loginChaoxing(
-      {required String account,
-      required String password,
-      required bool agreementAccepted}) async {
+  Future<void> loginChaoxing({
+    required String account,
+    required String password,
+    required bool agreementAccepted,
+  }) async {
     if (!agreementAccepted) return;
     authenticated = true;
     notifyListeners();
@@ -201,13 +233,14 @@ class _RouterStore extends AssignmentStore {
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
   @override
   Assignment? findAssignment(String id) => Assignment(
-      id: id,
-      courseName: '合成课程',
-      title: '合成作业',
-      deadlineAt: null,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime.utc(2026));
+    id: id,
+    courseName: '合成课程',
+    title: '合成作业',
+    deadlineAt: null,
+    requirementsText: '',
+    status: 'pending',
+    lastSyncedAt: DateTime.utc(2026),
+  );
 }
 
 class _NoWidgetSnapshot extends WidgetSnapshotService {

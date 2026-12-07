@@ -1,48 +1,46 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/assignment_change.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/services/assignment_query.dart';
-import 'package:study_assistant_mobile/src/services/assignment_reminder_planner.dart';
-import 'package:study_assistant_mobile/src/services/daily_summary.dart';
-import 'package:study_assistant_mobile/src/services/daytime_check_policy.dart';
+import 'package:journal_core/journal_core.dart';
 
 Assignment _row(String title, DateTime deadline) => Assignment(
-      id: 'cx:work:1:2:$title',
-      courseName: '同一课程',
-      title: title,
-      deadlineAt: deadline,
-      deadlineTrusted: true,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime(2026, 11, 8),
-    );
+  id: 'cx:work:1:2:$title',
+  courseName: '同一课程',
+  title: title,
+  deadlineAt: deadline,
+  deadlineTrusted: true,
+  requirementsText: '',
+  status: 'pending',
+  lastSyncedAt: DateTime(2026, 11, 8),
+);
 
 void main() {
   final due = DateTime(2026, 11, 11, 9);
 
-  test('FB-005 course ordering breaks same-instant ties for every input order',
-      () {
-    final rows = [_row('A', due), _row('B', due.toUtc()), _row('C', due)];
-    const permutations = [
-      [0, 1, 2],
-      [0, 2, 1],
-      [1, 0, 2],
-      [1, 2, 0],
-      [2, 0, 1],
-      [2, 1, 0],
-    ];
-    for (final indexes in permutations) {
-      final ordered = AssignmentQuery.sortHome(
-        indexes.map((i) => rows[i]).toList(),
-        HomeSortOrder.courseName,
-        now: DateTime(2026, 11, 10),
-      );
-      expect(ordered.map((row) => row.title), ['A', 'B', 'C'],
-          reason: 'input order $indexes');
-    }
-  });
+  test(
+    'FB-005 course ordering breaks same-instant ties for every input order',
+    () {
+      final rows = [_row('A', due), _row('B', due.toUtc()), _row('C', due)];
+      const permutations = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+      ];
+      for (final indexes in permutations) {
+        final ordered = AssignmentQuery.sortHome(
+          indexes.map((i) => rows[i]).toList(),
+          HomeSortOrder.courseName,
+          now: DateTime(2026, 11, 10),
+        );
+        expect(ordered.map((row) => row.title), [
+          'A',
+          'B',
+          'C',
+        ], reason: 'input order $indexes');
+      }
+    },
+  );
 
   test('deadline change ignores UTC and local views of one instant', () {
     final original = _row('A', due);
@@ -70,10 +68,10 @@ void main() {
       reminderOffsetsMinutes: const [180],
       now: DateTime(2026, 11, 10, 20),
     );
-    expect(
-      plan.deadlineEvents.map((e) => e.notifyAt).toList(),
-      [DateTime(2026, 11, 10, 22, 30), DateTime(2026, 11, 11, 7, 30)],
-    );
+    expect(plan.deadlineEvents.map((e) => e.notifyAt).toList(), [
+      DateTime(2026, 11, 10, 22, 30),
+      DateTime(2026, 11, 11, 7, 30),
+    ]);
   });
 
   test('daytime check uses local date and hour for UTC clock inputs', () {
@@ -81,7 +79,8 @@ void main() {
     expect(DaytimeCheckPolicy.isInWindow(local.toUtc()), isTrue);
     expect(
       DaytimeCheckPolicy.isInWindow(
-          local.subtract(const Duration(seconds: 1)).toUtc()),
+        local.subtract(const Duration(seconds: 1)).toUtc(),
+      ),
       isFalse,
     );
     expect(

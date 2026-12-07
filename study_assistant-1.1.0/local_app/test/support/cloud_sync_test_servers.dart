@@ -1,9 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/models/cloud_sync_state.dart';
-import 'package:study_assistant_mobile/src/models/course_term_preferences.dart';
-import 'package:study_assistant_mobile/src/services/cloud_sync_crypto.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
 
 const _crypto = CloudSyncCrypto();
@@ -37,10 +35,11 @@ class FakeCloudSyncServer implements CloudSyncTransport {
   }) async {
     pullCalls++;
     final vault = _vaults[keys.vaultId];
-    final rows = (vault?.values ?? const <CloudSyncRemoteItem>[])
-        .where((item) => item.seq > sinceSeq)
-        .toList()
-      ..sort((a, b) => a.seq.compareTo(b.seq));
+    final rows =
+        (vault?.values ?? const <CloudSyncRemoteItem>[])
+            .where((item) => item.seq > sinceSeq)
+            .toList()
+          ..sort((a, b) => a.seq.compareTo(b.seq));
     afterPull?.call();
     return CloudSyncPullPage(
       items: rows.take(limit).toList(),
@@ -66,8 +65,9 @@ class FakeCloudSyncServer implements CloudSyncTransport {
       if (op.entryId == rejectEntryId ||
           version != op.expectedVersion ||
           (current?.deleted == true && !op.deleted)) {
-        conflicts
-            .add(CloudSyncPushConflict(entryId: op.entryId, current: current));
+        conflicts.add(
+          CloudSyncPushConflict(entryId: op.entryId, current: current),
+        );
         continue;
       }
       final next = CloudSyncRemoteItem(
@@ -78,11 +78,13 @@ class FakeCloudSyncServer implements CloudSyncTransport {
         envelope: op.envelope,
       );
       vault[op.entryId] = next;
-      applied.add(CloudSyncPushAck(
-        entryId: op.entryId,
-        version: next.version,
-        seq: next.seq,
-      ));
+      applied.add(
+        CloudSyncPushAck(
+          entryId: op.entryId,
+          version: next.version,
+          seq: next.seq,
+        ),
+      );
     }
     afterPush?.call(call);
     return CloudSyncPushResult(
@@ -111,7 +113,9 @@ class SettingsServer implements CloudSyncTransport {
   bool get isConfigured => true;
 
   Future<void> seedEmptyCoursework(
-      CloudSyncKeyMaterial keys, String key) async {
+    CloudSyncKeyMaterial keys,
+    String key,
+  ) async {
     final id = keys.workEntryId(key);
     final vault = _vaults.putIfAbsent(keys.vaultId, () => {});
     vault[id] = CloudSyncRemoteItem(
@@ -120,7 +124,11 @@ class SettingsServer implements CloudSyncTransport {
       seq: ++_seq,
       deleted: false,
       envelope: await _crypto.encryptSettingsPayload(
-          keys: keys, entryId: id, recordVersion: 1, payload: {'key': key}),
+        keys: keys,
+        entryId: id,
+        recordVersion: 1,
+        payload: {'key': key},
+      ),
     );
   }
 
@@ -141,10 +149,11 @@ class SettingsServer implements CloudSyncTransport {
       seq: ++_seq,
       deleted: false,
       envelope: await _crypto.encryptSettingsPayload(
-          keys: keys,
-          entryId: id,
-          recordVersion: recordVersion,
-          payload: {'courseKey': courseKey, 'override': override.toJson()}),
+        keys: keys,
+        entryId: id,
+        recordVersion: recordVersion,
+        payload: {'courseKey': courseKey, 'override': override.toJson()},
+      ),
     );
   }
 
@@ -160,16 +169,17 @@ class SettingsServer implements CloudSyncTransport {
     if (pullFailure case final status?) {
       throw CloudSyncTransportException(status);
     }
-    final records = (_vaults[keys.vaultId]?.values ??
-            const <CloudSyncRemoteItem>[])
-        .where((item) => item.seq > sinceSeq)
-        .toList()
-      ..sort((a, b) => a.seq.compareTo(b.seq));
+    final records =
+        (_vaults[keys.vaultId]?.values ?? const <CloudSyncRemoteItem>[])
+            .where((item) => item.seq > sinceSeq)
+            .toList()
+          ..sort((a, b) => a.seq.compareTo(b.seq));
     final page = records.take(limit).toList();
     return CloudSyncPullPage(
-        items: page,
-        nextSinceSeq: page.isEmpty ? sinceSeq : page.last.seq,
-        hasMore: records.length > limit);
+      items: page,
+      nextSinceSeq: page.isEmpty ? sinceSeq : page.last.seq,
+      hasMore: records.length > limit,
+    );
   }
 
   @override
@@ -189,10 +199,12 @@ class SettingsServer implements CloudSyncTransport {
         jsonEncode(existing.envelope) == jsonEncode(op.envelope);
     CloudSyncPushConflict conflict(CloudSyncPushOperation op) {
       final current = vault[op.entryId];
-      final earlier = current != null &&
+      final earlier =
+          current != null &&
           current.version > op.expectedVersion + 1 &&
-          (_history[keys.vaultId]?[op.entryId]
-                  ?.contains(jsonEncode(op.envelope)) ??
+          (_history[keys.vaultId]?[op.entryId]?.contains(
+                jsonEncode(op.envelope),
+              ) ??
               false);
       return CloudSyncPushConflict(
         entryId: op.entryId,
@@ -201,29 +213,37 @@ class SettingsServer implements CloudSyncTransport {
       );
     }
 
-    if (operations.any((op) =>
-        CloudSettingsEntryKind.of(op.entryId) == CloudSettingsEntryKind.pins)) {
+    if (operations.any(
+      (op) =>
+          CloudSettingsEntryKind.of(op.entryId) == CloudSettingsEntryKind.pins,
+    )) {
       expect(operations.map((op) => op.entryId).toSet(), {
         for (var slot = 0; slot < cloudSettingsPinShardCount; slot++)
           cloudSettingsPinId(slot),
       });
       expect(operations.map((op) => op.expectedVersion).toSet(), hasLength(1));
-      if (operations.any((op) =>
-          (vault[op.entryId]?.version ?? 0) != op.expectedVersion &&
-          !replay(op, vault[op.entryId]))) {
-        return CloudSyncPushResult(applied: [], conflicts: [
-          for (final op in operations) conflict(op),
-        ]);
+      if (operations.any(
+        (op) =>
+            (vault[op.entryId]?.version ?? 0) != op.expectedVersion &&
+            !replay(op, vault[op.entryId]),
+      )) {
+        return CloudSyncPushResult(
+          applied: [],
+          conflicts: [for (final op in operations) conflict(op)],
+        );
       }
     }
     for (final op in operations) {
       final existing = vault[op.entryId];
       final expected = op.expectedVersion;
       if (replay(op, existing)) {
-        acks.add(CloudSyncPushAck(
+        acks.add(
+          CloudSyncPushAck(
             entryId: op.entryId,
             version: existing!.version,
-            seq: existing.seq));
+            seq: existing.seq,
+          ),
+        );
         continue;
       }
       if ((existing?.version ?? 0) != expected) {
@@ -231,15 +251,21 @@ class SettingsServer implements CloudSyncTransport {
         continue;
       }
       final updated = CloudSyncRemoteItem(
-          entryId: op.entryId,
-          version: expected + 1,
-          seq: ++_seq,
-          deleted: false,
-          envelope: op.envelope);
+        entryId: op.entryId,
+        version: expected + 1,
+        seq: ++_seq,
+        deleted: false,
+        envelope: op.envelope,
+      );
       _retain(keys.vaultId, op.entryId, existing);
       vault[op.entryId] = updated;
-      acks.add(CloudSyncPushAck(
-          entryId: op.entryId, version: updated.version, seq: updated.seq));
+      acks.add(
+        CloudSyncPushAck(
+          entryId: op.entryId,
+          version: updated.version,
+          seq: updated.seq,
+        ),
+      );
     }
     afterPush?.call();
     final receipt = CloudSyncPushResult(applied: acks, conflicts: conflicts);
@@ -248,8 +274,9 @@ class SettingsServer implements CloudSyncTransport {
 
   void _retain(String vault, String id, CloudSyncRemoteItem? previous) {
     if (previous == null) return;
-    final history =
-        _history.putIfAbsent(vault, () => {}).putIfAbsent(id, () => []);
+    final history = _history
+        .putIfAbsent(vault, () => {})
+        .putIfAbsent(id, () => []);
     history.insert(0, jsonEncode(previous.envelope));
     if (history.length > 16) history.removeLast();
   }

@@ -21,8 +21,7 @@ import '../app/app_version.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
-import '../models/cloud_sync_state.dart';
-import '../models/sync_report.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';
 import '../services/campus_store.dart';
@@ -59,8 +58,9 @@ class _ProfileScreenState extends State<ProfileScreen>
   final GlobalKey _stackKey = GlobalKey();
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0.0);
-  final ValueNotifier<Offset> _cameoAnchor =
-      ValueNotifier<Offset>(const Offset(156.0, 48.0));
+  final ValueNotifier<Offset> _cameoAnchor = ValueNotifier<Offset>(
+    const Offset(156.0, 48.0),
+  );
   bool _appResumed = true;
   bool _tickerEnabled = true;
   bool _isCurrentRoute = true;
@@ -116,8 +116,10 @@ class _ProfileScreenState extends State<ProfileScreen>
         _titleRowKey.currentContext?.findRenderObject() as RenderBox?;
     if (rowBox != null && rowBox.attached && rowBox.hasSize) {
       final rowTopLeft = rowBox.localToGlobal(Offset.zero, ancestor: stackBox);
-      bottomInStack =
-          math.max(bottomInStack, rowTopLeft.dy + rowBox.size.height);
+      bottomInStack = math.max(
+        bottomInStack,
+        rowTopLeft.dy + rowBox.size.height,
+      );
     }
     final nextAtZero = Offset(
       topLeft.dx + cameoBox.size.width * 0.5,
@@ -145,10 +147,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   ClawdPageContextSnapshot _buildProfileSnapshot() {
-    final activeAgendaCount =
-        store.notebook.entries.where((e) => !e.done).length;
-    final followedCourses =
-        store.courses.where((c) => store.follows(c.key)).length;
+    final activeAgendaCount = store.notebook.entries
+        .where((e) => !e.done)
+        .length;
+    final followedCourses = store.courses
+        .where((c) => store.follows(c.key))
+        .length;
     return ClawdPageContextSnapshot(
       tab: ClawdPrimaryTab.profile,
       followedCourseCount: followedCourses,
@@ -161,10 +165,12 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (controller == null) return;
     final isSharedController = !identical(controller, _localClawdController);
     if (isSharedController && !_isCurrentRoute) return;
-    final busy = widget.store.isLoading ||
+    final busy =
+        widget.store.isLoading ||
         widget.store.syncReport.phase == SyncPhase.running;
-    final hasError =
-        ClawdCompanionController.resolveHasBlockingSyncNotice(widget.store);
+    final hasError = ClawdCompanionController.resolveHasBlockingSyncNotice(
+      widget.store,
+    );
     controller.updateEnvironment(
       displayPrefs: widget.store.display,
       appResumed: _appResumed,
@@ -182,7 +188,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     super.initState();
     _appResumed =
         (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
-            AppLifecycleState.resumed;
+        AppLifecycleState.resumed;
     _lastAccountEpoch = widget.store.accountEpoch;
     _lastAccount = widget.store.account;
     widget.store.addListener(_onStoreChanged);
@@ -247,12 +253,14 @@ class _ProfileScreenState extends State<ProfileScreen>
       animation: store,
       builder: (context, _) {
         final journal = Journal.of(context);
-        final activeAgendaCount =
-            store.notebook.entries.where((e) => !e.done).length;
+        final activeAgendaCount = store.notebook.entries
+            .where((e) => !e.done)
+            .length;
         final doneAgendaCount =
             store.notebook.entries.length - activeAgendaCount;
-        final followedCourses =
-            store.courses.where((c) => store.follows(c.key)).length;
+        final followedCourses = store.courses
+            .where((c) => store.follows(c.key))
+            .length;
         final controller = _ensureClawdController();
         final showCameo = store.display.showClawdOnSecondaryTabs;
         final profileSnapshot = ClawdPageContextSnapshot(
@@ -338,7 +346,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 listenable: campus,
                                 builder: (context, _) => JournalFeatureCard(
                                   key: const ValueKey(
-                                      'profile-campus-service-slot'),
+                                    'profile-campus-service-slot',
+                                  ),
                                   icon: Icons.account_balance_rounded,
                                   title: '长沙理工校园服务',
                                   badge: campus.isBound ? '已绑定' : '未绑定',
@@ -349,7 +358,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                             else
                               JournalFeatureCard(
                                 key: const ValueKey(
-                                    'profile-campus-service-slot'),
+                                  'profile-campus-service-slot',
+                                ),
                                 icon: Icons.account_balance_rounded,
                                 title: '长沙理工校园服务',
                                 badge: '扩展槽位',
@@ -367,8 +377,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 if (router != null) {
                                   router.push('/profile/display');
                                 } else {
-                                  Navigator.of(context, rootNavigator: true)
-                                      .push(
+                                  Navigator.of(
+                                    context,
+                                    rootNavigator: true,
+                                  ).push(
                                     MaterialPageRoute<void>(
                                       builder: (_) =>
                                           DisplaySettingsScreen(store: store),
@@ -386,7 +398,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 JournalGroupTile(
                                   icon: Icons.library_books_rounded,
                                   title: '课程通知与章节',
-                                  subtitle: store.courseNotices.items.isEmpty &&
+                                  subtitle:
+                                      store.courseNotices.items.isEmpty &&
                                           store.courseChapters.byCourse.isEmpty
                                       ? '手动查看课程通知与章节任务点进度'
                                       : '未读通知 ${store.unreadCourseNoticeCount} 条 · 待完成小节 ${store.pendingChapterSectionCount} 处',
@@ -445,7 +458,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   icon: Icons.cloud_sync_rounded,
                                   title: '待办云同步',
                                   subtitle: cloudSyncEntrySummary(
-                                      store.cloudSyncState),
+                                    store.cloudSyncState,
+                                  ),
                                   onTap: () =>
                                       context.push('/settings/cloud-sync'),
                                 ),
@@ -479,8 +493,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                                     if (router != null) {
                                       router.push('/open-source');
                                     } else {
-                                      Navigator.of(context, rootNavigator: true)
-                                          .push(
+                                      Navigator.of(
+                                        context,
+                                        rootNavigator: true,
+                                      ).push(
                                         MaterialPageRoute<void>(
                                           builder: (_) =>
                                               const OpenSourceScreen(),
@@ -507,11 +523,13 @@ class _ProfileScreenState extends State<ProfileScreen>
                                         pressScale: 0.92,
                                         child: JournalTrailingIconButton(
                                           key: const ValueKey(
-                                              'profile-github-copy'),
+                                            'profile-github-copy',
+                                          ),
                                           tooltip: '复制仓库链接',
                                           onPressed: () {
                                             InteractionFeedback.trigger(
-                                                store.display);
+                                              store.display,
+                                            );
                                             unawaited(_copyGithubUrl(context));
                                           },
                                           icon: Icon(
@@ -567,8 +585,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                               ),
                             ),
                             SizedBox(
-                                height: JournalLayout.floatingNavClearance(
-                                    context)),
+                              height: JournalLayout.floatingNavClearance(
+                                context,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -579,9 +599,11 @@ class _ProfileScreenState extends State<ProfileScreen>
             ),
             Positioned.fill(
               child: AnimatedBuilder(
-                animation: Listenable.merge(
-                  [controller, _cameoAnchor, _scrollOffset],
-                ),
+                animation: Listenable.merge([
+                  controller,
+                  _cameoAnchor,
+                  _scrollOffset,
+                ]),
                 builder: (context, _) {
                   final bubble = controller.activeBubble;
                   if (!showCameo ||
@@ -592,19 +614,13 @@ class _ProfileScreenState extends State<ProfileScreen>
                     return const SizedBox.shrink();
                   }
                   final screenW = MediaQuery.sizeOf(context).width;
-                  final maxW = math.min(
-                    220.0,
-                    math.max(96.0, screenW - 36.0),
-                  );
+                  final maxW = math.min(220.0, math.max(96.0, screenW - 36.0));
                   final anchor = _cameoAnchor.value;
                   return ClawdAnchoredSpeechBubble(
                     bubbleKey: const ValueKey('clawd-speech-bubble'),
                     message: bubble,
                     anchorX: anchor.dx,
-                    top: math.max(
-                      8.0,
-                      anchor.dy - _scrollOffset.value + 4.0,
-                    ),
+                    top: math.max(8.0, anchor.dy - _scrollOffset.value + 4.0),
                     minLeft: 18.0,
                     safeRight: math.max(18.0, screenW - 18.0),
                     maxWidth: maxW,
@@ -658,8 +674,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                     children: [
                       Text(
                         '将清除：',
-                        style:
-                            journal.entryTitle.copyWith(color: journal.berry),
+                        style: journal.entryTitle.copyWith(
+                          color: journal.berry,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -754,8 +771,9 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   Future<void> _openGithub(BuildContext context) async {
     const url = _githubUrl;
-    final opened =
-        await (externalLinkService ?? ExternalLinkService()).openUrl(url);
+    final opened = await (externalLinkService ?? ExternalLinkService()).openUrl(
+      url,
+    );
     if (!opened && context.mounted) {
       showJournalMessage(
         context,
@@ -776,8 +794,10 @@ class _ProfileScreenState extends State<ProfileScreen>
         return Dialog(
           key: const ValueKey('profile-about-dialog'),
           backgroundColor: journal.sheetElevated,
-          insetPadding:
-              const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 24,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: JournalRadius.xlBorder,
             side: BorderSide(color: journal.cardBorder, width: 0.9),
@@ -798,8 +818,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                         decoration: BoxDecoration(
                           color: journal.sage,
                           borderRadius: JournalRadius.smBorder,
-                          border:
-                              Border.all(color: journal.sageBorder, width: 0.8),
+                          border: Border.all(
+                            color: journal.sageBorder,
+                            width: 0.8,
+                          ),
                         ),
                         child: Icon(
                           Icons.menu_book_rounded,
@@ -829,10 +851,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                     style: journal.metadata.copyWith(color: journal.ink),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    '维护者 arrry-07 · MIT License',
-                    style: journal.metadata,
-                  ),
+                  Text('维护者 arrry-07 · MIT License', style: journal.metadata),
                   const SizedBox(height: 16),
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
@@ -854,11 +873,13 @@ class _ProfileScreenState extends State<ProfileScreen>
     final controller = AppUpdateScope.readOf(context);
     if (controller != null) return showUpdateDialog(context, controller);
     return showDialog<void>(
-        context: context,
-        builder: (_) => UpdateDialog(
-            controller: controller,
-            service: updateService ?? AppUpdateService(),
-            links: externalLinkService));
+      context: context,
+      builder: (_) => UpdateDialog(
+        controller: controller,
+        service: updateService ?? AppUpdateService(),
+        links: externalLinkService,
+      ),
+    );
   }
 }
 

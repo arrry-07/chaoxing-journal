@@ -3,8 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../models/study_notebook.dart';
-import '../../services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import 'coursework_status_pill.dart';
 import 'journal_buttons.dart';
 
@@ -80,14 +79,17 @@ class ManualAgendaEntryRow extends StatelessWidget {
                 JournalMicroBounce(
                   pulse: bouncePulse,
                   child: IconButton(
-                    key: toggleButtonKey ??
+                    key:
+                        toggleButtonKey ??
                         ValueKey('agenda-toggle-${entry.id}'),
                     enableFeedback: false,
                     tooltip: entry.done
                         ? '恢复未完成：${entry.title}'
                         : '标记完成：${entry.title}',
-                    constraints:
-                        const BoxConstraints.tightFor(width: 48, height: 48),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
                     padding: EdgeInsets.zero,
                     onPressed: busy ? null : onToggleDone,
                     icon: AnimatedSwitcher(

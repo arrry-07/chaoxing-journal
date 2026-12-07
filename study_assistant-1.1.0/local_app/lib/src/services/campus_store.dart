@@ -4,19 +4,15 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../local/campus/campus_auth.dart';
-import '../local/campus/campus_card_api.dart';
-import '../local/campus/campus_credential_store.dart';
-import '../local/campus/campus_education_api.dart';
-import '../local/campus/campus_http.dart';
-import '../local/campus/campus_mooc_api.dart';
-import '../local/campus/campus_physics_api.dart';
-import '../models/account_identity.dart';
-import '../models/beijing_time.dart';
-import '../models/campus/campus_data.dart';
+import 'package:campus_client/campus_client.dart';
+import '../platform/campus_credential_store.dart';
+import 'package:journal_core/journal_core.dart';
 
-typedef CampusNotificationWriter = Future<void>
-    Function(List<CampusEntry> events, {required bool clearVisible});
+typedef CampusNotificationWriter =
+    Future<void> Function(
+      List<CampusEntry> events, {
+      required bool clearVisible,
+    });
 
 class CampusStore extends ChangeNotifier {
   CampusStore({
@@ -24,16 +20,16 @@ class CampusStore extends ChangeNotifier {
     CampusHttp Function()? createHttp,
     CampusNotificationWriter? writeNotifications,
     DateTime Function()? clock,
-  })  : _credentialStore = credentials,
-        _createHttp = createHttp ?? CampusHttp.new,
-        _writeNotifications = writeNotifications,
-        _clock = clock ?? DateTime.now;
+  }) : _credentialStore = credentials,
+       _createHttp = createHttp ?? CampusHttp.new,
+       _writeNotifications = writeNotifications,
+       _clock = clock ?? DateTime.now;
 
   static const _key = 'csust_campus_local_v1';
   static const _timely = [
     CampusSource.exams,
     CampusSource.physics,
-    CampusSource.mooc
+    CampusSource.mooc,
   ];
   final CampusCredentialStore _credentialStore;
   final CampusHttp Function() _createHttp;
@@ -88,7 +84,7 @@ class CampusStore extends ChangeNotifier {
   List<CampusEntry> get events => isBound
       ? [
           for (final source in _timely)
-            ...?_data[source]?.entries.where((row) => row.eventKind != null)
+            ...?_data[source]?.entries.where((row) => row.eventKind != null),
         ]
       : const [];
 
@@ -122,11 +118,13 @@ class CampusStore extends ChangeNotifier {
         final row = cached[source.name];
         if (row is! Map<String, dynamic>) continue;
         try {
-          _data[source] =
-              CampusDataset.fromJson(row['payload'] as Map<String, dynamic>);
+          _data[source] = CampusDataset.fromJson(
+            row['payload'] as Map<String, dynamic>,
+          );
           _updatedAt[source] = DateTime.fromMillisecondsSinceEpoch(
-              row['at'] as int,
-              isUtc: true);
+            row['at'] as int,
+            isUtc: true,
+          );
         } on Object {
           _data.remove(source);
           _errors[source] = '本机缓存无法读取，请刷新';
@@ -137,8 +135,9 @@ class CampusStore extends ChangeNotifier {
           final fields = entry.value;
           if (fields is Map<String, dynamic> &&
               fields.values.every((value) => value is String)) {
-            _gradeDetails[entry.key] =
-                Map<String, String>.unmodifiable(fields.cast<String, String>());
+            _gradeDetails[entry.key] = Map<String, String>.unmodifiable(
+              fields.cast<String, String>(),
+            );
           }
         }
       }
@@ -155,12 +154,12 @@ class CampusStore extends ChangeNotifier {
             site: site,
             building: (
               id: dorm['building'] as String,
-              label: dorm['buildingLabel'] as String
+              label: dorm['buildingLabel'] as String,
             ),
             room: (
               id: dorm['room'] as String,
-              label: dorm['roomLabel'] as String
-            )
+              label: dorm['roomLabel'] as String,
+            ),
           );
         }
       }
@@ -179,42 +178,45 @@ class CampusStore extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final dorm = updateDorm ?? _dorm;
     final saved = await prefs.setString(
-        _key,
-        jsonEncode({
-          'epoch': _epoch,
-          'owner': _owner,
-          'campusUnbindingPending': _pendingUnbind,
-          'showSchedule': _showSchedule,
-          'gradeDetails': gradeDetails ?? _gradeDetails,
-          if (dorm != null)
-            'dorm': {
-              'site': dorm.site.name,
-              'building': dorm.building.id,
-              'buildingLabel': dorm.building.label,
-              'room': dorm.room.id,
-              'roomLabel': dorm.room.label,
-            },
-          'data': {
-            for (final item in _data.entries)
-              if (item.key != update?.source)
-                item.key.name: {
-                  'at': _updatedAt[item.key]!.millisecondsSinceEpoch,
-                  'payload': item.value.toJson(),
-                },
-            if (update != null)
-              update.source.name: {
-                'at': update.at.millisecondsSinceEpoch,
-                'payload': update.data.toJson(),
-              },
+      _key,
+      jsonEncode({
+        'epoch': _epoch,
+        'owner': _owner,
+        'campusUnbindingPending': _pendingUnbind,
+        'showSchedule': _showSchedule,
+        'gradeDetails': gradeDetails ?? _gradeDetails,
+        if (dorm != null)
+          'dorm': {
+            'site': dorm.site.name,
+            'building': dorm.building.id,
+            'buildingLabel': dorm.building.label,
+            'room': dorm.room.id,
+            'roomLabel': dorm.room.label,
           },
-        }));
+        'data': {
+          for (final item in _data.entries)
+            if (item.key != update?.source)
+              item.key.name: {
+                'at': _updatedAt[item.key]!.millisecondsSinceEpoch,
+                'payload': item.value.toJson(),
+              },
+          if (update != null)
+            update.source.name: {
+              'at': update.at.millisecondsSinceEpoch,
+              'payload': update.data.toJson(),
+            },
+        },
+      }),
+    );
     if (!saved) throw StateError('校园记录未能保存');
   }
 
   Future<T> _serialize<T>(Future<T> Function() action) {
     final result = _mutations.then((_) => action());
-    _mutations =
-        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _mutations = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
     return result;
   }
 
@@ -225,8 +227,11 @@ class CampusStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> signIn(String studentId, String password,
-      {String captchaText = ''}) async {
+  Future<bool> signIn(
+    String studentId,
+    String password, {
+    String captchaText = '',
+  }) async {
     if (_closed || _pendingUnbind) return false;
     final binding = _binding;
     if (binding != null && binding.studentId != studentId) {
@@ -236,16 +241,18 @@ class CampusStore extends ChangeNotifier {
     }
     final epoch = _epoch;
     final current = _draft;
-    final fresh = current == null ||
+    final fresh =
+        current == null ||
         current.studentId != studentId ||
         current.password != password;
     if (fresh) {
       _resetClients();
       _challenge = null;
       _draft = CampusCredentials(
-          studentId: studentId,
-          password: password,
-          physicsPassword: binding?.physicsPassword);
+        studentId: studentId,
+        password: password,
+        physicsPassword: binding?.physicsPassword,
+      );
     }
     final draft = _draft!;
     final auth = CampusAuth(_http);
@@ -351,25 +358,28 @@ class CampusStore extends ChangeNotifier {
             physicsPassword: physicsPassword,
           );
     Future<CampusDataset> fetch() => switch (source) {
-          CampusSource.schedule => _edu.schedule(),
-          CampusSource.exams => _edu.exams(),
-          CampusSource.grades => _edu.grades(),
-          CampusSource.physics => _lab.read(candidate,
-              reconnectGateway: _renewGateway,
-              previous: _data[CampusSource.physics]),
-          CampusSource.mooc => _courses.read(),
-          CampusSource.classrooms when classroom != null => _edu.classrooms(
-              week: classroom.week,
-              weekday: classroom.weekday,
-              firstPeriod: classroom.firstPeriod,
-              lastPeriod: classroom.lastPeriod,
-              campus: classroom.campus,
-            ),
-          CampusSource.electricity when selectedDorm != null =>
-            _electricity.electricity(selectedDorm),
-          _ => Future.error(
-              const CampusRequestException(CampusRequestFailure.configuration)),
-        };
+      CampusSource.schedule => _edu.schedule(),
+      CampusSource.exams => _edu.exams(),
+      CampusSource.grades => _edu.grades(),
+      CampusSource.physics => _lab.read(
+        candidate,
+        reconnectGateway: _renewGateway,
+        previous: _data[CampusSource.physics],
+      ),
+      CampusSource.mooc => _courses.read(),
+      CampusSource.classrooms when classroom != null => _edu.classrooms(
+        week: classroom.week,
+        weekday: classroom.weekday,
+        firstPeriod: classroom.firstPeriod,
+        lastPeriod: classroom.lastPeriod,
+        campus: classroom.campus,
+      ),
+      CampusSource.electricity when selectedDorm != null =>
+        _electricity.electricity(selectedDorm),
+      _ => Future.error(
+        const CampusRequestException(CampusRequestFailure.configuration),
+      ),
+    };
     final task = () async {
       try {
         late CampusDataset next;
@@ -391,8 +401,9 @@ class CampusStore extends ChangeNotifier {
           Map<String, Map<String, String>>? nextGradeDetails;
           if (source == CampusSource.grades && _gradeDetails.isNotEmpty) {
             final previousScores = {
-              for (final entry in _data[CampusSource.grades]?.entries ??
-                  const <CampusEntry>[])
+              for (final entry
+                  in _data[CampusSource.grades]?.entries ??
+                      const <CampusEntry>[])
                 entry.id: entry.subtitle,
             };
             final retained = <String, Map<String, String>>{};
@@ -408,10 +419,12 @@ class CampusStore extends ChangeNotifier {
             }
           }
           await _writeState(
-              update: (source: source, data: next, at: at),
-              updateDorm:
-                  source == CampusSource.electricity ? selectedDorm : null,
-              gradeDetails: nextGradeDetails);
+            update: (source: source, data: next, at: at),
+            updateDorm: source == CampusSource.electricity
+                ? selectedDorm
+                : null,
+            gradeDetails: nextGradeDetails,
+          );
           _data[source] = next;
           _updatedAt[source] = at;
           if (source == CampusSource.grades) _gradesGeneration++;
@@ -432,10 +445,12 @@ class CampusStore extends ChangeNotifier {
     }();
     _refreshes[source] = task;
     _changed();
-    unawaited(task.whenComplete(() {
-      if (identical(_refreshes[source], task)) _refreshes.remove(source);
-      _changed();
-    }));
+    unawaited(
+      task.whenComplete(() {
+        if (identical(_refreshes[source], task)) _refreshes.remove(source);
+        _changed();
+      }),
+    );
     return task;
   }
 
@@ -499,7 +514,7 @@ class CampusStore extends ChangeNotifier {
       }
       final next = {
         ..._gradeDetails,
-        id: Map<String, String>.unmodifiable(detail)
+        id: Map<String, String>.unmodifiable(detail),
       };
       await _writeState(gradeDetails: next);
       _gradeDetails[id] = next[id]!;
@@ -530,21 +545,20 @@ class CampusStore extends ChangeNotifier {
   }
 
   Future<void> setShowSchedule(bool value) => _serialize(() async {
-        if (!isBound || value == _showSchedule) return;
-        final previous = _showSchedule;
-        _showSchedule = value;
-        try {
-          await _writeState();
-        } catch (_) {
-          _showSchedule = previous;
-          rethrow;
-        }
-        _changed();
-      });
+    if (!isBound || value == _showSchedule) return;
+    final previous = _showSchedule;
+    _showSchedule = value;
+    try {
+      await _writeState();
+    } catch (_) {
+      _showSchedule = previous;
+      rethrow;
+    }
+    _changed();
+  });
 
-  Future<void> replan({bool clearVisible = false}) => _serialize(
-        () => _refreshNotifications(clearVisible: clearVisible),
-      );
+  Future<void> replan({bool clearVisible = false}) =>
+      _serialize(() => _refreshNotifications(clearVisible: clearVisible));
 
   Future<void> _refreshNotifications({bool clearVisible = false}) async {
     if (!isBound) return;
@@ -558,20 +572,20 @@ class CampusStore extends ChangeNotifier {
   }
 
   Future<void> unbind() => _serialize(() async {
-        if (!isBound && !_pendingUnbind) return;
-        if (!_pendingUnbind) {
-          ++_epoch;
-          _pendingUnbind = true;
-          _refreshes.clear();
-          _challenge = null;
-          _draft = null;
-          _resetClients();
-          _changed();
-        }
-        // Persist the fence before touching credentials, caches or Android alarms.
-        await _writeState();
-        await _finishUnbind();
-      });
+    if (!isBound && !_pendingUnbind) return;
+    if (!_pendingUnbind) {
+      ++_epoch;
+      _pendingUnbind = true;
+      _refreshes.clear();
+      _challenge = null;
+      _draft = null;
+      _resetClients();
+      _changed();
+    }
+    // Persist the fence before touching credentials, caches or Android alarms.
+    await _writeState();
+    await _finishUnbind();
+  });
 
   Future<void> _finishUnbind() async {
     await _credentialStore.clear();
@@ -613,8 +627,9 @@ class CampusStore extends ChangeNotifier {
           meeting.firstPeriod > starts.length) {
         continue;
       }
-      final at = start
-          .add(Duration(days: days, minutes: starts[meeting.firstPeriod - 1]));
+      final at = start.add(
+        Duration(days: days, minutes: starts[meeting.firstPeriod - 1]),
+      );
       if (at.isAfter(now)) {
         remaining++;
         if (next == null || at.isBefore(next.$2)) next = (meeting, at);
@@ -624,21 +639,19 @@ class CampusStore extends ChangeNotifier {
   }
 
   static String _message(Object error) => switch (error) {
-        CampusAuthException(issue: CampusAuthIssue.credentials) =>
-          '统一认证账号或密码有误',
-        CampusAuthException(issue: CampusAuthIssue.captcha) =>
-          '学校要求图形验证码，请重新验证校园账号',
-        CampusAuthException(issue: CampusAuthIssue.profile) =>
-          '请先去学校统一认证页面完善资料',
-        CampusAuthException(issue: CampusAuthIssue.platformPassword) =>
-          '大物实验平台拒绝了密码',
-        CampusAuthException() => '校园登录状态已过期，请重新验证',
-        CampusRequestException(code: CampusRequestFailure.configuration) =>
-          '这项校园查询还缺少配置',
-        CampusRequestException(code: CampusRequestFailure.malformed) =>
-          '校园页面格式异常，已保留上次记录',
-        _ => '校园服务暂不可用，已保留上次记录',
-      };
+    CampusAuthException(issue: CampusAuthIssue.credentials) => '统一认证账号或密码有误',
+    CampusAuthException(issue: CampusAuthIssue.captcha) =>
+      '学校要求图形验证码，请重新验证校园账号',
+    CampusAuthException(issue: CampusAuthIssue.profile) => '请先去学校统一认证页面完善资料',
+    CampusAuthException(issue: CampusAuthIssue.platformPassword) =>
+      '大物实验平台拒绝了密码',
+    CampusAuthException() => '校园登录状态已过期，请重新验证',
+    CampusRequestException(code: CampusRequestFailure.configuration) =>
+      '这项校园查询还缺少配置',
+    CampusRequestException(code: CampusRequestFailure.malformed) =>
+      '校园页面格式异常，已保留上次记录',
+    _ => '校园服务暂不可用，已保留上次记录',
+  };
 
   void _resetClients() {
     _transport?.close();

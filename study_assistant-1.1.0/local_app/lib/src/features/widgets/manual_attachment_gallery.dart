@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
 import '../../app/transient_feedback.dart';
-import '../../models/manual_attachment.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/manual_attachment_service.dart';
 import 'journal_grouped_card.dart';
 
@@ -67,7 +67,8 @@ class AttachmentImageThumbnail extends StatelessWidget {
           ? _PlaceholderImageTile(name: attachment.name)
           : LayoutBuilder(
               builder: (context, constraints) {
-                final logicalWidth = constraints.hasBoundedWidth &&
+                final logicalWidth =
+                    constraints.hasBoundedWidth &&
                         constraints.maxWidth.isFinite &&
                         constraints.maxWidth > 0
                     ? constraints.maxWidth
@@ -77,9 +78,8 @@ class AttachmentImageThumbnail extends StatelessWidget {
                   file,
                   fit: BoxFit.cover,
                   cacheWidth: cacheWidth,
-                  errorBuilder: (_, __, ___) => _PlaceholderImageTile(
-                    name: attachment.name,
-                  ),
+                  errorBuilder: (_, __, ___) =>
+                      _PlaceholderImageTile(name: attachment.name),
                 );
               },
             ),
@@ -196,8 +196,9 @@ class _AttachmentFullscreenViewerState
                 );
                 final screenWidth = MediaQuery.sizeOf(context).width;
                 final dpr = MediaQuery.devicePixelRatioOf(context);
-                final maxFullCacheWidth =
-                    (screenWidth * dpr * 2.0).round().clamp(1, 4096);
+                final maxFullCacheWidth = (screenWidth * dpr * 2.0)
+                    .round()
+                    .clamp(1, 4096);
                 return InteractiveViewer(
                   minScale: 0.8,
                   maxScale: 4.0,
@@ -207,9 +208,8 @@ class _AttachmentFullscreenViewerState
                             file,
                             fit: BoxFit.contain,
                             cacheWidth: maxFullCacheWidth,
-                            errorBuilder: (_, __, ___) => _MissingFullImage(
-                              name: item.name,
-                            ),
+                            errorBuilder: (_, __, ___) =>
+                                _MissingFullImage(name: item.name),
                           )
                         : _MissingFullImage(name: item.name),
                   ),
@@ -260,9 +260,7 @@ class _MissingFullImage extends StatelessWidget {
           Text(
             '$name\n图片文件已不存在于本机私有目录',
             textAlign: TextAlign.center,
-            style: journal.metadata.copyWith(
-              color: journal.mediaViewerMuted,
-            ),
+            style: journal.metadata.copyWith(color: journal.mediaViewerMuted),
           ),
         ],
       ),
@@ -338,7 +336,8 @@ class _ManualAttachmentGalleryState extends State<ManualAttachmentGallery> {
   Widget build(BuildContext context) {
     if (widget.attachments.isEmpty) {
       return const SizedBox.shrink(
-          key: ValueKey('manual-detail-attachments-slot'));
+        key: ValueKey('manual-detail-attachments-slot'),
+      );
     }
     final journal = Journal.of(context);
     final images = [
@@ -475,8 +474,9 @@ class _DetailFileTile extends StatelessWidget {
                           attachment.name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: journal.body
-                              .copyWith(fontWeight: FontWeight.w500),
+                          style: journal.body.copyWith(
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         Text(

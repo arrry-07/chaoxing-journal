@@ -7,17 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:journal_core/journal_core.dart';
 
 void main() {
-  testWidgets('compact actions stay tappable and reflow with narrow large text',
-      (t) async {
-    await (FontLoader(Journal.bodyFamily)
-          ..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf')))
-        .load();
-    await (FontLoader('MaterialIcons')
-          ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
-        .load();
+  testWidgets('compact actions stay tappable and reflow with narrow large text', (
+    t,
+  ) async {
+    await (FontLoader(
+      Journal.bodyFamily,
+    )..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf'))).load();
+    await (FontLoader(
+      'MaterialIcons',
+    )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetDevicePixelRatio);
     addTearDown(t.view.resetPhysicalSize);
@@ -27,40 +28,54 @@ void main() {
         t.view.physicalSize = Size(width, 850);
         final key = GlobalKey();
         final item = Assignment(
-            id: 'cx:work:1:2:3',
-            title: '综合实验与分析报告及课程项目复盘总结材料（样例）',
-            courseName: '计算方法与实践专题研讨课程',
-            requirementsText: '',
-            status: 'pending',
-            deadlineAt: DateTime.utc(2026, 11, 7, 7, 23),
-            deadlineTrusted: true,
-            lastSyncedAt: DateTime.utc(2026, 11, 6));
-        await t.pumpWidget(RepaintBoundary(
+          id: 'cx:work:1:2:3',
+          title: '综合实验与分析报告及课程项目复盘总结材料（样例）',
+          courseName: '计算方法与实践专题研讨课程',
+          requirementsText: '',
+          status: 'pending',
+          deadlineAt: DateTime.utc(2026, 11, 7, 7, 23),
+          deadlineTrusted: true,
+          lastSyncedAt: DateTime.utc(2026, 11, 6),
+        );
+        await t.pumpWidget(
+          RepaintBoundary(
             child: MaterialApp(
-          theme: StudyAssistantTheme.light,
-          debugShowCheckedModeBanner: false,
-          builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!),
-          home: Scaffold(
-              body: ListView(padding: const EdgeInsets.all(16), children: [
-            RepaintBoundary(
-                key: key,
-                child: ColoredBox(
-                    color: Journal.paper,
-                    child: AssignmentCard(
-                        assignment: item,
-                        now: DateTime.utc(2026, 11, 6),
-                        showFullDeadline: false,
-                        onTap: () => details++,
-                        onOpenAssignment: () => opens++))),
-          ])),
-        )));
+              theme: StudyAssistantTheme.light,
+              debugShowCheckedModeBanner: false,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    RepaintBoundary(
+                      key: key,
+                      child: ColoredBox(
+                        color: Journal.paper,
+                        child: AssignmentCard(
+                          assignment: item,
+                          now: DateTime.utc(2026, 11, 6),
+                          showFullDeadline: false,
+                          onTap: () => details++,
+                          onOpenAssignment: () => opens++,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
         await t.pumpAndSettle();
         expect(t.takeException(), isNull, reason: '$width/$scale');
-        final actionButton =
-            find.byKey(const ValueKey('open-assignment-cx:work:1:2:3'));
+        final actionButton = find.byKey(
+          const ValueKey('open-assignment-cx:work:1:2:3'),
+        );
         expect(find.byTooltip('在学习通内打开作业'), findsOneWidget);
         expect(t.getSize(actionButton).height, greaterThanOrEqualTo(48));
         expect(t.getSize(actionButton).width, greaterThanOrEqualTo(48));
@@ -70,8 +85,11 @@ void main() {
         final titleRect = t.getRect(find.text(item.title));
         final actionRect = t.getRect(actionButton);
         final timeRect = t.getRect(find.text('15:23'));
-        expect(titleRect.overlaps(actionRect), isFalse,
-            reason: '$width/$scale');
+        expect(
+          titleRect.overlaps(actionRect),
+          isFalse,
+          reason: '$width/$scale',
+        );
         expect(titleRect.overlaps(timeRect), isFalse, reason: '$width/$scale');
         await t.tap(actionButton);
         expect(opens, 1);
@@ -87,17 +105,19 @@ void main() {
         if (const bool.fromEnvironment('CAPTURE_UI')) {
           await t.runAsync(() async {
             final out = Directory(
-                '${Directory.current.resolveSymbolicLinksSync()}/../../artifacts/current/compact-assignment');
+              '${Directory.current.resolveSymbolicLinksSync()}/../../artifacts/current/compact-assignment',
+            );
             await out.create(recursive: true);
-            final picture = await (key.currentContext!.findRenderObject()
-                    as RenderRepaintBoundary)
-                .toImage(pixelRatio: 2);
-            final bytes =
-                (await picture.toByteData(format: ui.ImageByteFormat.png))!
-                    .buffer
-                    .asUint8List();
-            await File('${out.path}/card-${width.toInt()}-$scale.png')
-                .writeAsBytes(bytes);
+            final picture =
+                await (key.currentContext!.findRenderObject()
+                        as RenderRepaintBoundary)
+                    .toImage(pixelRatio: 2);
+            final bytes = (await picture.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!.buffer.asUint8List();
+            await File(
+              '${out.path}/card-${width.toInt()}-$scale.png',
+            ).writeAsBytes(bytes);
             picture.dispose();
           });
         }
@@ -105,14 +125,15 @@ void main() {
     }
   });
 
-  testWidgets('narrow course-state line omits gap between ellipsis and state',
-      (t) async {
-    await (FontLoader(Journal.bodyFamily)
-          ..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf')))
-        .load();
-    await (FontLoader('MaterialIcons')
-          ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
-        .load();
+  testWidgets('narrow course-state line omits gap between ellipsis and state', (
+    t,
+  ) async {
+    await (FontLoader(
+      Journal.bodyFamily,
+    )..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf'))).load();
+    await (FontLoader(
+      'MaterialIcons',
+    )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
     t.view.physicalSize = const Size(290, 600);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);

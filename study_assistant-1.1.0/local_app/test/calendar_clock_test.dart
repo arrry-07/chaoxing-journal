@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -21,8 +21,9 @@ class _Widgets extends WidgetSnapshotService {
 }
 
 void main() {
-  testWidgets('calendar refreshes the overdue boundary without leaving',
-      (tester) async {
+  testWidgets('calendar refreshes the overdue boundary without leaving', (
+    tester,
+  ) async {
     var now = DateTime.utc(2026, 11, 13, 4);
     final store = AssignmentStore(
       sessionStore: _Session(),
@@ -42,9 +43,11 @@ void main() {
       ),
     ]);
 
-    await tester.pumpWidget(MaterialApp(
-      home: CalendarScreen(store: store, clock: () => now),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CalendarScreen(store: store, clock: () => now),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.textContaining('已逾期'), findsNothing);
 
@@ -55,8 +58,9 @@ void main() {
     expect(find.textContaining('已逾期'), findsOneWidget);
   });
 
-  testWidgets('statistics refresh the overdue boundary without leaving',
-      (tester) async {
+  testWidgets('statistics refresh the overdue boundary without leaving', (
+    tester,
+  ) async {
     var now = DateTime.utc(2026, 11, 13, 4);
     final store = AssignmentStore(
       sessionStore: _Session(),
@@ -76,9 +80,11 @@ void main() {
       ),
     ]);
 
-    await tester.pumpWidget(MaterialApp(
-      home: StatsScreen(store: store, clock: () => now),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatsScreen(store: store, clock: () => now),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('待完成 1'), findsOneWidget);
     expect(find.text('已逾期 0'), findsNothing);

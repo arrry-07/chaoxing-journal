@@ -7,17 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
-import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
+import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/assignment_sync_progress.dart';
-import 'package:study_assistant_mobile/src/models/display_preferences.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/services/assignment_reminder_planner.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/background_check_settings.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -30,26 +23,25 @@ Assignment _examNotice({
   String clazzId = '2',
   String title = '期末考试',
   DateTime? now,
-}) =>
-    Assignment(
-      id: 'cx:examNotice:inbox:$id',
-      source: AssignmentSource.exam,
-      courseName: '计算机网络',
-      title: title,
-      deadlineAt: null,
-      requirementsText: '',
-      status: 'unknown',
-      submitUrl: 'https://notice.chaoxing.com/pc/notice/myNotice',
-      lastSyncedAt: now ?? DateTime.utc(2026, 11, 21),
-      exam: ExamInfo(
-        examId: id,
-        relatedExamId: relatedExamId,
-        courseId: courseId,
-        clazzId: clazzId,
-        lifecycle: 'unknown',
-        noticeOnly: true,
-      ),
-    );
+}) => Assignment(
+  id: 'cx:examNotice:inbox:$id',
+  source: AssignmentSource.exam,
+  courseName: '计算机网络',
+  title: title,
+  deadlineAt: null,
+  requirementsText: '',
+  status: 'unknown',
+  submitUrl: 'https://notice.chaoxing.com/pc/notice/myNotice',
+  lastSyncedAt: now ?? DateTime.utc(2026, 11, 21),
+  exam: ExamInfo(
+    examId: id,
+    relatedExamId: relatedExamId,
+    courseId: courseId,
+    clazzId: clazzId,
+    lifecycle: 'unknown',
+    noticeOnly: true,
+  ),
+);
 
 Assignment _formalExam({
   String examId = '3',
@@ -72,9 +64,10 @@ Assignment _formalExam({
     requirementsText: '',
     status: 'pending',
     submitUrl: Uri.https(
-        'mooc1-api.chaoxing.com',
-        '/phone/moocAnalysis/examList',
-        {'courseId': courseId, 'classId': clazzId}).toString(),
+      'mooc1-api.chaoxing.com',
+      '/phone/moocAnalysis/examList',
+      {'courseId': courseId, 'classId': clazzId},
+    ).toString(),
     lastSyncedAt: now ?? DateTime.utc(2026, 11, 21),
     exam: ExamInfo(
       examId: examId,
@@ -98,16 +91,15 @@ Assignment _work(
   String status = 'pending',
   DateTime? deadlineAt,
   DateTime? syncedAt,
-}) =>
-    Assignment(
-      id: 'cx:work:1:2:$id',
-      courseName: '高等数学',
-      title: title,
-      deadlineAt: deadlineAt,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: syncedAt ?? DateTime.utc(2026, 11, 21),
-    );
+}) => Assignment(
+  id: 'cx:work:1:2:$id',
+  courseName: '高等数学',
+  title: title,
+  deadlineAt: deadlineAt,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: syncedAt ?? DateTime.utc(2026, 11, 21),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -117,661 +109,713 @@ void main() {
   });
 
   testWidgets(
-      'pinned exam notice inherits to replacing formal exam and unpins cleanly',
-      (tester) async {
-    const account = 'student-a';
-    final now = DateTime.now();
-    final notice = _examNotice(now: now);
-    final formal = _formalExam(
-      startAt: now.add(const Duration(days: 5)),
-      now: now,
-    );
-    final earlierWork = _work(
-      '91',
-      title: '较早截止作业',
-      deadlineAt: now.add(const Duration(days: 1)),
-      syncedAt: now,
-    );
-    final client = _QueuedClient([
-      [notice, earlierWork],
-      [formal, notice, earlierWork],
-    ]);
-    final repository = LocalAssignmentRepository();
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(account: account, password: 'pw'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _RecordingWidgetSnapshotService(),
-      repository: repository,
-      chaoxingClient: client,
-      clock: () => now,
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    await store.syncAssignments();
-    expect(await store.togglePin(notice), isTrue);
-    expect(store.isPinned(notice), isTrue);
-    expect(await repository.loadPinnedIds(account), {'exam:1:2:3'});
-
-    await store.syncAssignments();
-
-    expect(
-        store.visibleAssignments.where((a) => a.isExam).single.id, formal.id);
-    expect(store.isPinned(formal), isTrue);
-    expect(store.canTogglePin(formal), isTrue);
-    expect(await repository.loadPinnedIds(account), {'exam:1:2:3'});
-
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 900);
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: Scaffold(body: AssignmentListScreen(store: store)),
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-
-    final cards =
-        tester.widgetList<AssignmentCard>(find.byType(AssignmentCard)).toList();
-    expect(find.text('置顶'), findsOneWidget);
-    expect(cards.first.assignment.id, formal.id);
-
-    expect(await store.togglePin(formal), isTrue);
-    expect(store.isPinned(formal), isFalse);
-    expect(store.isPinned(notice), isFalse);
-    expect(await repository.loadPinnedIds(account), isEmpty);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  test('legacy notice id pin migrates on restore and unpins without residue',
-      () async {
-    const account = 'student-legacy';
-    final now = DateTime.now();
-    final notice = _examNotice(now: now);
-    final formal =
-        _formalExam(startAt: now.add(const Duration(days: 3)), now: now);
-    final repository = LocalAssignmentRepository();
-    await repository.activateAccount(account);
-    await repository.mergeAndSave([notice, formal], completeSync: true);
-    await repository.savePinnedIds({notice.id}, account);
-
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(account: account, password: 'pw'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _RecordingWidgetSnapshotService(),
-      repository: repository,
-      chaoxingClient: _QueuedClient([
-        [notice, formal],
-      ]),
-      clock: () => now,
-    );
-    addTearDown(store.dispose);
-
-    await store.restoreSession();
-    expect(store.isPinned(formal), isTrue);
-    expect(store.isPinned(notice), isTrue);
-    expect(await repository.loadPinnedIds(account), {'exam:1:2:3'});
-
-    expect(await store.togglePin(formal), isTrue);
-    expect(store.isPinned(formal), isFalse);
-    expect(store.isPinned(notice), isFalse);
-    expect(await repository.loadPinnedIds(account), isEmpty);
-  });
-
-  test('unlinked exam notice never inherits and ended formal exam prunes pin',
-      () async {
-    const account = 'student-edge';
-    final now = DateTime.now();
-    final unlinkedNotice = _examNotice(
-      id: '899',
-      relatedExamId: null,
-      now: now,
-    );
-    final linkedNotice = _examNotice(id: '801', relatedExamId: '3', now: now);
-    final formal =
-        _formalExam(startAt: now.add(const Duration(days: 4)), now: now);
-    final endedFormal = _formalExam(
-      lifecycle: 'ended',
-      startAt: now.subtract(const Duration(hours: 3)),
-      endAt: now.subtract(const Duration(hours: 1)),
-      now: now,
-    );
-    final client = _QueuedClient([
-      [unlinkedNotice, linkedNotice],
-      [unlinkedNotice, linkedNotice, formal],
-      [endedFormal, linkedNotice],
-    ]);
-    final repository = LocalAssignmentRepository();
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(account: account, password: 'pw'),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _RecordingWidgetSnapshotService(),
-      repository: repository,
-      chaoxingClient: client,
-      clock: () => now,
-    );
-    addTearDown(store.dispose);
-
-    await store.restoreSession();
-    await store.syncAssignments();
-    expect(await store.togglePin(unlinkedNotice), isTrue);
-    expect(await store.togglePin(linkedNotice), isTrue);
-
-    await store.syncAssignments();
-    expect(store.isPinned(formal), isTrue);
-    expect(store.isPinned(unlinkedNotice), isTrue);
-
-    // Clear linked pin first, verify unlinked notice pin does NOT pin formal exam.
-    expect(await store.togglePin(formal), isTrue);
-    expect(store.isPinned(formal), isFalse);
-    expect(store.isPinned(unlinkedNotice), isTrue);
-
-    // Re-pin linked formal exam, then let formal exam end -> pin auto-pruned.
-    expect(await store.togglePin(formal), isTrue);
-    expect(store.isPinned(formal), isTrue);
-    await store.syncAssignments();
-    expect(store.isPinned(formal), isFalse);
-    expect(store.isPinned(linkedNotice), isFalse);
-    expect(await repository.loadPinnedIds(account), {unlinkedNotice.id});
-  });
-
-  test(
-      'queued pin and hide are safely dropped across logout and account switch',
-      () async {
-    Future<void> verifyInterleave({required bool switchAccount}) async {
-      SharedPreferences.setMockInitialValues({});
+    'pinned exam notice inherits to replacing formal exam and unpins cleanly',
+    (tester) async {
+      const account = 'student-a';
       final now = DateTime.now();
-      final work = _work('11',
-          title: '账号A作业',
-          deadlineAt: now.add(const Duration(days: 2)),
-          syncedAt: now);
-      final syncGate = Completer<List<Assignment>>();
-      final syncStarted = Completer<void>();
-      final client = _GatedClient(
-        syncGate: syncGate,
-        syncStarted: syncStarted,
-        afterGateQueue: [
-          if (switchAccount) [_work('22', title: '账号B作业', syncedAt: now)],
-        ],
+      final notice = _examNotice(now: now);
+      final formal = _formalExam(
+        startAt: now.add(const Duration(days: 5)),
+        now: now,
       );
-      final gateway = _TestGateway();
-      final repository = LocalAssignmentRepository(
-        backgroundReminderGateway: gateway,
+      final earlierWork = _work(
+        '91',
+        title: '较早截止作业',
+        deadlineAt: now.add(const Duration(days: 1)),
+        syncedAt: now,
       );
+      final client = _QueuedClient([
+        [notice, earlierWork],
+        [formal, notice, earlierWork],
+      ]);
+      final repository = LocalAssignmentRepository();
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(account: 'student-a', password: 'pw'),
+        sessionStore: _MemorySessionStore(account: account, password: 'pw'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: _RecordingWidgetSnapshotService(),
         repository: repository,
         chaoxingClient: client,
-        backgroundReminderGateway: gateway,
-        nativeReminderDeliveryEnabled: true,
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await store.syncAssignments();
+      expect(await store.togglePin(notice), isTrue);
+      expect(store.isPinned(notice), isTrue);
+      expect(await repository.loadPinnedIds(account), {'exam:1:2:3'});
+
+      await store.syncAssignments();
+
+      expect(
+        store.visibleAssignments.where((a) => a.isExam).single.id,
+        formal.id,
+      );
+      expect(store.isPinned(formal), isTrue);
+      expect(store.canTogglePin(formal), isTrue);
+      expect(await repository.loadPinnedIds(account), {'exam:1:2:3'});
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 900);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: AssignmentListScreen(store: store)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final cards = tester
+          .widgetList<AssignmentCard>(find.byType(AssignmentCard))
+          .toList();
+      expect(find.text('置顶'), findsOneWidget);
+      expect(cards.first.assignment.id, formal.id);
+
+      expect(await store.togglePin(formal), isTrue);
+      expect(store.isPinned(formal), isFalse);
+      expect(store.isPinned(notice), isFalse);
+      expect(await repository.loadPinnedIds(account), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  test(
+    'legacy notice id pin migrates on restore and unpins without residue',
+    () async {
+      const account = 'student-legacy';
+      final now = DateTime.now();
+      final notice = _examNotice(now: now);
+      final formal = _formalExam(
+        startAt: now.add(const Duration(days: 3)),
+        now: now,
+      );
+      final repository = LocalAssignmentRepository();
+      await repository.activateAccount(account);
+      await repository.mergeAndSave([notice, formal], completeSync: true);
+      await repository.savePinnedIds({notice.id}, account);
+
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(account: account, password: 'pw'),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _RecordingWidgetSnapshotService(),
+        repository: repository,
+        chaoxingClient: _QueuedClient([
+          [notice, formal],
+        ]),
         clock: () => now,
       );
       addTearDown(store.dispose);
 
-      await repository.activateAccount('student-a');
-      await repository.mergeAndSave([work], completeSync: true);
       await store.restoreSession();
+      expect(store.isPinned(formal), isTrue);
+      expect(store.isPinned(notice), isTrue);
+      expect(await repository.loadPinnedIds(account), {'exam:1:2:3'});
 
-      final syncFuture = store.syncAssignments();
-      await syncStarted.future;
-
-      final pinFuture = store.togglePin(work);
-      final hideFuture = store.hideAssignment(work.id);
-
-      final terminalFuture = switchAccount
-          ? store.loginChaoxing(
-              account: 'student-b',
-              password: 'pw-b',
-              agreementAccepted: true,
-            )
-          : store.logout();
-
-      syncGate.complete([work]);
-      final pinSaved = await pinFuture;
-      final hideSaved = await hideFuture;
-      await syncFuture;
-      await terminalFuture;
-
-      expect(pinSaved, isFalse);
-      expect(hideSaved, isFalse);
-      expect(store.error, isNull);
-
-      if (switchAccount) {
-        expect(store.isAuthenticated, isTrue);
-        expect(store.account, 'student-b');
-        expect(await repository.loadPinnedIds('student-b'), isEmpty);
-        expect(await repository.loadHiddenAssignments(), isEmpty);
-
-        await repository.activateAccount('student-a');
-        expect(await repository.loadPinnedIds('student-a'), isEmpty);
-        expect(await repository.loadHiddenAssignments(), isEmpty);
-      } else {
-        expect(store.isAuthenticated, isFalse);
-        expect(store.isPinned(work), isFalse);
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.reload();
-        expect(prefs.getStringList('pinned_assignment_ids_v1'), isNull);
-        expect(prefs.getString('journal_account_owner'), isNull);
-      }
-    }
-
-    await verifyInterleave(switchAccount: false);
-    await verifyInterleave(switchAccount: true);
-  });
+      expect(await store.togglePin(formal), isTrue);
+      expect(store.isPinned(formal), isFalse);
+      expect(store.isPinned(notice), isFalse);
+      expect(await repository.loadPinnedIds(account), isEmpty);
+    },
+  );
 
   test(
-      'throttled home progress preview timer discards stale callbacks across logout and switch',
-      () async {
-    Future<void> verifyProgress({required bool switchAccount}) async {
-      SharedPreferences.setMockInitialValues({});
+    'unlinked exam notice never inherits and ended formal exam prunes pin',
+    () async {
+      const account = 'student-edge';
       final now = DateTime.now();
-      final previewA1 = _work(
-        '101',
-        title: '账号A流式条目1',
-        deadlineAt: now.add(const Duration(days: 1)),
-        syncedAt: now,
+      final unlinkedNotice = _examNotice(
+        id: '899',
+        relatedExamId: null,
+        now: now,
       );
-      final previewA2 = _work(
-        '102',
-        title: '账号A流式条目2',
-        deadlineAt: now.add(const Duration(days: 2)),
-        syncedAt: now,
+      final linkedNotice = _examNotice(id: '801', relatedExamId: '3', now: now);
+      final formal = _formalExam(
+        startAt: now.add(const Duration(days: 4)),
+        now: now,
       );
-      final workB = _work(
-        '201',
-        title: '账号B正式条目',
-        deadlineAt: now.add(const Duration(days: 3)),
-        syncedAt: now,
+      final endedFormal = _formalExam(
+        lifecycle: 'ended',
+        startAt: now.subtract(const Duration(hours: 3)),
+        endAt: now.subtract(const Duration(hours: 1)),
+        now: now,
       );
-      final gate = Completer<List<Assignment>>();
-      final timerArmed = Completer<void>();
-      late final void Function(AssignmentSyncProgress) capturedOnProgress;
-      final client = _StreamingProgressClient(
-        onStart: (progressCallback) {
-          capturedOnProgress = progressCallback;
-          progressCallback(AssignmentSyncProgress(
-            stage: AssignmentSyncStage.workLists,
-            assignments: [previewA1],
-            pendingDetailIds: const {'cx:work:1:2:101'},
-            resolvedCount: 0,
-            attemptedCount: 1,
-          ));
-          progressCallback(AssignmentSyncProgress(
-            stage: AssignmentSyncStage.details,
-            assignments: [previewA1],
-            pendingDetailIds: const {'cx:work:1:2:101'},
-            resolvedCount: 0,
-            attemptedCount: 1,
-          ));
-          // Second details update hits the 100ms throttle timer branch.
-          progressCallback(AssignmentSyncProgress(
-            stage: AssignmentSyncStage.details,
-            assignments: [previewA1, previewA2],
-            pendingDetailIds: const {'cx:work:1:2:102'},
-            resolvedCount: 1,
-            attemptedCount: 2,
-          ));
-          timerArmed.complete();
-        },
-        gate: gate,
-        afterGateQueue: [
-          if (switchAccount) [workB],
-        ],
-      );
-      final widgets = _RecordingWidgetSnapshotService();
+      final client = _QueuedClient([
+        [unlinkedNotice, linkedNotice],
+        [unlinkedNotice, linkedNotice, formal],
+        [endedFormal, linkedNotice],
+      ]);
+      final repository = LocalAssignmentRepository();
       final store = AssignmentStore(
-        sessionStore: _MemorySessionStore(account: 'student-a', password: 'pw'),
+        sessionStore: _MemorySessionStore(account: account, password: 'pw'),
         notificationService: _NoopNotificationService(),
-        widgetSnapshotService: widgets,
+        widgetSnapshotService: _RecordingWidgetSnapshotService(),
+        repository: repository,
         chaoxingClient: client,
         clock: () => now,
       );
       addTearDown(store.dispose);
+
       await store.restoreSession();
+      await store.syncAssignments();
+      expect(await store.togglePin(unlinkedNotice), isTrue);
+      expect(await store.togglePin(linkedNotice), isTrue);
 
-      final syncFuture = store.syncAssignments();
-      await timerArmed.future;
-      expect(store.homeDisplayAssignments.map((a) => a.title), ['账号A流式条目1']);
+      await store.syncAssignments();
+      expect(store.isPinned(formal), isTrue);
+      expect(store.isPinned(unlinkedNotice), isTrue);
 
-      final actionFuture = switchAccount
-          ? store.loginChaoxing(
-              account: 'student-b',
-              password: 'pw-b',
-              agreementAccepted: true,
-            )
-          : store.logout();
+      // Clear linked pin first, verify unlinked notice pin does NOT pin formal exam.
+      expect(await store.togglePin(formal), isTrue);
+      expect(store.isPinned(formal), isFalse);
+      expect(store.isPinned(unlinkedNotice), isTrue);
 
-      // Immediately after synchronous entry of logout/login, preview must be gone.
-      expect(client.cancelledCount, greaterThan(0));
-      expect(store.homeSyncProgress, isNull);
-      expect(store.homeDisplayAssignments, isEmpty);
-
-      // Fire a late stale progress callback & wait past the 100ms throttle timer.
-      capturedOnProgress(AssignmentSyncProgress(
-        stage: AssignmentSyncStage.saving,
-        assignments: [previewA1, previewA2],
-        pendingDetailIds: const {},
-        resolvedCount: 2,
-        attemptedCount: 2,
-      ));
-      await Future<void>.delayed(const Duration(milliseconds: 130));
-      expect(
-        store.homeDisplayAssignments.any((a) => a.title.startsWith('账号A')),
-        isFalse,
-      );
-
-      gate.complete([previewA1, previewA2]);
-      await syncFuture;
-      await actionFuture;
-
-      if (switchAccount) {
-        await Future<void>.delayed(const Duration(milliseconds: 40));
-        expect(store.account, 'student-b');
-        expect(store.homeDisplayAssignments.map((a) => a.id), [workB.id]);
-        expect(store.assignments.map((a) => a.id), [workB.id]);
-      } else {
-        expect(store.isAuthenticated, isFalse);
-        expect(store.homeDisplayAssignments, isEmpty);
-        expect(store.assignments, isEmpty);
-        expect(widgets.lastAuthenticated, isFalse);
-      }
-    }
-
-    await verifyProgress(switchAccount: false);
-    await verifyProgress(switchAccount: true);
-  });
+      // Re-pin linked formal exam, then let formal exam end -> pin auto-pruned.
+      expect(await store.togglePin(formal), isTrue);
+      expect(store.isPinned(formal), isTrue);
+      await store.syncAssignments();
+      expect(store.isPinned(formal), isFalse);
+      expect(store.isPinned(linkedNotice), isFalse);
+      expect(await repository.loadPinnedIds(account), {unlinkedNotice.id});
+    },
+  );
 
   test(
-      'foreground resumes and reconciles headless background sync with write lease and pin pruning',
-      () async {
-    const account = 'student-reconcile';
-    var clockNow = DateTime(2026, 11, 21, 10, 0);
-    final pendingWork = _work(
-      '301',
-      title: '仍待交作业',
-      deadlineAt: DateTime(2026, 11, 25, 20),
-      syncedAt: clockNow,
-    );
-    final completedLater = _work(
-      '302',
-      title: '后台已提交作业',
-      deadlineAt: DateTime(2026, 11, 26, 20),
-      syncedAt: clockNow,
-    );
-    final gateway = _TestGateway();
-    final session = _MemorySessionStore(account: account, password: 'pw');
-    final fgClient = _QueuedClient([
-      [pendingWork, completedLater],
-    ]);
-    final fgRepo = LocalAssignmentRepository(
-      backgroundReminderGateway: gateway,
-      writeLeaseOwner: 'fg-owner',
-    );
-    final fgStore = AssignmentStore(
-      sessionStore: session,
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _RecordingWidgetSnapshotService(),
-      repository: fgRepo,
-      chaoxingClient: fgClient,
-      backgroundReminderGateway: gateway,
-      nativeReminderDeliveryEnabled: true,
-      clock: () => clockNow,
-    );
-    addTearDown(fgStore.dispose);
+    'queued pin and hide are safely dropped across logout and account switch',
+    () async {
+      Future<void> verifyInterleave({required bool switchAccount}) async {
+        SharedPreferences.setMockInitialValues({});
+        final now = DateTime.now();
+        final work = _work(
+          '11',
+          title: '账号A作业',
+          deadlineAt: now.add(const Duration(days: 2)),
+          syncedAt: now,
+        );
+        final syncGate = Completer<List<Assignment>>();
+        final syncStarted = Completer<void>();
+        final client = _GatedClient(
+          syncGate: syncGate,
+          syncStarted: syncStarted,
+          afterGateQueue: [
+            if (switchAccount) [_work('22', title: '账号B作业', syncedAt: now)],
+          ],
+        );
+        final gateway = _TestGateway();
+        final repository = LocalAssignmentRepository(
+          backgroundReminderGateway: gateway,
+        );
+        final store = AssignmentStore(
+          sessionStore: _MemorySessionStore(
+            account: 'student-a',
+            password: 'pw',
+          ),
+          notificationService: _NoopNotificationService(),
+          widgetSnapshotService: _RecordingWidgetSnapshotService(),
+          repository: repository,
+          chaoxingClient: client,
+          backgroundReminderGateway: gateway,
+          nativeReminderDeliveryEnabled: true,
+          clock: () => now,
+        );
+        addTearDown(store.dispose);
 
-    await fgStore.restoreSession();
-    await fgStore.syncAssignments();
-    expect(fgClient.calls, 1);
+        await repository.activateAccount('student-a');
+        await repository.mergeAndSave([work], completeSync: true);
+        await store.restoreSession();
 
-    // First pin encounters an unconfirmed write-lease release: pin still persists
-    // and surfaces a recovery warning cleanly.
-    gateway.failNextWriteRelease = true;
-    expect(await fgStore.togglePin(pendingWork), isTrue);
-    expect(gateway.failNextWriteRelease, isFalse);
-    expect(fgStore.error, contains('置顶状态已保存'));
-    expect(await fgStore.togglePin(completedLater), isTrue);
-    expect(await fgRepo.loadPinnedIds(account),
-        {pendingWork.courseTaskKey, completedLater.courseTaskKey});
+        final syncFuture = store.syncAssignments();
+        await syncStarted.future;
 
-    // Advance to the next daytime slot (10:00 tomorrow) so DaytimeCheckPolicy
-    // considers background check due relative to fgStore's real sync timestamp.
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-    final fgBase = fgStore.lastSyncAt!;
-    clockNow = DateTime(fgBase.year, fgBase.month, fgBase.day + 1, 10, 0);
-    final bgClient = _QueuedClient([
-      [
-        pendingWork,
-        completedLater.copyWith(status: 'submitted'),
-      ],
-    ]);
-    final bgRepo = LocalAssignmentRepository(
-      backgroundReminderGateway: gateway,
-      writeLeaseOwner: 'bg-owner',
-    );
-    final bgStore = AssignmentStore(
-      sessionStore: session,
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _RecordingWidgetSnapshotService(),
-      repository: bgRepo,
-      chaoxingClient: bgClient,
-      backgroundReminderGateway: gateway,
-      manageBackgroundSchedule: false,
-      nativeReminderDeliveryEnabled: true,
-      clock: () => clockNow,
-    );
-    addTearDown(bgStore.dispose);
+        final pinFuture = store.togglePin(work);
+        final hideFuture = store.hideAssignment(work.id);
 
-    await bgStore.restoreSession();
-    final bgResult = await bgStore
-        .runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
-    expect(bgResult.success, isTrue);
-    expect(bgClient.calls, 1);
+        final terminalFuture = switchAccount
+            ? store.loginChaoxing(
+                account: 'student-b',
+                password: 'pw-b',
+                agreementAccepted: true,
+              )
+            : store.logout();
 
-    // Foreground resumes 1 minute after background's sync timestamp: must
-    // reconcile background sync from durable storage, prune the completed pin,
-    // and avoid duplicate fetch.
-    final ranNetworkSync = await fgStore.runDueAutoSync(
-      now: clockNow.add(const Duration(minutes: 1)),
-    );
-    expect(ranNetworkSync, isFalse);
-    expect(fgClient.calls, 1);
-    expect(fgStore.findAssignment(completedLater.id)?.status, 'submitted');
-    expect(fgStore.isPinned(pendingWork), isTrue);
-    expect(fgStore.isPinned(completedLater), isFalse);
-    expect(await fgRepo.loadPinnedIds(account), {pendingWork.courseTaskKey});
-  });
+        syncGate.complete([work]);
+        final pinSaved = await pinFuture;
+        final hideSaved = await hideFuture;
+        await syncFuture;
+        await terminalFuture;
+
+        expect(pinSaved, isFalse);
+        expect(hideSaved, isFalse);
+        expect(store.error, isNull);
+
+        if (switchAccount) {
+          expect(store.isAuthenticated, isTrue);
+          expect(store.account, 'student-b');
+          expect(await repository.loadPinnedIds('student-b'), isEmpty);
+          expect(await repository.loadHiddenAssignments(), isEmpty);
+
+          await repository.activateAccount('student-a');
+          expect(await repository.loadPinnedIds('student-a'), isEmpty);
+          expect(await repository.loadHiddenAssignments(), isEmpty);
+        } else {
+          expect(store.isAuthenticated, isFalse);
+          expect(store.isPinned(work), isFalse);
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
+          expect(prefs.getStringList('pinned_assignment_ids_v1'), isNull);
+          expect(prefs.getString('journal_account_owner'), isNull);
+        }
+      }
+
+      await verifyInterleave(switchAccount: false);
+      await verifyInterleave(switchAccount: true);
+    },
+  );
+
+  test(
+    'throttled home progress preview timer discards stale callbacks across logout and switch',
+    () async {
+      Future<void> verifyProgress({required bool switchAccount}) async {
+        SharedPreferences.setMockInitialValues({});
+        final now = DateTime.now();
+        final previewA1 = _work(
+          '101',
+          title: '账号A流式条目1',
+          deadlineAt: now.add(const Duration(days: 1)),
+          syncedAt: now,
+        );
+        final previewA2 = _work(
+          '102',
+          title: '账号A流式条目2',
+          deadlineAt: now.add(const Duration(days: 2)),
+          syncedAt: now,
+        );
+        final workB = _work(
+          '201',
+          title: '账号B正式条目',
+          deadlineAt: now.add(const Duration(days: 3)),
+          syncedAt: now,
+        );
+        final gate = Completer<List<Assignment>>();
+        final timerArmed = Completer<void>();
+        late final void Function(AssignmentSyncProgress) capturedOnProgress;
+        final client = _StreamingProgressClient(
+          onStart: (progressCallback) {
+            capturedOnProgress = progressCallback;
+            progressCallback(
+              AssignmentSyncProgress(
+                stage: AssignmentSyncStage.workLists,
+                assignments: [previewA1],
+                pendingDetailIds: const {'cx:work:1:2:101'},
+                resolvedCount: 0,
+                attemptedCount: 1,
+              ),
+            );
+            progressCallback(
+              AssignmentSyncProgress(
+                stage: AssignmentSyncStage.details,
+                assignments: [previewA1],
+                pendingDetailIds: const {'cx:work:1:2:101'},
+                resolvedCount: 0,
+                attemptedCount: 1,
+              ),
+            );
+            // Second details update hits the 100ms throttle timer branch.
+            progressCallback(
+              AssignmentSyncProgress(
+                stage: AssignmentSyncStage.details,
+                assignments: [previewA1, previewA2],
+                pendingDetailIds: const {'cx:work:1:2:102'},
+                resolvedCount: 1,
+                attemptedCount: 2,
+              ),
+            );
+            timerArmed.complete();
+          },
+          gate: gate,
+          afterGateQueue: [
+            if (switchAccount) [workB],
+          ],
+        );
+        final widgets = _RecordingWidgetSnapshotService();
+        final store = AssignmentStore(
+          sessionStore: _MemorySessionStore(
+            account: 'student-a',
+            password: 'pw',
+          ),
+          notificationService: _NoopNotificationService(),
+          widgetSnapshotService: widgets,
+          chaoxingClient: client,
+          clock: () => now,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+
+        final syncFuture = store.syncAssignments();
+        await timerArmed.future;
+        expect(store.homeDisplayAssignments.map((a) => a.title), ['账号A流式条目1']);
+
+        final actionFuture = switchAccount
+            ? store.loginChaoxing(
+                account: 'student-b',
+                password: 'pw-b',
+                agreementAccepted: true,
+              )
+            : store.logout();
+
+        // Immediately after synchronous entry of logout/login, preview must be gone.
+        expect(client.cancelledCount, greaterThan(0));
+        expect(store.homeSyncProgress, isNull);
+        expect(store.homeDisplayAssignments, isEmpty);
+
+        // Fire a late stale progress callback & wait past the 100ms throttle timer.
+        capturedOnProgress(
+          AssignmentSyncProgress(
+            stage: AssignmentSyncStage.saving,
+            assignments: [previewA1, previewA2],
+            pendingDetailIds: const {},
+            resolvedCount: 2,
+            attemptedCount: 2,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 130));
+        expect(
+          store.homeDisplayAssignments.any((a) => a.title.startsWith('账号A')),
+          isFalse,
+        );
+
+        gate.complete([previewA1, previewA2]);
+        await syncFuture;
+        await actionFuture;
+
+        if (switchAccount) {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          expect(store.account, 'student-b');
+          expect(store.homeDisplayAssignments.map((a) => a.id), [workB.id]);
+          expect(store.assignments.map((a) => a.id), [workB.id]);
+        } else {
+          expect(store.isAuthenticated, isFalse);
+          expect(store.homeDisplayAssignments, isEmpty);
+          expect(store.assignments, isEmpty);
+          expect(widgets.lastAuthenticated, isFalse);
+        }
+      }
+
+      await verifyProgress(switchAccount: false);
+      await verifyProgress(switchAccount: true);
+    },
+  );
+
+  test(
+    'foreground resumes and reconciles headless background sync with write lease and pin pruning',
+    () async {
+      const account = 'student-reconcile';
+      var clockNow = DateTime(2026, 11, 21, 10, 0);
+      final pendingWork = _work(
+        '301',
+        title: '仍待交作业',
+        deadlineAt: DateTime(2026, 11, 25, 20),
+        syncedAt: clockNow,
+      );
+      final completedLater = _work(
+        '302',
+        title: '后台已提交作业',
+        deadlineAt: DateTime(2026, 11, 26, 20),
+        syncedAt: clockNow,
+      );
+      final gateway = _TestGateway();
+      final session = _MemorySessionStore(account: account, password: 'pw');
+      final fgClient = _QueuedClient([
+        [pendingWork, completedLater],
+      ]);
+      final fgRepo = LocalAssignmentRepository(
+        backgroundReminderGateway: gateway,
+        writeLeaseOwner: 'fg-owner',
+      );
+      final fgStore = AssignmentStore(
+        sessionStore: session,
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _RecordingWidgetSnapshotService(),
+        repository: fgRepo,
+        chaoxingClient: fgClient,
+        backgroundReminderGateway: gateway,
+        nativeReminderDeliveryEnabled: true,
+        clock: () => clockNow,
+      );
+      addTearDown(fgStore.dispose);
+
+      await fgStore.restoreSession();
+      await fgStore.syncAssignments();
+      expect(fgClient.calls, 1);
+
+      // First pin encounters an unconfirmed write-lease release: pin still persists
+      // and surfaces a recovery warning cleanly.
+      gateway.failNextWriteRelease = true;
+      expect(await fgStore.togglePin(pendingWork), isTrue);
+      expect(gateway.failNextWriteRelease, isFalse);
+      expect(fgStore.error, contains('置顶状态已保存'));
+      expect(await fgStore.togglePin(completedLater), isTrue);
+      expect(await fgRepo.loadPinnedIds(account), {
+        pendingWork.courseTaskKey,
+        completedLater.courseTaskKey,
+      });
+
+      // Advance to the next daytime slot (10:00 tomorrow) so DaytimeCheckPolicy
+      // considers background check due relative to fgStore's real sync timestamp.
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final fgBase = fgStore.lastSyncAt!;
+      clockNow = DateTime(fgBase.year, fgBase.month, fgBase.day + 1, 10, 0);
+      final bgClient = _QueuedClient([
+        [pendingWork, completedLater.copyWith(status: 'submitted')],
+      ]);
+      final bgRepo = LocalAssignmentRepository(
+        backgroundReminderGateway: gateway,
+        writeLeaseOwner: 'bg-owner',
+      );
+      final bgStore = AssignmentStore(
+        sessionStore: session,
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _RecordingWidgetSnapshotService(),
+        repository: bgRepo,
+        chaoxingClient: bgClient,
+        backgroundReminderGateway: gateway,
+        manageBackgroundSchedule: false,
+        nativeReminderDeliveryEnabled: true,
+        clock: () => clockNow,
+      );
+      addTearDown(bgStore.dispose);
+
+      await bgStore.restoreSession();
+      final bgResult = await bgStore.runBackgroundAutomaticCheck(
+        BackgroundSyncTrigger.daytime,
+      );
+      expect(bgResult.success, isTrue);
+      expect(bgClient.calls, 1);
+
+      // Foreground resumes 1 minute after background's sync timestamp: must
+      // reconcile background sync from durable storage, prune the completed pin,
+      // and avoid duplicate fetch.
+      final ranNetworkSync = await fgStore.runDueAutoSync(
+        now: clockNow.add(const Duration(minutes: 1)),
+      );
+      expect(ranNetworkSync, isFalse);
+      expect(fgClient.calls, 1);
+      expect(fgStore.findAssignment(completedLater.id)?.status, 'submitted');
+      expect(fgStore.isPinned(pendingWork), isTrue);
+      expect(fgStore.isPinned(completedLater), isFalse);
+      expect(await fgRepo.loadPinnedIds(account), {pendingWork.courseTaskKey});
+    },
+  );
 
   group('Phase 2A pin-loss diagnosis, ordered pins, and reorder', () {
     test(
-        'partial sync, streaming preview, and temporary unfollow preserve durable pins while exam replacement keeps slot',
-        () async {
-      const account = 'pin-loss-repro-student';
-      final gateway = _TestGateway();
-      final session = _MemorySessionStore(account: account, password: 'pw');
-      final now = DateTime.utc(2026, 11, 20, 4);
-      final workA = Assignment(
-        id: 'cx:work:10:20:a',
-        courseName: '高等数学',
-        title: '高数练习 A',
-        deadlineAt: now.add(const Duration(days: 3)),
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      );
-      final noticeB = _examNotice(
-        id: '801',
-        relatedExamId: '3',
-        courseId: '1',
-        clazzId: '2',
-        now: now,
-      );
-      final workC = Assignment(
-        id: 'cx:work:30:40:c',
-        courseName: '大学物理',
-        title: '大物实验 C',
-        deadlineAt: now.add(const Duration(days: 1)),
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      );
-      final formalB = _formalExam(
-        examId: '3',
-        courseId: '1',
-        clazzId: '2',
-        now: now,
-      );
+      'partial sync, streaming preview, and temporary unfollow preserve durable pins while exam replacement keeps slot',
+      () async {
+        const account = 'pin-loss-repro-student';
+        final gateway = _TestGateway();
+        final session = _MemorySessionStore(account: account, password: 'pw');
+        final now = DateTime.utc(2026, 11, 20, 4);
+        final workA = Assignment(
+          id: 'cx:work:10:20:a',
+          courseName: '高等数学',
+          title: '高数练习 A',
+          deadlineAt: now.add(const Duration(days: 3)),
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        );
+        final noticeB = _examNotice(
+          id: '801',
+          relatedExamId: '3',
+          courseId: '1',
+          clazzId: '2',
+          now: now,
+        );
+        final workC = Assignment(
+          id: 'cx:work:30:40:c',
+          courseName: '大学物理',
+          title: '大物实验 C',
+          deadlineAt: now.add(const Duration(days: 1)),
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        );
+        final formalB = _formalExam(
+          examId: '3',
+          courseId: '1',
+          clazzId: '2',
+          now: now,
+        );
 
-      final client = _QueuedClient([
-        // Streaming partial sync omitting workA must NOT drop workA's pin.
-        [noticeB, workC],
-        // Formal exam replacing noticeB while workA & workC return.
-        [workA, formalB, workC],
-      ]);
-      final repo =
-          LocalAssignmentRepository(backgroundReminderGateway: gateway);
-      await repo.activateAccount(account);
-      await repo.mergeAndSave([workA, noticeB, workC], completeSync: true);
-
-      final store = AssignmentStore(
-        sessionStore: session,
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _RecordingWidgetSnapshotService(),
-        repository: repo,
-        chaoxingClient: client,
-        backgroundReminderGateway: gateway,
-        clock: () => now,
-      );
-      addTearDown(store.dispose);
-      await store.restoreSession();
-
-      // Pin order intentionally: workA (slot 0), noticeB (slot 1), workC (slot 2).
-      // Linked noticeB shares canonical exam key with formalB.
-      final examKeyB = AssignmentStore.pinKeyOf(noticeB);
-      expect(examKeyB, 'exam:1:2:3');
-      expect(await store.togglePin(workA), isTrue);
-      expect(await store.togglePin(noticeB), isTrue);
-      expect(await store.togglePin(workC), isTrue);
-      expect(
-        store.pinnedKeys,
-        [workA.courseTaskKey, examKeyB, workC.courseTaskKey],
-      );
-
-      // Reorder manually: examKeyB first, workC second, workA third.
-      expect(
-        await store.reorderPinned([
-          examKeyB,
-          workC.courseTaskKey!,
-          workA.courseTaskKey!,
-        ]),
-        isTrue,
-      );
-      expect(store.hasManualPinOrder, isTrue);
-
-      // Temporarily unfollowing workA's course must NOT purge workA's pin from disk.
-      await store.followCourse('10:20', false);
-      expect(store.isPinned(workA), isTrue);
-      expect(
-        (await repo.loadPinnedAssignments(account)).keys,
-        [examKeyB, workC.courseTaskKey, workA.courseTaskKey],
-      );
-
-      // Partial sync missing workA also leaves disk pin intact.
-      await store.syncAssignments();
-      expect(
-        (await repo.loadPinnedAssignments(account)).keys,
-        [examKeyB, workC.courseTaskKey, workA.courseTaskKey],
-      );
-
-      // Refollow & next sync where formalB replaces noticeB: formalB inherits slot 0!
-      await store.followCourse('10:20', true);
-      await store.syncAssignments();
-      expect(
-        store.pinnedKeys,
-        [examKeyB, workC.courseTaskKey, workA.courseTaskKey],
-      );
-
-      // Reopen cold store: manual order and all 3 pins survive restart.
-      final coldStore = AssignmentStore(
-        sessionStore: session,
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _RecordingWidgetSnapshotService(),
-        repository:
-            LocalAssignmentRepository(backgroundReminderGateway: gateway),
-        chaoxingClient: client,
-        backgroundReminderGateway: gateway,
-        clock: () => now,
-      );
-      addTearDown(coldStore.dispose);
-      await coldStore.restoreSession();
-      expect(coldStore.hasManualPinOrder, isTrue);
-      expect(
-        coldStore.pinnedKeys,
-        [examKeyB, workC.courseTaskKey, workA.courseTaskKey],
-      );
-
-      // Hidden/filtered pins keep their hidden slot when reordering visible subset.
-      await coldStore.followCourse('10:20', false);
-      expect(
-        await coldStore.reorderPinned([workC.courseTaskKey!, examKeyB]),
-        isTrue,
-      );
-      expect(
-        coldStore.pinnedKeys,
-        [workC.courseTaskKey, examKeyB, workA.courseTaskKey],
-      );
-      await coldStore.followCourse('10:20', true);
-
-      // Legacy notice raw ID pre-seeded in slot 1 migrates in-place to examKeyB.
-      final legacyRepo =
-          LocalAssignmentRepository(backgroundReminderGateway: _TestGateway());
-      const legacyAccount = 'pin-legacy-slot-student';
-      await legacyRepo.activateAccount(legacyAccount);
-      await legacyRepo
-          .mergeAndSave([workA, noticeB, workC], completeSync: true);
-      await legacyRepo.savePinnedAssignments(
-        PinnedAssignments(
-          keys: [workA.courseTaskKey!, noticeB.id, workC.courseTaskKey!],
-          manuallyOrdered: true,
-        ),
-        legacyAccount,
-      );
-      final legacyStore = AssignmentStore(
-        sessionStore:
-            _MemorySessionStore(account: legacyAccount, password: 'pw'),
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _RecordingWidgetSnapshotService(),
-        repository: legacyRepo,
-        chaoxingClient: _QueuedClient([
+        final client = _QueuedClient([
+          // Streaming partial sync omitting workA must NOT drop workA's pin.
+          [noticeB, workC],
+          // Formal exam replacing noticeB while workA & workC return.
           [workA, formalB, workC],
-        ]),
-        clock: () => now,
-      );
-      addTearDown(legacyStore.dispose);
-      await legacyStore.restoreSession();
-      expect(
-        legacyStore.pinnedKeys,
-        [workA.courseTaskKey, examKeyB, workC.courseTaskKey],
-      );
-      expect(legacyStore.hasManualPinOrder, isTrue);
+        ]);
+        final repo = LocalAssignmentRepository(
+          backgroundReminderGateway: gateway,
+        );
+        await repo.activateAccount(account);
+        await repo.mergeAndSave([workA, noticeB, workC], completeSync: true);
 
-      // Stale epoch reorder or mismatched visible keys must be rejected cleanly.
-      final staleSession =
-          _MemorySessionStore(account: 'other', password: 'pw');
-      final otherStore = AssignmentStore(
-        sessionStore: staleSession,
-        notificationService: _NoopNotificationService(),
-        widgetSnapshotService: _RecordingWidgetSnapshotService(),
-        repository:
-            LocalAssignmentRepository(backgroundReminderGateway: gateway),
-        chaoxingClient: client,
-        backgroundReminderGateway: gateway,
-        clock: () => now,
-      );
-      addTearDown(otherStore.dispose);
-      await otherStore.restoreSession();
-      expect(await otherStore.reorderPinned([workA.courseTaskKey!]), isFalse);
-    });
+        final store = AssignmentStore(
+          sessionStore: session,
+          notificationService: _NoopNotificationService(),
+          widgetSnapshotService: _RecordingWidgetSnapshotService(),
+          repository: repo,
+          chaoxingClient: client,
+          backgroundReminderGateway: gateway,
+          clock: () => now,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+
+        // Pin order intentionally: workA (slot 0), noticeB (slot 1), workC (slot 2).
+        // Linked noticeB shares canonical exam key with formalB.
+        final examKeyB = AssignmentStore.pinKeyOf(noticeB);
+        expect(examKeyB, 'exam:1:2:3');
+        expect(await store.togglePin(workA), isTrue);
+        expect(await store.togglePin(noticeB), isTrue);
+        expect(await store.togglePin(workC), isTrue);
+        expect(store.pinnedKeys, [
+          workA.courseTaskKey,
+          examKeyB,
+          workC.courseTaskKey,
+        ]);
+
+        // Reorder manually: examKeyB first, workC second, workA third.
+        expect(
+          await store.reorderPinned([
+            examKeyB,
+            workC.courseTaskKey!,
+            workA.courseTaskKey!,
+          ]),
+          isTrue,
+        );
+        expect(store.hasManualPinOrder, isTrue);
+
+        // Temporarily unfollowing workA's course must NOT purge workA's pin from disk.
+        await store.followCourse('10:20', false);
+        expect(store.isPinned(workA), isTrue);
+        expect((await repo.loadPinnedAssignments(account)).keys, [
+          examKeyB,
+          workC.courseTaskKey,
+          workA.courseTaskKey,
+        ]);
+
+        // Partial sync missing workA also leaves disk pin intact.
+        await store.syncAssignments();
+        expect((await repo.loadPinnedAssignments(account)).keys, [
+          examKeyB,
+          workC.courseTaskKey,
+          workA.courseTaskKey,
+        ]);
+
+        // Refollow & next sync where formalB replaces noticeB: formalB inherits slot 0!
+        await store.followCourse('10:20', true);
+        await store.syncAssignments();
+        expect(store.pinnedKeys, [
+          examKeyB,
+          workC.courseTaskKey,
+          workA.courseTaskKey,
+        ]);
+
+        // Reopen cold store: manual order and all 3 pins survive restart.
+        final coldStore = AssignmentStore(
+          sessionStore: session,
+          notificationService: _NoopNotificationService(),
+          widgetSnapshotService: _RecordingWidgetSnapshotService(),
+          repository: LocalAssignmentRepository(
+            backgroundReminderGateway: gateway,
+          ),
+          chaoxingClient: client,
+          backgroundReminderGateway: gateway,
+          clock: () => now,
+        );
+        addTearDown(coldStore.dispose);
+        await coldStore.restoreSession();
+        expect(coldStore.hasManualPinOrder, isTrue);
+        expect(coldStore.pinnedKeys, [
+          examKeyB,
+          workC.courseTaskKey,
+          workA.courseTaskKey,
+        ]);
+
+        // Hidden/filtered pins keep their hidden slot when reordering visible subset.
+        await coldStore.followCourse('10:20', false);
+        expect(
+          await coldStore.reorderPinned([workC.courseTaskKey!, examKeyB]),
+          isTrue,
+        );
+        expect(coldStore.pinnedKeys, [
+          workC.courseTaskKey,
+          examKeyB,
+          workA.courseTaskKey,
+        ]);
+        await coldStore.followCourse('10:20', true);
+
+        // Legacy notice raw ID pre-seeded in slot 1 migrates in-place to examKeyB.
+        final legacyRepo = LocalAssignmentRepository(
+          backgroundReminderGateway: _TestGateway(),
+        );
+        const legacyAccount = 'pin-legacy-slot-student';
+        await legacyRepo.activateAccount(legacyAccount);
+        await legacyRepo.mergeAndSave([
+          workA,
+          noticeB,
+          workC,
+        ], completeSync: true);
+        await legacyRepo.savePinnedAssignments(
+          PinnedAssignments(
+            keys: [workA.courseTaskKey!, noticeB.id, workC.courseTaskKey!],
+            manuallyOrdered: true,
+          ),
+          legacyAccount,
+        );
+        final legacyStore = AssignmentStore(
+          sessionStore: _MemorySessionStore(
+            account: legacyAccount,
+            password: 'pw',
+          ),
+          notificationService: _NoopNotificationService(),
+          widgetSnapshotService: _RecordingWidgetSnapshotService(),
+          repository: legacyRepo,
+          chaoxingClient: _QueuedClient([
+            [workA, formalB, workC],
+          ]),
+          clock: () => now,
+        );
+        addTearDown(legacyStore.dispose);
+        await legacyStore.restoreSession();
+        expect(legacyStore.pinnedKeys, [
+          workA.courseTaskKey,
+          examKeyB,
+          workC.courseTaskKey,
+        ]);
+        expect(legacyStore.hasManualPinOrder, isTrue);
+
+        // Stale epoch reorder or mismatched visible keys must be rejected cleanly.
+        final staleSession = _MemorySessionStore(
+          account: 'other',
+          password: 'pw',
+        );
+        final otherStore = AssignmentStore(
+          sessionStore: staleSession,
+          notificationService: _NoopNotificationService(),
+          widgetSnapshotService: _RecordingWidgetSnapshotService(),
+          repository: LocalAssignmentRepository(
+            backgroundReminderGateway: gateway,
+          ),
+          chaoxingClient: client,
+          backgroundReminderGateway: gateway,
+          clock: () => now,
+        );
+        addTearDown(otherStore.dispose);
+        await otherStore.restoreSession();
+        expect(await otherStore.reorderPinned([workA.courseTaskKey!]), isFalse);
+      },
+    );
   });
 }
 
@@ -834,8 +878,11 @@ class _NoopNotificationService extends LocalNotificationService {
   Future<void> rescheduleManual(List<ManualEntry> items) async {}
 
   @override
-  Future<void> rescheduleSummary(List<Assignment> items,
-      PersonalWorkspace personal, DateTime? lastSync) async {}
+  Future<void> rescheduleSummary(
+    List<Assignment> items,
+    PersonalWorkspace personal,
+    DateTime? lastSync,
+  ) async {}
 
   @override
   Future<void> rescheduleAssignments(
@@ -874,8 +921,7 @@ class _QueuedClient extends ChaoxingLocalClient {
   Future<ChaoxingLoginResult> login({
     required String account,
     required String password,
-  }) async =>
-      const ChaoxingLoginResult(success: true);
+  }) async => const ChaoxingLoginResult(success: true);
 
   @override
   Future<List<Assignment>> fetchAssignments() async {
@@ -903,8 +949,7 @@ class _GatedClient extends ChaoxingLocalClient {
   Future<ChaoxingLoginResult> login({
     required String account,
     required String password,
-  }) async =>
-      const ChaoxingLoginResult(success: true);
+  }) async => const ChaoxingLoginResult(success: true);
 
   @override
   Future<List<Assignment>> fetchAssignments() async {
@@ -943,8 +988,7 @@ class _StreamingProgressClient extends ChaoxingLocalClient {
   Future<ChaoxingLoginResult> login({
     required String account,
     required String password,
-  }) async =>
-      const ChaoxingLoginResult(success: true);
+  }) async => const ChaoxingLoginResult(success: true);
 
   @override
   Future<List<Assignment>> fetchAssignments() async {
@@ -1030,13 +1074,12 @@ class _TestGateway extends BackgroundReminderGateway {
     required String accountHash,
     required String requestId,
     required DateTime requestedAt,
-  }) async =>
-      const SyncLeaseResult(
-        acquired: true,
-        waited: false,
-        lastAttemptAt: null,
-        lastFullSuccessAt: null,
-      );
+  }) async => const SyncLeaseResult(
+    acquired: true,
+    waited: false,
+    lastAttemptAt: null,
+    lastFullSuccessAt: null,
+  );
 
   @override
   Future<void> releaseSyncLease({
@@ -1076,19 +1119,18 @@ class _TestGateway extends BackgroundReminderGateway {
   Future<ReminderPlanState> loadPlanState({
     required String accountHash,
     required int sessionEpoch,
-  }) async =>
-      ReminderPlanState(
-        accountHash: accountHash,
-        sessionEpoch: sessionEpoch,
-        baselineCompleted: baseline,
-        baselinedSources: {...baselinedSources},
-        knownAssignmentIds: {...known},
-        sentNewAssignmentIds: {...sentNew},
-        lastAttemptAt: lastAttempt,
-        lastFullSuccessAt: lastFull,
-        pendingUpdate: true,
-        mutationVersion: mutationVersion,
-      );
+  }) async => ReminderPlanState(
+    accountHash: accountHash,
+    sessionEpoch: sessionEpoch,
+    baselineCompleted: baseline,
+    baselinedSources: {...baselinedSources},
+    knownAssignmentIds: {...known},
+    sentNewAssignmentIds: {...sentNew},
+    lastAttemptAt: lastAttempt,
+    lastFullSuccessAt: lastFull,
+    pendingUpdate: true,
+    mutationVersion: mutationVersion,
+  );
 
   @override
   Future<ReminderPlanApplyResult> applyPlan({
@@ -1129,19 +1171,18 @@ class _TestGateway extends BackgroundReminderGateway {
   Future<BackgroundReminderHealth> inspectHealth({
     required String accountHash,
     required int sessionEpoch,
-  }) async =>
-      const BackgroundReminderHealth(
-        backgroundEnabled: true,
-        intervalMinutes: 240,
-        newAssignmentReminderEnabled: true,
-        notificationListenerEnabled: false,
-        notificationListenerGranted: false,
-        nextCheckAt: null,
-        pendingNewCount: 0,
-        pendingDeadlineCount: 0,
-        baselineCompleted: true,
-        pendingSignalCount: 0,
-        migrationPending: false,
-        lastFailure: null,
-      );
+  }) async => const BackgroundReminderHealth(
+    backgroundEnabled: true,
+    intervalMinutes: 240,
+    newAssignmentReminderEnabled: true,
+    notificationListenerEnabled: false,
+    notificationListenerGranted: false,
+    nextCheckAt: null,
+    pendingNewCount: 0,
+    pendingDeadlineCount: 0,
+    baselineCompleted: true,
+    pendingSignalCount: 0,
+    migrationPending: false,
+    lastFailure: null,
+  );
 }

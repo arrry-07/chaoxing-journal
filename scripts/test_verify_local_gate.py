@@ -222,6 +222,14 @@ class VerifyLocalGateTests(unittest.TestCase):
         self.assertEqual(env["PYTHONUTF8"], "1")
         self.assertEqual(env["PYTHONIOENCODING"], "utf-8")
 
+    def test_discover_pure_packages_lists_workspace_members(self) -> None:
+        ws = Path(__file__).resolve().parents[1] / "study_assistant-1.1.0"
+        names = [p.name for p in mod._discover_pure_packages(ws)]
+        self.assertEqual(
+            names,
+            ["campus_client", "chaoxing_client", "journal_core"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

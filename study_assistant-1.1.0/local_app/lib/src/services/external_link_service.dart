@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-import '../models/platform_channels.dart';
+import 'package:journal_core/journal_core.dart';
 
 enum AssignmentLaunchTarget {
   chaoxing,
@@ -8,10 +8,10 @@ enum AssignmentLaunchTarget {
   unavailable;
 
   String get message => switch (this) {
-        chaoxing => '已请求学习通打开此链接，请在学习通核对作业详情和登录状态。',
-        browser => '当前学习通未提供此链接的直接入口，已请求浏览器打开作业网页，可能需要另行登录。',
-        unavailable => '未能打开学习通，请确认已安装并登录后重试。需要网页时可单独选择“打开作业网页”。',
-      };
+    chaoxing => '已请求学习通打开此链接，请在学习通核对作业详情和登录状态。',
+    browser => '当前学习通未提供此链接的直接入口，已请求浏览器打开作业网页，可能需要另行登录。',
+    unavailable => '未能打开学习通，请确认已安装并登录后重试。需要网页时可单独选择“打开作业网页”。',
+  };
 }
 
 class ExternalLinkService {
@@ -29,10 +29,10 @@ class ExternalLinkService {
   /// draft. It does not mean the message was generated or sent.
   Future<bool> composeFeedbackEmail(String subject, String body) async {
     try {
-      return await _channel.invokeMethod<bool>(
-            'composeFeedbackEmail',
-            {'subject': subject, 'body': body},
-          ) ??
+      return await _channel.invokeMethod<bool>('composeFeedbackEmail', {
+            'subject': subject,
+            'body': body,
+          }) ??
           false;
     } on PlatformException {
       return false;
@@ -61,16 +61,17 @@ class ExternalLinkService {
   }
 
   Future<Map<String, dynamic>> inspectApk(String filePath) async =>
-      Map<String, dynamic>.from(await _channel
-              .invokeMethod<Map<Object?, Object?>>(
-                  'inspectApk', {'filePath': filePath}) ??
-          {});
+      Map<String, dynamic>.from(
+        await _channel.invokeMethod<Map<Object?, Object?>>('inspectApk', {
+              'filePath': filePath,
+            }) ??
+            {},
+      );
 
   Future<bool> installApk(String filePath) async {
-    final opened = await _channel.invokeMethod<bool>(
-      'installApk',
-      {'filePath': filePath},
-    );
+    final opened = await _channel.invokeMethod<bool>('installApk', {
+      'filePath': filePath,
+    });
     return opened ?? false;
   }
 

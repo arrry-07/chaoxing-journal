@@ -4,11 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/services/assignment_grouping.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/exam_schedule_presentation.dart';
-import 'package:study_assistant_mobile/src/services/home_upcoming_exam.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -16,42 +13,42 @@ import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart
 final _now = DateTime.utc(2026, 11, 16);
 const _body = '试卷名称：合成考试\n考试时间：11-16 07:06:00 至 11-30 07:06:31\n答题时长：60分钟';
 
-Assignment _exam(
-        {bool notice = false,
-        String clazz = '2',
-        bool trusted = false,
-        String suffix = ''}) =>
-    Assignment(
-      id: notice ? 'cx:examNotice:inbox:n$clazz$suffix' : 'cx:exam:1:$clazz:3',
-      source: AssignmentSource.exam,
-      courseName: '合成课程',
-      title: '合成考试',
-      deadlineAt: null,
-      requirementsText: notice ? _body : '',
-      status: 'pending',
-      lastSyncedAt: _now,
-      exam: ExamInfo(
-        examId: notice ? 'n$clazz$suffix' : '3',
-        relatedExamId: notice ? '3' : null,
-        courseId: '1',
-        clazzId: clazz,
-        noticeOnly: notice,
-        startAt: trusted ? _now : null,
-        endAt: trusted ? _now.add(const Duration(hours: 1)) : null,
-        startTrusted: trusted,
-        endTrusted: trusted,
-        durationMinutes: 60,
-        location: '',
-      ),
-    );
+Assignment _exam({
+  bool notice = false,
+  String clazz = '2',
+  bool trusted = false,
+  String suffix = '',
+}) => Assignment(
+  id: notice ? 'cx:examNotice:inbox:n$clazz$suffix' : 'cx:exam:1:$clazz:3',
+  source: AssignmentSource.exam,
+  courseName: '合成课程',
+  title: '合成考试',
+  deadlineAt: null,
+  requirementsText: notice ? _body : '',
+  status: 'pending',
+  lastSyncedAt: _now,
+  exam: ExamInfo(
+    examId: notice ? 'n$clazz$suffix' : '3',
+    relatedExamId: notice ? '3' : null,
+    courseId: '1',
+    clazzId: clazz,
+    noticeOnly: notice,
+    startAt: trusted ? _now : null,
+    endAt: trusted ? _now.add(const Duration(hours: 1)) : null,
+    startTrusted: trusted,
+    endTrusted: trusted,
+    durationMinutes: 60,
+    location: '',
+  ),
+);
 
 class _Store extends AssignmentStore {
   _Store(this.records)
-      : super(
-          sessionStore: SecureSessionStore(),
-          notificationService: LocalNotificationService(),
-          widgetSnapshotService: WidgetSnapshotService(),
-        );
+    : super(
+        sessionStore: SecureSessionStore(),
+        notificationService: LocalNotificationService(),
+        widgetSnapshotService: WidgetSnapshotService(),
+      );
   final List<Assignment> records;
   final hidden = <String>[];
   final persistedHidden = <String>{};
@@ -108,69 +105,96 @@ class _Store extends AssignmentStore {
 }
 
 Future<void> _detail(WidgetTester t, _Store store) async {
-  await t.pumpWidget(MaterialApp(
+  await t.pumpWidget(
+    MaterialApp(
       home: Scaffold(
-          body: AssignmentDetailScreen(
-              store: store, assignmentId: store.records.first.id))));
+        body: AssignmentDetailScreen(
+          store: store,
+          assignmentId: store.records.first.id,
+        ),
+      ),
+    ),
+  );
 }
 
 void main() {
   test('static compatibility reads own notice without promoting dates', () {
     final a = _exam(notice: true);
     final before = a.toJson();
-    expect(AssignmentCard.examScheduleLines(a),
-        ['考试时间：11-16 07:06:00 至 11-30 07:06:31', '时长 60 分钟']);
+    expect(AssignmentCard.examScheduleLines(a), [
+      '考试时间：11-16 07:06:00 至 11-30 07:06:31',
+      '时长 60 分钟',
+    ]);
     expect(a.toJson(), before);
     expect(a.reminderAnchorAt, isNull);
   });
 
   test('static compatibility keeps trusted absolute schedule and metadata', () {
-    expect(AssignmentCard.examScheduleLines(_exam(trusted: true)),
-        ['开考 2026年11月16日 08:00', '结束 2026年11月16日 09:00', '时长 60 分钟']);
+    expect(AssignmentCard.examScheduleLines(_exam(trusted: true)), [
+      '开考 2026年11月16日 08:00',
+      '结束 2026年11月16日 09:00',
+      '时长 60 分钟',
+    ]);
   });
 
   testWidgets(
-      'card uses linked notice sources with no archive button or placeholders',
-      (t) async {
-    final a = _exam(), n = _exam(notice: true);
-    await t.pumpWidget(MaterialApp(
-        home: Scaffold(
+    'card uses linked notice sources with no archive button or placeholders',
+    (t) async {
+      final a = _exam(), n = _exam(notice: true);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
             body: AssignmentCard(
-                assignment: a,
-                examSources: [a, n],
-                now: _now,
-                showFullDeadline: false,
-                onTap: () {}))));
-    expect(find.text('07:06'), findsOneWidget);
-    expect(find.text('考试时间：11-16 07:06:00 至 11-30 07:06:31'), findsNothing);
-    expect(find.text('时长 60 分钟'), findsOneWidget);
-    expect(find.text('归档'), findsNothing);
-    expect(find.text('—'), findsNothing);
-    expect(find.text('年份待确认'), findsOneWidget);
-    expect(t.takeException(), isNull);
-  });
+              assignment: a,
+              examSources: [a, n],
+              now: _now,
+              showFullDeadline: false,
+              onTap: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('07:06'), findsOneWidget);
+      expect(find.text('考试时间：11-16 07:06:00 至 11-30 07:06:31'), findsNothing);
+      expect(find.text('时长 60 分钟'), findsOneWidget);
+      expect(find.text('归档'), findsNothing);
+      expect(find.text('—'), findsNothing);
+      expect(find.text('年份待确认'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets('card does not borrow same title from another class', (t) async {
-    await t.pumpWidget(MaterialApp(
+    await t.pumpWidget(
+      MaterialApp(
         home: Scaffold(
-            body: AssignmentCard(
-                assignment: _exam(),
-                examSources: [_exam(notice: true, clazz: '9')],
-                now: _now,
-                onTap: () {}))));
+          body: AssignmentCard(
+            assignment: _exam(),
+            examSources: [_exam(notice: true, clazz: '9')],
+            now: _now,
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
     expect(find.textContaining('07:06'), findsNothing);
   });
 
-  testWidgets('detail uses source time and a single helper verification note',
-      (t) async {
+  testWidgets('detail uses source time and a single helper verification note', (
+    t,
+  ) async {
     final store = _Store([_exam(), _exam(notice: true)]);
     addTearDown(store.dispose);
-    final schedule = ExamSchedulePresentation.build(store.records.first,
-        records: store.records);
+    final schedule = ExamSchedulePresentation.build(
+      store.records.first,
+      records: store.records,
+    );
     expect(schedule.verificationNote, isNotNull);
     await _detail(t, store);
-    expect(find.textContaining('考试时间：11-16 07:06:00 至 11-30 07:06:31'),
-        findsOneWidget);
+    expect(
+      find.textContaining('考试时间：11-16 07:06:00 至 11-30 07:06:31'),
+      findsOneWidget,
+    );
     expect(find.text(schedule.verificationNote!), findsOneWidget);
     expect(find.text('部分信息尚未核实'), findsNothing);
     expect(find.textContaining('地点'), findsNothing);
@@ -187,24 +211,32 @@ void main() {
         ..throwBatch = mode == 'throw'
         ..switchAccount = mode == 'account';
       addTearDown(store.dispose);
-      final router = GoRouter(initialLocation: '/detail', routes: [
-        GoRoute(
+      final router = GoRouter(
+        initialLocation: '/detail',
+        routes: [
+          GoRoute(
             path: '/detail',
             builder: (_, __) => Scaffold(
-                body:
-                    AssignmentDetailScreen(store: store, assignmentId: a.id))),
-        GoRoute(
+              body: AssignmentDetailScreen(store: store, assignmentId: a.id),
+            ),
+          ),
+          GoRoute(
             path: '/assignments',
-            builder: (_, __) => const Scaffold(body: Text('返回列表成功'))),
-      ]);
+            builder: (_, __) => const Scaffold(body: Text('返回列表成功')),
+          ),
+        ],
+      );
       addTearDown(router.dispose);
       await t.pumpWidget(MaterialApp.router(routerConfig: router));
       await t.pumpAndSettle();
       final hide = find.byKey(const ValueKey('assignment-detail-hide'));
       // ListView builds offscreen children lazily. Build the action by scrolling
       // before ensureVisible, which requires an already mounted element.
-      await t.scrollUntilVisible(hide, 250,
-          scrollable: find.byType(Scrollable).first);
+      await t.scrollUntilVisible(
+        hide,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       await t.pumpAndSettle();
       await Scrollable.ensureVisible(t.element(hide), alignment: 0.5);
       await t.pumpAndSettle();
@@ -216,17 +248,22 @@ void main() {
       await t.tap(find.text('确认隐藏'));
       await t.pumpAndSettle();
       if (mode == 'false' || mode == 'throw') {
-        expect(store.findAssignment(a.id), same(a),
-            reason:
-                'Partial archive must retain the detail representative for retry');
+        expect(
+          store.findAssignment(a.id),
+          same(a),
+          reason:
+              'Partial archive must retain the detail representative for retry',
+        );
         expect(find.textContaining('尚未在当前账号的本机记录中找到'), findsNothing);
       }
       final expectedSources = [a.id, n.id, second.id];
       expect(store.batches, [expectedSources]);
       expect(store.hidden, mode == 'success' ? expectedSources : isEmpty);
       expect(store.hidden, isNot(contains(other.id)));
-      expect(find.text('返回列表成功'),
-          mode == 'success' ? findsOneWidget : findsNothing);
+      expect(
+        find.text('返回列表成功'),
+        mode == 'success' ? findsOneWidget : findsNothing,
+      );
       if (mode != 'success') {
         expect(find.textContaining('隐藏失败'), findsOneWidget);
         expect(store.findAssignment(a.id), same(a));
@@ -264,88 +301,89 @@ void main() {
   }
 
   test(
-      'Phase 5A HomeUpcomingExam rejects standalone noticeOnly, yearless notice times, and stale conflicting notices after reschedule',
-      () {
-    final now = DateTime.utc(2026, 11, 16, 2); // Beijing 10:00
-    final standaloneNotice = Assignment(
-      id: 'cx:examNotice:inbox:99',
-      source: AssignmentSource.exam,
-      courseName: '高等数学',
-      title: '仅通知考试',
-      deadlineAt: null,
-      requirementsText: '考试时间：11-18 09:00:00 至 11-18 11:00:00',
-      status: 'pending',
-      lastSyncedAt: now,
-      exam: ExamInfo(
-        examId: '99',
-        courseId: '1',
-        clazzId: '2',
-        noticeOnly: true,
-        startAt: now.add(const Duration(days: 2)),
-        endAt: now.add(const Duration(days: 2, hours: 2)),
-        startTrusted: true,
-        endTrusted: true,
-        lifecycle: 'scheduled',
-      ),
-    );
-    expect(HomeUpcomingExam.select([standaloneNotice], now: now), isNull);
+    'Phase 5A HomeUpcomingExam rejects standalone noticeOnly, yearless notice times, and stale conflicting notices after reschedule',
+    () {
+      final now = DateTime.utc(2026, 11, 16, 2); // Beijing 10:00
+      final standaloneNotice = Assignment(
+        id: 'cx:examNotice:inbox:99',
+        source: AssignmentSource.exam,
+        courseName: '高等数学',
+        title: '仅通知考试',
+        deadlineAt: null,
+        requirementsText: '考试时间：11-18 09:00:00 至 11-18 11:00:00',
+        status: 'pending',
+        lastSyncedAt: now,
+        exam: ExamInfo(
+          examId: '99',
+          courseId: '1',
+          clazzId: '2',
+          noticeOnly: true,
+          startAt: now.add(const Duration(days: 2)),
+          endAt: now.add(const Duration(days: 2, hours: 2)),
+          startTrusted: true,
+          endTrusted: true,
+          lifecycle: 'scheduled',
+        ),
+      );
+      expect(HomeUpcomingExam.select([standaloneNotice], now: now), isNull);
 
-    final unverifiedWithNoticeRange = _exam(notice: false, trusted: false);
-    final linkedNotice = _exam(notice: true, trusted: false);
-    expect(
-      HomeUpcomingExam.select(
-        [unverifiedWithNoticeRange, linkedNotice],
-        now: now,
-      ),
-      isNull,
-    );
+      final unverifiedWithNoticeRange = _exam(notice: false, trusted: false);
+      final linkedNotice = _exam(notice: true, trusted: false);
+      expect(
+        HomeUpcomingExam.select([
+          unverifiedWithNoticeRange,
+          linkedNotice,
+        ], now: now),
+        isNull,
+      );
 
-    final formalMovedOut = Assignment(
-      id: 'cx:exam:1:2:3',
-      source: AssignmentSource.exam,
-      courseName: '合成课程',
-      title: '改期后的考试',
-      deadlineAt: null,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: now,
-      exam: ExamInfo(
-        examId: '3',
-        courseId: '1',
-        clazzId: '2',
-        noticeOnly: false,
-        startAt: now.add(const Duration(days: 16)),
-        endAt: now.add(const Duration(days: 16, hours: 2)),
-        startTrusted: true,
-        endTrusted: true,
-        lifecycle: 'scheduled',
-      ),
-    );
-    final staleNoticeDay3 = Assignment(
-      id: 'cx:examNotice:inbox:n2',
-      source: AssignmentSource.exam,
-      courseName: '合成课程',
-      title: '改期后的考试',
-      deadlineAt: null,
-      requirementsText: '考试时间：2026-11-19 09:00 至 2026-11-19 11:00',
-      status: 'pending',
-      lastSyncedAt: now,
-      exam: ExamInfo(
-        examId: 'n2',
-        relatedExamId: '3',
-        courseId: '1',
-        clazzId: '2',
-        noticeOnly: true,
-        startAt: now.add(const Duration(days: 3)),
-        endAt: now.add(const Duration(days: 3, hours: 2)),
-        startTrusted: true,
-        endTrusted: true,
-        lifecycle: 'scheduled',
-      ),
-    );
-    expect(
-      HomeUpcomingExam.select([formalMovedOut, staleNoticeDay3], now: now),
-      isNull,
-    );
-  });
+      final formalMovedOut = Assignment(
+        id: 'cx:exam:1:2:3',
+        source: AssignmentSource.exam,
+        courseName: '合成课程',
+        title: '改期后的考试',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+        exam: ExamInfo(
+          examId: '3',
+          courseId: '1',
+          clazzId: '2',
+          noticeOnly: false,
+          startAt: now.add(const Duration(days: 16)),
+          endAt: now.add(const Duration(days: 16, hours: 2)),
+          startTrusted: true,
+          endTrusted: true,
+          lifecycle: 'scheduled',
+        ),
+      );
+      final staleNoticeDay3 = Assignment(
+        id: 'cx:examNotice:inbox:n2',
+        source: AssignmentSource.exam,
+        courseName: '合成课程',
+        title: '改期后的考试',
+        deadlineAt: null,
+        requirementsText: '考试时间：2026-11-19 09:00 至 2026-11-19 11:00',
+        status: 'pending',
+        lastSyncedAt: now,
+        exam: ExamInfo(
+          examId: 'n2',
+          relatedExamId: '3',
+          courseId: '1',
+          clazzId: '2',
+          noticeOnly: true,
+          startAt: now.add(const Duration(days: 3)),
+          endAt: now.add(const Duration(days: 3, hours: 2)),
+          startTrusted: true,
+          endTrusted: true,
+          lifecycle: 'scheduled',
+        ),
+      );
+      expect(
+        HomeUpcomingExam.select([formalMovedOut, staleNoticeDay3], now: now),
+        isNull,
+      );
+    },
+  );
 }

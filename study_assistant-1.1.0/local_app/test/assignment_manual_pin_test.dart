@@ -6,10 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/pinned_assignments.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/services/account_identity.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 
@@ -18,13 +15,13 @@ import 'support/core_test_fakes.dart' as core;
 final _now = DateTime.utc(2026, 11, 23, 6); // Beijing 14:00
 
 ManualEntry _manual(String id, {bool done = false}) => ManualEntry(
-      id: id,
-      title: '手动 $id',
-      kind: 'todo',
-      course: '个人',
-      at: _now.add(const Duration(hours: 2)),
-      done: done,
-    );
+  id: id,
+  title: '手动 $id',
+  kind: 'todo',
+  course: '个人',
+  at: _now.add(const Duration(hours: 2)),
+  done: done,
+);
 
 class _FixedStore extends AssignmentStore {
   _FixedStore({
@@ -35,12 +32,12 @@ class _FixedStore extends AssignmentStore {
     super.manageBackgroundSchedule,
     LocalNotificationService? notifications,
   }) : super(
-          sessionStore: session ?? core.Session(),
-          notificationService: notifications ?? core.Notifications(),
-          widgetSnapshotService: core.WidgetService(),
-          chaoxingClient: client ?? core.Client(),
-          clock: clock ?? (() => _now),
-        );
+         sessionStore: session ?? core.Session(),
+         notificationService: notifications ?? core.Notifications(),
+         widgetSnapshotService: core.WidgetService(),
+         chaoxingClient: client ?? core.Client(),
+         clock: clock ?? (() => _now),
+       );
 
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
@@ -61,8 +58,11 @@ class _PinSaveRepository extends LocalAssignmentRepository {
   final void Function() onSaved;
 
   @override
-  Future<void> savePinnedAssignments(PinnedAssignments pins, String account,
-      {Future<bool> Function()? canCommit}) async {
+  Future<void> savePinnedAssignments(
+    PinnedAssignments pins,
+    String account, {
+    Future<bool> Function()? canCommit,
+  }) async {
     await super.savePinnedAssignments(pins, account, canCommit: canCommit);
     onSaved();
   }
@@ -94,13 +94,20 @@ class _ControllablePinRepository extends LocalAssignmentRepository {
       notebookGate = null;
       await gate.future;
     }
-    return super
-        .saveTrackedNotebook(account, update, now: now, canCommit: canCommit);
+    return super.saveTrackedNotebook(
+      account,
+      update,
+      now: now,
+      canCommit: canCommit,
+    );
   }
 
   @override
-  Future<void> savePinnedAssignments(PinnedAssignments pins, String account,
-      {Future<bool> Function()? canCommit}) async {
+  Future<void> savePinnedAssignments(
+    PinnedAssignments pins,
+    String account, {
+    Future<bool> Function()? canCommit,
+  }) async {
     saveCalls++;
     final started = saveStarted;
     if (started != null && !started.isCompleted) started.complete();
@@ -144,8 +151,11 @@ Future<_FixedStore> _pinStore(
   DateTime Function()? clock,
   core.Client? client,
 }) async {
-  final store =
-      _FixedStore(repository: repository, clock: clock, client: client);
+  final store = _FixedStore(
+    repository: repository,
+    clock: clock,
+    client: client,
+  );
   addTearDown(store.dispose);
   await store.restoreSession();
   return store;
@@ -155,250 +165,263 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('legacy mirror failure retains the verified pin in memory and on disk',
-      () async {
-    final store = await _store();
-    final entry = _manual('mirror');
-    expect(
-      await store.saveNotebook(
-        (_) => StudyNotebook(entries: [entry]),
-        store.accountEpoch,
-      ),
-      isTrue,
-    );
-    final prefs = await SharedPreferences.getInstance();
-    final original = SharedPreferencesStorePlatform.instance;
-    addTearDown(() => SharedPreferencesStorePlatform.instance = original);
-    SharedPreferencesStorePlatform.instance = _FailedPinMirror({
-      for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
-    });
-    expect(await store.toggleManualPin(entry), isTrue);
-    expect(store.isManualPinned(entry), isTrue);
-    expect(store.error, contains('置顶已保存，旧版兼容记录暂未更新'));
-    await store.restoreSession();
-    expect(store.isManualPinned(entry), isTrue);
-  });
-
-  test('pin edits are immediate without loading and rebase after failure',
-      () async {
-    final repo = _ControllablePinRepository();
-    final store = await _pinStore(repo);
-    final a = _manual('a');
-    final b = _manual('b');
-    final c = _manual('c');
-    final d = _manual('d');
-    await store.saveNotebook(
-      (_) => StudyNotebook(entries: [a, b, c, d]),
-      store.accountEpoch,
-    );
-    for (final entry in [a, b, c]) {
+  test(
+    'legacy mirror failure retains the verified pin in memory and on disk',
+    () async {
+      final store = await _store();
+      final entry = _manual('mirror');
+      expect(
+        await store.saveNotebook(
+          (_) => StudyNotebook(entries: [entry]),
+          store.accountEpoch,
+        ),
+        isTrue,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final original = SharedPreferencesStorePlatform.instance;
+      addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+      SharedPreferencesStorePlatform.instance = _FailedPinMirror({
+        for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
+      });
       expect(await store.toggleManualPin(entry), isTrue);
-    }
-    final [aKey, bKey, cKey] = store.pinnedKeys;
-    final loading = <bool>[];
-    store.addListener(() => loading.add(store.isLoading));
-    final gate = repo.saveGate = Completer<void>();
-    final started = repo.saveStarted = Completer<void>();
-    repo.gateError = StateError('simulated write failure');
-    final first = store.reorderPinned([cKey, bKey, aKey]);
-    final immediate = store.pinnedKeys;
-    await started.future;
-    final second = store.reorderPinned([bKey, aKey, cKey]);
-    gate.complete();
-    expect(await first, isFalse);
-    expect(await second, isTrue);
-    expect(immediate, [cKey, bKey, aKey]);
-    expect(store.pinnedKeys, [bKey, aKey, cKey]);
-    expect((await repo.loadPinnedAssignments('A')).keys, store.pinnedKeys);
+      expect(store.isManualPinned(entry), isTrue);
+      expect(store.error, contains('置顶已保存，旧版兼容记录暂未更新'));
+      await store.restoreSession();
+      expect(store.isManualPinned(entry), isTrue);
+    },
+  );
 
-    final failedGate = repo.saveGate = Completer<void>();
-    final failedStarted = repo.saveStarted = Completer<void>();
-    repo.gateError = StateError('simulated unpin failure');
-    final unpin = store.toggleManualPin(a);
-    expect(store.isManualPinned(a), isFalse);
-    await failedStarted.future;
-    final pin = store.toggleManualPin(d);
-    expect(store.isManualPinned(d), isTrue);
-    failedGate.complete();
-    expect(await unpin, isFalse);
-    expect(await pin, isTrue);
-    expect(store.isManualPinned(a), isTrue);
-    expect(store.isManualPinned(d), isTrue);
-    expect((await repo.loadPinnedAssignments('A')).keys, store.pinnedKeys);
-    expect(store.operationError, contains('置顶'));
-    expect(loading, isNotEmpty);
-    expect(loading, everyElement(isFalse));
-  });
-
-  test('manual pin mixes with coursework reorder and prunes on completion',
-      () async {
-    final assignment = core.sample('pin-a');
-    final store = await _store();
-    await store.repository.mergeAndSave([assignment]);
-    await store.restoreSession();
-
-    final first = _manual('m1');
-    expect(
+  test(
+    'pin edits are immediate without loading and rebase after failure',
+    () async {
+      final repo = _ControllablePinRepository();
+      final store = await _pinStore(repo);
+      final a = _manual('a');
+      final b = _manual('b');
+      final c = _manual('c');
+      final d = _manual('d');
       await store.saveNotebook(
-        (_) => StudyNotebook(entries: [first]),
+        (_) => StudyNotebook(entries: [a, b, c, d]),
         store.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(store.canToggleManualPin(first), isTrue);
-    expect(await store.toggleManualPin(first), isTrue);
-    expect(store.isManualPinned(first), isTrue);
+      );
+      for (final entry in [a, b, c]) {
+        expect(await store.toggleManualPin(entry), isTrue);
+      }
+      final [aKey, bKey, cKey] = store.pinnedKeys;
+      final loading = <bool>[];
+      store.addListener(() => loading.add(store.isLoading));
+      final gate = repo.saveGate = Completer<void>();
+      final started = repo.saveStarted = Completer<void>();
+      repo.gateError = StateError('simulated write failure');
+      final first = store.reorderPinned([cKey, bKey, aKey]);
+      final immediate = store.pinnedKeys;
+      await started.future;
+      final second = store.reorderPinned([bKey, aKey, cKey]);
+      gate.complete();
+      expect(await first, isFalse);
+      expect(await second, isTrue);
+      expect(immediate, [cKey, bKey, aKey]);
+      expect(store.pinnedKeys, [bKey, aKey, cKey]);
+      expect((await repo.loadPinnedAssignments('A')).keys, store.pinnedKeys);
 
-    expect(store.canTogglePin(assignment), isTrue);
-    expect(await store.togglePin(assignment), isTrue);
-    expect(
+      final failedGate = repo.saveGate = Completer<void>();
+      final failedStarted = repo.saveStarted = Completer<void>();
+      repo.gateError = StateError('simulated unpin failure');
+      final unpin = store.toggleManualPin(a);
+      expect(store.isManualPinned(a), isFalse);
+      await failedStarted.future;
+      final pin = store.toggleManualPin(d);
+      expect(store.isManualPinned(d), isTrue);
+      failedGate.complete();
+      expect(await unpin, isFalse);
+      expect(await pin, isTrue);
+      expect(store.isManualPinned(a), isTrue);
+      expect(store.isManualPinned(d), isTrue);
+      expect((await repo.loadPinnedAssignments('A')).keys, store.pinnedKeys);
+      expect(store.operationError, contains('置顶'));
+      expect(loading, isNotEmpty);
+      expect(loading, everyElement(isFalse));
+    },
+  );
+
+  test(
+    'manual pin mixes with coursework reorder and prunes on completion',
+    () async {
+      final assignment = core.sample('pin-a');
+      final store = await _store();
+      await store.repository.mergeAndSave([assignment]);
+      await store.restoreSession();
+
+      final first = _manual('m1');
+      expect(
+        await store.saveNotebook(
+          (_) => StudyNotebook(entries: [first]),
+          store.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect(store.canToggleManualPin(first), isTrue);
+      expect(await store.toggleManualPin(first), isTrue);
+      expect(store.isManualPinned(first), isTrue);
+
+      expect(store.canTogglePin(assignment), isTrue);
+      expect(await store.togglePin(assignment), isTrue);
+      expect(
         store.pinnedKeys,
         containsAll(<String>[
           AssignmentStore.manualPinKeyOf(first),
           AssignmentStore.pinKeyOf(assignment),
-        ]));
+        ]),
+      );
 
-    expect(
-      await store.reorderPinned([
+      expect(
+        await store.reorderPinned([
+          AssignmentStore.manualPinKeyOf(first),
+          AssignmentStore.pinKeyOf(assignment),
+        ]),
+        isTrue,
+      );
+      expect(store.pinnedKeys.take(2), [
         AssignmentStore.manualPinKeyOf(first),
         AssignmentStore.pinKeyOf(assignment),
-      ]),
-      isTrue,
-    );
-    expect(store.pinnedKeys.take(2), [
-      AssignmentStore.manualPinKeyOf(first),
-      AssignmentStore.pinKeyOf(assignment),
-    ]);
+      ]);
 
-    expect(
-      await store.saveNotebook(
-        (n) => n.withEntries([
-          for (final entry in n.entries)
-            entry.id == first.id ? entry.completed(true) : entry,
-        ]),
-        store.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(store.isManualPinned(first), isFalse);
-    expect(store.pinnedKeys,
-        isNot(contains(AssignmentStore.manualPinKeyOf(first))));
-  });
-
-  test('deleting a manual entry clears its pin and logout isolates account',
-      () async {
-    final session = core.Session();
-    final store = _FixedStore(session: session);
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    final entry = _manual('m2');
-    expect(
-      await store.saveNotebook(
-        (_) => StudyNotebook(entries: [entry]),
-        store.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(await store.toggleManualPin(entry), isTrue);
-    expect(store.isManualPinned(entry), isTrue);
-
-    expect(
-      await store.saveNotebook(
-        (_) => StudyNotebook(),
-        store.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(store.pinnedKeys, isEmpty);
-
-    expect(
-      await store.saveNotebook(
-        (_) => StudyNotebook(entries: [entry]),
-        store.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(await store.toggleManualPin(entry), isTrue);
-    await store.logout();
-    expect(store.pinnedKeys, isEmpty);
-    session.account = 'B';
-    await store.restoreSession();
-    expect(store.isAuthenticated, isTrue);
-    expect(store.account, 'B');
-    expect(store.notebook.entries, isEmpty);
-    expect(store.isManualPinned(entry), isFalse);
-  });
-
-  test('an exam ending during pin save keeps stored and active pins in sync',
-      () async {
-    final end = _now.add(const Duration(minutes: 1));
-    final exam = Assignment(
-      id: 'cx:exam:1:2:pin-boundary',
-      courseName: '测试课程',
-      title: '即将结束的考试',
-      deadlineAt: null,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: _now,
-      source: AssignmentSource.exam,
-      exam: ExamInfo(
-        examId: 'pin-boundary',
-        courseId: '1',
-        clazzId: '2',
-        endAt: end,
-        endTrusted: true,
-        lifecycle: 'scheduled',
-      ),
-    );
-    var clock = _now;
-    final repository = _PinSaveRepository(() => clock = end);
-    final store = _FixedStore(repository: repository, clock: () => clock);
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    await repository.mergeAndSave([exam]);
-    await store.restoreSession();
-
-    expect(store.canTogglePin(exam), isTrue);
-    expect(await store.togglePin(exam), isTrue);
-    expect(store.canTogglePin(exam), isFalse);
-    expect(await repository.loadPinnedIds('A'),
-        contains(AssignmentStore.pinKeyOf(exam)));
-    expect(store.isPinned(exam), isTrue);
-  });
-
-  test('reorderPinned accepts a filtered subset and rejects bad keys',
-      () async {
-    final assignment = core.sample('pin-c');
-    final store = await _store();
-    await store.repository.mergeAndSave([assignment]);
-    await store.restoreSession();
-    final first = _manual('m-first');
-    final second = _manual('m-second');
-    expect(
-      await store.saveNotebook(
-        (_) => StudyNotebook(entries: [first, second]),
-        store.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(await store.togglePin(assignment), isTrue);
-    expect(await store.toggleManualPin(first), isTrue);
-    expect(await store.toggleManualPin(second), isTrue);
-    final pinned = store.pinnedKeys.take(3).toList();
-    expect(pinned, hasLength(3));
-
-    // A course/type filter can show only part of the pinned block.
-    expect(await store.reorderPinned([pinned[1]]), isTrue);
-    expect(await store.reorderPinned([pinned[1], pinned[0]]), isTrue);
-    expect(store.pinnedKeys.take(2), [pinned[1], pinned[0]]);
-
-    expect(await store.reorderPinned([pinned[0], pinned[0]]), isFalse);
-    expect(await store.reorderPinned(['manual:missing']), isFalse);
-    expect(await store.reorderPinned([]), isFalse);
-  });
+      expect(
+        await store.saveNotebook(
+          (n) => n.withEntries([
+            for (final entry in n.entries)
+              entry.id == first.id ? entry.completed(true) : entry,
+          ]),
+          store.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect(store.isManualPinned(first), isFalse);
+      expect(
+        store.pinnedKeys,
+        isNot(contains(AssignmentStore.manualPinKeyOf(first))),
+      );
+    },
+  );
 
   test(
-      'togglePin and toggleManualPin return false and keep memory unchanged '
+    'deleting a manual entry clears its pin and logout isolates account',
+    () async {
+      final session = core.Session();
+      final store = _FixedStore(session: session);
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final entry = _manual('m2');
+      expect(
+        await store.saveNotebook(
+          (_) => StudyNotebook(entries: [entry]),
+          store.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect(await store.toggleManualPin(entry), isTrue);
+      expect(store.isManualPinned(entry), isTrue);
+
+      expect(
+        await store.saveNotebook((_) => StudyNotebook(), store.accountEpoch),
+        isTrue,
+      );
+      expect(store.pinnedKeys, isEmpty);
+
+      expect(
+        await store.saveNotebook(
+          (_) => StudyNotebook(entries: [entry]),
+          store.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect(await store.toggleManualPin(entry), isTrue);
+      await store.logout();
+      expect(store.pinnedKeys, isEmpty);
+      session.account = 'B';
+      await store.restoreSession();
+      expect(store.isAuthenticated, isTrue);
+      expect(store.account, 'B');
+      expect(store.notebook.entries, isEmpty);
+      expect(store.isManualPinned(entry), isFalse);
+    },
+  );
+
+  test(
+    'an exam ending during pin save keeps stored and active pins in sync',
+    () async {
+      final end = _now.add(const Duration(minutes: 1));
+      final exam = Assignment(
+        id: 'cx:exam:1:2:pin-boundary',
+        courseName: '测试课程',
+        title: '即将结束的考试',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: _now,
+        source: AssignmentSource.exam,
+        exam: ExamInfo(
+          examId: 'pin-boundary',
+          courseId: '1',
+          clazzId: '2',
+          endAt: end,
+          endTrusted: true,
+          lifecycle: 'scheduled',
+        ),
+      );
+      var clock = _now;
+      final repository = _PinSaveRepository(() => clock = end);
+      final store = _FixedStore(repository: repository, clock: () => clock);
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await repository.mergeAndSave([exam]);
+      await store.restoreSession();
+
+      expect(store.canTogglePin(exam), isTrue);
+      expect(await store.togglePin(exam), isTrue);
+      expect(store.canTogglePin(exam), isFalse);
+      expect(
+        await repository.loadPinnedIds('A'),
+        contains(AssignmentStore.pinKeyOf(exam)),
+      );
+      expect(store.isPinned(exam), isTrue);
+    },
+  );
+
+  test(
+    'reorderPinned accepts a filtered subset and rejects bad keys',
+    () async {
+      final assignment = core.sample('pin-c');
+      final store = await _store();
+      await store.repository.mergeAndSave([assignment]);
+      await store.restoreSession();
+      final first = _manual('m-first');
+      final second = _manual('m-second');
+      expect(
+        await store.saveNotebook(
+          (_) => StudyNotebook(entries: [first, second]),
+          store.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect(await store.togglePin(assignment), isTrue);
+      expect(await store.toggleManualPin(first), isTrue);
+      expect(await store.toggleManualPin(second), isTrue);
+      final pinned = store.pinnedKeys.take(3).toList();
+      expect(pinned, hasLength(3));
+
+      // A course/type filter can show only part of the pinned block.
+      expect(await store.reorderPinned([pinned[1]]), isTrue);
+      expect(await store.reorderPinned([pinned[1], pinned[0]]), isTrue);
+      expect(store.pinnedKeys.take(2), [pinned[1], pinned[0]]);
+
+      expect(await store.reorderPinned([pinned[0], pinned[0]]), isFalse);
+      expect(await store.reorderPinned(['manual:missing']), isFalse);
+      expect(await store.reorderPinned([]), isFalse);
+    },
+  );
+
+  test('togglePin and toggleManualPin return false and keep memory unchanged '
       'on StaleSessionWriteException', () async {
     final work = core.sample('pin-stale');
     final manual = _manual('m-stale');
@@ -449,10 +472,7 @@ void main() {
     // 1c: the real repository owner guard rejects the same way.
     repo.throwStaleOnSave = false;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      'journal_account_owner',
-      AccountIdentity.hash('B'),
-    );
+    await prefs.setString('journal_account_owner', AccountIdentity.hash('B'));
     expect(await store.togglePin(work), isFalse);
     expect(store.isPinned(work), isTrue);
     expect(await store.toggleManualPin(manual), isFalse);
@@ -461,8 +481,7 @@ void main() {
     expect((store.error ?? '').contains('备份'), isFalse);
   });
 
-  test(
-      'reorderPinned returns false and keeps order unchanged on '
+  test('reorderPinned returns false and keeps order unchanged on '
       'StaleSessionWriteException', () async {
     final work = core.sample('pin-order');
     final manual = _manual('m-order');
@@ -498,18 +517,14 @@ void main() {
     // 2b: the real repository owner guard rejects the same way.
     repo.throwStaleOnSave = false;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      'journal_account_owner',
-      AccountIdentity.hash('B'),
-    );
+    await prefs.setString('journal_account_owner', AccountIdentity.hash('B'));
     expect(await store.reorderPinned([manualKey, workKey]), isFalse);
     expect(store.pinnedKeys.take(2), before);
     expect(store.hasManualPinOrder, isFalse);
     expect(store.error, isNull);
   });
 
-  test(
-      'reorderPinned syncs memory when an exam ends during a committed '
+  test('reorderPinned syncs memory when an exam ends during a committed '
       'pin save', () async {
     final end = _now.add(const Duration(minutes: 1));
     final exam = Assignment(
@@ -551,8 +566,7 @@ void main() {
     expect(stored.keys, <String>[workKey, examKey]);
   });
 
-  test(
-      'togglePin and reorderPinned drop in-flight commit when logout or '
+  test('togglePin and reorderPinned drop in-flight commit when logout or '
       'account switch occurs during save', () async {
     final work = core.sample('pin-flight-a');
     final work2 = core.sample('pin-flight-b');
@@ -655,86 +669,86 @@ void main() {
   });
 
   test(
-      '_prunePins preserves pending save retry across '
-      'StaleSessionWriteException for refreshAssignments and saveNotebook',
-      () async {
-    // 5a: journal refresh prunes memory, then retries the disk write.
-    final work = core.sample('pin-prune-refresh');
-    final manual = _manual('m-prune');
-    final repo = _ControllablePinRepository();
-    final store = await _pinStore(repo);
-    await repo.mergeAndSave([work]);
-    await store.restoreSession();
-    expect(
-      await store.saveNotebook(
-        (_) => StudyNotebook(entries: [manual]),
-        store.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(await store.togglePin(work), isTrue);
-    expect(await store.toggleManualPin(manual), isTrue);
-    final workKey = AssignmentStore.pinKeyOf(work);
-    final manualKey = AssignmentStore.manualPinKeyOf(manual);
+    '_prunePins preserves pending save retry across '
+    'StaleSessionWriteException for refreshAssignments and saveNotebook',
+    () async {
+      // 5a: journal refresh prunes memory, then retries the disk write.
+      final work = core.sample('pin-prune-refresh');
+      final manual = _manual('m-prune');
+      final repo = _ControllablePinRepository();
+      final store = await _pinStore(repo);
+      await repo.mergeAndSave([work]);
+      await store.restoreSession();
+      expect(
+        await store.saveNotebook(
+          (_) => StudyNotebook(entries: [manual]),
+          store.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect(await store.togglePin(work), isTrue);
+      expect(await store.toggleManualPin(manual), isTrue);
+      final workKey = AssignmentStore.pinKeyOf(work);
+      final manualKey = AssignmentStore.manualPinKeyOf(manual);
 
-    await repo.mergeAndSave(
-      [core.sample('pin-prune-refresh', status: 'submitted')],
-    );
-    repo.throwStaleOnSave = true;
-    await store.refreshAssignments();
-    expect(store.isPinned(work), isFalse);
-    expect((await repo.loadPinnedAssignments('A')).keys, contains(workKey));
+      await repo.mergeAndSave([
+        core.sample('pin-prune-refresh', status: 'submitted'),
+      ]);
+      repo.throwStaleOnSave = true;
+      await store.refreshAssignments();
+      expect(store.isPinned(work), isFalse);
+      expect((await repo.loadPinnedAssignments('A')).keys, contains(workKey));
 
-    repo.throwStaleOnSave = false;
-    await store.refreshAssignments();
-    final stored = await repo.loadPinnedAssignments('A');
-    expect(stored.keys, isNot(contains(workKey)));
-    expect(stored.keys, contains(manualKey));
+      repo.throwStaleOnSave = false;
+      await store.refreshAssignments();
+      final stored = await repo.loadPinnedAssignments('A');
+      expect(stored.keys, isNot(contains(workKey)));
+      expect(stored.keys, contains(manualKey));
 
-    // 5b: the last manual pin removed from memory retries via saveNotebook.
-    SharedPreferences.setMockInitialValues({});
-    final repo2 = _ControllablePinRepository();
-    final store2 = await _pinStore(repo2);
-    final first = _manual('m-prune-notebook');
-    expect(
-      await store2.saveNotebook(
-        (_) => StudyNotebook(entries: [first]),
-        store2.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(await store2.toggleManualPin(first), isTrue);
-    final firstKey = AssignmentStore.manualPinKeyOf(first);
-    expect((await repo2.loadPinnedAssignments('A')).keys, contains(firstKey));
+      // 5b: the last manual pin removed from memory retries via saveNotebook.
+      SharedPreferences.setMockInitialValues({});
+      final repo2 = _ControllablePinRepository();
+      final store2 = await _pinStore(repo2);
+      final first = _manual('m-prune-notebook');
+      expect(
+        await store2.saveNotebook(
+          (_) => StudyNotebook(entries: [first]),
+          store2.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect(await store2.toggleManualPin(first), isTrue);
+      final firstKey = AssignmentStore.manualPinKeyOf(first);
+      expect((await repo2.loadPinnedAssignments('A')).keys, contains(firstKey));
 
-    repo2.throwStaleOnSave = true;
-    expect(
-      await store2.saveNotebook(
-        (n) => n.withEntries([
-          for (final entry in n.entries)
-            entry.id == first.id ? entry.completed(true) : entry,
-        ]),
-        store2.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(store2.pinnedKeys, isEmpty);
-    expect((await repo2.loadPinnedAssignments('A')).keys, contains(firstKey));
+      repo2.throwStaleOnSave = true;
+      expect(
+        await store2.saveNotebook(
+          (n) => n.withEntries([
+            for (final entry in n.entries)
+              entry.id == first.id ? entry.completed(true) : entry,
+          ]),
+          store2.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect(store2.pinnedKeys, isEmpty);
+      expect((await repo2.loadPinnedAssignments('A')).keys, contains(firstKey));
 
-    repo2.throwStaleOnSave = false;
-    final second = _manual('m-prune-unrelated');
-    expect(
-      await store2.saveNotebook(
-        (n) => n.withEntries([...n.entries, second]),
-        store2.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect((await repo2.loadPinnedAssignments('A')).keys, isEmpty);
-  });
+      repo2.throwStaleOnSave = false;
+      final second = _manual('m-prune-unrelated');
+      expect(
+        await store2.saveNotebook(
+          (n) => n.withEntries([...n.entries, second]),
+          store2.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect((await repo2.loadPinnedAssignments('A')).keys, isEmpty);
+    },
+  );
 
-  test(
-      'stale togglePin or reorderPinned does not clear pending prune save '
+  test('stale togglePin or reorderPinned does not clear pending prune save '
       'flag', () async {
     final work1 = core.sample('pin-pending-1');
     final work2 = core.sample('pin-pending-2');
@@ -757,19 +771,16 @@ void main() {
     final secondKey = AssignmentStore.pinKeyOf(work2);
     final manualKey = AssignmentStore.manualPinKeyOf(manual);
 
-    await repo.mergeAndSave(
-      [core.sample('pin-pending-1', status: 'submitted')],
-    );
+    await repo.mergeAndSave([
+      core.sample('pin-pending-1', status: 'submitted'),
+    ]);
     repo.throwStaleOnSave = true;
     await store.refreshAssignments();
     expect(store.isPinned(work1), isFalse);
     expect(store.pinnedKeys.take(2), <String>[secondKey, manualKey]);
 
     expect(await store.togglePin(work2), isFalse);
-    expect(
-      await store.reorderPinned([manualKey, secondKey]),
-      isFalse,
-    );
+    expect(await store.reorderPinned([manualKey, secondKey]), isFalse);
     expect(store.pinnedKeys.take(2), <String>[secondKey, manualKey]);
     expect(store.hasManualPinOrder, isFalse);
     expect(store.error, isNull);
@@ -782,90 +793,91 @@ void main() {
   });
 
   test(
-      'dispose during in-flight pin and notebook writes drops commits silently',
-      () async {
-    final work = core.sample('pin-dispose-a');
-    final work2 = core.sample('pin-dispose-b');
-    final workKey = AssignmentStore.pinKeyOf(work);
-    final secondKey = AssignmentStore.pinKeyOf(work2);
+    'dispose during in-flight pin and notebook writes drops commits silently',
+    () async {
+      final work = core.sample('pin-dispose-a');
+      final work2 = core.sample('pin-dispose-b');
+      final workKey = AssignmentStore.pinKeyOf(work);
+      final secondKey = AssignmentStore.pinKeyOf(work2);
 
-    // 1a: dispose while a togglePin save is held.
-    final toggleRepo = _ControllablePinRepository();
-    final toggleStore = _FixedStore(repository: toggleRepo);
-    await toggleStore.restoreSession();
-    await toggleRepo.mergeAndSave([work]);
-    await toggleStore.restoreSession();
-    final toggleStarted = Completer<void>();
-    final toggleGate = Completer<void>();
-    toggleRepo.saveStarted = toggleStarted;
-    toggleRepo.saveGate = toggleGate;
-    toggleRepo.gateError =
-        LocalStorageLeaseReleaseException('unconfirmed lease');
-    final pendingToggle = toggleStore.togglePin(work);
-    await toggleStarted.future;
-    toggleStore.dispose();
-    toggleGate.complete();
-    expect(await pendingToggle, isFalse);
-    expect(toggleStore.error, isNull);
-    expect(toggleStore.serviceWarnings, isEmpty);
+      // 1a: dispose while a togglePin save is held.
+      final toggleRepo = _ControllablePinRepository();
+      final toggleStore = _FixedStore(repository: toggleRepo);
+      await toggleStore.restoreSession();
+      await toggleRepo.mergeAndSave([work]);
+      await toggleStore.restoreSession();
+      final toggleStarted = Completer<void>();
+      final toggleGate = Completer<void>();
+      toggleRepo.saveStarted = toggleStarted;
+      toggleRepo.saveGate = toggleGate;
+      toggleRepo.gateError = LocalStorageLeaseReleaseException(
+        'unconfirmed lease',
+      );
+      final pendingToggle = toggleStore.togglePin(work);
+      await toggleStarted.future;
+      toggleStore.dispose();
+      toggleGate.complete();
+      expect(await pendingToggle, isFalse);
+      expect(toggleStore.error, isNull);
+      expect(toggleStore.serviceWarnings, isEmpty);
 
-    // 1b: dispose while a reorderPinned save is held.
-    final reorderRepo = _ControllablePinRepository();
-    final reorderStore = _FixedStore(repository: reorderRepo);
-    await reorderStore.restoreSession();
-    await reorderRepo.mergeAndSave([work, work2]);
-    await reorderStore.restoreSession();
-    expect(await reorderStore.togglePin(work), isTrue);
-    expect(await reorderStore.togglePin(work2), isTrue);
-    final reorderStarted = Completer<void>();
-    final reorderGate = Completer<void>();
-    reorderRepo.saveStarted = reorderStarted;
-    reorderRepo.saveGate = reorderGate;
-    final pendingReorder = reorderStore.reorderPinned([secondKey, workKey]);
-    await reorderStarted.future;
-    reorderStore.dispose();
-    reorderGate.complete();
-    expect(await pendingReorder, isFalse);
+      // 1b: dispose while a reorderPinned save is held.
+      final reorderRepo = _ControllablePinRepository();
+      final reorderStore = _FixedStore(repository: reorderRepo);
+      await reorderStore.restoreSession();
+      await reorderRepo.mergeAndSave([work, work2]);
+      await reorderStore.restoreSession();
+      expect(await reorderStore.togglePin(work), isTrue);
+      expect(await reorderStore.togglePin(work2), isTrue);
+      final reorderStarted = Completer<void>();
+      final reorderGate = Completer<void>();
+      reorderRepo.saveStarted = reorderStarted;
+      reorderRepo.saveGate = reorderGate;
+      final pendingReorder = reorderStore.reorderPinned([secondKey, workKey]);
+      await reorderStarted.future;
+      reorderStore.dispose();
+      reorderGate.complete();
+      expect(await pendingReorder, isFalse);
 
-    // 1c: dispose after saveNotebook commits and enters _prunePins.
-    final notebookRepo = _ControllablePinRepository();
-    final notifications = _TrackingNotifications();
-    final notebookStore = _FixedStore(
-      repository: notebookRepo,
-      notifications: notifications,
-    );
-    await notebookStore.restoreSession();
-    final manual = _manual('m-dispose');
-    expect(
-      await notebookStore.saveNotebook(
-        (_) => StudyNotebook(entries: [manual]),
+      // 1c: dispose after saveNotebook commits and enters _prunePins.
+      final notebookRepo = _ControllablePinRepository();
+      final notifications = _TrackingNotifications();
+      final notebookStore = _FixedStore(
+        repository: notebookRepo,
+        notifications: notifications,
+      );
+      await notebookStore.restoreSession();
+      final manual = _manual('m-dispose');
+      expect(
+        await notebookStore.saveNotebook(
+          (_) => StudyNotebook(entries: [manual]),
+          notebookStore.accountEpoch,
+        ),
+        isTrue,
+      );
+      expect(await notebookStore.toggleManualPin(manual), isTrue);
+      notifications.manualCalls.clear();
+      final pruneStarted = Completer<void>();
+      final pruneGate = Completer<void>();
+      notebookRepo.saveStarted = pruneStarted;
+      notebookRepo.saveGate = pruneGate;
+      final pendingNotebook = notebookStore.saveNotebook(
+        (n) => n.withEntries([
+          for (final entry in n.entries)
+            entry.id == manual.id ? entry.completed(true) : entry,
+        ]),
         notebookStore.accountEpoch,
-      ),
-      isTrue,
-    );
-    expect(await notebookStore.toggleManualPin(manual), isTrue);
-    notifications.manualCalls.clear();
-    final pruneStarted = Completer<void>();
-    final pruneGate = Completer<void>();
-    notebookRepo.saveStarted = pruneStarted;
-    notebookRepo.saveGate = pruneGate;
-    final pendingNotebook = notebookStore.saveNotebook(
-      (n) => n.withEntries([
-        for (final entry in n.entries)
-          entry.id == manual.id ? entry.completed(true) : entry,
-      ]),
-      notebookStore.accountEpoch,
-    );
-    await pruneStarted.future;
-    notebookStore.dispose();
-    pruneGate.complete();
-    expect(await pendingNotebook, isTrue);
-    expect(notebookRepo.notebookSaveCalls, 2);
-    expect(notifications.manualCalls, isEmpty);
-  });
+      );
+      await pruneStarted.future;
+      notebookStore.dispose();
+      pruneGate.complete();
+      expect(await pendingNotebook, isTrue);
+      expect(notebookRepo.notebookSaveCalls, 2);
+      expect(notifications.manualCalls, isEmpty);
+    },
+  );
 
-  test(
-      'LocalStorageLeaseReleaseException after logout or account switch '
+  test('LocalStorageLeaseReleaseException after logout or account switch '
       'does not leak warning into new session', () async {
     final work = core.sample('pin-lease-a');
     final session = core.Session();
@@ -957,8 +969,7 @@ void main() {
     );
   });
 
-  test(
-      'reorderPinned rejects calls on background store when '
+  test('reorderPinned rejects calls on background store when '
       'manageBackgroundSchedule is false', () async {
     final work = core.sample('pin-background-a');
     final work2 = core.sample('pin-background-b');

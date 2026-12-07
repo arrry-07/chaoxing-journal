@@ -1,14 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/services/daytime_check_policy.dart';
+import 'package:journal_core/journal_core.dart';
 
 void main() {
   group('daytime window', () {
     test('uses inclusive 08:00 and exclusive next midnight', () {
-      expect(DaytimeCheckPolicy.isInWindow(DateTime(2026, 11, 11, 7, 59, 59)),
-          isFalse);
+      expect(
+        DaytimeCheckPolicy.isInWindow(DateTime(2026, 11, 11, 7, 59, 59)),
+        isFalse,
+      );
       expect(DaytimeCheckPolicy.isInWindow(DateTime(2026, 11, 11, 8)), isTrue);
-      expect(DaytimeCheckPolicy.isInWindow(DateTime(2026, 11, 11, 23, 59, 59)),
-          isTrue);
+      expect(
+        DaytimeCheckPolicy.isInWindow(DateTime(2026, 11, 11, 23, 59, 59)),
+        isTrue,
+      );
       expect(DaytimeCheckPolicy.isInWindow(DateTime(2026, 11, 12)), isFalse);
     });
 
@@ -21,26 +25,28 @@ void main() {
       expect(target, DateTime(2026, 11, 11, 8));
     });
 
-    test('first daytime check is due immediately and missed slots collapse',
-        () {
-      final now = DateTime(2026, 11, 11, 15);
-      expect(
-        DaytimeCheckPolicy.nextTarget(
-          localNow: now,
-          lastAttemptAt: null,
-          intervalMinutes: 240,
-        ),
-        now,
-      );
-      expect(
-        DaytimeCheckPolicy.nextTarget(
-          localNow: now,
-          lastAttemptAt: DateTime(2026, 11, 11, 8),
-          intervalMinutes: 240,
-        ),
-        now,
-      );
-    });
+    test(
+      'first daytime check is due immediately and missed slots collapse',
+      () {
+        final now = DateTime(2026, 11, 11, 15);
+        expect(
+          DaytimeCheckPolicy.nextTarget(
+            localNow: now,
+            lastAttemptAt: null,
+            intervalMinutes: 240,
+          ),
+          now,
+        );
+        expect(
+          DaytimeCheckPolicy.nextTarget(
+            localNow: now,
+            lastAttemptAt: DateTime(2026, 11, 11, 8),
+            intervalMinutes: 240,
+          ),
+          now,
+        );
+      },
+    );
 
     test('late execution anchors the next interval to actual start', () {
       final actual = DateTime(2026, 11, 11, 9, 10);
@@ -50,24 +56,33 @@ void main() {
       );
       expect(
         DaytimeCheckPolicy.nextAfterExecution(
-            DateTime(2026, 11, 11, 21, 10), 240),
+          DateTime(2026, 11, 11, 21, 10),
+          240,
+        ),
         DateTime(2026, 11, 12, 8),
       );
     });
 
-    test(
-        'supports one and four hours and uses the new cadence for legacy '
+    test('supports one and four hours and uses the new cadence for legacy '
         'intervals', () {
       final actual = DateTime(2026, 11, 11, 8);
       expect(DaytimeCheckPolicy.allowedIntervalsMinutes, [60, 240]);
-      expect(DaytimeCheckPolicy.nextAfterExecution(actual, 60),
-          DateTime(2026, 11, 11, 9));
-      expect(DaytimeCheckPolicy.nextAfterExecution(actual, 120),
-          DateTime(2026, 11, 11, 9));
-      expect(DaytimeCheckPolicy.nextAfterExecution(actual, 240),
-          DateTime(2026, 11, 11, 12));
-      expect(DaytimeCheckPolicy.nextAfterExecution(actual, 360),
-          DateTime(2026, 11, 11, 12));
+      expect(
+        DaytimeCheckPolicy.nextAfterExecution(actual, 60),
+        DateTime(2026, 11, 11, 9),
+      );
+      expect(
+        DaytimeCheckPolicy.nextAfterExecution(actual, 120),
+        DateTime(2026, 11, 11, 9),
+      );
+      expect(
+        DaytimeCheckPolicy.nextAfterExecution(actual, 240),
+        DateTime(2026, 11, 11, 12),
+      );
+      expect(
+        DaytimeCheckPolicy.nextAfterExecution(actual, 360),
+        DateTime(2026, 11, 11, 12),
+      );
     });
 
     test('clock rollback does not create an immediate repeated check', () {

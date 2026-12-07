@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/local/chaoxing_param_helper.dart';
+import 'package:chaoxing_client/chaoxing_client.dart';
 
 void main() {
   const classKeys = ChaoxingParamHelper.clazzIdKeys;
@@ -17,12 +17,14 @@ void main() {
     });
   }
 
-  test('blank or unrelated query parameters do not supply a class identity',
-      () {
-    final uri = Uri.parse('?classId=%20&unrelated=11');
-    expect(ChaoxingParamHelper.singleQueryValue(uri, classKeys), isNull);
-    expect(ChaoxingParamHelper.hasAnyQueryValue(uri, classKeys), isFalse);
-  });
+  test(
+    'blank or unrelated query parameters do not supply a class identity',
+    () {
+      final uri = Uri.parse('?classId=%20&unrelated=11');
+      expect(ChaoxingParamHelper.singleQueryValue(uri, classKeys), isNull);
+      expect(ChaoxingParamHelper.hasAnyQueryValue(uri, classKeys), isFalse);
+    },
+  );
 
   test('exam identities accept only the two exam class aliases', () {
     final uri = Uri.parse('?jClassId=11');
@@ -37,43 +39,49 @@ void main() {
 
   test('map aliases normalize values and reject disagreements', () {
     expect(
-      ChaoxingParamHelper.singleMapValue(
-        {'ClAzZiD': 11, 'jCLASSID': ' 11 ', 'classId': ' '},
-        classKeys,
-      ),
+      ChaoxingParamHelper.singleMapValue({
+        'ClAzZiD': 11,
+        'jCLASSID': ' 11 ',
+        'classId': ' ',
+      }, classKeys),
       '11',
     );
     expect(
-      ChaoxingParamHelper.singleMapValue(
-        {'classId': '11', 'CLASSID': '12'},
-        classKeys,
-      ),
+      ChaoxingParamHelper.singleMapValue({
+        'classId': '11',
+        'CLASSID': '12',
+      }, classKeys),
       isNull,
     );
   });
 
   test('map identity presence requires a nonblank value', () {
     expect(
-      ChaoxingParamHelper.hasAnyKey(
-        {'CLASSID': null, 'clazzId': ' ', 'unrelated': 11},
-        classKeys,
-      ),
+      ChaoxingParamHelper.hasAnyKey({
+        'CLASSID': null,
+        'clazzId': ' ',
+        'unrelated': 11,
+      }, classKeys),
       isFalse,
     );
     expect(ChaoxingParamHelper.hasAnyKey({'JcLaSsId': 11}, classKeys), isTrue);
   });
 
-  test('hidden inputs normalize id and name while ignoring data attributes',
-      () {
-    const html = '<input data-id="classId" value="12">'
-        '<input-preview id="classId" value="13">'
-        '<INPUT NAME="ClAsS&#73;D" value="&#49;&#x31;">'
-        "<input value=' 11 ' id='JCLASSID'>";
-    expect(ChaoxingParamHelper.hiddenInputValue(html, classKeys), '11');
-  });
+  test(
+    'hidden inputs normalize id and name while ignoring data attributes',
+    () {
+      const html =
+          '<input data-id="classId" value="12">'
+          '<input-preview id="classId" value="13">'
+          '<INPUT NAME="ClAsS&#73;D" value="&#49;&#x31;">'
+          "<input value=' 11 ' id='JCLASSID'>";
+      expect(ChaoxingParamHelper.hiddenInputValue(html, classKeys), '11');
+    },
+  );
 
   test('hidden inputs reject conflicting class values', () {
-    const html = '<input id="clazzId" value="11">'
+    const html =
+        '<input id="clazzId" value="11">'
         '<input name="classId" value="12">';
     expect(ChaoxingParamHelper.hiddenInputValue(html, classKeys), isNull);
   });

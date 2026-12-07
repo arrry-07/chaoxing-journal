@@ -1,8 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/backup_snapshot.dart';
-import 'package:study_assistant_mobile/src/services/assignment_grouping.dart';
-import 'package:study_assistant_mobile/src/services/assignment_statistics.dart';
+import 'package:journal_core/journal_core.dart';
 
 Assignment _exam({
   required String id,
@@ -13,47 +10,42 @@ Assignment _exam({
   bool notice = false,
   String title = '高等数学期末考试',
   String status = 'unknown',
-}) =>
-    Assignment(
-      id: id,
-      source: AssignmentSource.exam,
-      exam: ExamInfo(
-        examId: examId,
-        relatedExamId: related,
-        courseId: course,
-        clazzId: clazz,
-        startAt: DateTime.utc(2026, 11, 20, 1),
-        endAt: DateTime.utc(2026, 11, 20, 2),
-        startTrusted: !notice,
-        endTrusted: !notice,
-        lifecycle: notice ? 'unknown' : 'scheduled',
-        noticeOnly: notice,
-      ),
-      courseName: '高等数学',
-      title: title,
-      deadlineAt: null,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
-    );
+}) => Assignment(
+  id: id,
+  source: AssignmentSource.exam,
+  exam: ExamInfo(
+    examId: examId,
+    relatedExamId: related,
+    courseId: course,
+    clazzId: clazz,
+    startAt: DateTime.utc(2026, 11, 20, 1),
+    endAt: DateTime.utc(2026, 11, 20, 2),
+    startTrusted: !notice,
+    endTrusted: !notice,
+    lifecycle: notice ? 'unknown' : 'scheduled',
+    noticeOnly: notice,
+  ),
+  courseName: '高等数学',
+  title: title,
+  deadlineAt: null,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
+);
 
 Assignment _work(String id, {String title = '章节作业'}) => Assignment(
-      id: id,
-      courseName: '大学英语',
-      title: title,
-      deadlineAt: DateTime.utc(2026, 11, 30, 10),
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
-    );
+  id: id,
+  courseName: '大学英语',
+  title: title,
+  deadlineAt: DateTime.utc(2026, 11, 30, 10),
+  requirementsText: '',
+  status: 'pending',
+  lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
+);
 
 void main() {
   test('formal exam and two notices form one raw-primary group', () {
-    final formal = _exam(
-      id: 'cx:exam:1:2:3',
-      examId: '3',
-      status: 'unknown',
-    );
+    final formal = _exam(id: 'cx:exam:1:2:3', examId: '3', status: 'unknown');
     final noticeA = _exam(
       id: 'cx:examNotice:inbox:101',
       examId: '101',
@@ -82,55 +74,55 @@ void main() {
     });
   });
 
-  test('notice-only groups choose deterministically and never infer status',
-      () {
-    final later = _exam(
-      id: 'cx:examNotice:inbox:202',
-      examId: '202',
-      related: '3',
-      notice: true,
-      status: 'submitted',
-    );
-    final earlier = _exam(
-      id: 'cx:examNotice:inbox:201',
-      examId: '201',
-      related: '3',
-      notice: true,
-      status: 'unknown',
-    );
+  test(
+    'notice-only groups choose deterministically and never infer status',
+    () {
+      final later = _exam(
+        id: 'cx:examNotice:inbox:202',
+        examId: '202',
+        related: '3',
+        notice: true,
+        status: 'submitted',
+      );
+      final earlier = _exam(
+        id: 'cx:examNotice:inbox:201',
+        examId: '201',
+        related: '3',
+        notice: true,
+        status: 'unknown',
+      );
 
-    final groups = AssignmentGrouping.group([later, earlier]);
+      final groups = AssignmentGrouping.group([later, earlier]);
 
-    expect(groups.single.primary.id, earlier.id);
-    expect(groups.single.primary.status, 'unknown');
-    expect(groups.single.sourceLabel, '考试 · 2 条来源');
-  });
+      expect(groups.single.primary.id, earlier.id);
+      expect(groups.single.primary.status, 'unknown');
+      expect(groups.single.sourceLabel, '考试 · 2 条来源');
+    },
+  );
 
-  test('missing identity, different class and same-title work stay independent',
-      () {
-    final missing = _exam(
-      id: 'cx:examNotice:inbox:301',
-      examId: '301',
-      notice: true,
-    );
-    final otherClass = _exam(
-      id: 'cx:exam:1:9:3',
-      clazz: '9',
-      examId: '3',
-    );
-    final workA = _work('cx:work:1:2:a', title: '同名作业');
-    final workB = _work('cx:work:1:2:b', title: '同名作业');
+  test(
+    'missing identity, different class and same-title work stay independent',
+    () {
+      final missing = _exam(
+        id: 'cx:examNotice:inbox:301',
+        examId: '301',
+        notice: true,
+      );
+      final otherClass = _exam(id: 'cx:exam:1:9:3', clazz: '9', examId: '3');
+      final workA = _work('cx:work:1:2:a', title: '同名作业');
+      final workB = _work('cx:work:1:2:b', title: '同名作业');
 
-    final groups = AssignmentGrouping.group([
-      missing,
-      otherClass,
-      workA,
-      workB,
-    ]);
+      final groups = AssignmentGrouping.group([
+        missing,
+        otherClass,
+        workA,
+        workB,
+      ]);
 
-    expect(groups, hasLength(4));
-    expect(groups.map((group) => group.sourceCount), everyElement(1));
-  });
+      expect(groups, hasLength(4));
+      expect(groups.map((group) => group.sourceCount), everyElement(1));
+    },
+  );
 
   test('any hidden source hides the whole group, including a new notice', () {
     final formal = _exam(id: 'cx:exam:1:2:3', examId: '3');
@@ -151,11 +143,7 @@ void main() {
   });
 
   test('statistics use raw primary status and one denominator per group', () {
-    final formal = _exam(
-      id: 'cx:exam:1:2:3',
-      examId: '3',
-      status: 'unknown',
-    );
+    final formal = _exam(id: 'cx:exam:1:2:3', examId: '3', status: 'unknown');
     final notice = _exam(
       id: 'cx:examNotice:inbox:501',
       examId: '501',

@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 
-import '../models/build_env_config.dart';
+import 'package:journal_core/journal_core.dart';
 
 class SupabaseEndpointConfig {
   const SupabaseEndpointConfig({
@@ -11,8 +11,10 @@ class SupabaseEndpointConfig {
   final String baseUrl;
   final String publishableKey;
 
-  static final _origin =
-      RegExp(r'^https://[^\s/?#@\\]+/?$', caseSensitive: false);
+  static final _origin = RegExp(
+    r'^https://[^\s/?#@\\]+/?$',
+    caseSensitive: false,
+  );
   static final _publishable = RegExp(r'^sb_publishable_[A-Za-z0-9_-]+$');
 
   bool get isConfigured => resolveEndpoint('/rest/v1/') != null;

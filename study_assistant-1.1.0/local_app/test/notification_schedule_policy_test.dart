@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/services/notification_schedule_policy.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -13,7 +12,9 @@ void main() {
     ];
     for (final id in ids) {
       expect(
-          NotificationSchedulePolicy.normalizeDeadlineChannelId(' $id '), id);
+        NotificationSchedulePolicy.normalizeDeadlineChannelId(' $id '),
+        id,
+      );
     }
     for (final id in [
       null,
@@ -27,34 +28,48 @@ void main() {
     }
   });
 
-  test('legacy and current channels keep their names and recovery ownership',
-      () {
-    const channels = {
-      'assignment_deadlines': ('assignments', '作业截止提醒'),
-      'assignment_deadlines_v2': ('assignments', '作业截止提醒'),
-      'assignment_deadlines_v3': ('assignments', '作业截止提醒'),
-      'assignment_silent': ('assignments', '作业截止提醒'),
-      'assignment_updates': ('assignments', '作业变化提醒'),
-      'assignment_updates_v2': ('assignments', '新增作业提醒'),
-      'assignment_updates_v3': ('assignments', '新增作业提醒'),
-      'personal_schedule': ('manual', '待办与考试提醒'),
-      'personal_schedule_v2': ('manual', '待办与考试提醒'),
-      'personal_schedule_v3': ('manual', '待办与考试提醒'),
-      'daily_summary': ('summary', '每日课业摘要'),
-      'daily_summary_v2': ('summary', '每日课业摘要'),
-      'daily_summary_v3': ('summary', '每日课业摘要'),
-    };
-    for (final MapEntry(key: id, value: (category, name)) in channels.entries) {
+  test(
+    'legacy and current channels keep their names and recovery ownership',
+    () {
+      const channels = {
+        'assignment_deadlines': ('assignments', '作业截止提醒'),
+        'assignment_deadlines_v2': ('assignments', '作业截止提醒'),
+        'assignment_deadlines_v3': ('assignments', '作业截止提醒'),
+        'assignment_silent': ('assignments', '作业截止提醒'),
+        'assignment_updates': ('assignments', '作业变化提醒'),
+        'assignment_updates_v2': ('assignments', '新增作业提醒'),
+        'assignment_updates_v3': ('assignments', '新增作业提醒'),
+        'personal_schedule': ('manual', '待办与考试提醒'),
+        'personal_schedule_v2': ('manual', '待办与考试提醒'),
+        'personal_schedule_v3': ('manual', '待办与考试提醒'),
+        'daily_summary': ('summary', '每日课业摘要'),
+        'daily_summary_v2': ('summary', '每日课业摘要'),
+        'daily_summary_v3': ('summary', '每日课业摘要'),
+      };
+      for (final MapEntry(key: id, value: (category, name))
+          in channels.entries) {
+        expect(
+          NotificationSchedulePolicy.scheduleCategoryForChannel(id),
+          category,
+          reason: id,
+        );
+        expect(
+          NotificationSchedulePolicy.channelNameForId(id),
+          name,
+          reason: id,
+        );
+      }
       expect(
-          NotificationSchedulePolicy.scheduleCategoryForChannel(id), category,
-          reason: id);
-      expect(NotificationSchedulePolicy.channelNameForId(id), name, reason: id);
-    }
-    expect(NotificationSchedulePolicy.scheduleCategoryForChannel(null), isNull);
-    expect(NotificationSchedulePolicy.scheduleCategoryForChannel('unknown'),
-        isNull);
-    expect(NotificationSchedulePolicy.channelNameForId('unknown'), '作业截止提醒');
-  });
+        NotificationSchedulePolicy.scheduleCategoryForChannel(null),
+        isNull,
+      );
+      expect(
+        NotificationSchedulePolicy.scheduleCategoryForChannel('unknown'),
+        isNull,
+      );
+      expect(NotificationSchedulePolicy.channelNameForId('unknown'), '作业截止提醒');
+    },
+  );
 
   test('test notifications are private without owning a schedule journal', () {
     const payloads = {
@@ -66,13 +81,17 @@ void main() {
     };
     for (final MapEntry(key: payload, value: category) in payloads.entries) {
       expect(NotificationSchedulePolicy.isPrivatePayload(payload), isTrue);
-      expect(NotificationSchedulePolicy.scheduleCategoryForPayload(payload),
-          category);
+      expect(
+        NotificationSchedulePolicy.scheduleCategoryForPayload(payload),
+        category,
+      );
     }
     for (final payload in [null, '', 'unrelated:p:42']) {
       expect(NotificationSchedulePolicy.isPrivatePayload(payload), isFalse);
-      expect(NotificationSchedulePolicy.scheduleCategoryForPayload(payload),
-          isNull);
+      expect(
+        NotificationSchedulePolicy.scheduleCategoryForPayload(payload),
+        isNull,
+      );
     }
   });
 
@@ -140,8 +159,10 @@ void main() {
     test('the exact 30-minute boundary is missed, even with breakthrough', () {
       final now = DateTime.utc(2030, 11, 19, 23);
       expect(
-        NotificationSchedulePolicy.isManualReminderWindowMissed(nightEntry,
-            now: now),
+        NotificationSchedulePolicy.isManualReminderWindowMissed(
+          nightEntry,
+          now: now,
+        ),
         isTrue,
       );
       expect(
@@ -155,46 +176,57 @@ void main() {
       );
     });
 
-    test('completed, disabled and unscheduled reminders have neither reason',
-        () {
-      const unscheduled = ManualEntry(
-        id: 'later',
-        title: '时间待定',
-        kind: ManualEntry.kindTodo,
-        remind: true,
-      );
-      final now = DateTime.utc(2030, 11, 19, 23);
-      for (final entry in [
-        nightEntry.copyWith(done: true),
-        nightEntry.copyWith(remind: false),
-        unscheduled,
-      ]) {
-        expect(
-          NotificationSchedulePolicy.isManualReminderWindowMissed(entry,
-              now: now),
-          isFalse,
+    test(
+      'completed, disabled and unscheduled reminders have neither reason',
+      () {
+        const unscheduled = ManualEntry(
+          id: 'later',
+          title: '时间待定',
+          kind: ManualEntry.kindTodo,
+          remind: true,
         );
-        expect(
-          NotificationSchedulePolicy.isManualReminderQuietHoursSkipped(
-            entry,
-            now: now,
-            location: shanghai,
-          ),
-          isFalse,
-        );
-      }
-    });
+        final now = DateTime.utc(2030, 11, 19, 23);
+        for (final entry in [
+          nightEntry.copyWith(done: true),
+          nightEntry.copyWith(remind: false),
+          unscheduled,
+        ]) {
+          expect(
+            NotificationSchedulePolicy.isManualReminderWindowMissed(
+              entry,
+              now: now,
+            ),
+            isFalse,
+          );
+          expect(
+            NotificationSchedulePolicy.isManualReminderQuietHoursSkipped(
+              entry,
+              now: now,
+              location: shanghai,
+            ),
+            isFalse,
+          );
+        }
+      },
+    );
   });
 
   test('remaining-time text clamps negative values and labels exams', () {
-    expect(NotificationSchedulePolicy.formatDeadlineRemainingText(-1),
-        '还剩 0 分钟截止');
-    expect(NotificationSchedulePolicy.formatDeadlineRemainingText(1440),
-        '还剩 1 天截止');
     expect(
-        NotificationSchedulePolicy.formatDeadlineRemainingText(1501,
-            examStart: true),
-        '还剩 1 天 1 小时 1 分钟开考');
+      NotificationSchedulePolicy.formatDeadlineRemainingText(-1),
+      '还剩 0 分钟截止',
+    );
+    expect(
+      NotificationSchedulePolicy.formatDeadlineRemainingText(1440),
+      '还剩 1 天截止',
+    );
+    expect(
+      NotificationSchedulePolicy.formatDeadlineRemainingText(
+        1501,
+        examStart: true,
+      ),
+      '还剩 1 天 1 小时 1 分钟开考',
+    );
   });
 
   test('allocation skips existing and repeated IDs without changing input', () {

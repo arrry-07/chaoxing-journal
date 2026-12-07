@@ -82,6 +82,13 @@ LOCAL_FAST_MIRROR_ENTRIES: tuple[str, ...] = (
     "analysis_options.yaml",
 )
 
+PURE_PACKAGE_MIRROR_ENTRIES: tuple[str, ...] = (
+    "pubspec.yaml",
+    "lib",
+    "test_vectors",
+    "analysis_options.yaml",
+)
+
 PRESERVED_ROOT_CACHE_ENTRIES: frozenset[str] = frozenset({
     "build",
     ".gradle",
@@ -871,26 +878,139 @@ def sync_mirror_incremental(
     )
 
 
+def workspace_root() -> Path:
+    return local_app_root().parent
+
+
+def _is_pub_workspace(ws_dir: Path) -> bool:
+    pubspec = ws_dir / "pubspec.yaml"
+    if not pubspec.is_file():
+        return False
+    try:
+        text = pubspec.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return bool(re.search(r"^\s*workspace\s*:", text, re.M))
+
+
+def _sync_single_file(source: Path, destination: Path, rel_label: str) -> tuple[bool, bool]:
+    if not source.is_file():
+        if destination.is_file():
+            destination.unlink(missing_ok=True)
+            return False, True
+        return False, False
+    if destination.is_file():
+        src_stat = source.stat()
+        dst_stat = destination.stat()
+        if src_stat.st_size == dst_stat.st_size and _files_equal(source, destination):
+            return False, False
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, destination)
+    return True, False
+
+
+def sync_workspace_mirror_incremental(
+    source_ws: Path,
+    dest_ws: Path,
+    *,
+    clean: bool = False,
+) -> SyncReport:
+    """Incrementally mirror a Dart pub workspace (root lock, packages/*, local_app)."""
+    _assert_non_overlapping_paths(source_ws, dest_ws)
+    if clean and dest_ws.exists():
+        _safe_rmtree(dest_ws)
+    dest_ws.mkdir(parents=True, exist_ok=True)
+
+    copied: list[str] = []
+    removed: list[str] = []
+    unchanged = 0
+
+    for root_file in ("pubspec.yaml", "pubspec.lock"):
+        did_copy, did_remove = _sync_single_file(
+            source_ws / root_file, dest_ws / root_file, root_file
+        )
+        if did_copy:
+            copied.append(root_file)
+        elif did_remove:
+            removed.append(root_file)
+        elif (source_ws / root_file).is_file():
+            unchanged += 1
+
+    app_report = sync_mirror_incremental(
+        source_ws / "local_app",
+        dest_ws / "local_app",
+        clean=False,
+        include_entries=LOCAL_FAST_MIRROR_ENTRIES,
+    )
+    copied.extend(f"local_app/{f}" for f in app_report.copied_files)
+    removed.extend(f"local_app/{f}" for f in app_report.removed_files)
+    unchanged += app_report.unchanged_files
+
+    src_packages = source_ws / "packages"
+    dst_packages = dest_ws / "packages"
+    expected_pkg_names: set[str] = set()
+    if src_packages.is_dir():
+        dst_packages.mkdir(parents=True, exist_ok=True)
+        for pkg in sorted(src_packages.iterdir(), key=lambda p: p.name):
+            if not pkg.is_dir() or not (pkg / "pubspec.yaml").is_file():
+                continue
+            expected_pkg_names.add(pkg.name)
+            pkg_report = sync_mirror_incremental(
+                pkg,
+                dst_packages / pkg.name,
+                clean=False,
+                include_entries=PURE_PACKAGE_MIRROR_ENTRIES,
+            )
+            copied.extend(f"packages/{pkg.name}/{f}" for f in pkg_report.copied_files)
+            removed.extend(f"packages/{pkg.name}/{f}" for f in pkg_report.removed_files)
+            unchanged += pkg_report.unchanged_files
+    if dst_packages.is_dir():
+        for existing in sorted(dst_packages.iterdir(), key=lambda p: p.name):
+            if existing.name not in expected_pkg_names:
+                removed.append(f"packages/{existing.name}")
+                if existing.is_dir():
+                    _safe_rmtree(existing)
+                else:
+                    existing.unlink(missing_ok=True)
+
+    return SyncReport(
+        copied_files=tuple(sorted(copied)),
+        removed_files=tuple(sorted(removed)),
+        unchanged_files=unchanged,
+    )
+
+
 def _build_root(
     work_dir: Path,
     *,
     sdk_dir: Path | None = None,
     flutter_sdk: Path | None = None,
+    force_ascii_mirror: bool = False,
 ) -> Path:
     source = local_app_root()
-    if str(source).isascii():
+    source_ws = source.parent
+    is_workspace = _is_pub_workspace(source_ws)
+    if not force_ascii_mirror and str(source_ws if is_workspace else source).isascii():
         return source
     if not str(work_dir).isascii():
         raise ManifestError(f"--work-dir must be ASCII: {work_dir}")
-    destination = work_dir / "local_app"
-    if destination.exists():
-        _safe_rmtree(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(
-        source,
-        destination,
-        ignore=shutil.ignore_patterns("build", ".gradle"),
-    )
+    if is_workspace:
+        dest_ws = work_dir / source_ws.name
+        if dest_ws.exists():
+            _safe_rmtree(dest_ws)
+        dest_ws.parent.mkdir(parents=True, exist_ok=True)
+        sync_workspace_mirror_incremental(source_ws, dest_ws, clean=True)
+        destination = dest_ws / "local_app"
+    else:
+        destination = work_dir / "local_app"
+        if destination.exists():
+            _safe_rmtree(destination)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(
+            source,
+            destination,
+            ignore=shutil.ignore_patterns("build", ".gradle"),
+        )
     ensure_mirror_local_properties(
         destination,
         sdk_dir=sdk_dir,
@@ -1021,6 +1141,8 @@ def _compute_pub_stamp(
     mirror_root: Path,
     flutter_sdk: Path | None,
     flutter_cmd: str,
+    *,
+    workspace_root: Path | None = None,
 ) -> str:
     digest = hashlib.sha256()
     sdk_identity = str(flutter_sdk.resolve()) if flutter_sdk is not None else flutter_cmd
@@ -1031,13 +1153,29 @@ def _compute_pub_stamp(
             if stamp_file.is_file():
                 digest.update(f"sdk_meta={'/'.join(rel)}\n".encode("utf-8"))
                 digest.update(stamp_file.read_bytes())
-    for filename in ("pubspec.yaml", "pubspec.lock"):
-        path = mirror_root / filename
-        digest.update(f"file={filename}\n".encode("utf-8"))
-        if path.is_file():
-            digest.update(path.read_bytes())
-        else:
-            digest.update(b"<missing>")
+    if workspace_root is not None and _is_pub_workspace(workspace_root):
+        stamp_paths: list[tuple[str, Path]] = [
+            ("ws:pubspec.yaml", workspace_root / "pubspec.yaml"),
+            ("ws:pubspec.lock", workspace_root / "pubspec.lock"),
+            ("local_app:pubspec.yaml", mirror_root / "pubspec.yaml"),
+        ]
+        packages_dir = workspace_root / "packages"
+        if packages_dir.is_dir():
+            for pkg in sorted(packages_dir.iterdir(), key=lambda p: p.name):
+                pkg_pubspec = pkg / "pubspec.yaml"
+                if pkg.is_dir() and pkg_pubspec.is_file():
+                    stamp_paths.append((f"pkg:{pkg.name}:pubspec.yaml", pkg_pubspec))
+        for label, path in stamp_paths:
+            digest.update(f"file={label}\n".encode("utf-8"))
+            digest.update(path.read_bytes() if path.is_file() else b"<missing>")
+    else:
+        for filename in ("pubspec.yaml", "pubspec.lock"):
+            path = mirror_root / filename
+            digest.update(f"file={filename}\n".encode("utf-8"))
+            if path.is_file():
+                digest.update(path.read_bytes())
+            else:
+                digest.update(b"<missing>")
     return digest.hexdigest()
 
 
@@ -1082,17 +1220,39 @@ def run_local_fast(
     java_home: Path | None = None,
     clean_cache: bool = False,
     force_pub_get: bool = False,
+    force_ascii_mirror: bool = False,
     use_daemon: bool = False,
     dry_run: bool = False,
 ) -> int:
-    """Incrementally sync to persistent ASCII cache and run local Gradle checks."""
+    """Incrementally sync to persistent ASCII cache (or run in-place when ASCII) and run local Gradle checks."""
 
     selected_tasks = tuple(tasks) if tasks else LOCAL_FAST_TASKS
-    target_cache = cache_dir or _default_local_fast_dir()
-    if not str(target_cache).isascii():
-        raise ManifestError(f"--cache-dir must be ASCII: {target_cache}")
-    mirror_root = target_cache / "local_app"
-    _assert_non_overlapping_paths(local_app_root(), mirror_root)
+    source_app = local_app_root()
+    source_ws = source_app.parent
+    is_workspace = _is_pub_workspace(source_ws)
+    ascii_source_root = source_ws if is_workspace else source_app
+    run_in_place = (
+        not force_ascii_mirror
+        and cache_dir is None
+        and str(ascii_source_root).isascii()
+    )
+
+    if run_in_place:
+        mirror_ws: Path | None = source_ws if is_workspace else None
+        mirror_root = source_app
+    else:
+        target_cache = cache_dir or _default_local_fast_dir()
+        if not str(target_cache).isascii():
+            raise ManifestError(f"--cache-dir must be ASCII: {target_cache}")
+        if is_workspace:
+            mirror_ws = target_cache / source_ws.name
+            mirror_root = mirror_ws / "local_app"
+            _assert_non_overlapping_paths(source_ws, mirror_ws)
+        else:
+            mirror_ws = None
+            mirror_root = target_cache / "local_app"
+            _assert_non_overlapping_paths(source_app, mirror_root)
+
     toolchain = _resolve_local_fast_toolchain(
         sdk_dir=sdk_dir,
         flutter_sdk=flutter_sdk,
@@ -1105,7 +1265,8 @@ def run_local_fast(
     )
 
     if dry_run:
-        print(f"[DRY-RUN] local-fast cache: {mirror_root}")
+        mode = "in-place ASCII" if run_in_place else "mirror cache"
+        print(f"[DRY-RUN] local-fast ({mode}): {mirror_root}")
         print(f"[DRY-RUN] JAVA_HOME={toolchain.java_home or toolchain.env.get('JAVA_HOME', '')}")
         print(f"[DRY-RUN] ANDROID_SDK_ROOT={toolchain.sdk_dir or toolchain.env.get('ANDROID_SDK_ROOT', '')}")
         print(f"[DRY-RUN] FLUTTER_SDK={toolchain.flutter_sdk or ''}")
@@ -1116,21 +1277,35 @@ def run_local_fast(
         return 0
 
     started_total = time.monotonic()
-    sync_started = time.monotonic()
-    report = sync_mirror_incremental(
-        local_app_root(),
-        mirror_root,
-        clean=clean_cache,
-        include_entries=LOCAL_FAST_MIRROR_ENTRIES,
-    )
-    print(
-        f"[SYNC] {mirror_root} "
-        f"(copied={len(report.copied_files)}, removed={len(report.removed_files)}, "
-        f"unchanged={report.unchanged_files}, {time.monotonic() - sync_started:.1f}s)",
-        flush=True,
-    )
+    if not run_in_place:
+        sync_started = time.monotonic()
+        if is_workspace and mirror_ws is not None:
+            report = sync_workspace_mirror_incremental(
+                source_ws,
+                mirror_ws,
+                clean=clean_cache,
+            )
+            sync_target_label = mirror_ws
+        else:
+            report = sync_mirror_incremental(
+                source_app,
+                mirror_root,
+                clean=clean_cache,
+                include_entries=LOCAL_FAST_MIRROR_ENTRIES,
+            )
+            sync_target_label = mirror_root
+        print(
+            f"[SYNC] {sync_target_label} "
+            f"(copied={len(report.copied_files)}, removed={len(report.removed_files)}, "
+            f"unchanged={report.unchanged_files}, {time.monotonic() - sync_started:.1f}s)",
+            flush=True,
+        )
 
-    package_config = mirror_root / ".dart_tool" / "package_config.json"
+    package_config = (
+        (mirror_ws / ".dart_tool" / "package_config.json")
+        if is_workspace and mirror_ws is not None
+        else (mirror_root / ".dart_tool" / "package_config.json")
+    )
     plugins_deps = mirror_root / ".flutter-plugins-dependencies"
     local_props = mirror_root / "android" / "local.properties"
     pub_stamp_path = mirror_root.joinpath(*PUB_STAMP_REL_PATH)
@@ -1138,6 +1313,7 @@ def run_local_fast(
         mirror_root,
         toolchain.flutter_sdk,
         toolchain.flutter_cmd,
+        workspace_root=mirror_ws,
     )
     current_stamp = (
         pub_stamp_path.read_text(encoding="utf-8").strip()
@@ -1430,6 +1606,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gradle-tasks", nargs="+")
     parser.add_argument("--clean-cache", action="store_true")
     parser.add_argument("--force-pub-get", action="store_true")
+    parser.add_argument(
+        "--force-ascii-mirror",
+        action="store_true",
+        help="Force mirroring into an ASCII cache directory even when the workspace path is already ASCII.",
+    )
     parser.add_argument("--use-daemon", action="store_true")
     parser.add_argument("--java-home", type=Path)
     parser.add_argument("--serial", action="append")
@@ -1467,6 +1648,7 @@ def main(argv: list[str] | None = None) -> int:
                 java_home=args.java_home,
                 clean_cache=args.clean_cache,
                 force_pub_get=args.force_pub_get,
+                force_ascii_mirror=args.force_ascii_mirror,
                 use_daemon=args.use_daemon,
                 dry_run=args.dry_run,
             )
@@ -1524,6 +1706,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.work_dir or _default_work_dir(),
                 sdk_dir=args.sdk_dir,
                 flutter_sdk=args.flutter_sdk,
+                force_ascii_mirror=args.force_ascii_mirror,
             )
             build = _run(
                 _gradle_command(build_root),

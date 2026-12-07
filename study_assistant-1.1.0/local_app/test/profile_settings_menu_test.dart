@@ -8,7 +8,7 @@ import 'package:study_assistant_mobile/src/features/assignment_changes_screen.da
 import 'package:study_assistant_mobile/src/features/profile_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -27,55 +27,57 @@ class _Widgets extends WidgetSnapshotService {
 }
 
 AssignmentStore _store() => AssignmentStore(
-      sessionStore: _Session(),
-      notificationService: _Notifications(),
-      widgetSnapshotService: _Widgets(),
-    );
+  sessionStore: _Session(),
+  notificationService: _Notifications(),
+  widgetSnapshotService: _Widgets(),
+);
 
 GoRouter _router(AssignmentStore store) => GoRouter(
-      initialLocation: '/profile',
+  initialLocation: '/profile',
+  routes: [
+    ShellRoute(
+      builder: (_, __, child) => AppShell(assignmentStore: store, child: child),
       routes: [
-        ShellRoute(
-          builder: (_, __, child) =>
-              AppShell(assignmentStore: store, child: child),
-          routes: [
-            GoRoute(
-              path: '/profile',
-              builder: (_, __) => ProfileScreen(store: store),
+        GoRoute(
+          path: '/profile',
+          builder: (_, __) => ProfileScreen(store: store),
+        ),
+        GoRoute(
+          path: '/profile/records',
+          builder: (_, __) => ProfileRecordsScreen(store: store),
+        ),
+        for (final path in ['/agenda', '/plan', '/terms', '/records'])
+          GoRoute(
+            path: path,
+            builder: (_, __) => Scaffold(
+              appBar: AppBar(title: Text(path)),
+              body: const SizedBox(),
             ),
-            GoRoute(
-              path: '/profile/records',
-              builder: (_, __) => ProfileRecordsScreen(store: store),
-            ),
-            for (final path in ['/agenda', '/plan', '/terms', '/records'])
-              GoRoute(
-                path: path,
-                builder: (_, __) => Scaffold(
-                  appBar: AppBar(title: Text(path)),
-                  body: const SizedBox(),
-                ),
-              ),
-            GoRoute(
-              path: '/changes',
-              builder: (_, __) => AssignmentChangesScreen(store: store),
-            ),
-          ],
+          ),
+        GoRoute(
+          path: '/changes',
+          builder: (_, __) => AssignmentChangesScreen(store: store),
         ),
       ],
-    );
+    ),
+  ],
+);
 
 void main() {
-  testWidgets('learning settings expose four primary entries and child pages',
-      (tester) async {
+  testWidgets('learning settings expose four primary entries and child pages', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = _store();
     addTearDown(store.dispose);
     final router = _router(store);
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(
-      theme: StudyAssistantTheme.light,
-      routerConfig: router,
-    ));
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: StudyAssistantTheme.light,
+        routerConfig: router,
+      ),
+    );
     await tester.pumpAndSettle();
 
     final profileScroll = find.descendant(
@@ -129,8 +131,9 @@ void main() {
     expect(find.byType(ProfileRecordsScreen), findsOneWidget);
   });
 
-  testWidgets('plan hides floating nav bar and returns to profile tab',
-      (tester) async {
+  testWidgets('plan hides floating nav bar and returns to profile tab', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(412, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -139,10 +142,12 @@ void main() {
     addTearDown(store.dispose);
     final router = _router(store);
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(
-      theme: StudyAssistantTheme.light,
-      routerConfig: router,
-    ));
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: StudyAssistantTheme.light,
+        routerConfig: router,
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(
@@ -166,8 +171,9 @@ void main() {
 
   for (final width in [320.0, 390.0]) {
     for (final scale in [1.0, 2.0]) {
-      testWidgets('submenu pages fit $width at text scale $scale',
-          (tester) async {
+      testWidgets('submenu pages fit $width at text scale $scale', (
+        tester,
+      ) async {
         tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -176,16 +182,18 @@ void main() {
         addTearDown(store.dispose);
 
         Future<void> show(Widget page, String lastEntry) async {
-          await tester.pumpWidget(MaterialApp(
-            theme: StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: TextScaler.linear(scale),
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
               ),
-              child: child!,
+              home: page,
             ),
-            home: page,
-          ));
+          );
           await tester.scrollUntilVisible(find.text(lastEntry), 180);
           expect(find.text(lastEntry), findsOneWidget);
           expect(tester.takeException(), isNull);

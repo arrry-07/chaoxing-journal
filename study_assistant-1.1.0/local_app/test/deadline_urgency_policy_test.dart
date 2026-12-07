@@ -12,15 +12,9 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_bookmark_rib
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';
-import 'package:study_assistant_mobile/src/models/home_filters.dart';
-import 'package:study_assistant_mobile/src/models/local_coursework_state.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/campus_store.dart';
-import 'package:study_assistant_mobile/src/services/deadline_urgency_policy.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -69,11 +63,11 @@ class _MemorySessionStore extends SecureSessionStore {
 
 class _TestStore extends AssignmentStore {
   _TestStore({super.clock})
-      : super(
-          sessionStore: _MemorySessionStore(),
-          notificationService: _Notifications(),
-          widgetSnapshotService: _Snapshot(),
-        );
+    : super(
+        sessionStore: _MemorySessionStore(),
+        notificationService: _Notifications(),
+        widgetSnapshotService: _Snapshot(),
+      );
 
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
@@ -101,18 +95,17 @@ Assignment _work(
   bool readFailed = false,
   String status = 'pending',
   required DateTime syncedAt,
-}) =>
-    Assignment(
-      id: 'cx:work:1:2:$id',
-      courseName: course,
-      title: title,
-      deadlineAt: due,
-      deadlineTrusted: trusted,
-      deadlineReadFailed: readFailed,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: syncedAt,
-    );
+}) => Assignment(
+  id: 'cx:work:1:2:$id',
+  courseName: course,
+  title: title,
+  deadlineAt: due,
+  deadlineTrusted: trusted,
+  deadlineReadFailed: readFailed,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: syncedAt,
+);
 
 Assignment _exam(
   String id, {
@@ -125,28 +118,27 @@ Assignment _exam(
   String lifecycle = 'scheduled',
   String status = 'pending',
   required DateTime syncedAt,
-}) =>
-    Assignment(
-      id: 'cx:exam:1:2:$id',
-      courseName: course,
-      title: title,
-      deadlineAt: null,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: syncedAt,
-      source: AssignmentSource.exam,
-      submitUrl: 'https://mooc1.chaoxing.com/exam/test',
-      exam: ExamInfo(
-        examId: id,
-        courseId: '1',
-        clazzId: '2',
-        startAt: startAt,
-        endAt: endAt,
-        startTrusted: startTrusted,
-        endTrusted: endTrusted,
-        lifecycle: lifecycle,
-      ),
-    );
+}) => Assignment(
+  id: 'cx:exam:1:2:$id',
+  courseName: course,
+  title: title,
+  deadlineAt: null,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: syncedAt,
+  source: AssignmentSource.exam,
+  submitUrl: 'https://mooc1.chaoxing.com/exam/test',
+  exam: ExamInfo(
+    examId: id,
+    courseId: '1',
+    clazzId: '2',
+    startAt: startAt,
+    endAt: endAt,
+    startTrusted: startTrusted,
+    endTrusted: endTrusted,
+    lifecycle: lifecycle,
+  ),
+);
 
 ManualEntry _manual(
   String id, {
@@ -154,15 +146,14 @@ ManualEntry _manual(
   String kind = ManualEntry.kindTodo,
   DateTime? at,
   bool done = false,
-}) =>
-    ManualEntry(
-      id: id,
-      title: title,
-      kind: kind,
-      course: '自习',
-      at: at,
-      done: done,
-    );
+}) => ManualEntry(
+  id: id,
+  title: title,
+  kind: kind,
+  course: '自习',
+  at: at,
+  done: done,
+);
 
 Color? _barColor(WidgetTester tester, Key key) {
   final box = tester.widget<DecoratedBox>(find.byKey(key));
@@ -409,8 +400,9 @@ void main() {
           : JournalPalette.light;
       final label = theme.brightness.name;
 
-      testWidgets('AssignmentCard paints graded left bar in $label',
-          (tester) async {
+      testWidgets('AssignmentCard paints graded left bar in $label', (
+        tester,
+      ) async {
         final now = DateTime.utc(2026, 11, 29, 2, 0);
         final wSoon = _work(
           'soon',
@@ -436,12 +428,7 @@ void main() {
           due: now.subtract(const Duration(hours: 2)),
           syncedAt: now,
         );
-        final wNoDue = _work(
-          'nodue',
-          title: '无截止作业',
-          due: null,
-          syncedAt: now,
-        );
+        final wNoDue = _work('nodue', title: '无截止作业', due: null, syncedAt: now);
         final wUntrusted = _work(
           'untrusted',
           title: '待确认作业',
@@ -526,8 +513,9 @@ void main() {
                         assignment: wSoon,
                         now: now,
                         homeTimelineBar: true,
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 14),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                        ),
                         onTap: () {},
                       ),
                     ),
@@ -538,8 +526,9 @@ void main() {
                         now: now,
                         homeTimelineBar: true,
                         inPinnedSection: true,
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 14),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                        ),
                         onTap: () {},
                       ),
                     ),
@@ -547,16 +536,18 @@ void main() {
                       assignment: wUpcoming,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: wFar,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     KeyedSubtree(
@@ -565,8 +556,9 @@ void main() {
                         assignment: wOverdue,
                         now: now,
                         homeTimelineBar: true,
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 14),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                        ),
                         onTap: () {},
                       ),
                     ),
@@ -577,8 +569,9 @@ void main() {
                         now: now,
                         homeTimelineBar: true,
                         inPinnedSection: true,
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 14),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                        ),
                         onTap: () {},
                       ),
                     ),
@@ -586,82 +579,93 @@ void main() {
                       assignment: wNoDue,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: wUntrusted,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: wLocalDone,
                       now: now,
                       homeTimelineBar: true,
-                      courseworkEntry:
-                          const LocalCourseworkEntry(locallyCompleted: true),
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      courseworkEntry: const LocalCourseworkEntry(
+                        locallyCompleted: true,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: eSoon,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: eUnconfirmed,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: eScheduledUntrusted,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: eSubmitted,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: eEndedLifecycle,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: eEndedTime,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                     AssignmentCard(
                       assignment: eCancelled,
                       now: now,
                       homeTimelineBar: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
                       onTap: () {},
                     ),
                   ],
@@ -692,13 +696,17 @@ void main() {
         expect(tester.getSize(find.byKey(soonBarKey).first).width, 3.0);
 
         expect(
-          _barColor(tester,
-              const ValueKey('assignment-urgency-bar-cx:work:1:2:upcoming')),
+          _barColor(
+            tester,
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:upcoming'),
+          ),
           palette.urgencyUpcomingBar,
         );
         expect(
-          _barColor(tester,
-              const ValueKey('assignment-urgency-bar-cx:exam:1:2:examsoon')),
+          _barColor(
+            tester,
+            const ValueKey('assignment-urgency-bar-cx:exam:1:2:examsoon'),
+          ),
           palette.examOrange,
         );
 
@@ -715,8 +723,9 @@ void main() {
             reason: hiddenNeutralId,
           );
         }
-        const overdueBarKey =
-            ValueKey('assignment-urgency-bar-cx:work:1:2:overdue');
+        const overdueBarKey = ValueKey(
+          'assignment-urgency-bar-cx:work:1:2:overdue',
+        );
         expect(
           _barColorInside(
             tester,
@@ -748,210 +757,210 @@ void main() {
       });
 
       testWidgets(
-          'AssignmentCard defaults to 1.97.0 bar mapping when homeTimelineBar is false in $label',
-          (tester) async {
-        final now = DateTime.utc(2026, 11, 29, 2, 0);
-        final wSoon = _work(
-          'soon-default',
-          due: now.add(const Duration(days: 2)),
-          syncedAt: now,
-        );
-        final wUpcoming = _work(
-          'upcoming-default',
-          due: now.add(const Duration(days: 7)),
-          syncedAt: now,
-        );
-        final wFar = _work(
-          'far-default',
-          due: now.add(const Duration(days: 20)),
-          syncedAt: now,
-        );
-        final wOverdue = _work(
-          'overdue-default',
-          due: now.subtract(const Duration(hours: 2)),
-          syncedAt: now,
-        );
-        final wNoDue = _work(
-          'nodue-default',
-          due: null,
-          syncedAt: now,
-        );
-        final wUntrusted = _work(
-          'untrusted-default',
-          due: now.add(const Duration(days: 1)),
-          trusted: false,
-          syncedAt: now,
-        );
-        final eSoon = _exam(
-          'examsoon-default',
-          startAt: now.add(const Duration(days: 1)),
-          endAt: now.add(const Duration(days: 1, hours: 2)),
-          syncedAt: now,
-        );
-        final eUnconfirmed = _exam(
-          'examunconfirmed-default',
-          startAt: null,
-          endAt: null,
-          startTrusted: false,
-          endTrusted: false,
-          lifecycle: 'unknown',
-          status: 'unknown',
-          syncedAt: now,
-        );
-        final eEnded = _exam(
-          'examended-default',
-          startAt: now.subtract(const Duration(days: 1)),
-          endAt: now.subtract(const Duration(hours: 22)),
-          lifecycle: 'ended',
-          syncedAt: now,
-        );
-        final eCancelled = _exam(
-          'examcancel-default',
-          startAt: now.add(const Duration(days: 1)),
-          endAt: now.add(const Duration(days: 1, hours: 2)),
-          lifecycle: 'cancelled',
-          syncedAt: now,
-        );
+        'AssignmentCard defaults to 1.97.0 bar mapping when homeTimelineBar is false in $label',
+        (tester) async {
+          final now = DateTime.utc(2026, 11, 29, 2, 0);
+          final wSoon = _work(
+            'soon-default',
+            due: now.add(const Duration(days: 2)),
+            syncedAt: now,
+          );
+          final wUpcoming = _work(
+            'upcoming-default',
+            due: now.add(const Duration(days: 7)),
+            syncedAt: now,
+          );
+          final wFar = _work(
+            'far-default',
+            due: now.add(const Duration(days: 20)),
+            syncedAt: now,
+          );
+          final wOverdue = _work(
+            'overdue-default',
+            due: now.subtract(const Duration(hours: 2)),
+            syncedAt: now,
+          );
+          final wNoDue = _work('nodue-default', due: null, syncedAt: now);
+          final wUntrusted = _work(
+            'untrusted-default',
+            due: now.add(const Duration(days: 1)),
+            trusted: false,
+            syncedAt: now,
+          );
+          final eSoon = _exam(
+            'examsoon-default',
+            startAt: now.add(const Duration(days: 1)),
+            endAt: now.add(const Duration(days: 1, hours: 2)),
+            syncedAt: now,
+          );
+          final eUnconfirmed = _exam(
+            'examunconfirmed-default',
+            startAt: null,
+            endAt: null,
+            startTrusted: false,
+            endTrusted: false,
+            lifecycle: 'unknown',
+            status: 'unknown',
+            syncedAt: now,
+          );
+          final eEnded = _exam(
+            'examended-default',
+            startAt: now.subtract(const Duration(days: 1)),
+            endAt: now.subtract(const Duration(hours: 22)),
+            lifecycle: 'ended',
+            syncedAt: now,
+          );
+          final eCancelled = _exam(
+            'examcancel-default',
+            startAt: now.add(const Duration(days: 1)),
+            endAt: now.add(const Duration(days: 1, hours: 2)),
+            lifecycle: 'cancelled',
+            syncedAt: now,
+          );
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    KeyedSubtree(
-                      key: const ValueKey('default-nonpinned-soon'),
-                      child: AssignmentCard(
-                        assignment: wSoon,
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      KeyedSubtree(
+                        key: const ValueKey('default-nonpinned-soon'),
+                        child: AssignmentCard(
+                          assignment: wSoon,
+                          now: now,
+                          onTap: () {},
+                        ),
+                      ),
+                      KeyedSubtree(
+                        key: const ValueKey('default-pinned-soon'),
+                        child: AssignmentCard(
+                          assignment: wSoon,
+                          now: now,
+                          inPinnedSection: true,
+                          onTap: () {},
+                        ),
+                      ),
+                      AssignmentCard(
+                        assignment: wUpcoming,
                         now: now,
                         onTap: () {},
                       ),
-                    ),
-                    KeyedSubtree(
-                      key: const ValueKey('default-pinned-soon'),
-                      child: AssignmentCard(
-                        assignment: wSoon,
+                      AssignmentCard(assignment: wFar, now: now, onTap: () {}),
+                      AssignmentCard(
+                        assignment: wOverdue,
                         now: now,
-                        inPinnedSection: true,
                         onTap: () {},
                       ),
-                    ),
-                    AssignmentCard(
-                      assignment: wUpcoming,
-                      now: now,
-                      onTap: () {},
-                    ),
-                    AssignmentCard(
-                      assignment: wFar,
-                      now: now,
-                      onTap: () {},
-                    ),
-                    AssignmentCard(
-                      assignment: wOverdue,
-                      now: now,
-                      onTap: () {},
-                    ),
-                    AssignmentCard(
-                      assignment: wNoDue,
-                      now: now,
-                      onTap: () {},
-                    ),
-                    AssignmentCard(
-                      assignment: wUntrusted,
-                      now: now,
-                      onTap: () {},
-                    ),
-                    AssignmentCard(
-                      assignment: eSoon,
-                      now: now,
-                      onTap: () {},
-                    ),
-                    AssignmentCard(
-                      assignment: eUnconfirmed,
-                      now: now,
-                      onTap: () {},
-                    ),
-                    AssignmentCard(
-                      assignment: eEnded,
-                      now: now,
-                      onTap: () {},
-                    ),
-                    AssignmentCard(
-                      assignment: eCancelled,
-                      now: now,
-                      onTap: () {},
-                    ),
-                  ],
+                      AssignmentCard(
+                        assignment: wNoDue,
+                        now: now,
+                        onTap: () {},
+                      ),
+                      AssignmentCard(
+                        assignment: wUntrusted,
+                        now: now,
+                        onTap: () {},
+                      ),
+                      AssignmentCard(assignment: eSoon, now: now, onTap: () {}),
+                      AssignmentCard(
+                        assignment: eUnconfirmed,
+                        now: now,
+                        onTap: () {},
+                      ),
+                      AssignmentCard(
+                        assignment: eEnded,
+                        now: now,
+                        onTap: () {},
+                      ),
+                      AssignmentCard(
+                        assignment: eCancelled,
+                        now: now,
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        expect(tester.takeException(), isNull);
-
-        const soonKey =
-            ValueKey('assignment-urgency-bar-cx:work:1:2:soon-default');
-        expect(
-          _barColorInside(
-            tester,
-            const ValueKey('default-nonpinned-soon'),
-            soonKey,
-          ),
-          palette.urgencySoonBar,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('default-pinned-soon')),
-            matching: find.byKey(soonKey),
-          ),
-          findsNothing,
-        );
-        expect(
-          _barColor(
-            tester,
-            const ValueKey(
-                'assignment-urgency-bar-cx:work:1:2:upcoming-default'),
-          ),
-          palette.urgencyUpcomingBar,
-        );
-        expect(
-          _barColor(
-            tester,
-            const ValueKey(
-                'assignment-urgency-bar-cx:exam:1:2:examsoon-default'),
-          ),
-          palette.urgencySoonBar,
-        );
-        for (final hiddenId in [
-          'cx:work:1:2:far-default',
-          'cx:work:1:2:overdue-default',
-          'cx:work:1:2:nodue-default',
-          'cx:work:1:2:untrusted-default',
-          'cx:exam:1:2:examunconfirmed-default',
-          'cx:exam:1:2:examended-default',
-          'cx:exam:1:2:examcancel-default',
-        ]) {
-          expect(
-            find.byKey(ValueKey('assignment-urgency-bar-$hiddenId')),
-            findsNothing,
-            reason: hiddenId,
           );
-        }
-      });
+          expect(tester.takeException(), isNull);
 
-      testWidgets('ManualHomeCard paints graded left bar in $label',
-          (tester) async {
+          const soonKey = ValueKey(
+            'assignment-urgency-bar-cx:work:1:2:soon-default',
+          );
+          expect(
+            _barColorInside(
+              tester,
+              const ValueKey('default-nonpinned-soon'),
+              soonKey,
+            ),
+            palette.urgencySoonBar,
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('default-pinned-soon')),
+              matching: find.byKey(soonKey),
+            ),
+            findsNothing,
+          );
+          expect(
+            _barColor(
+              tester,
+              const ValueKey(
+                'assignment-urgency-bar-cx:work:1:2:upcoming-default',
+              ),
+            ),
+            palette.urgencyUpcomingBar,
+          );
+          expect(
+            _barColor(
+              tester,
+              const ValueKey(
+                'assignment-urgency-bar-cx:exam:1:2:examsoon-default',
+              ),
+            ),
+            palette.urgencySoonBar,
+          );
+          for (final hiddenId in [
+            'cx:work:1:2:far-default',
+            'cx:work:1:2:overdue-default',
+            'cx:work:1:2:nodue-default',
+            'cx:work:1:2:untrusted-default',
+            'cx:exam:1:2:examunconfirmed-default',
+            'cx:exam:1:2:examended-default',
+            'cx:exam:1:2:examcancel-default',
+          ]) {
+            expect(
+              find.byKey(ValueKey('assignment-urgency-bar-$hiddenId')),
+              findsNothing,
+              reason: hiddenId,
+            );
+          }
+        },
+      );
+
+      testWidgets('ManualHomeCard paints graded left bar in $label', (
+        tester,
+      ) async {
         final now = DateTime.utc(2026, 11, 29, 2, 0);
         final mSoon = _manual('m-soon', at: now.add(const Duration(days: 1)));
-        final mUpcoming =
-            _manual('m-upcoming', at: now.add(const Duration(days: 10)));
+        final mUpcoming = _manual(
+          'm-upcoming',
+          at: now.add(const Duration(days: 10)),
+        );
         final mFar = _manual('m-far', at: now.add(const Duration(days: 16)));
-        final mOverdue =
-            _manual('m-overdue', at: now.subtract(const Duration(hours: 3)));
+        final mOverdue = _manual(
+          'm-overdue',
+          at: now.subtract(const Duration(hours: 3)),
+        );
         final mNone = _manual('m-none', at: null);
-        final mDone =
-            _manual('m-done', at: now.add(const Duration(days: 1)), done: true);
+        final mDone = _manual(
+          'm-done',
+          at: now.add(const Duration(days: 1)),
+          done: true,
+        );
 
         await tester.pumpWidget(
           MaterialApp(
@@ -1080,131 +1089,140 @@ void main() {
     }
 
     testWidgets(
-        'HomeTimelineList emphasizes only pinned section while course sort colors per item',
-        (tester) async {
-      final now = DateTime.utc(2026, 11, 29, 2, 0);
-      final pinned = _work(
-        'pinned',
-        course: 'A课',
-        title: '置顶任务',
-        due: now.add(const Duration(days: 2)),
-        syncedAt: now,
-      );
-      final today = _work(
-        'today',
-        course: 'B课',
-        title: '今天任务',
-        due: now.add(const Duration(hours: 5)),
-        syncedAt: now,
-      );
-      final twoWeeks = _work(
-        'twoweeks',
-        course: 'B课',
-        title: '两周内任务',
-        due: now.add(const Duration(days: 10)),
-        syncedAt: now,
-      );
-      final far = _work(
-        'far',
-        course: 'B课',
-        title: '远期任务',
-        due: now.add(const Duration(days: 20)),
-        syncedAt: now,
-      );
+      'HomeTimelineList emphasizes only pinned section while course sort colors per item',
+      (tester) async {
+        final now = DateTime.utc(2026, 11, 29, 2, 0);
+        final pinned = _work(
+          'pinned',
+          course: 'A课',
+          title: '置顶任务',
+          due: now.add(const Duration(days: 2)),
+          syncedAt: now,
+        );
+        final today = _work(
+          'today',
+          course: 'B课',
+          title: '今天任务',
+          due: now.add(const Duration(hours: 5)),
+          syncedAt: now,
+        );
+        final twoWeeks = _work(
+          'twoweeks',
+          course: 'B课',
+          title: '两周内任务',
+          due: now.add(const Duration(days: 10)),
+          syncedAt: now,
+        );
+        final far = _work(
+          'far',
+          course: 'B课',
+          title: '远期任务',
+          due: now.add(const Duration(days: 20)),
+          syncedAt: now,
+        );
 
-      FlutterSecureStorage.setMockInitialValues({});
-      final store = _TestStore(clock: () => now);
-      addTearDown(store.dispose);
-      await store.restoreSession();
-      await store.repository.mergeAndSave([pinned, today, twoWeeks, far]);
-      await store.restoreSession();
-      await store.togglePin(pinned);
+        FlutterSecureStorage.setMockInitialValues({});
+        final store = _TestStore(clock: () => now);
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        await store.repository.mergeAndSave([pinned, today, twoWeeks, far]);
+        await store.restoreSession();
+        await store.togglePin(pinned);
 
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 1400);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 1400);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentListScreen(store: store, clock: () => now),
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: AssignmentListScreen(store: store, clock: () => now),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      bool sectionEmphasizedFor(String title) {
-        final item = find.text(title);
-        final grouped = find.ancestor(
-          of: item,
-          matching: find.byType(JournalGroupedCard),
         );
-        if (grouped.evaluate().isNotEmpty) {
-          return tester.widget<JournalGroupedCard>(grouped.first).emphasized;
-        }
-        final sliver = find.ancestor(
-          of: item,
-          matching: find.byType(JournalSliverGroupedCard),
-        );
-        return tester.widget<JournalSliverGroupedCard>(sliver.first).emphasized;
-      }
+        await tester.pumpAndSettle();
 
-      // The group paints one continuous spine instead of painting per row.
-      expect(sectionEmphasizedFor('置顶任务'), isTrue);
-      final pinnedCard = find
-          .ancestor(
-            of: find.text('置顶任务'),
+        bool sectionEmphasizedFor(String title) {
+          final item = find.text(title);
+          final grouped = find.ancestor(
+            of: item,
+            matching: find.byType(JournalGroupedCard),
+          );
+          if (grouped.evaluate().isNotEmpty) {
+            return tester.widget<JournalGroupedCard>(grouped.first).emphasized;
+          }
+          final sliver = find.ancestor(
+            of: item,
             matching: find.byType(JournalSliverGroupedCard),
-          )
-          .first;
-      expect(tester.widget<JournalSliverGroupedCard>(pinnedCard).pinnedSpine,
-          isTrue);
-      expect(
-        find.byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned')),
-        findsNothing,
-      );
+          );
+          return tester
+              .widget<JournalSliverGroupedCard>(sliver.first)
+              .emphasized;
+        }
 
-      // Today non-pinned card no longer carries section-level emphasized: true.
-      expect(sectionEmphasizedFor('今天任务'), isFalse);
-      expect(
-        _barColor(
-          tester,
-          const ValueKey('assignment-urgency-bar-cx:work:1:2:today'),
-        ),
-        JournalPalette.light.urgencySoonBar,
-      );
+        // The group paints one continuous spine instead of painting per row.
+        expect(sectionEmphasizedFor('置顶任务'), isTrue);
+        final pinnedCard = find
+            .ancestor(
+              of: find.text('置顶任务'),
+              matching: find.byType(JournalSliverGroupedCard),
+            )
+            .first;
+        expect(
+          tester.widget<JournalSliverGroupedCard>(pinnedCard).pinnedSpine,
+          isTrue,
+        );
+        expect(
+          find.byKey(
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:pinned'),
+          ),
+          findsNothing,
+        );
 
-      // Course sort shares a card for B课 while coloring items individually.
-      store.homeFilters =
-          const HomeFilters(sortOrder: HomeSortOrder.courseName);
-      store.notify();
-      await tester.pumpAndSettle();
+        // Today non-pinned card no longer carries section-level emphasized: true.
+        expect(sectionEmphasizedFor('今天任务'), isFalse);
+        expect(
+          _barColor(
+            tester,
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:today'),
+          ),
+          JournalPalette.light.urgencySoonBar,
+        );
 
-      expect(sectionEmphasizedFor('今天任务'), isFalse);
-      expect(
-        _barColor(
-          tester,
-          const ValueKey('assignment-urgency-bar-cx:work:1:2:today'),
-        ),
-        JournalPalette.light.urgencySoonBar,
-      );
-      expect(
-        _barColor(
-          tester,
-          const ValueKey('assignment-urgency-bar-cx:work:1:2:twoweeks'),
-        ),
-        JournalPalette.light.urgencyUpcomingBar,
-      );
-      expect(
-        find.byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:far')),
-        findsNothing,
-      );
-    });
+        // Course sort shares a card for B课 while coloring items individually.
+        store.homeFilters = const HomeFilters(
+          sortOrder: HomeSortOrder.courseName,
+        );
+        store.notify();
+        await tester.pumpAndSettle();
 
-    testWidgets('CalendarScreen agenda restores 1.97.0 urgency bar mapping',
-        (tester) async {
+        expect(sectionEmphasizedFor('今天任务'), isFalse);
+        expect(
+          _barColor(
+            tester,
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:today'),
+          ),
+          JournalPalette.light.urgencySoonBar,
+        );
+        expect(
+          _barColor(
+            tester,
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:twoweeks'),
+          ),
+          JournalPalette.light.urgencyUpcomingBar,
+        );
+        expect(
+          find.byKey(const ValueKey('assignment-urgency-bar-cx:work:1:2:far')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets('CalendarScreen agenda restores 1.97.0 urgency bar mapping', (
+      tester,
+    ) async {
       // Beijing 2026-11-29 10:00
       final now = DateTime.utc(2026, 11, 29, 2, 0);
       final wSoon = _work(
@@ -1265,7 +1283,8 @@ void main() {
       expect(find.text('日历已逾期'), findsOneWidget);
       expect(
         find.byKey(
-            const ValueKey('assignment-urgency-bar-cx:work:1:2:cal-overdue')),
+          const ValueKey('assignment-urgency-bar-cx:work:1:2:cal-overdue'),
+        ),
         findsNothing,
       );
 
@@ -1288,85 +1307,96 @@ void main() {
       expect(find.text('日历远期'), findsOneWidget);
       expect(
         find.byKey(
-            const ValueKey('assignment-urgency-bar-cx:work:1:2:cal-far')),
+          const ValueKey('assignment-urgency-bar-cx:work:1:2:cal-far'),
+        ),
         findsNothing,
       );
     });
 
     testWidgets(
-        'home urgency bar uses inset geometry in standard and compact modes',
-        (tester) async {
-      final now = DateTime.utc(2026, 11, 29, 2, 0);
-      final stdItem = _work(
-        'inset-std',
-        due: now.add(const Duration(days: 2)),
-        syncedAt: now,
-      );
-      final compactItem = _work(
-        'inset-compact',
-        due: now.add(const Duration(days: 2)),
-        syncedAt: now,
-      );
+      'home urgency bar uses inset geometry in standard and compact modes',
+      (tester) async {
+        final now = DateTime.utc(2026, 11, 29, 2, 0);
+        final stdItem = _work(
+          'inset-std',
+          due: now.add(const Duration(days: 2)),
+          syncedAt: now,
+        );
+        final compactItem = _work(
+          'inset-compact',
+          due: now.add(const Duration(days: 2)),
+          syncedAt: now,
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: ListView(
-              children: [
-                KeyedSubtree(
-                  key: const ValueKey('card-std'),
-                  child: AssignmentCard(
-                    assignment: stdItem,
-                    now: now,
-                    homeTimelineBar: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                    onTap: () {},
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: ListView(
+                children: [
+                  KeyedSubtree(
+                    key: const ValueKey('card-std'),
+                    child: AssignmentCard(
+                      assignment: stdItem,
+                      now: now,
+                      homeTimelineBar: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
+                      onTap: () {},
+                    ),
                   ),
-                ),
-                KeyedSubtree(
-                  key: const ValueKey('card-compact'),
-                  child: AssignmentCard(
-                    assignment: compactItem,
-                    now: now,
-                    compact: true,
-                    homeTimelineBar: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                    onTap: () {},
+                  KeyedSubtree(
+                    key: const ValueKey('card-compact'),
+                    child: AssignmentCard(
+                      assignment: compactItem,
+                      now: now,
+                      compact: true,
+                      homeTimelineBar: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
+                      onTap: () {},
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
+        );
+        await tester.pump();
 
-      final stdCardRect =
-          tester.getRect(find.byKey(const ValueKey('card-std')));
-      final stdBarRect = tester.getRect(
-        find.byKey(
-            const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-std')),
-      );
-      expect(stdBarRect.width, 3.0);
-      expect(stdBarRect.left - stdCardRect.left, 2.0);
-      expect(stdBarRect.top - stdCardRect.top, 14.0);
-      expect(stdCardRect.bottom - stdBarRect.bottom, 14.0);
+        final stdCardRect = tester.getRect(
+          find.byKey(const ValueKey('card-std')),
+        );
+        final stdBarRect = tester.getRect(
+          find.byKey(
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-std'),
+          ),
+        );
+        expect(stdBarRect.width, 3.0);
+        expect(stdBarRect.left - stdCardRect.left, 2.0);
+        expect(stdBarRect.top - stdCardRect.top, 14.0);
+        expect(stdCardRect.bottom - stdBarRect.bottom, 14.0);
 
-      final compactCardRect =
-          tester.getRect(find.byKey(const ValueKey('card-compact')));
-      final compactBarRect = tester.getRect(
-        find.byKey(
-            const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-compact')),
-      );
-      expect(compactBarRect.width, 3.0);
-      expect(compactBarRect.left - compactCardRect.left, 2.0);
-      expect(compactBarRect.top - compactCardRect.top, 11.0);
-      expect(compactCardRect.bottom - compactBarRect.bottom, 11.0);
-    });
+        final compactCardRect = tester.getRect(
+          find.byKey(const ValueKey('card-compact')),
+        );
+        final compactBarRect = tester.getRect(
+          find.byKey(
+            const ValueKey('assignment-urgency-bar-cx:work:1:2:inset-compact'),
+          ),
+        );
+        expect(compactBarRect.width, 3.0);
+        expect(compactBarRect.left - compactCardRect.left, 2.0);
+        expect(compactBarRect.top - compactCardRect.top, 11.0);
+        expect(compactCardRect.bottom - compactBarRect.bottom, 11.0);
+      },
+    );
 
-    testWidgets('campus entries use the same capsule on home and calendar',
-        (tester) async {
+    testWidgets('campus entries use the same capsule on home and calendar', (
+      tester,
+    ) async {
       final now = DateTime.utc(2026, 11, 29, 2);
       final campus = _TestCampusStore([
         CampusEntry(
@@ -1388,13 +1418,18 @@ void main() {
 
       for (final page in [
         AssignmentListScreen(
-            store: store, campusStore: campus, clock: () => now),
+          store: store,
+          campusStore: campus,
+          clock: () => now,
+        ),
         CalendarScreen(store: store, campusStore: campus, clock: () => now),
       ]) {
-        await tester.pumpWidget(MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(body: page),
-        ));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: page),
+          ),
+        );
         await tester.pumpAndSettle();
 
         expect(find.text('校园考试'), findsOneWidget);

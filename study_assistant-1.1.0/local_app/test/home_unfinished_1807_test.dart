@@ -7,9 +7,7 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/home_filters.dart';
-import 'package:study_assistant_mobile/src/services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -24,17 +22,16 @@ Assignment _work(
   bool trusted = true,
   String courseId = '1',
   String classId = '2',
-}) =>
-    Assignment(
-      id: 'cx:work:$courseId:$classId:$id',
-      courseName: course,
-      title: title,
-      deadlineAt: due,
-      deadlineTrusted: trusted,
-      requirementsText: '',
-      status: status,
-      lastSyncedAt: DateTime.now(),
-    );
+}) => Assignment(
+  id: 'cx:work:$courseId:$classId:$id',
+  courseName: course,
+  title: title,
+  deadlineAt: due,
+  deadlineTrusted: trusted,
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: DateTime.now(),
+);
 
 Assignment _exam(
   String id, {
@@ -50,38 +47,37 @@ Assignment _exam(
   String requirements = '',
   String courseId = '4',
   String classId = '5',
-}) =>
-    Assignment(
-      id: notice ? 'cx:examNotice:inbox:$id' : 'cx:exam:$courseId:$classId:$id',
-      source: AssignmentSource.exam,
-      courseName: course,
-      title: title,
-      deadlineAt: null,
-      requirementsText: requirements,
-      status: status,
-      lastSyncedAt: DateTime.now(),
-      exam: ExamInfo(
-        examId: id,
-        relatedExamId: related,
-        courseId: courseId,
-        clazzId: classId,
-        startAt: start,
-        endAt: end,
-        startTrusted: start != null,
-        endTrusted: end != null,
-        lifecycle: lifecycle,
-        noticeOnly: notice,
-        durationMinutes: duration,
-      ),
-    );
+}) => Assignment(
+  id: notice ? 'cx:examNotice:inbox:$id' : 'cx:exam:$courseId:$classId:$id',
+  source: AssignmentSource.exam,
+  courseName: course,
+  title: title,
+  deadlineAt: null,
+  requirementsText: requirements,
+  status: status,
+  lastSyncedAt: DateTime.now(),
+  exam: ExamInfo(
+    examId: id,
+    relatedExamId: related,
+    courseId: courseId,
+    clazzId: classId,
+    startAt: start,
+    endAt: end,
+    startTrusted: start != null,
+    endTrusted: end != null,
+    lifecycle: lifecycle,
+    noticeOnly: notice,
+    durationMinutes: duration,
+  ),
+);
 
 class _ScreenStore extends AssignmentStore {
   _ScreenStore({super.clock})
-      : super(
-          sessionStore: SecureSessionStore(),
-          notificationService: LocalNotificationService(),
-          widgetSnapshotService: WidgetSnapshotService(),
-        );
+    : super(
+        sessionStore: SecureSessionStore(),
+        notificationService: LocalNotificationService(),
+        widgetSnapshotService: WidgetSnapshotService(),
+      );
   int syncCalls = 0;
   @override
   Future<void> syncAssignments() async {
@@ -107,13 +103,17 @@ Future<void> _pumpScreen(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(MaterialApp(
-    theme: StudyAssistantTheme.light,
-    home: MediaQuery(
-      data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-      child: Scaffold(body: AssignmentListScreen(store: store, clock: clock)),
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: StudyAssistantTheme.light,
+      home: MediaQuery(
+        data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+        child: Scaffold(
+          body: AssignmentListScreen(store: store, clock: clock),
+        ),
+      ),
     ),
-  ));
+  );
   await tester.pumpAndSettle();
 }
 
@@ -132,43 +132,58 @@ void main() {
   });
 
   group('unfinished home scope', () {
-    testWidgets('home hides submitted and ended but keeps unfinished union',
-        (tester) async {
+    testWidgets('home hides submitted and ended but keeps unfinished union', (
+      tester,
+    ) async {
       final now = DateTime.now();
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
-          _work('submitted',
-              course: '高等数学',
-              title: '已提交作业',
-              due: now.subtract(const Duration(days: 60)),
-              status: 'submitted'),
-          _work('pending',
-              course: '高等数学',
-              title: '待提交作业',
-              due: now.add(const Duration(days: 10))),
-          _work('overdue',
-              course: '高等数学',
-              title: '逾期待提交作业',
-              due: now.subtract(const Duration(days: 5))),
-          _work('unknown',
-              course: '高等数学',
-              title: '状态未知作业',
-              due: now.add(const Duration(days: 20)),
-              status: 'unknown'),
-          _exam('ended',
-              title: '已结束考试',
-              start: now.subtract(const Duration(days: 2)),
-              end: now.subtract(const Duration(days: 1)),
-              lifecycle: 'ended'),
-          _exam('submitted',
-              title: '已提交考试',
-              start: now.subtract(const Duration(days: 2)),
-              end: now.subtract(const Duration(days: 1)),
-              status: 'submitted'),
-          _exam('open',
-              title: '窗口内考试',
-              start: now.subtract(const Duration(days: 1)),
-              end: now.add(const Duration(days: 10))),
+          _work(
+            'submitted',
+            course: '高等数学',
+            title: '已提交作业',
+            due: now.subtract(const Duration(days: 60)),
+            status: 'submitted',
+          ),
+          _work(
+            'pending',
+            course: '高等数学',
+            title: '待提交作业',
+            due: now.add(const Duration(days: 10)),
+          ),
+          _work(
+            'overdue',
+            course: '高等数学',
+            title: '逾期待提交作业',
+            due: now.subtract(const Duration(days: 5)),
+          ),
+          _work(
+            'unknown',
+            course: '高等数学',
+            title: '状态未知作业',
+            due: now.add(const Duration(days: 20)),
+            status: 'unknown',
+          ),
+          _exam(
+            'ended',
+            title: '已结束考试',
+            start: now.subtract(const Duration(days: 2)),
+            end: now.subtract(const Duration(days: 1)),
+            lifecycle: 'ended',
+          ),
+          _exam(
+            'submitted',
+            title: '已提交考试',
+            start: now.subtract(const Duration(days: 2)),
+            end: now.subtract(const Duration(days: 1)),
+            status: 'submitted',
+          ),
+          _exam(
+            'open',
+            title: '窗口内考试',
+            start: now.subtract(const Duration(days: 1)),
+            end: now.add(const Duration(days: 10)),
+          ),
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store);
@@ -185,15 +200,16 @@ void main() {
         'cx:exam:4:5:open',
       });
 
-      store.homeFilters =
-          const HomeFilters(type: AssignmentTypeFilter.homework);
+      store.homeFilters = const HomeFilters(
+        type: AssignmentTypeFilter.homework,
+      );
       store.notifyListeners();
       await tester.pumpAndSettle();
       final homework = _cardIds(tester).toSet();
       expect(homework, {
         'cx:work:1:2:pending',
         'cx:work:1:2:overdue',
-        'cx:work:1:2:unknown'
+        'cx:work:1:2:unknown',
       });
 
       store.homeFilters = const HomeFilters(type: AssignmentTypeFilter.exam);
@@ -210,22 +226,27 @@ void main() {
       expect(store.syncCalls, 0);
     });
 
-    testWidgets('course dropdown omits courses with only historical records',
-        (tester) async {
+    testWidgets('course dropdown omits courses with only historical records', (
+      tester,
+    ) async {
       final now = DateTime.now();
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
-          _work('history',
-              course: '历史课程',
-              title: '历史作业',
-              due: now.subtract(const Duration(days: 30)),
-              status: 'submitted',
-              courseId: '5',
-              classId: '5'),
-          _work('current',
-              course: '当前课程',
-              title: '待提交作业',
-              due: now.add(const Duration(days: 3))),
+          _work(
+            'history',
+            course: '历史课程',
+            title: '历史作业',
+            due: now.subtract(const Duration(days: 30)),
+            status: 'submitted',
+            courseId: '5',
+            classId: '5',
+          ),
+          _work(
+            'current',
+            course: '当前课程',
+            title: '待提交作业',
+            due: now.add(const Duration(days: 3)),
+          ),
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store);
@@ -233,22 +254,26 @@ void main() {
 
       await tester.tap(find.text('搜索与筛选'));
       await tester.pumpAndSettle();
-      await tester
-          .tap(find.byKey(ValueKey('course-${store.accountEpoch}-all')));
+      await tester.tap(
+        find.byKey(ValueKey('course-${store.accountEpoch}-all')),
+      );
       await tester.pumpAndSettle();
       expect(find.text('历史课程'), findsNothing);
       expect(find.text('当前课程'), findsWidgets);
     });
 
-    testWidgets('empty home points to local records when only history exists',
-        (tester) async {
+    testWidgets('empty home points to local records when only history exists', (
+      tester,
+    ) async {
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
-          _work('submitted',
-              course: '高等数学',
-              title: '已提交作业',
-              due: DateTime.now().subtract(const Duration(days: 30)),
-              status: 'submitted'),
+          _work(
+            'submitted',
+            course: '高等数学',
+            title: '已提交作业',
+            due: DateTime.now().subtract(const Duration(days: 30)),
+            status: 'submitted',
+          ),
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store);
@@ -258,22 +283,27 @@ void main() {
   });
 
   group('undated layout', () {
-    testWidgets('undated rows keep the rail and share one group heading',
-        (tester) async {
+    testWidgets('undated rows keep the rail and share one group heading', (
+      tester,
+    ) async {
       final now = DateTime.now();
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
-          _work('dated',
-              course: '数学',
-              title: '有日期作业',
-              due: now.add(const Duration(days: 1))),
+          _work(
+            'dated',
+            course: '数学',
+            title: '有日期作业',
+            due: now.add(const Duration(days: 1)),
+          ),
           _exam('undated', title: '无时间考试', course: '安全教育'),
           _work('nodeadline', course: '语文', title: '无截止作业'),
-          _work('untrusted',
-              course: '英语',
-              title: '不可信作业',
-              due: now.add(const Duration(days: 2)),
-              trusted: false),
+          _work(
+            'untrusted',
+            course: '英语',
+            title: '不可信作业',
+            due: now.add(const Duration(days: 2)),
+            trusted: false,
+          ),
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store);
@@ -288,8 +318,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('recovery scope does not add the undated heading',
-        (tester) async {
+    testWidgets('recovery scope does not add the undated heading', (
+      tester,
+    ) async {
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
           _work('nd', course: '课程', title: '无截止作业'),
@@ -314,14 +345,17 @@ void main() {
       expect(find.text('无截止作业'), findsOneWidget);
     });
 
-    testWidgets('large text keeps rail placeholder without overflow',
-        (tester) async {
+    testWidgets('large text keeps rail placeholder without overflow', (
+      tester,
+    ) async {
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
-          _work('dated',
-              course: '数学',
-              title: '有日期作业',
-              due: DateTime.now().add(const Duration(days: 1))),
+          _work(
+            'dated',
+            course: '数学',
+            title: '有日期作业',
+            due: DateTime.now().add(const Duration(days: 1)),
+          ),
           _exam('undated', title: '无时间考试', course: '安全教育'),
         ]);
       addTearDown(store.dispose);
@@ -334,33 +368,41 @@ void main() {
   group('exam range display', () {
     final now = DateTime.utc(2026, 11, 16);
 
-    testWidgets('cross-day trusted exam heading shows the range',
-        (tester) async {
+    testWidgets('cross-day trusted exam heading shows the range', (
+      tester,
+    ) async {
       final store = _ScreenStore(clock: () => now)
         ..replaceAssignmentsForTest([
-          _exam('range',
-              title: '跨天考试',
-              start: DateTime.utc(2026, 11, 15, 23, 6),
-              end: DateTime.utc(2026, 11, 29, 23, 6)),
+          _exam(
+            'range',
+            title: '跨天考试',
+            start: DateTime.utc(2026, 11, 15, 23, 6),
+            end: DateTime.utc(2026, 11, 29, 23, 6),
+          ),
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store, clock: () => now);
       expect(find.text('2026年11月16日 周一–11月30日'), findsOneWidget);
       expect(find.text('07:06'), findsOneWidget);
-      final semantics = tester.widget<Semantics>(find.byWidgetPredicate(
+      final semantics = tester.widget<Semantics>(
+        find.byWidgetPredicate(
           (widget) =>
               widget is Semantics &&
-              (widget.properties.label ?? '').contains('跨天考试')));
+              (widget.properties.label ?? '').contains('跨天考试'),
+        ),
+      );
       expect(semantics.properties.label, contains('结束'));
     });
 
     testWidgets('same-day exam heading stays single date', (tester) async {
       final store = _ScreenStore(clock: () => now)
         ..replaceAssignmentsForTest([
-          _exam('same',
-              title: '同日考试',
-              start: DateTime.utc(2026, 12, 1, 1, 0),
-              end: DateTime.utc(2026, 12, 1, 3, 0)),
+          _exam(
+            'same',
+            title: '同日考试',
+            start: DateTime.utc(2026, 12, 1, 1, 0),
+            end: DateTime.utc(2026, 12, 1, 3, 0),
+          ),
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store, clock: () => now);
@@ -371,11 +413,13 @@ void main() {
     testWidgets('yearless notice range heading omits year', (tester) async {
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
-          _exam('n',
-              title: '无年份通知考试',
-              notice: true,
-              duration: 60,
-              requirements: '考试时间：11-16 07:06 至 11-30 07:06'),
+          _exam(
+            'n',
+            title: '无年份通知考试',
+            notice: true,
+            duration: 60,
+            requirements: '考试时间：11-16 07:06 至 11-30 07:06',
+          ),
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store);
@@ -383,12 +427,16 @@ void main() {
       expect(find.textContaining('结束（通知）'), findsNothing);
     });
 
-    testWidgets('undated exam with trusted end shows range line in card',
-        (tester) async {
+    testWidgets('undated exam with trusted end shows range line in card', (
+      tester,
+    ) async {
       final store = _ScreenStore(clock: () => now)
         ..replaceAssignmentsForTest([
-          _exam('endonly',
-              title: '只有结束时间考试', end: DateTime.utc(2026, 11, 30, 1, 0)),
+          _exam(
+            'endonly',
+            title: '只有结束时间考试',
+            end: DateTime.utc(2026, 11, 30, 1, 0),
+          ),
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store, clock: () => now);
@@ -397,26 +445,33 @@ void main() {
       expect(find.text('待定'), findsOneWidget);
     });
 
-    testWidgets('contiguous same-range exams share one heading',
-        (tester) async {
+    testWidgets('contiguous same-range exams share one heading', (
+      tester,
+    ) async {
       final store = _ScreenStore(clock: () => now)
         ..replaceAssignmentsForTest([
-          _exam('a',
-              title: '范围考试一',
-              start: DateTime.utc(2026, 11, 15, 23, 6),
-              end: DateTime.utc(2026, 11, 29, 23, 6)),
-          _exam('b',
-              title: '范围考试二',
-              courseId: '6',
-              classId: '7',
-              start: DateTime.utc(2026, 11, 15, 23, 6),
-              end: DateTime.utc(2026, 11, 29, 23, 6)),
-          _exam('c',
-              title: '另一范围考试',
-              courseId: '8',
-              classId: '9',
-              start: DateTime.utc(2026, 12, 1, 1, 0),
-              end: DateTime.utc(2026, 12, 5, 1, 0)),
+          _exam(
+            'a',
+            title: '范围考试一',
+            start: DateTime.utc(2026, 11, 15, 23, 6),
+            end: DateTime.utc(2026, 11, 29, 23, 6),
+          ),
+          _exam(
+            'b',
+            title: '范围考试二',
+            courseId: '6',
+            classId: '7',
+            start: DateTime.utc(2026, 11, 15, 23, 6),
+            end: DateTime.utc(2026, 11, 29, 23, 6),
+          ),
+          _exam(
+            'c',
+            title: '另一范围考试',
+            courseId: '8',
+            classId: '9',
+            start: DateTime.utc(2026, 12, 1, 1, 0),
+            end: DateTime.utc(2026, 12, 5, 1, 0),
+          ),
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store, clock: () => now);

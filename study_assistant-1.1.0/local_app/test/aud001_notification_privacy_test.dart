@@ -8,15 +8,10 @@ import 'package:flutter_local_notifications_platform_interface/flutter_local_not
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/main.dart';
-import 'package:study_assistant_mobile/src/local/campus/campus_credential_store.dart';
-import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
-import 'package:study_assistant_mobile/src/models/account_identity.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/campus/campus_data.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
+import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
+import 'package:chaoxing_client/chaoxing_client.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -70,8 +65,7 @@ class _LoginClient extends ChaoxingLocalClient {
   Future<ChaoxingLoginResult> login({
     required String account,
     required String password,
-  }) async =>
-      const ChaoxingLoginResult(success: true);
+  }) async => const ChaoxingLoginResult(success: true);
 
   @override
   Future<List<Assignment>> fetchAssignments() async => const [];
@@ -114,8 +108,9 @@ class _RecordingNotifications extends LocalNotificationService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const notifications =
-      MethodChannel('dexterous.com/flutter/local_notifications');
+  const notifications = MethodChannel(
+    'dexterous.com/flutter/local_notifications',
+  );
   const permissions = MethodChannel('study_assistant/permissions');
 
   setUp(() {
@@ -125,9 +120,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(permissions, (call) async {
-      if (call.method == 'getAndroidSdkInt') return 35;
-      return true;
-    });
+          if (call.method == 'getAndroidSdkInt') return 35;
+          return true;
+        });
   });
 
   tearDown(() {
@@ -138,252 +133,252 @@ void main() {
         .setMockMethodCallHandler(permissions, null);
   });
 
-  test('account switch cancels delivered legacy private notifications',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': true,
-    });
-    final active = <Map<String, Object?>>[
-      {
-        'id': 730001,
-        'title': '作业即将截止',
-        'body': '旧账号课程与作业标题',
-        'payload': 'a:studyassistant:///assignments/old-private',
-      },
-    ];
-    final cancelled = <int>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(notifications, (call) async {
-      switch (call.method) {
-        case 'initialize':
-          return true;
-        case 'getNotificationAppLaunchDetails':
-          return {'notificationLaunchedApp': false};
-        case 'pendingNotificationRequests':
-          return <Map<String, Object?>>[];
-        case 'getActiveNotifications':
-          return active;
-        case 'cancel':
-          final id = (call.arguments as Map)['id'] as int;
-          cancelled.add(id);
-          active.removeWhere((item) => item['id'] == id);
-          return null;
-        case 'getNotificationChannels':
-          return <Map<String, Object?>>[];
-        case 'createNotificationChannel':
-          return null;
-        case 'zonedSchedule':
-          return null;
-        default:
-          return true;
-      }
-    });
+  test(
+    'account switch cancels delivered legacy private notifications',
+    () async {
+      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      final active = <Map<String, Object?>>[
+        {
+          'id': 730001,
+          'title': '作业即将截止',
+          'body': '旧账号课程与作业标题',
+          'payload': 'a:studyassistant:///assignments/old-private',
+        },
+      ];
+      final cancelled = <int>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(notifications, (call) async {
+            switch (call.method) {
+              case 'initialize':
+                return true;
+              case 'getNotificationAppLaunchDetails':
+                return {'notificationLaunchedApp': false};
+              case 'pendingNotificationRequests':
+                return <Map<String, Object?>>[];
+              case 'getActiveNotifications':
+                return active;
+              case 'cancel':
+                final id = (call.arguments as Map)['id'] as int;
+                cancelled.add(id);
+                active.removeWhere((item) => item['id'] == id);
+                return null;
+              case 'getNotificationChannels':
+                return <Map<String, Object?>>[];
+              case 'createNotificationChannel':
+                return null;
+              case 'zonedSchedule':
+                return null;
+              default:
+                return true;
+            }
+          });
 
-    final store = AssignmentStore(
-      sessionStore: _Session(),
-      notificationService: LocalNotificationService(),
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
-    );
-    addTearDown(store.dispose);
+      final store = AssignmentStore(
+        sessionStore: _Session(),
+        notificationService: LocalNotificationService(),
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: _LoginClient(),
+      );
+      addTearDown(store.dispose);
 
-    await store.restoreSession();
-    await store.loginChaoxing(
-      account: 'B',
-      password: 'dummy',
-      agreementAccepted: true,
-    );
+      await store.restoreSession();
+      await store.loginChaoxing(
+        account: 'B',
+        password: 'dummy',
+        agreementAccepted: true,
+      );
 
-    expect(store.account, 'B');
-    expect(cancelled, contains(730001));
-    expect(active, isEmpty);
-  });
+      expect(store.account, 'B');
+      expect(cancelled, contains(730001));
+      expect(active, isEmpty);
+    },
+  );
 
-  test('active notification read failure keeps the old account selected',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': true,
-    });
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(notifications, (call) async {
-      switch (call.method) {
-        case 'initialize':
-          return true;
-        case 'getNotificationAppLaunchDetails':
-          return {'notificationLaunchedApp': false};
-        case 'pendingNotificationRequests':
-          return <Map<String, Object?>>[];
-        case 'getActiveNotifications':
-          throw PlatformException(code: 'active-read-failed');
-        default:
-          return true;
-      }
-    });
-    final session = _Session();
-    final store = AssignmentStore(
-      sessionStore: session,
-      notificationService: LocalNotificationService(),
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
-    );
-    addTearDown(store.dispose);
+  test(
+    'active notification read failure keeps the old account selected',
+    () async {
+      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(notifications, (call) async {
+            switch (call.method) {
+              case 'initialize':
+                return true;
+              case 'getNotificationAppLaunchDetails':
+                return {'notificationLaunchedApp': false};
+              case 'pendingNotificationRequests':
+                return <Map<String, Object?>>[];
+              case 'getActiveNotifications':
+                throw PlatformException(code: 'active-read-failed');
+              default:
+                return true;
+            }
+          });
+      final session = _Session();
+      final store = AssignmentStore(
+        sessionStore: session,
+        notificationService: LocalNotificationService(),
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: _LoginClient(),
+      );
+      addTearDown(store.dispose);
 
-    await store.restoreSession();
-    await store.loginChaoxing(
-      account: 'B',
-      password: 'dummy',
-      agreementAccepted: true,
-    );
+      await store.restoreSession();
+      await store.loginChaoxing(
+        account: 'B',
+        password: 'dummy',
+        agreementAccepted: true,
+      );
 
-    expect(store.account, 'A');
-    expect(session.account, 'A');
-    expect(store.notificationPrivacyPending, isTrue);
-    expect(store.error, contains('系统通知状态读取失败'));
-  });
+      expect(store.account, 'A');
+      expect(session.account, 'A');
+      expect(store.notificationPrivacyPending, isTrue);
+      expect(store.error, contains('系统通知状态读取失败'));
+    },
+  );
 
-  test('first login also clears private notifications left from an old session',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': true,
-    });
-    final active = <Map<String, Object?>>[
-      {
-        'id': 730002,
-        'title': '个人考试提醒',
-        'body': '升级前遗留的私人通知',
-        'payload': 'p:old-manual',
-      },
-    ];
-    final cancelled = <int>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(notifications, (call) async {
-      switch (call.method) {
-        case 'initialize':
-          return true;
-        case 'getNotificationAppLaunchDetails':
-          return {'notificationLaunchedApp': false};
-        case 'pendingNotificationRequests':
-          return <Map<String, Object?>>[];
-        case 'getActiveNotifications':
-          return active;
-        case 'cancel':
-          final id = (call.arguments as Map)['id'] as int;
-          cancelled.add(id);
-          active.removeWhere((item) => item['id'] == id);
-          return null;
-        default:
-          return true;
-      }
-    });
-    final session = _Session()..account = null;
-    final store = AssignmentStore(
-      sessionStore: session,
-      notificationService: LocalNotificationService(),
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
-    );
-    addTearDown(store.dispose);
+  test(
+    'first login also clears private notifications left from an old session',
+    () async {
+      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      final active = <Map<String, Object?>>[
+        {
+          'id': 730002,
+          'title': '个人考试提醒',
+          'body': '升级前遗留的私人通知',
+          'payload': 'p:old-manual',
+        },
+      ];
+      final cancelled = <int>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(notifications, (call) async {
+            switch (call.method) {
+              case 'initialize':
+                return true;
+              case 'getNotificationAppLaunchDetails':
+                return {'notificationLaunchedApp': false};
+              case 'pendingNotificationRequests':
+                return <Map<String, Object?>>[];
+              case 'getActiveNotifications':
+                return active;
+              case 'cancel':
+                final id = (call.arguments as Map)['id'] as int;
+                cancelled.add(id);
+                active.removeWhere((item) => item['id'] == id);
+                return null;
+              default:
+                return true;
+            }
+          });
+      final session = _Session()..account = null;
+      final store = AssignmentStore(
+        sessionStore: session,
+        notificationService: LocalNotificationService(),
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: _LoginClient(),
+      );
+      addTearDown(store.dispose);
 
-    await store.restoreSession();
-    await store.loginChaoxing(
-      account: 'B',
-      password: 'dummy',
-      agreementAccepted: true,
-    );
+      await store.restoreSession();
+      await store.loginChaoxing(
+        account: 'B',
+        password: 'dummy',
+        agreementAccepted: true,
+      );
 
-    expect(store.account, 'B');
-    expect(session.account, 'B');
-    expect(cancelled, contains(730002));
-    expect(active, isEmpty);
-  });
+      expect(store.account, 'B');
+      expect(session.account, 'B');
+      expect(cancelled, contains(730002));
+      expect(active, isEmpty);
+    },
+  );
 
-  test('logout performs full privacy cleanup when details are enabled',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': true,
-    });
-    final active = <Map<String, Object?>>[
-      {
-        'id': 730003,
-        'title': '作业即将截止',
-        'body': '退出前的私人通知',
-        'payload': 'a:studyassistant:///assignments/logout-private',
-      },
-      {
-        'id': 1900000008,
-        'title': '课业手记测试通知',
-        'body': '如果看到了这条通知，当前显示链路可用',
-        'payload': 't:notification-test',
-      },
-    ];
-    final cancelled = <int>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(notifications, (call) async {
-      switch (call.method) {
-        case 'initialize':
-          return true;
-        case 'getNotificationAppLaunchDetails':
-          return {'notificationLaunchedApp': false};
-        case 'pendingNotificationRequests':
-          return <Map<String, Object?>>[];
-        case 'getActiveNotifications':
-          return active;
-        case 'cancel':
-          final id = (call.arguments as Map)['id'] as int;
-          cancelled.add(id);
-          active.removeWhere((item) => item['id'] == id);
-          return null;
-        default:
-          return true;
-      }
-    });
-    final service = LocalNotificationService()..showDetails = true;
-    final store = AssignmentStore(
-      sessionStore: _Session(),
-      notificationService: service,
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
-    );
-    addTearDown(store.dispose);
+  test(
+    'logout performs full privacy cleanup when details are enabled',
+    () async {
+      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      final active = <Map<String, Object?>>[
+        {
+          'id': 730003,
+          'title': '作业即将截止',
+          'body': '退出前的私人通知',
+          'payload': 'a:studyassistant:///assignments/logout-private',
+        },
+        {
+          'id': 1900000008,
+          'title': '课业手记测试通知',
+          'body': '如果看到了这条通知，当前显示链路可用',
+          'payload': 't:notification-test',
+        },
+      ];
+      final cancelled = <int>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(notifications, (call) async {
+            switch (call.method) {
+              case 'initialize':
+                return true;
+              case 'getNotificationAppLaunchDetails':
+                return {'notificationLaunchedApp': false};
+              case 'pendingNotificationRequests':
+                return <Map<String, Object?>>[];
+              case 'getActiveNotifications':
+                return active;
+              case 'cancel':
+                final id = (call.arguments as Map)['id'] as int;
+                cancelled.add(id);
+                active.removeWhere((item) => item['id'] == id);
+                return null;
+              default:
+                return true;
+            }
+          });
+      final service = LocalNotificationService()..showDetails = true;
+      final store = AssignmentStore(
+        sessionStore: _Session(),
+        notificationService: service,
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: _LoginClient(),
+      );
+      addTearDown(store.dispose);
 
-    await store.restoreSession();
-    await store.logout();
+      await store.restoreSession();
+      await store.logout();
 
-    expect(store.isAuthenticated, isFalse);
-    expect(service.showDetails, isTrue);
-    expect(cancelled, containsAll([730003, 1900000008]));
-    expect(active, isEmpty);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('notification_details_v1'), isTrue);
-  });
+      expect(store.isAuthenticated, isFalse);
+      expect(service.showDetails, isTrue);
+      expect(cancelled, containsAll([730003, 1900000008]));
+      expect(active, isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('notification_details_v1'), isTrue);
+    },
+  );
 
-  test('logout performs full privacy cleanup when details are hidden',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': false,
-    });
-    final notifications = _RecordingNotifications();
-    final store = AssignmentStore(
-      sessionStore: _Session(),
-      notificationService: notifications,
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
-    );
-    addTearDown(store.dispose);
+  test(
+    'logout performs full privacy cleanup when details are hidden',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'notification_details_v1': false,
+      });
+      final notifications = _RecordingNotifications();
+      final store = AssignmentStore(
+        sessionStore: _Session(),
+        notificationService: notifications,
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: _LoginClient(),
+      );
+      addTearDown(store.dispose);
 
-    await store.restoreSession();
-    notifications.privateCleanupCalls = 0;
-    await store.logout();
+      await store.restoreSession();
+      notifications.privateCleanupCalls = 0;
+      await store.logout();
 
-    expect(store.isAuthenticated, isFalse);
-    expect(notifications.showDetails, isFalse);
-    expect(notifications.privateCleanupCalls, 1);
-  });
+      expect(store.isAuthenticated, isFalse);
+      expect(notifications.showDetails, isFalse);
+      expect(notifications.privateCleanupCalls, 1);
+    },
+  );
 
   test('same-account reauthentication preserves existing reminders', () async {
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': true,
-    });
+    SharedPreferences.setMockInitialValues({'notification_details_v1': true});
     final notifications = _RecordingNotifications()..showDetails = true;
     final session = _Session();
     final store = AssignmentStore(
@@ -406,104 +401,110 @@ void main() {
     expect(notifications.privateCleanupCalls, 0);
   });
 
-  test('cleanup failure blocks account replacement and remains retryable',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': true,
-    });
-    final notifications = _RecordingNotifications()
-      ..showDetails = true
-      ..failCleanup = true;
-    final session = _Session();
-    final store = AssignmentStore(
-      sessionStore: session,
-      notificationService: notifications,
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
-    );
-    addTearDown(store.dispose);
+  test(
+    'cleanup failure blocks account replacement and remains retryable',
+    () async {
+      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      final notifications = _RecordingNotifications()
+        ..showDetails = true
+        ..failCleanup = true;
+      final session = _Session();
+      final store = AssignmentStore(
+        sessionStore: session,
+        notificationService: notifications,
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: _LoginClient(),
+      );
+      addTearDown(store.dispose);
 
-    await store.restoreSession();
-    await store.loginChaoxing(
-      account: 'B',
-      password: 'dummy',
-      agreementAccepted: true,
-    );
+      await store.restoreSession();
+      await store.loginChaoxing(
+        account: 'B',
+        password: 'dummy',
+        agreementAccepted: true,
+      );
 
-    expect(store.account, 'A');
-    expect(session.account, 'A');
-    expect(store.error, contains('synthetic cleanup failure'));
-    expect(store.notificationPrivacyPending, isTrue);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
-  });
-
-  test('logout completes after cleanup failure and retries after restart',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': true,
-    });
-    final session = _Session();
-    final failing = _RecordingNotifications()
-      ..showDetails = true
-      ..failCleanup = true;
-    final store = AssignmentStore(
-      sessionStore: session,
-      notificationService: failing,
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-
-    await store.logout();
-
-    expect(store.isAuthenticated, isFalse);
-    expect(session.account, isNull);
-    expect(store.notificationPrivacyPending, isTrue);
-    expect(store.error, contains('账号已退出'));
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
-
-    final retry = _RecordingNotifications()..showDetails = true;
-    final restarted = AssignmentStore(
-      sessionStore: session,
-      notificationService: retry,
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
-    );
-    addTearDown(restarted.dispose);
-    await restarted.restoreSession();
-
-    expect(restarted.notificationPrivacyPending, isFalse);
-    expect(retry.privateCleanupCalls, 1);
-    expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isNull);
-  });
+      expect(store.account, 'A');
+      expect(session.account, 'A');
+      expect(store.error, contains('synthetic cleanup failure'));
+      expect(store.notificationPrivacyPending, isTrue);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
+    },
+  );
 
   test(
-      'test deadline notification leaks no coursework details and channel resets on logout',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': true,
-      'auto_sync_interval_minutes': 0,
-    });
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    FlutterLocalNotificationsPlatform.instance =
-        AndroidFlutterLocalNotificationsPlugin();
-    const notificationsChannel =
-        MethodChannel('dexterous.com/flutter/local_notifications');
-    const permissionsChannel = MethodChannel('study_assistant/permissions');
-    final shownNotifications = <Map<Object?, Object?>>[];
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(permissionsChannel, (call) async => 35);
-    messenger.setMockMethodCallHandler(notificationsChannel, (call) async {
-      if (call.method == 'show') {
-        shownNotifications.add(call.arguments as Map<Object?, Object?>);
-      }
-      return switch (call.method) {
-        'getNotificationAppLaunchDetails' => {'notificationLaunchedApp': false},
-        'getNotificationChannels' => [
+    'logout completes after cleanup failure and retries after restart',
+    () async {
+      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      final session = _Session();
+      final failing = _RecordingNotifications()
+        ..showDetails = true
+        ..failCleanup = true;
+      final store = AssignmentStore(
+        sessionStore: session,
+        notificationService: failing,
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: _LoginClient(),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      await store.logout();
+
+      expect(store.isAuthenticated, isFalse);
+      expect(session.account, isNull);
+      expect(store.notificationPrivacyPending, isTrue);
+      expect(store.error, contains('账号已退出'));
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
+
+      final retry = _RecordingNotifications()..showDetails = true;
+      final restarted = AssignmentStore(
+        sessionStore: session,
+        notificationService: retry,
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: _LoginClient(),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.restoreSession();
+
+      expect(restarted.notificationPrivacyPending, isFalse);
+      expect(retry.privateCleanupCalls, 1);
+      expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isNull);
+    },
+  );
+
+  test(
+    'test deadline notification leaks no coursework details and channel resets on logout',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'notification_details_v1': true,
+        'auto_sync_interval_minutes': 0,
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      FlutterLocalNotificationsPlatform.instance =
+          AndroidFlutterLocalNotificationsPlugin();
+      const notificationsChannel = MethodChannel(
+        'dexterous.com/flutter/local_notifications',
+      );
+      const permissionsChannel = MethodChannel('study_assistant/permissions');
+      final shownNotifications = <Map<Object?, Object?>>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        permissionsChannel,
+        (call) async => 35,
+      );
+      messenger.setMockMethodCallHandler(notificationsChannel, (call) async {
+        if (call.method == 'show') {
+          shownNotifications.add(call.arguments as Map<Object?, Object?>);
+        }
+        return switch (call.method) {
+          'getNotificationAppLaunchDetails' => {
+            'notificationLaunchedApp': false,
+          },
+          'getNotificationChannels' => [
             {
               'id': 'assignment_deadlines',
               'name': '作业截止提醒',
@@ -535,131 +536,134 @@ void main() {
               'audioAttributesUsage': 5,
             },
           ],
-        'areNotificationsEnabled' || 'canScheduleExactNotifications' => true,
-        'pendingNotificationRequests' || 'getActiveNotifications' => [],
-        _ => true,
-      };
-    });
-    addTearDown(() {
-      messenger.setMockMethodCallHandler(notificationsChannel, null);
-      messenger.setMockMethodCallHandler(permissionsChannel, null);
-      FlutterLocalNotificationsPlatform.instance =
-          AndroidFlutterLocalNotificationsPlugin();
-      debugDefaultTargetPlatformOverride = null;
-    });
+          'areNotificationsEnabled' || 'canScheduleExactNotifications' => true,
+          'pendingNotificationRequests' || 'getActiveNotifications' => [],
+          _ => true,
+        };
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(notificationsChannel, null);
+        messenger.setMockMethodCallHandler(permissionsChannel, null);
+        FlutterLocalNotificationsPlatform.instance =
+            AndroidFlutterLocalNotificationsPlugin();
+        debugDefaultTargetPlatformOverride = null;
+      });
 
-    final client = _PrivacyAssignmentClient();
-    final store = AssignmentStore(
-      sessionStore: _Session(),
-      notificationService: LocalNotificationService(
+      final client = _PrivacyAssignmentClient();
+      final store = AssignmentStore(
+        sessionStore: _Session(),
+        notificationService: LocalNotificationService(
+          clock: () => DateTime(2030, 11, 20, 10, 0),
+        )..showDetails = true,
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: client,
         clock: () => DateTime(2030, 11, 20, 10, 0),
-      )..showDetails = true,
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: client,
-      clock: () => DateTime(2030, 11, 20, 10, 0),
-    );
-    addTearDown(store.dispose);
+      );
+      addTearDown(store.dispose);
 
-    await store.restoreSession();
-    await store.syncAssignments();
-    expect(
-      await store
-          .saveDeadlineChannelId(LocalNotificationService.assignmentV3Channel),
-      isTrue,
-    );
-    expect(store.isUsingV3DeadlineChannel, isTrue);
+      await store.restoreSession();
+      await store.syncAssignments();
+      expect(
+        await store.saveDeadlineChannelId(
+          LocalNotificationService.assignmentV3Channel,
+        ),
+        isTrue,
+      );
+      expect(store.isUsingV3DeadlineChannel, isTrue);
 
-    final outcome = await store.sendTestDeadlineNotification();
-    expect(outcome.status, TestDeadlineNotificationStatus.posted);
-    expect(outcome.channelId, LocalNotificationService.assignmentV3Channel);
-    expect(shownNotifications, hasLength(1));
-    final args = shownNotifications.single;
-    expect(args['title'], isNot(contains('高等数学')));
-    expect(args['body'], isNot(contains('高等数学')));
-    expect(args['title'], isNot(contains('机密作业')));
-    expect(args['body'], isNot(contains('机密作业')));
+      final outcome = await store.sendTestDeadlineNotification();
+      expect(outcome.status, TestDeadlineNotificationStatus.posted);
+      expect(outcome.channelId, LocalNotificationService.assignmentV3Channel);
+      expect(shownNotifications, hasLength(1));
+      final args = shownNotifications.single;
+      expect(args['title'], isNot(contains('高等数学')));
+      expect(args['body'], isNot(contains('高等数学')));
+      expect(args['title'], isNot(contains('机密作业')));
+      expect(args['body'], isNot(contains('机密作业')));
 
-    await store.logout();
-    expect(store.isUsingV3DeadlineChannel, isTrue);
-    expect(
-      store.activeDeadlineChannelId,
-      LocalNotificationService.assignmentV3Channel,
-    );
-  });
+      await store.logout();
+      expect(store.isUsingV3DeadlineChannel, isTrue);
+      expect(
+        store.activeDeadlineChannelId,
+        LocalNotificationService.assignmentV3Channel,
+      );
+    },
+  );
 
   testWidgets(
-      'pending privacy cleanup retry cancels plaintext campus alerts and re-queues masked campus reminders',
-      (tester) async {
-    const student = 'fixture01';
-    final exam = CampusEntry(
-      id: '11223344556677889900112233445566',
-      title: '期末考试',
-      startAt: DateTime.utc(2030, 12, 10, 2),
-      endAt: DateTime.utc(2030, 12, 10, 4),
-      eventKind: CampusEventKind.exam,
-    );
-    SharedPreferences.setMockInitialValues({
-      'notification_details_v1': false,
-      'notification_privacy_cleanup_pending_v1': true,
-      'csust_campus_local_v1': jsonEncode({
-        'owner': AccountIdentity.hash(student),
-        'data': {
-          'exams': {
-            'at': 0,
-            'payload': CampusDataset(entries: [exam]).toJson(),
+    'pending privacy cleanup retry cancels plaintext campus alerts and re-queues masked campus reminders',
+    (tester) async {
+      const student = 'fixture01';
+      final exam = CampusEntry(
+        id: '11223344556677889900112233445566',
+        title: '期末考试',
+        startAt: DateTime.utc(2030, 12, 10, 2),
+        endAt: DateTime.utc(2030, 12, 10, 4),
+        eventKind: CampusEventKind.exam,
+      );
+      SharedPreferences.setMockInitialValues({
+        'notification_details_v1': false,
+        'notification_privacy_cleanup_pending_v1': true,
+        'csust_campus_local_v1': jsonEncode({
+          'owner': AccountIdentity.hash(student),
+          'data': {
+            'exams': {
+              'at': 0,
+              'payload': CampusDataset(entries: [exam]).toJson(),
+            },
           },
-        },
-      }),
-    });
-    final recorder = _RecordingNotifications()..failCleanup = true;
-    var campusCleanups = 0;
-    final replanned = <({int count, bool clearVisible})>[];
-    final store = AssignmentStore(
-      sessionStore: _Session(),
-      notificationService: recorder,
-      cancelCampusDetails: () async {
-        campusCleanups++;
-      },
-      widgetSnapshotService: _Widget(),
-      chaoxingClient: _LoginClient(),
-    );
-    final campus = CampusStore(
-      credentials: _FixedCampusCredentials(
-        const CampusCredentials(studentId: student, password: 'fixture'),
-      ),
-      writeNotifications: (events, {required clearVisible}) async {
-        replanned.add((count: events.length, clearVisible: clearVisible));
-      },
-    );
-    addTearDown(store.dispose);
-    addTearDown(campus.dispose);
-
-    await campus.restore();
-    await store.restoreSession();
-    expect(store.notificationPrivacyPending, isTrue);
-    expect(campusCleanups, greaterThanOrEqualTo(1));
-
-    await tester.pumpWidget(
-      StudyAssistantApp(
-        assignmentStore: store,
+        }),
+      });
+      final recorder = _RecordingNotifications()..failCleanup = true;
+      var campusCleanups = 0;
+      final replanned = <({int count, bool clearVisible})>[];
+      final store = AssignmentStore(
+        sessionStore: _Session(),
         notificationService: recorder,
-        campusStore: campus,
-      ),
-    );
-    await tester.pump();
-    expect(replanned, isNotEmpty);
+        cancelCampusDetails: () async {
+          campusCleanups++;
+        },
+        widgetSnapshotService: _Widget(),
+        chaoxingClient: _LoginClient(),
+      );
+      final campus = CampusStore(
+        credentials: _FixedCampusCredentials(
+          const CampusCredentials(studentId: student, password: 'fixture'),
+        ),
+        writeNotifications: (events, {required clearVisible}) async {
+          replanned.add((count: events.length, clearVisible: clearVisible));
+        },
+      );
+      addTearDown(store.dispose);
+      addTearDown(campus.dispose);
 
-    campusCleanups = 0;
-    replanned.clear();
-    recorder.failCleanup = false;
-    await store.retryReminderRecovery();
-    await tester.pump();
+      await campus.restore();
+      await store.restoreSession();
+      expect(store.notificationPrivacyPending, isTrue);
+      expect(campusCleanups, greaterThanOrEqualTo(1));
 
-    expect(store.notificationPrivacyPending, isFalse);
-    expect(campusCleanups, 1);
-    expect(replanned, [(count: 1, clearVisible: true)]);
-    debugDefaultTargetPlatformOverride = null;
-  });
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          assignmentStore: store,
+          notificationService: recorder,
+          campusStore: campus,
+        ),
+      );
+      await tester.pump();
+      expect(replanned, isNotEmpty);
+
+      campusCleanups = 0;
+      replanned.clear();
+      recorder.failCleanup = false;
+      await store.retryReminderRecovery();
+      await tester.pump();
+
+      expect(store.notificationPrivacyPending, isFalse);
+      expect(campusCleanups, 1);
+      expect(replanned, [(count: 1, clearVisible: true)]);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
 }
 
 class _FixedCampusCredentials extends CampusCredentialStore {
@@ -675,20 +679,19 @@ class _PrivacyAssignmentClient extends ChaoxingLocalClient {
   Future<ChaoxingLoginResult> login({
     required String account,
     required String password,
-  }) async =>
-      const ChaoxingLoginResult(success: true);
+  }) async => const ChaoxingLoginResult(success: true);
 
   @override
   Future<List<Assignment>> fetchAssignments() async => [
-        Assignment(
-          id: 'cx:work:1:2:secret',
-          courseName: '高等数学',
-          title: '机密作业',
-          deadlineAt: DateTime(2030, 11, 21, 12, 0),
-          requirementsText: '',
-          status: 'pending',
-          lastSyncedAt: DateTime(2030, 11, 20, 10, 0),
-          deadlineTrusted: true,
-        ),
-      ];
+    Assignment(
+      id: 'cx:work:1:2:secret',
+      courseName: '高等数学',
+      title: '机密作业',
+      deadlineAt: DateTime(2030, 11, 21, 12, 0),
+      requirementsText: '',
+      status: 'pending',
+      lastSyncedAt: DateTime(2030, 11, 20, 10, 0),
+      deadlineTrusted: true,
+    ),
+  ];
 }

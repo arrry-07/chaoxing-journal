@@ -87,12 +87,12 @@ extension _AssignmentStoreSync on AssignmentStore {
           : null);
 
   List<Assignment> get _visibleAssignments => AssignmentQuery.currentDisplay(
-        this.courseAssignments,
-        _clock(),
-        coursework: _authenticated
-            ? _courseworkState
-            : const LocalCourseworkState.empty(),
-      );
+    this.courseAssignments,
+    _clock(),
+    coursework: _authenticated
+        ? _courseworkState
+        : const LocalCourseworkState.empty(),
+  );
 
   List<Assignment> get _homeDisplayAssignments {
     return AssignmentQuery.currentDisplay(
@@ -120,12 +120,14 @@ extension _AssignmentStoreSync on AssignmentStore {
     final merged = LocalAssignmentRepository.mergeAssignments(
       [..._assignments, ..._hiddenAssignments],
       _homePreviewAssignments,
-      hiddenCompletedIds:
-          _hiddenAssignments.map((assignment) => assignment.id).toSet(),
+      hiddenCompletedIds: _hiddenAssignments
+          .map((assignment) => assignment.id)
+          .toSet(),
       includeCompleted: true,
     );
-    final hiddenIds =
-        _hiddenAssignments.map((assignment) => assignment.id).toSet();
+    final hiddenIds = _hiddenAssignments
+        .map((assignment) => assignment.id)
+        .toSet();
     final next = List<Assignment>.unmodifiable([
       for (final group in AssignmentGrouping.group(
         _catalogAssignmentsFrom(merged),
@@ -142,19 +144,23 @@ extension _AssignmentStoreSync on AssignmentStore {
 
   bool _isHomeAssignmentPreviewOnly(String assignmentId) {
     if (_homePreviewAssignments.isEmpty) return false;
-    final previewIds =
-        _previewIdsCache ??= {for (final a in _homePreviewAssignments) a.id};
+    final previewIds = _previewIdsCache ??= {
+      for (final a in _homePreviewAssignments) a.id,
+    };
     if (!previewIds.contains(assignmentId)) return false;
-    final persistedIds =
-        _persistedIdsCache ??= {for (final a in _assignments) a.id};
+    final persistedIds = _persistedIdsCache ??= {
+      for (final a in _assignments) a.id,
+    };
     return !persistedIds.contains(assignmentId);
   }
 
   List<Assignment> _catalogAssignmentsFrom(Iterable<Assignment> records) =>
       AssignmentQuery.scope(records.toList(), {})
-          .where((assignment) =>
-              assignment.courseKey == null ||
-              this.isCourseActive(assignment.courseKey!))
+          .where(
+            (assignment) =>
+                assignment.courseKey == null ||
+                this.isCourseActive(assignment.courseKey!),
+          )
           .toList();
 
   Future<bool> _syncCourseChapters({String? courseKey}) async {
@@ -184,19 +190,22 @@ extension _AssignmentStoreSync on AssignmentStore {
             '${c.courseId}:${c.clazzId}': c,
         };
         if (courseKey != null) {
-          final match = clientByKey[courseKey] ??
+          final match =
+              clientByKey[courseKey] ??
               _courses
                   .where((c) => c.key == courseKey)
-                  .map((c) => ChaoxingCourseRef(
-                        courseId: c.courseId,
-                        clazzId: c.clazzId,
-                        courseName: c.name,
-                        teacherNames: c.teacherNames,
-                        folderName: c.folderName,
-                        clazzName: c.clazzName,
-                        courseStartAt: c.courseStartAt,
-                        courseEndAt: c.courseEndAt,
-                      ))
+                  .map(
+                    (c) => ChaoxingCourseRef(
+                      courseId: c.courseId,
+                      clazzId: c.clazzId,
+                      courseName: c.name,
+                      teacherNames: c.teacherNames,
+                      folderName: c.folderName,
+                      clazzName: c.clazzName,
+                      courseStartAt: c.courseStartAt,
+                      courseEndAt: c.courseEndAt,
+                    ),
+                  )
                   .firstOrNull;
           if (match != null) targets.add(match);
         } else {
@@ -204,17 +213,19 @@ extension _AssignmentStoreSync on AssignmentStore {
               .where((c) => this.follows(c.key))
               .toList(growable: false);
           for (final c in followed) {
-            targets.add(clientByKey[c.key] ??
-                ChaoxingCourseRef(
-                  courseId: c.courseId,
-                  clazzId: c.clazzId,
-                  courseName: c.name,
-                  teacherNames: c.teacherNames,
-                  folderName: c.folderName,
-                  clazzName: c.clazzName,
-                  courseStartAt: c.courseStartAt,
-                  courseEndAt: c.courseEndAt,
-                ));
+            targets.add(
+              clientByKey[c.key] ??
+                  ChaoxingCourseRef(
+                    courseId: c.courseId,
+                    clazzId: c.clazzId,
+                    courseName: c.name,
+                    teacherNames: c.teacherNames,
+                    folderName: c.folderName,
+                    clazzName: c.clazzName,
+                    courseStartAt: c.courseStartAt,
+                    courseEndAt: c.courseEndAt,
+                  ),
+            );
           }
         }
         if (targets.isEmpty) {
@@ -365,7 +376,7 @@ extension _AssignmentStoreSync on AssignmentStore {
         if (!_isSessionStateCurrent(epoch: generation)) return;
       }
       chaoxingClient.previousAssignments = {
-        for (final a in [..._assignments, ..._hiddenAssignments]) a.id: a
+        for (final a in [..._assignments, ..._hiddenAssignments]) a.id: a,
       };
       late List<Assignment> incoming;
       if (target.isExam) {
@@ -373,7 +384,9 @@ extension _AssignmentStoreSync on AssignmentStore {
           incoming = target.courseId == null
               ? await chaoxingClient.fetchAssignments()
               : await chaoxingClient.fetchAssignmentsForCourse(
-                  courseId: target.courseId!, clazzId: target.clazzId!);
+                  courseId: target.courseId!,
+                  clazzId: target.clazzId!,
+                );
         } on ChaoxingAuthenticationException {
           if (!_isSessionStateCurrent(epoch: generation)) return;
           await _refreshChaoxingSession();
@@ -381,7 +394,9 @@ extension _AssignmentStoreSync on AssignmentStore {
           incoming = target.courseId == null
               ? await chaoxingClient.fetchAssignments()
               : await chaoxingClient.fetchAssignmentsForCourse(
-                  courseId: target.courseId!, clazzId: target.clazzId!);
+                  courseId: target.courseId!,
+                  clazzId: target.clazzId!,
+                );
         }
       } else {
         Assignment? single;
@@ -397,23 +412,29 @@ extension _AssignmentStoreSync on AssignmentStore {
       }
       if (!_isSessionStateCurrent(epoch: generation)) return;
       final observed = incoming
-          .where((a) =>
-              a.id == id ||
-              (target.courseTaskKey != null &&
-                  a.courseTaskKey == target.courseTaskKey))
+          .where(
+            (a) =>
+                a.id == id ||
+                (target.courseTaskKey != null &&
+                    a.courseTaskKey == target.courseTaskKey),
+          )
           .firstOrNull;
       final before = [..._assignments, ..._hiddenAssignments];
       final accepted = incoming
-          .where((a) =>
-              a.isExam ||
-              a.isSupportedClassroomTask ||
-              a.id != id ||
-              a.statusLabel != '提交状态未知')
+          .where(
+            (a) =>
+                a.isExam ||
+                a.isSupportedClassroomTask ||
+                a.id != id ||
+                a.statusLabel != '提交状态未知',
+          )
           .toList();
       await _markReminderMutationPending();
-      await repository.mergeAndSave(accepted,
-          completeSync: false,
-          canCommit: () async => _isSessionStateCurrent(epoch: generation));
+      await repository.mergeAndSave(
+        accepted,
+        completeSync: false,
+        canCommit: () async => _isSessionStateCurrent(epoch: generation),
+      );
       if (!_isSessionStateCurrent(epoch: generation)) return;
       await _reloadJournal();
       if (!_isSessionStateCurrent(epoch: generation)) return;
@@ -426,13 +447,15 @@ extension _AssignmentStoreSync on AssignmentStore {
       }
       final latestBefore =
           before.where((a) => a.id == id).firstOrNull ?? target;
-      final conflictsWithConfirmation = latestBefore.isCompleted &&
+      final conflictsWithConfirmation =
+          latestBefore.isCompleted &&
           !latestBefore.isExam &&
           !latestBefore.isSupportedClassroomTask &&
           observed != null &&
           !observed.isCompleted &&
           observed.status != 'returned';
-      final unconfirmed = observed == null ||
+      final unconfirmed =
+          observed == null ||
           observed.status == 'unknown' ||
           observed.statusLabel == '提交状态未知' ||
           conflictsWithConfirmation;
@@ -477,10 +500,12 @@ extension _AssignmentStoreSync on AssignmentStore {
       final after = [..._assignments, ..._hiddenAssignments];
       final observedIds = incoming.expand<String>((a) {
         final ids = after
-            .where((saved) =>
-                saved.id == a.id ||
-                (a.courseTaskKey != null &&
-                    saved.courseTaskKey == a.courseTaskKey))
+            .where(
+              (saved) =>
+                  saved.id == a.id ||
+                  (a.courseTaskKey != null &&
+                      saved.courseTaskKey == a.courseTaskKey),
+            )
             .map((saved) => saved.id)
             .toSet();
         return ids.isEmpty ? [a.id] : ids;
@@ -500,7 +525,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       if (SyncTimingRecorder.current?.acceptedChanges case final evidence?) {
         final formalIds = {
           for (final row in after)
-            if (row.isFormal) row.id
+            if (row.isFormal) row.id,
         };
         for (final change in delta) {
           if (!formalIds.contains(change.assignmentId) ||
@@ -511,7 +536,9 @@ extension _AssignmentStoreSync on AssignmentStore {
           final after = change.effectiveAfterUtc;
           if (before == null || after == null || before == after) continue;
           evidence.add(
-              'reschedule', after.isBefore(before) ? 'workAdv' : 'workPost');
+            'reschedule',
+            after.isBefore(before) ? 'workAdv' : 'workPost',
+          );
           final offset = const Duration(hours: 8);
           if (before.add(offset).year != after.add(offset).year) {
             evidence.add('reschedule', 'workCrossYr');
@@ -534,7 +561,8 @@ extension _AssignmentStoreSync on AssignmentStore {
     _queuedHomeProgress = progress;
     final firstBatch =
         _homePreviewAssignments.isEmpty && progress.assignments.isNotEmpty;
-    final finalDetails = progress.stage == AssignmentSyncStage.details &&
+    final finalDetails =
+        progress.stage == AssignmentSyncStage.details &&
         progress.pendingDetailIds.isEmpty &&
         progress.resolvedCount >= progress.attemptedCount;
     final firstState = _homeSyncProgress == null;
@@ -711,31 +739,35 @@ extension _AssignmentStoreSync on AssignmentStore {
       return refreshAfterExisting();
     }
     late final Future<String?> currentFuture;
-    final timing = loginTiming ??
+    final timing =
+        loginTiming ??
         SyncTimingRecorder(switch (trigger) {
           BackgroundSyncTrigger.daytime => SyncTimingMode.daytimeBg,
           BackgroundSyncTrigger.notificationSignal =>
             SyncTimingMode.notificationBg,
           BackgroundSyncTrigger.foregroundDue => SyncTimingMode.foregroundDue,
           BackgroundSyncTrigger.manual => switch (request.scope) {
-              AssignmentSyncScope.all => SyncTimingMode.allTermsManual,
-              AssignmentSyncScope.targeted => SyncTimingMode.targetedManual,
-              AssignmentSyncScope.current => preferIncrementalDetails
+            AssignmentSyncScope.all => SyncTimingMode.allTermsManual,
+            AssignmentSyncScope.targeted => SyncTimingMode.targetedManual,
+            AssignmentSyncScope.current =>
+              preferIncrementalDetails
                   ? SyncTimingMode.quickManual
                   : SyncTimingMode.deepManual,
-            },
+          },
         });
     currentFuture = timing
-        .run(() => _performCoordinatedSync(
-              trigger,
-              request: request,
-              preferIncrementalDetails: preferIncrementalDetails,
-            ))
+        .run(
+          () => _performCoordinatedSync(
+            trigger,
+            request: request,
+            preferIncrementalDetails: preferIncrementalDetails,
+          ),
+        )
         .whenComplete(() {
-      if (identical(_syncInFlight, currentFuture)) {
-        _syncInFlight = null;
-      }
-    });
+          if (identical(_syncInFlight, currentFuture)) {
+            _syncInFlight = null;
+          }
+        });
     _syncRequests[currentFuture] = request;
     _syncInFlight = currentFuture;
     return currentFuture;
@@ -764,9 +796,11 @@ extension _AssignmentStoreSync on AssignmentStore {
       // The Worker's owner is stable for write leases and engine cleanup, but
       // every sync acquisition needs its own request id: native terminal ids
       // are tombstones and must never be reused by a later acquisition.
-      final prefix = nativeLeaseOwner ??
+      final prefix =
+          nativeLeaseOwner ??
           accountHash.substring(0, min(8, accountHash.length));
-      leaseRequest = '$prefix-${leaseRequestedAt.microsecondsSinceEpoch}-'
+      leaseRequest =
+          '$prefix-${leaseRequestedAt.microsecondsSinceEpoch}-'
           '${Random().nextInt(1 << 31)}';
       final acquiredLease = await SyncTimingRecorder.measure(
         SyncTimingStage.leaseWait,
@@ -881,9 +915,15 @@ extension _AssignmentStoreSync on AssignmentStore {
         }
         if (syncReport.phase == SyncPhase.partial &&
             _isSessionStateCurrent(
-                epoch: generation, syncOperation: operation)) {
-          assignmentStoreLogWarning?.call('sync', 'sync_partial',
-              'Assignment sync finished with warnings', null);
+              epoch: generation,
+              syncOperation: operation,
+            )) {
+          assignmentStoreLogWarning?.call(
+            'sync',
+            'sync_partial',
+            'Assignment sync finished with warnings',
+            null,
+          );
         }
       }, automaticSync: trigger != BackgroundSyncTrigger.manual);
       if (_isSessionCurrent(session) &&
@@ -897,8 +937,10 @@ extension _AssignmentStoreSync on AssignmentStore {
           _pendingVersionUpgradeRefresh = false;
           await _markCurrentAppVersionLaunched();
         }
-        _verificationRetry = syncReport.issues.any(
-                (issue) => issue.kind == SyncIssueKind.verificationRequired)
+        _verificationRetry =
+            syncReport.issues.any(
+              (issue) => issue.kind == SyncIssueKind.verificationRequired,
+            )
             ? (
                 generation: generation,
                 report: syncReport,
@@ -924,8 +966,12 @@ extension _AssignmentStoreSync on AssignmentStore {
             requestId: leaseRequest,
           );
         } catch (error, stack) {
-          assignmentStoreLogWarning?.call('sync', 'lease_release',
-              'Sync lease release was not confirmed', stack);
+          assignmentStoreLogWarning?.call(
+            'sync',
+            'lease_release',
+            'Sync lease release was not confirmed',
+            stack,
+          );
           // Keep the sync result intact; an unconfirmed release is visible and
           // the native engine-destroy path remains the safety net.
           if (_isSessionStateCurrent(
@@ -973,11 +1019,12 @@ extension _AssignmentStoreSync on AssignmentStore {
     if (durableSyncAt != null) {
       final fullTimestampMissingOrStale =
           syncReport.lastFullSuccessAt == null ||
-              durableSyncAt.isAfter(syncReport.lastFullSuccessAt!);
+          durableSyncAt.isAfter(syncReport.lastFullSuccessAt!);
       final dataTimestampMissingOrStale =
           syncReport.lastDataSuccessAt == null ||
-              durableSyncAt.isAfter(syncReport.lastDataSuccessAt!);
-      final interruptedAfterFullSave = !syncCompleted &&
+          durableSyncAt.isAfter(syncReport.lastDataSuccessAt!);
+      final interruptedAfterFullSave =
+          !syncCompleted &&
           fullTimestampMissingOrStale &&
           (syncReport.attemptedAt == null ||
               durableSyncAt.isAfter(syncReport.attemptedAt!));
@@ -995,18 +1042,22 @@ extension _AssignmentStoreSync on AssignmentStore {
           issues: interruptedAfterFullSave
               ? [
                   ...syncReport.issues,
-                  const SyncIssue(SyncIssueKind.storage,
-                      '本机作业数据已完成保存，但最终同步报告中断；已从数据仓库恢复时间记录',
-                      stage: 'persistence')
+                  const SyncIssue(
+                    SyncIssueKind.storage,
+                    '本机作业数据已完成保存，但最终同步报告中断；已从数据仓库恢复时间记录',
+                    stage: 'persistence',
+                  ),
                 ]
               : reportMissingForDurableData
-                  ? [
-                      ...syncReport.issues,
-                      const SyncIssue(SyncIssueKind.storage,
-                          '本机作业数据存在，但同步结果报告缺失或损坏；已从数据仓库恢复时间记录',
-                          stage: 'persistence')
-                    ]
-                  : null,
+              ? [
+                  ...syncReport.issues,
+                  const SyncIssue(
+                    SyncIssueKind.storage,
+                    '本机作业数据存在，但同步结果报告缺失或损坏；已从数据仓库恢复时间记录',
+                    stage: 'persistence',
+                  ),
+                ]
+              : null,
         );
         reportReconciled = true;
       }
@@ -1023,7 +1074,9 @@ extension _AssignmentStoreSync on AssignmentStore {
     if (generation != _generation || _disposed) return;
     if (readStarted != null) {
       timing!.recordStage(
-          SyncTimingStage.reloadJournal, timing.elapsedMs - readStarted);
+        SyncTimingStage.reloadJournal,
+        timing.elapsedMs - readStarted,
+      );
     }
     if (!updateDependents) return;
     await _afterAssignmentsChanged(
@@ -1056,14 +1109,18 @@ extension _AssignmentStoreSync on AssignmentStore {
     if (owner != null && owner != AccountIdentity.hash(account)) {
       return false;
     }
-    final durableAttempt =
-        DateTime.tryParse(prefs.getString('sync_attempt_at') ?? '')?.toLocal();
-    final durableData =
-        DateTime.tryParse(prefs.getString('sync_data_at') ?? '')?.toLocal();
-    final attemptAdvanced = durableAttempt != null &&
+    final durableAttempt = DateTime.tryParse(
+      prefs.getString('sync_attempt_at') ?? '',
+    )?.toLocal();
+    final durableData = DateTime.tryParse(
+      prefs.getString('sync_data_at') ?? '',
+    )?.toLocal();
+    final attemptAdvanced =
+        durableAttempt != null &&
         (_lastSyncAttemptAt == null ||
             durableAttempt.isAfter(_lastSyncAttemptAt!));
-    final dataAdvanced = durableData != null &&
+    final dataAdvanced =
+        durableData != null &&
         (syncReport.lastDataSuccessAt == null ||
             durableData.isAfter(syncReport.lastDataSuccessAt!));
     if (!attemptAdvanced && !dataAdvanced) return false;
@@ -1093,16 +1150,17 @@ extension _AssignmentStoreSync on AssignmentStore {
     final owner = prefs.getString('journal_account_owner');
     if (owner != null && owner != AccountIdentity.hash(account)) return false;
 
-    final nextAttempt =
-        DateTime.tryParse(prefs.getString('sync_attempt_at') ?? '')?.toLocal();
+    final nextAttempt = DateTime.tryParse(
+      prefs.getString('sync_attempt_at') ?? '',
+    )?.toLocal();
     if (nextAttempt != null &&
         (_lastSyncAttemptAt == null ||
             nextAttempt.isAfter(_lastSyncAttemptAt!))) {
       _lastSyncAttemptAt = nextAttempt;
     }
     _serverBackoffUntil = DateTime.tryParse(
-            prefs.getString(AssignmentStore._serverBackoffKey) ?? '')
-        ?.toLocal();
+      prefs.getString(AssignmentStore._serverBackoffKey) ?? '',
+    )?.toLocal();
     try {
       final rawReport = prefs.getString('sync_report_v1');
       if (rawReport != null) {
@@ -1128,12 +1186,14 @@ extension _AssignmentStoreSync on AssignmentStore {
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      final stored =
-          prefs.getInt(AssignmentStore._lastLaunchedAppVersionCodeKey);
+      final stored = prefs.getInt(
+        AssignmentStore._lastLaunchedAppVersionCodeKey,
+      );
       if (stored != null && stored < _appVersionCode) {
         _pendingVersionUpgradeRefresh = true;
       } else if (stored == null) {
-        final hasPriorData = prefs.containsKey('sync_report_v1') ||
+        final hasPriorData =
+            prefs.containsKey('sync_report_v1') ||
             _assignments.isNotEmpty ||
             lastSyncAt != null;
         if (hasPriorData) {
@@ -1149,8 +1209,10 @@ extension _AssignmentStoreSync on AssignmentStore {
         _pendingVersionUpgradeRefresh = false;
       }
     } catch (error) {
-      debugPrint('[AssignmentStore] syncLaunchVersionMarker: '
-          '${error.runtimeType}');
+      debugPrint(
+        '[AssignmentStore] syncLaunchVersionMarker: '
+        '${error.runtimeType}',
+      );
     }
   }
 
@@ -1162,8 +1224,10 @@ extension _AssignmentStoreSync on AssignmentStore {
         _appVersionCode,
       );
     } catch (error) {
-      debugPrint('[AssignmentStore] markCurrentAppVersionLaunched: '
-          '${error.runtimeType}');
+      debugPrint(
+        '[AssignmentStore] markCurrentAppVersionLaunched: '
+        '${error.runtimeType}',
+      );
     }
   }
 
@@ -1190,11 +1254,13 @@ extension _AssignmentStoreSync on AssignmentStore {
     final versionUpgradeTrigger =
         _pendingVersionUpgradeRefresh && !blockedByAuthOrVerify;
 
-    final hasCache = _assignments.isNotEmpty ||
+    final hasCache =
+        _assignments.isNotEmpty ||
         _courses.isNotEmpty ||
         lastSyncAt != null ||
         syncReport.lastDataSuccessAt != null;
-    final pureNetworkFailure = syncReport.phase == SyncPhase.failed &&
+    final pureNetworkFailure =
+        syncReport.phase == SyncPhase.failed &&
         hasCache &&
         syncReport.issues.isNotEmpty &&
         syncReport.issues.every(
@@ -1203,13 +1269,15 @@ extension _AssignmentStoreSync on AssignmentStore {
               i.message != SyncReport.interruptedSyncMessage,
         );
     final lastAttempt = _latestAttemptAt;
-    final pureNetworkRetryDue = pureNetworkFailure &&
+    final pureNetworkRetryDue =
+        pureNetworkFailure &&
         (lastAttempt == null ||
             (!currentNow.difference(lastAttempt).isNegative &&
                 currentNow.difference(lastAttempt) >=
                     AssignmentStore._networkRetryCooldown));
 
-    final scheduleDue = _backgroundCheckSettings.enabled &&
+    final scheduleDue =
+        _backgroundCheckSettings.enabled &&
         DaytimeCheckPolicy.isDue(
           localNow: currentNow,
           lastAttemptAt: _latestAttemptAt,
@@ -1308,8 +1376,10 @@ extension _AssignmentStoreSync on AssignmentStore {
         message: '合并到已有检查节奏',
       );
     }
-    final syncSkipReason =
-        await _syncForTrigger(trigger, scope: AssignmentSyncScope.current);
+    final syncSkipReason = await _syncForTrigger(
+      trigger,
+      scope: AssignmentSyncScope.current,
+    );
     if (syncSkipReason == BackgroundCheckResult.outsideWindowSkipReason) {
       return BackgroundCheckResult(
         success: false,
@@ -1322,7 +1392,8 @@ extension _AssignmentStoreSync on AssignmentStore {
         remoteReadInvoked: _remoteReadInvoked,
       );
     }
-    final success = _error == null ||
+    final success =
+        _error == null ||
         syncReport.phase == SyncPhase.success ||
         syncReport.phase == SyncPhase.partial;
     return BackgroundCheckResult(
@@ -1394,12 +1465,14 @@ extension _AssignmentStoreSync on AssignmentStore {
     final generation = syncSession.generation;
     final syncAccount = syncSession.account;
     _activeSyncSession = syncSession;
-    final startedAt = request.attemptAt ??
+    final startedAt =
+        request.attemptAt ??
         (_autoSyncRunning && _lastSyncAttemptAt != null
             ? _lastSyncAttemptAt!
             : _clock());
     final automatic = trigger != BackgroundSyncTrigger.manual;
-    final enforceWindow = automatic &&
+    final enforceWindow =
+        automatic &&
         !request.verificationResume &&
         !request.bypassDaytimeWindow;
     if (enforceWindow && !DaytimeCheckPolicy.isInWindow(_clock())) {
@@ -1425,10 +1498,8 @@ extension _AssignmentStoreSync on AssignmentStore {
     if (trigger == BackgroundSyncTrigger.notificationSignal &&
         !request.verificationResume &&
         notificationRemoteStart != null) {
-      final authorization =
-          await backgroundReminderGateway.authorizeNotificationRemoteStart(
-        notificationRemoteStart!,
-      );
+      final authorization = await backgroundReminderGateway
+          .authorizeNotificationRemoteStart(notificationRemoteStart!);
       if (authorization == NotificationRemoteAuthorization.outsideWindow) {
         _syncSkipReason = BackgroundCheckResult.outsideWindowSkipReason;
         _syncSkipReasonOperation = operation;
@@ -1455,12 +1526,13 @@ extension _AssignmentStoreSync on AssignmentStore {
     _lastSyncAttemptAt = attempted;
     timing?.reportStarted = true;
     syncReport = SyncReport(
-        phase: SyncPhase.running,
-        attemptedAt: attempted,
-        lastDataSuccessAt: syncReport.lastDataSuccessAt,
-        lastCurrentSuccessAt: priorCurrentSuccessAt,
-        lastFullSuccessAt: priorFullSuccessAt,
-        syncScope: requestedScope);
+      phase: SyncPhase.running,
+      attemptedAt: attempted,
+      lastDataSuccessAt: syncReport.lastDataSuccessAt,
+      lastCurrentSuccessAt: priorCurrentSuccessAt,
+      lastFullSuccessAt: priorFullSuccessAt,
+      syncScope: requestedScope,
+    );
     try {
       await _persistSyncReport(session: syncSession);
     } on StaleSessionWriteException {
@@ -1478,7 +1550,9 @@ extension _AssignmentStoreSync on AssignmentStore {
       return;
     }
     timing?.recordStage(
-        SyncTimingStage.preflightIo, timing.elapsedMs - preflightStart);
+      SyncTimingStage.preflightIo,
+      timing.elapsedMs - preflightStart,
+    );
     _ensureSyncActive(operation);
     if (chaoxingClient.needsSessionInitialization) {
       await _refreshChaoxingSession(syncOperation: operation);
@@ -1487,7 +1561,8 @@ extension _AssignmentStoreSync on AssignmentStore {
       _needsProfileRecovery = false;
     }
     final previous = [..._assignments, ..._hiddenAssignments];
-    final incremental = quickManual ||
+    final incremental =
+        quickManual ||
         (automatic &&
             requestedScope == AssignmentSyncScope.current &&
             previous.isNotEmpty);
@@ -1506,8 +1581,9 @@ extension _AssignmentStoreSync on AssignmentStore {
         .map((a) => a.id)
         .toSet();
     List<Assignment> incoming;
-    final stopCheck =
-        enforceWindow ? () => !DaytimeCheckPolicy.isInWindow(_clock()) : null;
+    final stopCheck = enforceWindow
+        ? () => !DaytimeCheckPolicy.isInWindow(_clock())
+        : null;
     chaoxingClient.shouldStop = stopCheck;
     final showPreview = manualSync;
     void attachProgress() {
@@ -1530,7 +1606,7 @@ extension _AssignmentStoreSync on AssignmentStore {
 
     Future<List<Assignment>> fetch() async {
       chaoxingClient.previousAssignments = {
-        for (final row in previous) row.id: row
+        for (final row in previous) row.id: row,
       };
       chaoxingClient.nextSyncCourseSelector = _buildSyncCourseSelector(
         requestedScope,
@@ -1548,8 +1624,8 @@ extension _AssignmentStoreSync on AssignmentStore {
           requiredCourseKeys: targetedKeys,
           knownNoticeIds:
               quickManual && requestedScope != AssignmentSyncScope.targeted
-                  ? {for (final notice in _courseNotices.items) notice.id}
-                  : null,
+              ? {for (final notice in _courseNotices.items) notice.id}
+              : null,
           enableTaskEngineProbe:
               manualSync && !request.skipTaskEngineProbe && !incremental,
           preferIncrementalDetails: incremental,
@@ -1570,8 +1646,10 @@ extension _AssignmentStoreSync on AssignmentStore {
 
     try {
       try {
-        incoming =
-            await SyncTimingRecorder.measure(SyncTimingStage.fetchTotal, fetch);
+        incoming = await SyncTimingRecorder.measure(
+          SyncTimingStage.fetchTotal,
+          fetch,
+        );
       } on ChaoxingAuthenticationException {
         chaoxingClient.onProgress = null;
         _clearHomePreview(notify: true);
@@ -1580,8 +1658,10 @@ extension _AssignmentStoreSync on AssignmentStore {
         if (!_isSessionCurrent(syncSession)) return;
         _needsProfileRecovery = false;
         attachProgress();
-        incoming =
-            await SyncTimingRecorder.measure(SyncTimingStage.fetchTotal, fetch);
+        incoming = await SyncTimingRecorder.measure(
+          SyncTimingStage.fetchTotal,
+          fetch,
+        );
       }
     } on SyncReadException catch (error) {
       if (error.issue.kind == SyncIssueKind.cancelled) {
@@ -1597,16 +1677,18 @@ extension _AssignmentStoreSync on AssignmentStore {
           !chaoxingClient.reusedCourseDirectory &&
           !chaoxingClient.syncReadWasRestricted) {
         final nextCourses = chaoxingClient.courses
-            .map((c) => CourseRef(
-                  courseId: c.courseId,
-                  clazzId: c.clazzId,
-                  name: c.courseName,
-                  teacherNames: c.teacherNames,
-                  folderName: c.folderName,
-                  clazzName: c.clazzName,
-                  courseStartAt: c.courseStartAt,
-                  courseEndAt: c.courseEndAt,
-                ))
+            .map(
+              (c) => CourseRef(
+                courseId: c.courseId,
+                clazzId: c.clazzId,
+                name: c.courseName,
+                teacherNames: c.teacherNames,
+                folderName: c.folderName,
+                clazzName: c.clazzName,
+                courseStartAt: c.courseStartAt,
+                courseEndAt: c.courseEndAt,
+              ),
+            )
             .toList();
         if (syncAccount == null) {
           throw StateError('当前学习通账号已变化，课程资料未保存');
@@ -1645,16 +1727,17 @@ extension _AssignmentStoreSync on AssignmentStore {
     final effectiveScope = usedSelector
         ? chaoxingClient.lastSyncScope
         : (requestedScope == AssignmentSyncScope.targeted
-            ? requestedScope
-            : AssignmentSyncScope.all);
+              ? requestedScope
+              : AssignmentSyncScope.all);
     final plannedCount = usedSelector
         ? chaoxingClient.plannedCourses
         : (requestedScope == AssignmentSyncScope.targeted
-            ? targetedKeys.length
-            : 0);
+              ? targetedKeys.length
+              : 0);
     final skippedCount = usedSelector ? chaoxingClient.skippedCourses : 0;
-    final skippedEndedCount =
-        usedSelector ? chaoxingClient.skippedEndedCourses : 0;
+    final skippedEndedCount = usedSelector
+        ? chaoxingClient.skippedEndedCourses
+        : 0;
     final clientSucceededCourses = chaoxingClient.succeededCourses;
     final clientFailedCourses = chaoxingClient.failedCourses;
     final watermarkUpdates = chaoxingClient.syncWatermarkUpdates;
@@ -1662,11 +1745,13 @@ extension _AssignmentStoreSync on AssignmentStore {
     final reusedWorkDetails = syncReport.reusedWorkDetails;
     final reusedWorkLists = syncReport.reusedWorkLists;
     final capturedIssues = List<SyncIssue>.of(chaoxingClient.issues);
-    var capturedSourceResults =
-        List<SyncSourceResult>.of(chaoxingClient.sourceResults);
+    var capturedSourceResults = List<SyncSourceResult>.of(
+      chaoxingClient.sourceResults,
+    );
     _lastSyncSourceResults = capturedSourceResults;
-    final capturedNotices =
-        List<CourseNotice>.of(chaoxingClient.lastFetchedNotices);
+    final capturedNotices = List<CourseNotice>.of(
+      chaoxingClient.lastFetchedNotices,
+    );
     if (_needsProfileRecovery && !chaoxingClient.deferProfile) {
       _needsProfileRecovery = false;
       try {
@@ -1677,9 +1762,11 @@ extension _AssignmentStoreSync on AssignmentStore {
     }
     if (generation != _generation || _disposed) return;
     _ensureSyncActive(operation);
-    final isCurrentCoverage = effectiveScope == AssignmentSyncScope.current ||
+    final isCurrentCoverage =
+        effectiveScope == AssignmentSyncScope.current ||
         effectiveScope == AssignmentSyncScope.all;
-    final isFullCoverage = effectiveScope == AssignmentSyncScope.all ||
+    final isFullCoverage =
+        effectiveScope == AssignmentSyncScope.all ||
         (effectiveScope == AssignmentSyncScope.current && skippedCount == 0);
     final cleanSuccess = warning == null;
 
@@ -1714,11 +1801,13 @@ extension _AssignmentStoreSync on AssignmentStore {
       chaoxingClient.sourceResults = capturedSourceResults;
     }
     final clockNow = _clock();
-    final durableAt =
-        cleanSuccess && isFullCoverage ? await repository.lastSyncAt() : null;
+    final durableAt = cleanSuccess && isFullCoverage
+        ? await repository.lastSyncAt()
+        : null;
     if (generation != _generation || _disposed) return;
-    final dataSuccessAt =
-        durableAt != null && durableAt.isAfter(clockNow) ? durableAt : clockNow;
+    final dataSuccessAt = durableAt != null && durableAt.isAfter(clockNow)
+        ? durableAt
+        : clockNow;
     final bool dataMirrorSaved;
     try {
       dataMirrorSaved = await _writeScopedPreferenceAndVerify(
@@ -1750,9 +1839,13 @@ extension _AssignmentStoreSync on AssignmentStore {
         return;
       } catch (_) {
         watermarkSaveFailed = true;
-        reportIssues.add(const SyncIssue(
-            SyncIssueKind.storage, '作业已保存，但增量同步缓存未能更新',
-            stage: 'persistence'));
+        reportIssues.add(
+          const SyncIssue(
+            SyncIssueKind.storage,
+            '作业已保存，但增量同步缓存未能更新',
+            stage: 'persistence',
+          ),
+        );
       }
     }
     var courseNoticeReadFailed = false;
@@ -1763,15 +1856,19 @@ extension _AssignmentStoreSync on AssignmentStore {
     if (courseNoticeResults.isNotEmpty &&
         courseNoticeResults.first.phase != SyncSourcePhase.success) {
       courseNoticeReadFailed = true;
-      reportIssues.add(const SyncIssue(
-        SyncIssueKind.partial,
-        '部分课程通知未更新',
-        stage: 'courseNotice',
-      ));
+      reportIssues.add(
+        const SyncIssue(
+          SyncIssueKind.partial,
+          '部分课程通知未更新',
+          stage: 'courseNotice',
+        ),
+      );
     }
     if (manualSync &&
-        capturedSourceResults.any((s) =>
-            s.source == 'courseNotice' && s.phase != SyncSourcePhase.failed)) {
+        capturedSourceResults.any(
+          (s) =>
+              s.source == 'courseNotice' && s.phase != SyncSourcePhase.failed,
+        )) {
       final account = syncAccount;
       if (account != null &&
           _isSessionStateCurrent(
@@ -1799,64 +1896,85 @@ extension _AssignmentStoreSync on AssignmentStore {
           return;
         } catch (error) {
           courseNoticeSaveFailed = true;
-          reportIssues.add(SyncIssue(
-              SyncIssueKind.storage, '作业已保存，但课程通知缓存未能更新：$error',
-              stage: 'persistence'));
+          reportIssues.add(
+            SyncIssue(
+              SyncIssueKind.storage,
+              '作业已保存，但课程通知缓存未能更新：$error',
+              stage: 'persistence',
+            ),
+          );
         }
       }
     }
     if (repository.identityConflictCount > 0) {
-      reportIssues.add(const SyncIssue(
-          SyncIssueKind.partial, '部分旧记录存在重复关联，已暂停其提醒，请查看本地记录',
-          stage: 'identity'));
+      reportIssues.add(
+        const SyncIssue(
+          SyncIssueKind.partial,
+          '部分旧记录存在重复关联，已暂停其提醒，请查看本地记录',
+          stage: 'identity',
+        ),
+      );
     }
     if (timestampMirrorFailed) {
-      reportIssues.add(const SyncIssue(SyncIssueKind.storage,
+      reportIssues.add(
+        const SyncIssue(
+          SyncIssueKind.storage,
           '作业数据已保存，但兼容同步时间记录未能完整更新；当前同步报告保留了准确时间，请重试以修复记录',
-          stage: 'persistence'));
+          stage: 'persistence',
+        ),
+      );
     }
     final nextCurrentSuccessAt = (cleanSuccess && isCurrentCoverage)
         ? dataSuccessAt
         : priorCurrentSuccessAt;
-    final nextFullSuccessAt =
-        (cleanSuccess && isFullCoverage) ? dataSuccessAt : priorFullSuccessAt;
+    final nextFullSuccessAt = (cleanSuccess && isFullCoverage)
+        ? dataSuccessAt
+        : priorFullSuccessAt;
     syncReport = SyncReport(
-        phase: warning == null &&
-                !timestampMirrorFailed &&
-                !watermarkSaveFailed &&
-                !courseNoticeReadFailed &&
-                !courseNoticeSaveFailed
-            ? SyncPhase.success
-            : SyncPhase.partial,
-        attemptedAt: attempted,
-        lastDataSuccessAt: dataSuccessAt,
-        lastCurrentSuccessAt: nextCurrentSuccessAt,
-        lastFullSuccessAt: nextFullSuccessAt,
-        syncScope: effectiveScope,
-        plannedCourses: plannedCount,
-        skippedCourses: skippedCount,
-        skippedEndedCourses: skippedEndedCount,
-        courseListShape: courseListShape,
-        reusedWorkDetails: reusedWorkDetails,
-        reusedWorkLists: reusedWorkLists,
-        succeededCourses: clientSucceededCourses,
-        failedCourses: clientFailedCourses,
-        sourceResults: capturedSourceResults,
-        issues: reportIssues);
+      phase:
+          warning == null &&
+              !timestampMirrorFailed &&
+              !watermarkSaveFailed &&
+              !courseNoticeReadFailed &&
+              !courseNoticeSaveFailed
+          ? SyncPhase.success
+          : SyncPhase.partial,
+      attemptedAt: attempted,
+      lastDataSuccessAt: dataSuccessAt,
+      lastCurrentSuccessAt: nextCurrentSuccessAt,
+      lastFullSuccessAt: nextFullSuccessAt,
+      syncScope: effectiveScope,
+      plannedCourses: plannedCount,
+      skippedCourses: skippedCount,
+      skippedEndedCourses: skippedEndedCount,
+      courseListShape: courseListShape,
+      reusedWorkDetails: reusedWorkDetails,
+      reusedWorkLists: reusedWorkLists,
+      succeededCourses: clientSucceededCourses,
+      failedCourses: clientFailedCourses,
+      sourceResults: capturedSourceResults,
+      issues: reportIssues,
+    );
     try {
-      await _updateServerBackoff(reportIssues,
-          session: syncSession, automatic: automatic);
+      await _updateServerBackoff(
+        reportIssues,
+        session: syncSession,
+        automatic: automatic,
+      );
     } on StaleSessionWriteException {
       return;
     }
-    final timestampWarning =
-        timestampMirrorFailed ? '作业数据已保存，但同步时间记录未能完整保存；请重新同步核对' : null;
+    final timestampWarning = timestampMirrorFailed
+        ? '作业数据已保存，但同步时间记录未能完整保存；请重新同步核对'
+        : null;
     final courseNoticeWarning = courseNoticeReadFailed ? '部分课程通知未更新' : null;
     final watermarkWarning = watermarkSaveFailed ? '增量同步缓存未能更新' : null;
-    _error = [warning, timestampWarning, courseNoticeWarning, watermarkWarning]
-        .whereType<String>()
-        .where((value) => value.isNotEmpty)
-        .join('；');
+    _error = [
+      warning,
+      timestampWarning,
+      courseNoticeWarning,
+      watermarkWarning,
+    ].whereType<String>().where((value) => value.isNotEmpty).join('；');
     if (_error!.isEmpty) _error = null;
     // Publish the durable result before the widget and change-log side effects.
     // The timing write at the end uses the same account and operation guards.
@@ -1904,16 +2022,19 @@ extension _AssignmentStoreSync on AssignmentStore {
       if (quickManual && _isSessionCurrent(syncSession)) {
         final originalIds = {for (final row in before) row.id};
         final newWork = incoming
-            .where((row) =>
-                (row.isFormal || row.isSupportedClassroomTask) &&
-                !row.isCompleted &&
-                !originalIds.contains(row.id) &&
-                this.findAssignment(row.id) != null)
+            .where(
+              (row) =>
+                  (row.isFormal || row.isSupportedClassroomTask) &&
+                  !row.isCompleted &&
+                  !originalIds.contains(row.id) &&
+                  this.findAssignment(row.id) != null,
+            )
             .firstOrNull;
         final noticeIds = {for (final notice in beforeNotices.items) notice.id};
         if (newWork != null ||
-            _courseNotices.items
-                .any((notice) => !noticeIds.contains(notice.id))) {
+            _courseNotices.items.any(
+              (notice) => !noticeIds.contains(notice.id),
+            )) {
           _lastQuickRefreshDiscovery = (
             accountEpoch: generation,
             observedAt: dataSuccessAt,
@@ -1930,8 +2051,11 @@ extension _AssignmentStoreSync on AssignmentStore {
         phase: SyncPhase.partial,
         issues: [
           ...syncReport.issues,
-          SyncIssue(SyncIssueKind.storage, '作业数据已保存，但同步后的本机状态刷新未完成：$error',
-              stage: 'persistence')
+          SyncIssue(
+            SyncIssueKind.storage,
+            '作业数据已保存，但同步后的本机状态刷新未完成：$error',
+            stage: 'persistence',
+          ),
         ],
       );
       _error = '作业数据已保存，但同步后的本机状态刷新未完成；请重新打开或重新同步核对';
@@ -1942,15 +2066,17 @@ extension _AssignmentStoreSync on AssignmentStore {
     }
     _attachSyncTiming();
     chaoxingClient.recordVerificationRetry(
-      syncReport.issues
-              .any((issue) => issue.kind == SyncIssueKind.verificationRequired)
+      syncReport.issues.any(
+            (issue) => issue.kind == SyncIssueKind.verificationRequired,
+          )
           ? VerificationRetryOutcome.verifyAgain
-          : syncReport.issues
-                  .any((issue) => issue.kind == SyncIssueKind.authExpired)
-              ? VerificationRetryOutcome.authExpired
-              : syncReport.phase == SyncPhase.success
-                  ? VerificationRetryOutcome.ok
-                  : VerificationRetryOutcome.partial,
+          : syncReport.issues.any(
+              (issue) => issue.kind == SyncIssueKind.authExpired,
+            )
+          ? VerificationRetryOutcome.authExpired
+          : syncReport.phase == SyncPhase.success
+          ? VerificationRetryOutcome.ok
+          : VerificationRetryOutcome.partial,
     );
     if ((!reportSaved || timing == null) && !localRefreshFailed) return;
     try {
@@ -1971,71 +2097,73 @@ extension _AssignmentStoreSync on AssignmentStore {
     }
   }
 
-  Future<void> _refreshChaoxingSession({int? syncOperation}) =>
-      SyncTimingRecorder.measure(SyncTimingStage.reauth, () async {
-        final generation = _generation;
-        bool sessionIsCurrent({String? account}) => _isSessionStateCurrent(
-              epoch: generation,
-              account: account,
-              checkAccount: account != null,
-              expectedAuthenticated: null,
-              syncOperation: syncOperation,
-            );
+  Future<void> _refreshChaoxingSession({
+    int? syncOperation,
+  }) => SyncTimingRecorder.measure(SyncTimingStage.reauth, () async {
+    final generation = _generation;
+    bool sessionIsCurrent({String? account}) => _isSessionStateCurrent(
+      epoch: generation,
+      account: account,
+      checkAccount: account != null,
+      expectedAuthenticated: null,
+      syncOperation: syncOperation,
+    );
 
-        if (!sessionIsCurrent()) return;
-        final account = _account ?? await sessionStore.readChaoxingAccount();
-        if (!sessionIsCurrent()) return;
-        final password = await sessionStore.readChaoxingPassword();
-        if (!sessionIsCurrent()) return;
-        if (account == null ||
-            account.trim().isEmpty ||
-            password == null ||
-            password.isEmpty) {
-          return;
-        }
-        // Restored sessions also skip optional profile/avatar requests. A profile
-        // challenge must not prevent the authenticated course request from running.
-        chaoxingClient.deferProfile = true;
-        final ChaoxingLoginResult result;
-        try {
-          result =
-              await chaoxingClient.login(account: account, password: password);
-        } catch (_) {
-          if (sessionIsCurrent()) rethrow;
-          chaoxingClient.clearSession();
-          return;
-        }
-        if (!sessionIsCurrent()) {
-          chaoxingClient.clearSession();
-          return;
-        }
-        if (!result.success) {
-          if (result.issue case final issue?) {
-            throw SyncReadException(issue);
-          }
-          throw StateError(result.message ?? '登录失败');
-        }
-        _account = account;
-        if (result.displayName != null || result.avatarUrl != null) {
-          final displayName = result.displayName ??
-              _chaoxingDisplayName ??
-              await sessionStore.readChaoxingDisplayName();
-          if (!sessionIsCurrent(account: account)) return;
-          final avatarUrl = result.avatarUrl ??
-              _chaoxingAvatarUrl ??
-              await sessionStore.readChaoxingAvatarUrl();
-          if (!sessionIsCurrent(account: account)) return;
-          await sessionStore.saveChaoxingAccount(
-            account: account,
-            password: password,
-            displayName: displayName,
-            avatarUrl: avatarUrl,
-          );
-          if (!sessionIsCurrent(account: account)) return;
-          _chaoxingDisplayName = displayName;
-          _chaoxingAvatarUrl = avatarUrl;
-        }
-      });
+    if (!sessionIsCurrent()) return;
+    final account = _account ?? await sessionStore.readChaoxingAccount();
+    if (!sessionIsCurrent()) return;
+    final password = await sessionStore.readChaoxingPassword();
+    if (!sessionIsCurrent()) return;
+    if (account == null ||
+        account.trim().isEmpty ||
+        password == null ||
+        password.isEmpty) {
+      return;
+    }
+    // Restored sessions also skip optional profile/avatar requests. A profile
+    // challenge must not prevent the authenticated course request from running.
+    chaoxingClient.deferProfile = true;
+    final ChaoxingLoginResult result;
+    try {
+      result = await chaoxingClient.login(account: account, password: password);
+    } catch (_) {
+      if (sessionIsCurrent()) rethrow;
+      chaoxingClient.clearSession();
+      return;
+    }
+    if (!sessionIsCurrent()) {
+      chaoxingClient.clearSession();
+      return;
+    }
+    if (!result.success) {
+      if (result.issue case final issue?) {
+        throw SyncReadException(issue);
+      }
+      throw StateError(result.message ?? '登录失败');
+    }
+    _account = account;
+    if (result.displayName != null || result.avatarUrl != null) {
+      final displayName =
+          result.displayName ??
+          _chaoxingDisplayName ??
+          await sessionStore.readChaoxingDisplayName();
+      if (!sessionIsCurrent(account: account)) return;
+      final avatarUrl =
+          result.avatarUrl ??
+          _chaoxingAvatarUrl ??
+          await sessionStore.readChaoxingAvatarUrl();
+      if (!sessionIsCurrent(account: account)) return;
+      await sessionStore.saveChaoxingAccount(
+        account: account,
+        password: password,
+        displayName: displayName,
+        avatarUrl: avatarUrl,
+      );
+      if (!sessionIsCurrent(account: account)) return;
+      _chaoxingDisplayName = displayName;
+      _chaoxingAvatarUrl = avatarUrl;
+    }
+  });
 
   Future<void> _updateServerBackoff(
     Iterable<SyncIssue> issues, {
@@ -2055,8 +2183,10 @@ extension _AssignmentStoreSync on AssignmentStore {
       final saved = DateTime.tryParse(prefs.getString(key) ?? '')?.toLocal();
       final now = _clock();
       var until = update.until;
-      for (final existing
-          in [saved, _serverBackoffUntil].whereType<DateTime>()) {
+      for (final existing in [
+        saved,
+        _serverBackoffUntil,
+      ].whereType<DateTime>()) {
         if (existing.isAfter(until ?? now)) until = existing;
       }
       if (until == null) {

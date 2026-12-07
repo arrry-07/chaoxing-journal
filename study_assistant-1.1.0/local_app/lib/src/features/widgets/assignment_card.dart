@@ -1,45 +1,40 @@
-import '../../models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 import 'dart:collection';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../models/assignment.dart';
-import '../../models/local_coursework_state.dart';
-import '../../services/assignment_query.dart';
-import '../../services/coursework_deadline.dart';
-import '../../services/deadline_urgency_policy.dart';
-import '../../services/exam_schedule_presentation.dart';
 import 'coursework_status_pill.dart';
 import 'home_card_bar.dart';
 import 'journal_bookmark_ribbon.dart';
 import 'journal_buttons.dart';
 
 class AssignmentCard extends StatelessWidget {
-  const AssignmentCard(
-      {super.key,
-      required this.assignment,
-      required this.now,
-      required this.onTap,
-      this.onOpenAssignment,
-      this.examSources = const [],
-      this.displayIndex,
-      this.courseworkEntry,
-      this.opening = false,
-      this.compact = false,
-      this.countdown = false,
-      this.showFullDeadline = true,
-      this.showDivider = true,
-      this.enableTapFeedback = true,
-      this.inPinnedSection = false,
-      this.homeTimelineBar = false,
-      this.dragHandle,
-      this.deadlinePending = false,
-      this.hasDeadlineAlert = false,
-      this.previewOnly = false,
-      this.previewSaving = false,
-      this.contentPadding = EdgeInsets.zero,
-      this.onLongPress});
+  const AssignmentCard({
+    super.key,
+    required this.assignment,
+    required this.now,
+    required this.onTap,
+    this.onOpenAssignment,
+    this.examSources = const [],
+    this.displayIndex,
+    this.courseworkEntry,
+    this.opening = false,
+    this.compact = false,
+    this.countdown = false,
+    this.showFullDeadline = true,
+    this.showDivider = true,
+    this.enableTapFeedback = true,
+    this.inPinnedSection = false,
+    this.homeTimelineBar = false,
+    this.dragHandle,
+    this.deadlinePending = false,
+    this.hasDeadlineAlert = false,
+    this.previewOnly = false,
+    this.previewSaving = false,
+    this.contentPadding = EdgeInsets.zero,
+    this.onLongPress,
+  });
   final Assignment assignment;
   final List<Assignment> examSources;
   final AssignmentDisplayIndex? displayIndex;
@@ -61,15 +56,10 @@ class AssignmentCard extends StatelessWidget {
 
   static final DateFormat _clockFormat = DateFormat('HH:mm');
   static final LinkedHashMap<
-      (
-        TextStyle,
-        TextStyle,
-        TextDirection,
-        TextScaler,
-        bool,
-        bool,
-      ),
-      double> _railWidthCache = LinkedHashMap();
+    (TextStyle, TextStyle, TextDirection, TextScaler, bool, bool),
+    double
+  >
+  _railWidthCache = LinkedHashMap();
 
   static double _measureRailWidth(
     TextStyle style,
@@ -79,8 +69,14 @@ class AssignmentCard extends StatelessWidget {
     required bool inPinnedSection,
     bool showCountdown = false,
   }) {
-    final key =
-        (style, metaStyle, direction, scaler, inPinnedSection, showCountdown);
+    final key = (
+      style,
+      metaStyle,
+      direction,
+      scaler,
+      inPinnedSection,
+      showCountdown,
+    );
     final cached = _railWidthCache.remove(key);
     if (cached != null) {
       _railWidthCache[key] = cached;
@@ -156,32 +152,32 @@ class AssignmentCard extends StatelessWidget {
     final lifecycle = exam.lifecycle == 'cancelled'
         ? '已取消'
         : exam.lifecycle == 'ended' ||
-                (exam.endTrusted &&
-                    exam.endAt != null &&
-                    !exam.endAt!.isAfter(now))
-            ? '已结束'
-            : exam.lifecycle == 'inProgress'
-                ? '进行中'
-                : exam.lifecycle == 'scheduled' ||
-                        (exam.startTrusted &&
-                            exam.startAt != null &&
-                            exam.startAt!.isAfter(now))
-                    ? '未开始'
-                    : null;
+              (exam.endTrusted &&
+                  exam.endAt != null &&
+                  !exam.endAt!.isAfter(now))
+        ? '已结束'
+        : exam.lifecycle == 'inProgress'
+        ? '进行中'
+        : exam.lifecycle == 'scheduled' ||
+              (exam.startTrusted &&
+                  exam.startAt != null &&
+                  exam.startAt!.isAfter(now))
+        ? '未开始'
+        : null;
     final personal = assignment.status == 'submitted'
         ? '已提交'
         : assignment.status == 'pending'
-            ? lifecycle == '进行中'
-                ? '待提交'
-                : lifecycle == '未开始'
-                    ? '待参加'
-                    : '待完成'
-            : const {
-                'graded': '已批阅',
-                'reviewing': '待批阅',
-                'completed': '已完成',
-                'returned': '已退回'
-              }[assignment.status];
+        ? lifecycle == '进行中'
+              ? '待提交'
+              : lifecycle == '未开始'
+              ? '待参加'
+              : '待完成'
+        : const {
+            'graded': '已批阅',
+            'reviewing': '待批阅',
+            'completed': '已完成',
+            'returned': '已退回',
+          }[assignment.status];
     return [
       exam.noticeOnly ? '考试通知' : '考试',
       if (lifecycle != null) lifecycle,
@@ -218,8 +214,9 @@ class AssignmentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final a = assignment;
-    final resolvedDeadline =
-        a.isExam ? null : CourseworkDeadline.resolveEntry(a, courseworkEntry);
+    final resolvedDeadline = a.isExam
+        ? null
+        : CourseworkDeadline.resolveEntry(a, courseworkEntry);
     final isManualDeadline = resolvedDeadline?.isManual == true;
     final d = a.isExam ? a.timelineAt : resolvedDeadline?.at;
     final bucket = a.isExam
@@ -234,16 +231,17 @@ class AssignmentCard extends StatelessWidget {
             isCompleted: bucket == AssignmentDeadlineBucket.completed,
             isTrusted: a.isExam
                 ? a.timelineTrusted &&
-                    bucket == AssignmentDeadlineBucket.notExpiredWithDeadline
+                      bucket == AssignmentDeadlineBucket.notExpiredWithDeadline
                 : resolvedDeadline != null &&
-                    bucket == AssignmentDeadlineBucket.notExpiredWithDeadline,
+                      bucket == AssignmentDeadlineBucket.notExpiredWithDeadline,
             isOverdue: overdue,
           );
     final Color? urgencyBarColor = homeTimelineBar
         ? homeCardBarColor(
             journal,
             tier: urgencyTier,
-            active: bucket != AssignmentDeadlineBucket.completed &&
+            active:
+                bucket != AssignmentDeadlineBucket.completed &&
                 !AssignmentQuery.isExamEnded(a, now),
             overdue: overdue && !inPinnedSection,
             isExam: a.isExam,
@@ -254,39 +252,45 @@ class AssignmentCard extends StatelessWidget {
             DeadlineUrgencyTier.withinTwoWeeks => journal.urgencyUpcomingBar,
             DeadlineUrgencyTier.none => null,
           };
-    final today = d != null &&
+    final today =
+        d != null &&
         bucket != AssignmentDeadlineBucket.unconfirmed &&
         AssignmentQuery.dayKey(d) == AssignmentQuery.dayKey(now);
     final urgent = overdue
         ? '${isManualDeadline ? '手动截止已过' : '已逾期'}${now.difference(d!).inDays > 0 ? '${now.difference(d).inDays}天' : ''}'
         : showFullDeadline &&
-                !a.isExam &&
-                a.isPendingConfirmed &&
-                resolvedDeadline != null &&
-                today
-            ? '今天截止'
-            : null;
+              !a.isExam &&
+              a.isPendingConfirmed &&
+              resolvedDeadline != null &&
+              today
+        ? '今天截止'
+        : null;
     const classroomLabel = '任务';
     final stateSemantic = a.isExam
         ? examStateLabel(a, now)
         : a.status == 'overdue' &&
-                bucket == AssignmentDeadlineBucket.unconfirmed
-            ? '状态或截止待确认'
-            : a.isSupportedClassroomTask
-                ? '$classroomLabel · ${a.statusLabel}'
-                : a.statusLabel;
-    final state = (!a.isExam &&
+              bucket == AssignmentDeadlineBucket.unconfirmed
+        ? '状态或截止待确认'
+        : a.isSupportedClassroomTask
+        ? '$classroomLabel · ${a.statusLabel}'
+        : a.statusLabel;
+    final state =
+        (!a.isExam &&
             !(a.status == 'overdue' &&
                 bucket == AssignmentDeadlineBucket.unconfirmed) &&
             a.isSupportedClassroomTask)
         ? a.statusLabel
         : stateSemantic;
     final examSchedule = a.isExam
-        ? ExamSchedulePresentation.build(a,
-            records: examSources, index: displayIndex)
+        ? ExamSchedulePresentation.build(
+            a,
+            records: examSources,
+            index: displayIndex,
+          )
         : null;
-    final estimatedEnd =
-        inPinnedSection ? examSchedule?.estimatedOvernightEndLabel : null;
+    final estimatedEnd = inPinnedSection
+        ? examSchedule?.estimatedOvernightEndLabel
+        : null;
     final examLines = a.isExam
         ? <String>[
             if (estimatedEnd != null) '结束（按时长推算） $estimatedEnd',
@@ -305,40 +309,42 @@ class AssignmentCard extends StatelessWidget {
     final startText = a.availableFromAt != null
         ? '开始 ${DateFormat('M月d日 HH:mm').format(AssignmentQuery.beijing(a.availableFromAt!))}'
         : (a.availableFromText?.trim().isNotEmpty == true
-            ? '开始 ${a.availableFromText!.trim()}'
-            : null);
+              ? '开始 ${a.availableFromText!.trim()}'
+              : null);
     String withStart(String value) =>
         startText == null ? value : '$startText · $value';
     final beijingDeadline = d == null ? null : AssignmentQuery.beijing(d);
-    final showCrossYear = (inPinnedSection || showFullDeadline) &&
+    final showCrossYear =
+        (inPinnedSection || showFullDeadline) &&
         beijingDeadline != null &&
         beijingDeadline.year != AssignmentQuery.beijing(now).year;
     final deadlineDate = beijingDeadline == null
         ? ''
-        : DateFormat(showCrossYear ? 'yyyy年M月d日 HH:mm' : 'M月d日 HH:mm')
-            .format(beijingDeadline);
+        : DateFormat(
+            showCrossYear ? 'yyyy年M月d日 HH:mm' : 'M月d日 HH:mm',
+          ).format(beijingDeadline);
     final deadline = deadlinePending
         ? '正在确认截止时间'
         : isManualDeadline
-            ? countdown && !inPinnedSection && !showFullDeadline
-                ? '手动 ${DisplayPreferences.remaining(d!, now)} · 官方待确认'
-                : '手动截止 $deadlineDate · 官方待确认'
-            : a.deadlineReadFailed
-                ? (a.deadlineAt == null
-                    ? withStart('截止时间待确认')
-                    : '截止 ${DateFormat((inPinnedSection || showFullDeadline) && AssignmentQuery.beijing(a.deadlineAt!).year != AssignmentQuery.beijing(now).year ? 'yyyy年M月d日 HH:mm' : 'M月d日 HH:mm').format(AssignmentQuery.beijing(a.deadlineAt!))} · ${a.deadlineLabel}')
-                : bucket == AssignmentDeadlineBucket.unconfirmed &&
-                        d == null &&
-                        a.deadlineTrusted &&
-                        !a.deadlineReadFailed
-                    ? withStart('截止信息待确认')
-                    : !a.deadlineTrusted
-                        ? withStart(a.deadlineLabel)
-                        : d == null
-                            ? withStart('无截止日期')
-                            : countdown && !inPinnedSection && !showFullDeadline
-                                ? DisplayPreferences.remaining(d, now)
-                                : '截止 $deadlineDate';
+        ? countdown && !inPinnedSection && !showFullDeadline
+              ? '手动 ${DisplayPreferences.remaining(d!, now)} · 官方待确认'
+              : '手动截止 $deadlineDate · 官方待确认'
+        : a.deadlineReadFailed
+        ? (a.deadlineAt == null
+              ? withStart('截止时间待确认')
+              : '截止 ${DateFormat((inPinnedSection || showFullDeadline) && AssignmentQuery.beijing(a.deadlineAt!).year != AssignmentQuery.beijing(now).year ? 'yyyy年M月d日 HH:mm' : 'M月d日 HH:mm').format(AssignmentQuery.beijing(a.deadlineAt!))} · ${a.deadlineLabel}')
+        : bucket == AssignmentDeadlineBucket.unconfirmed &&
+              d == null &&
+              a.deadlineTrusted &&
+              !a.deadlineReadFailed
+        ? withStart('截止信息待确认')
+        : !a.deadlineTrusted
+        ? withStart(a.deadlineLabel)
+        : d == null
+        ? withStart('无截止日期')
+        : countdown && !inPinnedSection && !showFullDeadline
+        ? DisplayPreferences.remaining(d, now)
+        : '截止 $deadlineDate';
     final hasTime =
         d != null && (a.isExam ? a.timelineTrusted : resolvedDeadline != null);
     final clock = hasTime
@@ -347,13 +353,15 @@ class AssignmentCard extends StatelessWidget {
     final railLabel = clock.isNotEmpty
         ? clock
         : bucket == AssignmentDeadlineBucket.confirmedNoDeadline
-            ? '—'
-            : '待定';
-    final within24h = hasTime &&
+        ? '—'
+        : '待定';
+    final within24h =
+        hasTime &&
         !overdue &&
         d.isAfter(now) &&
         d.difference(now) < const Duration(hours: 24);
-    final railCountdown = !showFullDeadline &&
+    final railCountdown =
+        !showFullDeadline &&
         !inPinnedSection &&
         countdown &&
         within24h &&
@@ -378,14 +386,19 @@ class AssignmentCard extends StatelessWidget {
     final bodyGap = compactLayout ? 2.0 : 4.0;
     final pillRunGap = compactLayout ? 2.0 : 5.0;
 
-    final stateTone =
-        _stateTone(a, bucket, hasManualDeadline: isManualDeadline);
+    final stateTone = _stateTone(
+      a,
+      bucket,
+      hasManualDeadline: isManualDeadline,
+    );
     final hasSpecialStatePill = stateTone != CourseworkPillTone.neutral;
-    final highlightToday = today &&
+    final highlightToday =
+        today &&
         !overdue &&
         !a.isCompleted &&
         (a.isExam ? a.timelineTrusted : resolvedDeadline != null);
-    final pinUrgent = inPinnedSection &&
+    final pinUrgent =
+        inPinnedSection &&
         !overdue &&
         !a.isCompleted &&
         d != null &&
@@ -394,8 +407,8 @@ class AssignmentCard extends StatelessWidget {
     final railTextColor = (highlightToday || pinUrgent)
         ? journal.accent
         : clock.isEmpty
-            ? (railLabel == '待定' ? journal.ochre : journal.muted)
-            : journal.ink;
+        ? (railLabel == '待定' ? journal.ochre : journal.muted)
+        : journal.ink;
 
     final rawHighlightPills = <Widget>[
       if (urgent != null)
@@ -406,10 +419,7 @@ class AssignmentCard extends StatelessWidget {
               : CourseworkPillTone.urgentToday,
         ),
       if (state.isNotEmpty && hasSpecialStatePill)
-        CourseworkStatusPill(
-          label: state,
-          tone: stateTone,
-        ),
+        CourseworkStatusPill(label: state, tone: stateTone),
       if (previewOnly)
         CourseworkStatusPill(
           label: previewSaving ? '正在保存到本机' : '待保存预览',
@@ -476,19 +486,19 @@ class AssignmentCard extends StatelessWidget {
     final openTooltip = previewOnly
         ? '保存后可打开'
         : opening
-            ? '正在打开…'
-            : a.isExam
-                ? a.exam!.noticeOnly
-                    ? '在学习通内查看考试通知'
-                    : '在学习通内查看考试'
-                : '在学习通内打开作业';
+        ? '正在打开…'
+        : a.isExam
+        ? a.exam!.noticeOnly
+              ? '在学习通内查看考试通知'
+              : '在学习通内查看考试'
+        : '在学习通内打开作业';
     final shortOpenLabel = previewOnly
         ? '待保存'
         : opening
-            ? '正在打开…'
-            : a.isExam
-                ? '查看考试'
-                : '打开作业';
+        ? '正在打开…'
+        : a.isExam
+        ? '查看考试'
+        : '打开作业';
 
     Widget buildLaunchControl() {
       final enabled = !previewOnly && !opening && onOpenAssignment != null;
@@ -526,8 +536,10 @@ class AssignmentCard extends StatelessWidget {
                 onPressed: enabled ? onOpenAssignment : null,
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(48, 48),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   backgroundColor: journal.parchment,
                   side: BorderSide.none,
                   shape: RoundedRectangleBorder(
@@ -614,14 +626,17 @@ class AssignmentCard extends StatelessWidget {
       }
       final beijingD = AssignmentQuery.beijing(d);
       final todayDay = AssignmentQuery.dayKey(now);
-      final tomorrowDay =
-          DateTime(todayDay.year, todayDay.month, todayDay.day + 1);
+      final tomorrowDay = DateTime(
+        todayDay.year,
+        todayDay.month,
+        todayDay.day + 1,
+      );
       final dueDay = AssignmentQuery.dayKey(d);
       final dateLabel = dueDay == todayDay
           ? '今天'
           : dueDay == tomorrowDay
-              ? '明天'
-              : '${beijingD.month}/${beijingD.day}';
+          ? '明天'
+          : '${beijingD.month}/${beijingD.day}';
       final remLabel = overdue
           ? (isManualDeadline ? '手动已过' : '已逾期')
           : _compactRemaining(d, now);
@@ -651,10 +666,7 @@ class AssignmentCard extends StatelessWidget {
           if (remLabel != dateLabel)
             Text(
               remLabel,
-              style: journal.micro.copyWith(
-                color: remColor,
-                height: 1.22,
-              ),
+              style: journal.micro.copyWith(color: remColor, height: 1.22),
             ),
         ],
       );
@@ -711,10 +723,7 @@ class AssignmentCard extends StatelessWidget {
                     label: Text(course, style: metaStyle),
                   ),
                 if (hasTitle && hasCourse && showPlainInlineState)
-                  Text(
-                    '·',
-                    style: metaStyle,
-                  ),
+                  Text('·', style: metaStyle),
                 if (showPlainInlineState) inlineState,
                 if (highlightPills.isNotEmpty && !hasSpecialStatePill)
                   ...highlightPills,
@@ -797,12 +806,12 @@ class AssignmentCard extends StatelessWidget {
     final deadlineSemantic = a.isExam
         ? '$examSemantics${a.exam!.startTrusted || a.exam!.endTrusted ? '，北京时间' : ''}'
         : isManualDeadline
-            ? (hasTime
-                ? '手动截止 $deadlineDate，官方待确认${countdown ? '，${DisplayPreferences.remaining(d, now)}' : ''}'
-                : '手动截止，官方待确认')
-            : hasTime
-                ? '截止 $deadlineDate${countdown ? '，${DisplayPreferences.remaining(d, now)}' : ''}'
-                : deadline;
+        ? (hasTime
+              ? '手动截止 $deadlineDate，官方待确认${countdown ? '，${DisplayPreferences.remaining(d, now)}' : ''}'
+              : '手动截止，官方待确认')
+        : hasTime
+        ? '截止 $deadlineDate${countdown ? '，${DisplayPreferences.remaining(d, now)}' : ''}'
+        : deadline;
     final cardSemanticsLabel = [
       a.title,
       a.courseName,
@@ -814,27 +823,26 @@ class AssignmentCard extends StatelessWidget {
     ].join('，');
 
     Widget buildCardTapSurface(Widget inner) => Semantics(
-          button: onCardTap != null,
+      button: onCardTap != null,
+      onTap: onCardTap,
+      onLongPress: previewOnly ? null : onLongPress,
+      onLongPressHint: !previewOnly && onLongPress != null ? '打开更多操作菜单' : null,
+      label: cardSemanticsLabel,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          enableFeedback: enableTapFeedback,
           onTap: onCardTap,
           onLongPress: previewOnly ? null : onLongPress,
-          onLongPressHint:
-              !previewOnly && onLongPress != null ? '打开更多操作菜单' : null,
-          label: cardSemanticsLabel,
-          excludeSemantics: true,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              enableFeedback: enableTapFeedback,
-              onTap: onCardTap,
-              onLongPress: previewOnly ? null : onLongPress,
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: verticalPad),
-                child: inner,
-              ),
-            ),
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: verticalPad),
+            child: inner,
           ),
-        );
+        ),
+      ),
+    );
 
     return Stack(
       children: [
@@ -847,9 +855,7 @@ class AssignmentCard extends StatelessWidget {
         Padding(
           padding: rowPadding,
           child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: hasTrailing ? 48 : 0,
-            ),
+            constraints: BoxConstraints(minHeight: hasTrailing ? 48 : 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -882,10 +888,7 @@ class AssignmentCard extends StatelessWidget {
                     ),
                     if (hasTrailing)
                       Padding(
-                        padding: EdgeInsets.only(
-                          top: compact ? 0 : 2,
-                          left: 4,
-                        ),
+                        padding: EdgeInsets.only(top: compact ? 0 : 2, left: 4),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -916,8 +919,9 @@ class AssignmentCard extends StatelessWidget {
                     height: compact ? 0 : 4,
                   ),
                   Padding(
-                    padding:
-                        EdgeInsets.only(left: largeText ? 0 : contentLeftInset),
+                    padding: EdgeInsets.only(
+                      left: largeText ? 0 : contentLeftInset,
+                    ),
                     child: Divider(
                       height: 1,
                       thickness: 0.8,
@@ -990,7 +994,8 @@ class _CourseStateLine extends StatelessWidget {
 
     final dotWidth = measure('·');
     final stateWidth = measure(stateText);
-    final available = maxWidth -
+    final available =
+        maxWidth -
         dotWidth -
         stateWidth -
         10.0 -

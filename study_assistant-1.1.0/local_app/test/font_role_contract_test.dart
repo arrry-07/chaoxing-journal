@@ -11,8 +11,7 @@ import 'package:study_assistant_mobile/src/features/display_settings_screen.dart
 import 'package:study_assistant_mobile/src/features/login_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
-import 'package:study_assistant_mobile/src/models/display_preferences.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -33,11 +32,11 @@ class _Widgets extends WidgetSnapshotService {
 
 class _Store extends AssignmentStore {
   _Store()
-      : super(
-          sessionStore: _Session(),
-          notificationService: _Notifications(),
-          widgetSnapshotService: _Widgets(),
-        );
+    : super(
+        sessionStore: _Session(),
+        notificationService: _Notifications(),
+        widgetSnapshotService: _Widgets(),
+      );
 
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
@@ -54,10 +53,7 @@ TextStyle _renderedStyle(WidgetTester tester, Finder textFinder) {
   return richText.text.style ?? const TextStyle();
 }
 
-bool _wrongRole({
-  required bool title,
-  required TextStyle style,
-}) {
+bool _wrongRole({required bool title, required TextStyle style}) {
   if (title) {
     return style.fontFamily != Journal.titleFamily ||
         style.fontWeight != FontWeight.w400;
@@ -68,8 +64,9 @@ bool _wrongRole({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('main page headings and UI copy use WenKai across the app',
-      (tester) async {
+  testWidgets('main page headings and UI copy use WenKai across the app', (
+    tester,
+  ) async {
     expect(Journal.titleFamily, 'LXGW WenKai Screen');
     expect(Journal.bodyFamily, 'LXGW WenKai Screen');
     await initializeDateFormatting('zh_CN');
@@ -83,45 +80,49 @@ void main() {
     final now = DateTime(2026, 11, 18, 10);
 
     final pages = <({String title, Widget child})>[
-      (
-        title: '课业手记',
-        child: AssignmentListScreen(store: store),
-      ),
-      (
-        title: '课业日历',
-        child: CalendarScreen(store: store, clock: () => now),
-      ),
-      (
-        title: '课业统计',
-        child: StatsScreen(store: store, clock: () => now),
-      ),
-      (
-        title: '我的手记',
-        child: ProfileScreen(store: store),
-      ),
+      (title: '课业手记', child: AssignmentListScreen(store: store)),
+      (title: '课业日历', child: CalendarScreen(store: store, clock: () => now)),
+      (title: '课业统计', child: StatsScreen(store: store, clock: () => now)),
+      (title: '我的手记', child: ProfileScreen(store: store)),
     ];
 
     for (final page in pages) {
-      await tester.pumpWidget(MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(body: page.child),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: page.child),
+        ),
+      );
       await tester.pumpAndSettle();
       final titleStyle = _renderedStyle(tester, find.text(page.title));
-      expect(titleStyle.fontFamily, Journal.titleFamily,
-          reason: '${page.title} title family');
-      expect(titleStyle.fontWeight, Journal.tabTitle.fontWeight,
-          reason: '${page.title} title weight');
-      expect(titleStyle.fontSize, Journal.tabTitle.fontSize,
-          reason: '${page.title} title size');
-      expect(titleStyle.height, Journal.tabTitle.height,
-          reason: '${page.title} title height');
+      expect(
+        titleStyle.fontFamily,
+        Journal.titleFamily,
+        reason: '${page.title} title family',
+      );
+      expect(
+        titleStyle.fontWeight,
+        Journal.tabTitle.fontWeight,
+        reason: '${page.title} title weight',
+      );
+      expect(
+        titleStyle.fontSize,
+        Journal.tabTitle.fontSize,
+        reason: '${page.title} title size',
+      );
+      expect(
+        titleStyle.height,
+        Journal.tabTitle.height,
+        reason: '${page.title} title height',
+      );
     }
 
-    await tester.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: Scaffold(body: ProfileScreen(store: store)),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: Scaffold(body: ProfileScreen(store: store)),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(
       _renderedStyle(tester, find.text('外观与交互')).fontFamily,
@@ -129,8 +130,9 @@ void main() {
     );
   });
 
-  testWidgets('settings, inputs, dialogs and floating navigation use WenKai',
-      (tester) async {
+  testWidgets('settings, inputs, dialogs and floating navigation use WenKai', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
@@ -139,10 +141,12 @@ void main() {
     final store = _Store();
     addTearDown(store.dispose);
 
-    await tester.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: DisplaySettingsScreen(store: store),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: DisplaySettingsScreen(store: store),
+      ),
+    );
     await tester.pumpAndSettle();
     for (final label in ['首页显示', '紧凑密度']) {
       expect(
@@ -152,10 +156,12 @@ void main() {
       );
     }
 
-    await tester.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: LoginScreen(store: store),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: LoginScreen(store: store),
+      ),
+    );
     await tester.pumpAndSettle();
     final inputs = tester.widgetList<EditableText>(find.byType(EditableText));
     expect(inputs, isNotEmpty);
@@ -163,10 +169,12 @@ void main() {
       expect(input.style.fontFamily, Journal.bodyFamily);
     }
 
-    await tester.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: Scaffold(body: ProfileScreen(store: store)),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: Scaffold(body: ProfileScreen(store: store)),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('关于我们'),
@@ -199,10 +207,12 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(
-      theme: StudyAssistantTheme.light,
-      routerConfig: router,
-    ));
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: StudyAssistantTheme.light,
+        routerConfig: router,
+      ),
+    );
     await tester.pumpAndSettle();
     for (final label in ['首页', '日历', '统计', '我的']) {
       expect(
@@ -214,101 +224,108 @@ void main() {
   });
 
   testWidgets(
-      'StudyAssistantApp applies the font choice to tabs, nav bar and menus',
-      (tester) async {
-    await initializeDateFormatting('zh_CN');
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    tester.binding.platformDispatcher.defaultRouteNameTestValue =
-        '/assignments';
-    addTearDown(
-        tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
-    tester.view.physicalSize = const Size(420, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final store = _Store()..authenticated = true;
-    addTearDown(store.dispose);
+    'StudyAssistantApp applies the font choice to tabs, nav bar and menus',
+    (tester) async {
+      await initializeDateFormatting('zh_CN');
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      tester.binding.platformDispatcher.defaultRouteNameTestValue =
+          '/assignments';
+      addTearDown(
+        tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
+      );
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = _Store()..authenticated = true;
+      addTearDown(store.dispose);
 
-    await tester.pumpWidget(StudyAssistantApp(
-      assignmentStore: store,
-      notificationService: _Notifications(),
-    ));
-    await tester.pumpAndSettle();
-
-    TextStyle rendered(String text) => _renderedStyle(tester, find.text(text));
-    TextStyle sizeWeightHeight(TextStyle style) => TextStyle(
-          fontSize: style.fontSize,
-          fontWeight: style.fontWeight,
-          height: style.height,
-        );
-    Future<TextStyle> openMoreMenuAndRead() async {
-      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          assignmentStore: store,
+          notificationService: _Notifications(),
+        ),
+      );
       await tester.pumpAndSettle();
-      final label = find.text('同步详情');
-      expect(label, findsOneWidget);
-      final style = _renderedStyle(tester, label);
-      // Dismiss through the barrier so the next tap starts from a clean page.
-      await tester.tapAt(const Offset(5, 5));
+
+      TextStyle rendered(String text) =>
+          _renderedStyle(tester, find.text(text));
+      TextStyle sizeWeightHeight(TextStyle style) => TextStyle(
+        fontSize: style.fontSize,
+        fontWeight: style.fontWeight,
+        height: style.height,
+      );
+      Future<TextStyle> openMoreMenuAndRead() async {
+        await tester.tap(find.byTooltip('更多'));
+        await tester.pumpAndSettle();
+        final label = find.text('同步详情');
+        expect(label, findsOneWidget);
+        final style = _renderedStyle(tester, label);
+        // Dismiss through the barrier so the next tap starts from a clean page.
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+        expect(label, findsNothing);
+        return style;
+      }
+
+      final wenkaiTitle = rendered('课业手记');
+      final wenkaiNav = rendered('日历');
+      final wenkaiMenu = await openMoreMenuAndRead();
+      expect(wenkaiTitle.fontFamily, 'LXGW WenKai Screen');
+      expect(wenkaiNav.fontFamily, 'LXGW WenKai Screen');
+      expect(wenkaiMenu.fontFamily, 'LXGW WenKai Screen');
+
+      final error = await store.saveDisplay(
+        store.display.copyWith(fontChoice: FontChoice.system),
+      );
+      expect(error, isNull);
       await tester.pumpAndSettle();
-      expect(label, findsNothing);
-      return style;
-    }
 
-    final wenkaiTitle = rendered('课业手记');
-    final wenkaiNav = rendered('日历');
-    final wenkaiMenu = await openMoreMenuAndRead();
-    expect(wenkaiTitle.fontFamily, 'LXGW WenKai Screen');
-    expect(wenkaiNav.fontFamily, 'LXGW WenKai Screen');
-    expect(wenkaiMenu.fontFamily, 'LXGW WenKai Screen');
+      final systemTitle = rendered('课业手记');
+      final systemNav = rendered('日历');
+      final systemMenu = await openMoreMenuAndRead();
+      expect(systemTitle.fontFamily, isNot('LXGW WenKai Screen'));
+      expect(systemNav.fontFamily, isNot('LXGW WenKai Screen'));
+      expect(systemMenu.fontFamily, isNot('LXGW WenKai Screen'));
+      expect(sizeWeightHeight(systemTitle), sizeWeightHeight(wenkaiTitle));
+      expect(sizeWeightHeight(systemNav), sizeWeightHeight(wenkaiNav));
+      expect(sizeWeightHeight(systemMenu), sizeWeightHeight(wenkaiMenu));
 
-    final error = await store.saveDisplay(
-      store.display.copyWith(fontChoice: FontChoice.system),
-    );
-    expect(error, isNull);
-    await tester.pumpAndSettle();
+      await store.saveDisplay(
+        store.display.copyWith(fontChoice: FontChoice.wenkai),
+      );
+      await tester.pumpAndSettle();
+      expect(rendered('课业手记').fontFamily, 'LXGW WenKai Screen');
+      expect(rendered('日历').fontFamily, 'LXGW WenKai Screen');
+      expect((await openMoreMenuAndRead()).fontFamily, 'LXGW WenKai Screen');
+    },
+  );
 
-    final systemTitle = rendered('课业手记');
-    final systemNav = rendered('日历');
-    final systemMenu = await openMoreMenuAndRead();
-    expect(systemTitle.fontFamily, isNot('LXGW WenKai Screen'));
-    expect(systemNav.fontFamily, isNot('LXGW WenKai Screen'));
-    expect(systemMenu.fontFamily, isNot('LXGW WenKai Screen'));
-    expect(sizeWeightHeight(systemTitle), sizeWeightHeight(wenkaiTitle));
-    expect(sizeWeightHeight(systemNav), sizeWeightHeight(wenkaiNav));
-    expect(sizeWeightHeight(systemMenu), sizeWeightHeight(wenkaiMenu));
-
-    await store.saveDisplay(
-      store.display.copyWith(fontChoice: FontChoice.wenkai),
-    );
-    await tester.pumpAndSettle();
-    expect(rendered('课业手记').fontFamily, 'LXGW WenKai Screen');
-    expect(rendered('日历').fontFamily, 'LXGW WenKai Screen');
-    expect((await openMoreMenuAndRead()).fontFamily, 'LXGW WenKai Screen');
-  });
-
-  testWidgets('font role contract rejects bold headlines and sans body text',
-      (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: const Scaffold(
-        body: Column(children: [
-          Text(
-            '错误标题',
-            style: TextStyle(
-              fontFamily: Journal.titleFamily,
-              fontWeight: FontWeight.w700,
-            ),
+  testWidgets('font role contract rejects bold headlines and sans body text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: const Scaffold(
+          body: Column(
+            children: [
+              Text(
+                '错误标题',
+                style: TextStyle(
+                  fontFamily: Journal.titleFamily,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text('错误正文', style: TextStyle(fontFamily: 'sans-serif')),
+            ],
           ),
-          Text('错误正文', style: TextStyle(fontFamily: 'sans-serif')),
-        ]),
+        ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     expect(
-      _wrongRole(
-        title: true,
-        style: _renderedStyle(tester, find.text('错误标题')),
-      ),
+      _wrongRole(title: true, style: _renderedStyle(tester, find.text('错误标题'))),
       isTrue,
     );
     expect(
@@ -329,27 +346,38 @@ void main() {
     expect(palette.tabTitle, Journal.tabTitle.copyWith(color: palette.ink));
     expect(palette.pageTitle, Journal.pageTitle.copyWith(color: palette.ink));
     expect(
-        palette.dayHeading, Journal.dayHeading.copyWith(color: palette.muted));
+      palette.dayHeading,
+      Journal.dayHeading.copyWith(color: palette.muted),
+    );
     expect(palette.section, Journal.section.copyWith(color: palette.ink));
     expect(palette.entryTitle, Journal.entryTitle.copyWith(color: palette.ink));
     expect(palette.metadata, Journal.metadata.copyWith(color: palette.muted));
     expect(palette.time, Journal.time.copyWith(color: palette.ink));
     expect(palette.statHero, Journal.statHero.copyWith(color: palette.ink));
     expect(palette.pillLabel, Journal.pillLabel.copyWith(color: palette.ink));
-    expect(JournalPalette.dark.tabTitle,
-        Journal.tabTitle.copyWith(color: JournalPalette.dark.ink));
+    expect(
+      JournalPalette.dark.tabTitle,
+      Journal.tabTitle.copyWith(color: JournalPalette.dark.ink),
+    );
 
     // The default theme is the same instance the shell built before.
-    expect(StudyAssistantTheme.light,
-        same(StudyAssistantTheme.forFont(FontChoice.wenkai, Brightness.light)));
-    expect(StudyAssistantTheme.light.textTheme.bodyMedium?.fontFamily,
-        Journal.bodyFamily);
-    expect(StudyAssistantTheme.dark.textTheme.bodyMedium?.fontFamily,
-        Journal.bodyFamily);
+    expect(
+      StudyAssistantTheme.light,
+      same(StudyAssistantTheme.forFont(FontChoice.wenkai, Brightness.light)),
+    );
+    expect(
+      StudyAssistantTheme.light.textTheme.bodyMedium?.fontFamily,
+      Journal.bodyFamily,
+    );
+    expect(
+      StudyAssistantTheme.dark.textTheme.bodyMedium?.fontFamily,
+      Journal.bodyFamily,
+    );
   });
 
-  testWidgets('system font choice swaps only the family of home text roles',
-      (tester) async {
+  testWidgets('system font choice swaps only the family of home text roles', (
+    tester,
+  ) async {
     await initializeDateFormatting('zh_CN');
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     tester.view.physicalSize = const Size(420, 900);
@@ -360,13 +388,13 @@ void main() {
     // Compare the same role resolved from both palettes: only the family and
     // its fallback may differ.
     List<Object?> comparable(TextStyle style) => [
-          style.fontSize,
-          style.fontWeight?.value,
-          style.height,
-          style.color?.toARGB32(),
-          style.letterSpacing,
-          style.fontFeatures?.length,
-        ];
+      style.fontSize,
+      style.fontWeight?.value,
+      style.height,
+      style.color?.toARGB32(),
+      style.letterSpacing,
+      style.fontFeatures?.length,
+    ];
 
     for (final choice in FontChoice.values) {
       final palette = JournalPalette.light.copyWith(fontChoice: choice);
@@ -389,10 +417,12 @@ void main() {
     Future<Map<String, TextStyle>> renderHome(FontChoice choice) async {
       final store = _Store();
       addTearDown(store.dispose);
-      await tester.pumpWidget(MaterialApp(
-        theme: StudyAssistantTheme.forFont(choice, Brightness.light),
-        home: Scaffold(body: AssignmentListScreen(store: store)),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.forFont(choice, Brightness.light),
+          home: Scaffold(body: AssignmentListScreen(store: store)),
+        ),
+      );
       await tester.pumpAndSettle();
       final styles = <String, TextStyle>{};
       for (final element in find.byType(Text).evaluate()) {
@@ -409,8 +439,11 @@ void main() {
     final systemStyles = await renderHome(FontChoice.system);
     expect(systemStyles.keys, contains('课业手记'));
     for (final entry in systemStyles.entries) {
-      expect(entry.value.fontFamily, isNot('LXGW WenKai Screen'),
-          reason: '"${entry.key}" renders without WenKai under system font');
+      expect(
+        entry.value.fontFamily,
+        isNot('LXGW WenKai Screen'),
+        reason: '"${entry.key}" renders without WenKai under system font',
+      );
       final wenkai = wenkaiStyles[entry.key];
       expect(wenkai, isNotNull, reason: '"${entry.key}" exists under WenKai');
       expect(wenkai!.fontFamily, 'LXGW WenKai Screen');

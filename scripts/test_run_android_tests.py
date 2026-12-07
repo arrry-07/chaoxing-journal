@@ -1007,6 +1007,79 @@ class AndroidTestRunnerTests(unittest.TestCase):
         self.assertEqual(2, code)
         self.assertIn("--local-fast", stderr.getvalue())
 
+    def test_workspace_mirror_syncs_root_lock_packages_and_test_vectors(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            ws = root / "study_assistant-1.1.0"
+            app = ws / "local_app"
+            pkg = ws / "packages" / "journal_core"
+            cache = root / "cache"
+            sdk = root / ("sdk" if sys.platform == "win32" else "drive:sdk")
+            flutter_sdk = root / ("flutter" if sys.platform == "win32" else "drive:flutter")
+            (ws / "pubspec.yaml").parent.mkdir(parents=True, exist_ok=True)
+            (ws / "pubspec.yaml").write_text("name: ws\nworkspace:\n  - local_app\n  - packages/journal_core\n", encoding="utf-8")
+            (ws / "pubspec.lock").write_text("packages: {}\n", encoding="utf-8")
+            (app / "android").mkdir(parents=True)
+            (app / "lib").mkdir(parents=True)
+            (app / "android" / "build.gradle").write_text("// g\n", encoding="utf-8")
+            (app / "lib" / "main.dart").write_text("void main() {}\n", encoding="utf-8")
+            (app / "pubspec.yaml").write_text("name: app\nresolution: workspace\n", encoding="utf-8")
+            (pkg / "lib").mkdir(parents=True)
+            (pkg / "test_vectors").mkdir(parents=True)
+            (pkg / "test").mkdir(parents=True)
+            (pkg / "pubspec.yaml").write_text("name: journal_core\nresolution: workspace\n", encoding="utf-8")
+            (pkg / "lib" / "core.dart").write_text("const v = 1;\n", encoding="utf-8")
+            (pkg / "test_vectors" / "quiet.json").write_text("[]\n", encoding="utf-8")
+            (pkg / "test" / "ignored_test.dart").write_text("void main() {}\n", encoding="utf-8")
+            (sdk / "platforms" / "android-36").mkdir(parents=True)
+            (flutter_sdk / "bin").mkdir(parents=True)
+            (flutter_sdk / "bin" / "flutter").write_text("", encoding="utf-8")
+            (flutter_sdk / "bin" / "flutter.bat").write_text("", encoding="utf-8")
+
+            events: list[tuple[str, Path]] = []
+
+            def fake_streaming(cmd, *, cwd, env=None):  # noqa: ANN001
+                joined = " ".join(cmd)
+                if "pub get" in joined:
+                    events.append(("pub_get", cwd))
+                    ws_dir = cwd.parent
+                    (ws_dir / ".dart_tool").mkdir(parents=True, exist_ok=True)
+                    (ws_dir / ".dart_tool" / "package_config.json").write_text("{}", encoding="utf-8")
+                    (cwd / ".flutter-plugins-dependencies").write_text("{}", encoding="utf-8")
+                    return 0
+                if "gradlew" in joined:
+                    events.append(("gradle", cwd))
+                    return 0
+                raise AssertionError(f"Unexpected cmd: {cmd}")
+
+            with (
+                mock.patch.object(runner, "local_app_root", return_value=app),
+                mock.patch.object(runner, "_run_streaming", side_effect=fake_streaming),
+                contextlib.redirect_stdout(StringIO()),
+            ):
+                # 1. Force ASCII mirror runs inside cache/study_assistant-1.1.0
+                rc_mirror = runner.run_local_fast(
+                    cache_dir=cache,
+                    sdk_dir=sdk,
+                    flutter_sdk=flutter_sdk,
+                    force_ascii_mirror=True,
+                )
+                # 2. Without cache_dir on ASCII path, runs in-place without mirroring
+                rc_inplace = runner.run_local_fast(
+                    sdk_dir=sdk,
+                    flutter_sdk=flutter_sdk,
+                    force_ascii_mirror=False,
+                )
+
+            self.assertEqual(0, rc_mirror)
+            self.assertEqual(0, rc_inplace)
+            mirror_ws = cache / "study_assistant-1.1.0"
+            self.assertTrue((mirror_ws / "pubspec.lock").is_file())
+            self.assertTrue((mirror_ws / "packages" / "journal_core" / "test_vectors" / "quiet.json").is_file())
+            self.assertFalse((mirror_ws / "packages" / "journal_core" / "test").exists())
+            self.assertEqual(events[1], ("gradle", mirror_ws / "local_app" / "android"))
+            self.assertEqual(events[-1], ("gradle", app / "android"))
+
 
 if __name__ == "__main__":
     unittest.main()

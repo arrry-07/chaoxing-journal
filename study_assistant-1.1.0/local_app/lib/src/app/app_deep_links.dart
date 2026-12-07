@@ -1,1 +1,1 @@
-export '../models/app_deep_links.dart';
+export 'package:journal_core/journal_core.dart';

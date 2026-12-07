@@ -5,17 +5,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
+import 'package:journal_core/journal_core.dart';
 
 Assignment _item() => Assignment(
-    id: 'cx:work:1:2:3',
-    title: '作业',
-    courseName: '课程',
-    requirementsText: '',
-    status: 'pending',
-    deadlineAt: DateTime.utc(2026, 11, 20, 15, 59),
-    deadlineTrusted: true,
-    lastSyncedAt: DateTime.utc(2026, 11, 18));
+  id: 'cx:work:1:2:3',
+  title: '作业',
+  courseName: '课程',
+  requirementsText: '',
+  status: 'pending',
+  deadlineAt: DateTime.utc(2026, 11, 20, 15, 59),
+  deadlineTrusted: true,
+  lastSyncedAt: DateTime.utc(2026, 11, 18),
+);
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -30,29 +31,32 @@ Future<void> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(MaterialApp(
-    theme: StudyAssistantTheme.light,
-    builder: (context, child) => MediaQuery(
-      data:
-          MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
-      child: child!,
-    ),
-    home: Scaffold(
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          AssignmentCard(
-            assignment: _item(),
-            now: DateTime.utc(2026, 11, 18),
-            opening: opening,
-            previewOnly: previewOnly,
-            onTap: onTap,
-            onOpenAssignment: onOpen,
-          ),
-        ],
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: StudyAssistantTheme.light,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            AssignmentCard(
+              assignment: _item(),
+              now: DateTime.utc(2026, 11, 18),
+              opening: opening,
+              previewOnly: previewOnly,
+              onTap: onTap,
+              onOpenAssignment: onOpen,
+            ),
+          ],
+        ),
       ),
     ),
-  ));
+  );
   if (settle) {
     await tester.pumpAndSettle();
   } else {
@@ -62,17 +66,22 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('external link is one actionable semantics node at 1x and 2x',
-      (tester) async {
-    await (FontLoader(Journal.bodyFamily)
-          ..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf')))
-        .load();
+  testWidgets('external link is one actionable semantics node at 1x and 2x', (
+    tester,
+  ) async {
+    await (FontLoader(
+      Journal.bodyFamily,
+    )..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf'))).load();
     final semantics = tester.ensureSemantics();
     try {
       for (final scale in [1.0, 2.0]) {
         var details = 0, opens = 0;
-        await _pump(tester,
-            scale: scale, onTap: () => details++, onOpen: () => opens++);
+        await _pump(
+          tester,
+          scale: scale,
+          onTap: () => details++,
+          onOpen: () => opens++,
+        );
 
         final link = find.semantics.byLabel('在学习通内打开作业');
         expect(link, findsOneWidget, reason: 'scale $scale');
@@ -96,8 +105,9 @@ void main() {
         expect(details, 1, reason: 'scale $scale');
         expect(opens, 1, reason: 'scale $scale');
 
-        final button =
-            find.byKey(const ValueKey('open-assignment-cx:work:1:2:3'));
+        final button = find.byKey(
+          const ValueKey('open-assignment-cx:work:1:2:3'),
+        );
         await tester.tap(button);
         await tester.pump();
         expect(opens, 2, reason: 'scale $scale');
@@ -109,8 +119,9 @@ void main() {
     }
   });
 
-  testWidgets('opening and preview states expose no activation action',
-      (tester) async {
+  testWidgets('opening and preview states expose no activation action', (
+    tester,
+  ) async {
     final semantics = tester.ensureSemantics();
     try {
       for (final state in [
@@ -133,9 +144,12 @@ void main() {
             .getSemantics(find.bySemanticsLabel(state.label))
             .getSemanticsData();
         expect(data.hasAction(SemanticsAction.tap), isFalse);
-        final semanticsWidget = tester.widget<Semantics>(find.byWidgetPredicate(
+        final semanticsWidget = tester.widget<Semantics>(
+          find.byWidgetPredicate(
             (widget) =>
-                widget is Semantics && widget.properties.label == state.label));
+                widget is Semantics && widget.properties.label == state.label,
+          ),
+        );
         expect(semanticsWidget.properties.enabled, isFalse);
         expect(opens, 0);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -145,30 +159,31 @@ void main() {
     }
   });
 
-  testWidgets('countdown keeps the absolute deadline in the card label',
-      (tester) async {
+  testWidgets('countdown keeps the absolute deadline in the card label', (
+    tester,
+  ) async {
     final semantics = tester.ensureSemantics();
     try {
       tester.view.physicalSize = const Size(390, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(
-          body: AssignmentCard(
-            assignment: _item(),
-            now: DateTime.utc(2026, 11, 18),
-            countdown: true,
-            onTap: () {},
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: AssignmentCard(
+              assignment: _item(),
+              now: DateTime.utc(2026, 11, 18),
+              countdown: true,
+              onTap: () {},
+            ),
           ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
       expect(
-        find.semantics.byLabel(
-          RegExp(r'截止 11月20日 23:59，后天'),
-        ),
+        find.semantics.byLabel(RegExp(r'截止 11月20日 23:59，后天')),
         findsOneWidget,
       );
     } finally {

@@ -1,0 +1,20 @@
+name: journal_core
+description: Pure Dart domain models, time trust, sorting, and policy rules for Chaoxing Journal.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  collection: ^1.19.0
+  crypto: ^3.0.7
+  cryptography: ^2.7.0
+  intl: ^0.20.1
+  lpinyin: 2.0.3
+  meta: ^1.16.0
+  timezone: ^0.10.1
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0

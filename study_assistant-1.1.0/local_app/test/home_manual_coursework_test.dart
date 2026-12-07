@@ -14,15 +14,8 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/course.dart';
-import 'package:study_assistant_mobile/src/models/display_preferences.dart';
-import 'package:study_assistant_mobile/src/models/home_filters.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/models/platform_channels.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/home_manual_timeline.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -73,17 +66,16 @@ Assignment _work(
   String title = '学习通作业',
   DateTime? due,
   required DateTime syncedAt,
-}) =>
-    Assignment(
-      id: 'cx:work:1:2:$id',
-      courseName: '高等数学',
-      title: title,
-      deadlineAt: due,
-      deadlineTrusted: due != null,
-      requirementsText: '',
-      status: 'pending',
-      lastSyncedAt: syncedAt,
-    );
+}) => Assignment(
+  id: 'cx:work:1:2:$id',
+  courseName: '高等数学',
+  title: title,
+  deadlineAt: due,
+  deadlineTrusted: due != null,
+  requirementsText: '',
+  status: 'pending',
+  lastSyncedAt: syncedAt,
+);
 
 ManualEntry _manual(
   String id, {
@@ -93,16 +85,15 @@ ManualEntry _manual(
   String location = '',
   DateTime? at,
   bool done = false,
-}) =>
-    ManualEntry(
-      id: id,
-      title: title,
-      kind: kind,
-      course: course,
-      location: location,
-      at: at,
-      done: done,
-    );
+}) => ManualEntry(
+  id: id,
+  title: title,
+  kind: kind,
+  course: course,
+  location: location,
+  at: at,
+  done: done,
+);
 
 Future<AssignmentStore> _store(
   List<Assignment> items, {
@@ -170,8 +161,9 @@ void main() {
     expect(find.text('标题'), findsOneWidget);
   });
 
-  testWidgets('saving a new manual todo from the editor returns to home',
-      (tester) async {
+  testWidgets('saving a new manual todo from the editor returns to home', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -194,8 +186,9 @@ void main() {
     expect(store.notebook.entries.single.course, '高等数学');
   });
 
-  testWidgets('manual todo joins the same day group and sorts by time',
-      (tester) async {
+  testWidgets('manual todo joins the same day group and sorts by time', (
+    tester,
+  ) async {
     final assignment = _work(
       'w1',
       title: '学习通作业',
@@ -207,8 +200,11 @@ void main() {
       title: '手动复习',
       at: now.add(const Duration(hours: 2)),
     );
-    final store =
-        await _store([assignment], entries: [manual], clock: () => now);
+    final store = await _store(
+      [assignment],
+      entries: [manual],
+      clock: () => now,
+    );
     addTearDown(store.dispose);
     await _pumpHome(tester, store, now);
 
@@ -221,8 +217,9 @@ void main() {
     );
   });
 
-  testWidgets('manual complete action leaves home and undo restores it',
-      (tester) async {
+  testWidgets('manual complete action leaves home and undo restores it', (
+    tester,
+  ) async {
     final manual = _manual(
       'm1',
       title: '需要完成的手动待办',
@@ -244,8 +241,9 @@ void main() {
     expect(store.notebook.entries.single.done, isFalse);
   });
 
-  testWidgets('manual pin shares the pinned section and completion unpins it',
-      (tester) async {
+  testWidgets('manual pin shares the pinned section and completion unpins it', (
+    tester,
+  ) async {
     final manual = _manual(
       'm1',
       title: '可置顶手动待办',
@@ -269,8 +267,9 @@ void main() {
     expect(store.pinnedKeys, isEmpty);
   });
 
-  testWidgets('automatic pin order uses only trusted exam start times',
-      (tester) async {
+  testWidgets('automatic pin order uses only trusted exam start times', (
+    tester,
+  ) async {
     final notice = Assignment(
       id: 'cx:examNotice:inbox:notice',
       courseName: '高等数学',
@@ -311,202 +310,218 @@ void main() {
   });
 
   testWidgets(
-      'type and deadline filters apply to manual and coursework together',
-      (tester) async {
-    final assignment = _work(
-      'w1',
-      title: '学习通普通作业',
-      due: now.add(const Duration(hours: 3)),
-      syncedAt: now,
-    );
-    final todo = _manual(
-      'm-todo',
-      title: '手动普通待办',
-      at: now.add(const Duration(hours: 2)),
-    );
-    final overdue = _manual(
-      'm-overdue',
-      title: '手动逾期待办',
-      at: now.subtract(const Duration(hours: 2)),
-    );
-    final exam = _manual(
-      'm-exam',
-      title: '手动考试安排',
-      kind: 'exam',
-      at: now.add(const Duration(days: 1)),
-    );
-    final store = await _store([assignment],
-        entries: [todo, overdue, exam], clock: () => now);
-    addTearDown(store.dispose);
-    await _pumpHome(tester, store, now);
+    'type and deadline filters apply to manual and coursework together',
+    (tester) async {
+      final assignment = _work(
+        'w1',
+        title: '学习通普通作业',
+        due: now.add(const Duration(hours: 3)),
+        syncedAt: now,
+      );
+      final todo = _manual(
+        'm-todo',
+        title: '手动普通待办',
+        at: now.add(const Duration(hours: 2)),
+      );
+      final overdue = _manual(
+        'm-overdue',
+        title: '手动逾期待办',
+        at: now.subtract(const Duration(hours: 2)),
+      );
+      final exam = _manual(
+        'm-exam',
+        title: '手动考试安排',
+        kind: 'exam',
+        at: now.add(const Duration(days: 1)),
+      );
+      final store = await _store(
+        [assignment],
+        entries: [todo, overdue, exam],
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+      await _pumpHome(tester, store, now);
 
-    Future<void> setFilters(HomeFilters filters) async {
-      await store.saveHomeFilters(filters, store.accountEpoch);
+      Future<void> setFilters(HomeFilters filters) async {
+        await store.saveHomeFilters(filters, store.accountEpoch);
+        await tester.pumpAndSettle();
+      }
+
+      await setFilters(const HomeFilters(type: AssignmentTypeFilter.exam));
+      expect(find.text('手动考试安排'), findsOneWidget);
+      expect(find.text('手动普通待办'), findsNothing);
+      expect(find.text('学习通普通作业'), findsNothing);
+
+      await setFilters(
+        const HomeFilters(deadline: AssignmentDeadlineFilter.overdue),
+      );
+      expect(find.text('手动逾期待办'), findsOneWidget);
+      expect(find.text('手动普通待办'), findsNothing);
+      expect(find.text('手动考试安排'), findsNothing);
+
+      await setFilters(
+        const HomeFilters(
+          type: AssignmentTypeFilter.homework,
+          sortOrder: HomeSortOrder.deadlineDesc,
+        ),
+      );
+      expect(find.text('学习通普通作业'), findsOneWidget);
+      expect(find.text('手动普通待办'), findsNothing);
+      expect(find.text('手动逾期待办'), findsNothing);
+      expect(find.text('手动考试安排'), findsNothing);
+
+      await setFilters(
+        const HomeFilters(
+          type: AssignmentTypeFilter.todo,
+          sortOrder: HomeSortOrder.deadlineDesc,
+        ),
+      );
+      expect(find.text('手动普通待办'), findsOneWidget);
+      // Overdue rows are collapsed in the bottom group unless the deadline
+      // filter is "overdue"; expand it to keep checking their position.
+      expect(find.text('手动逾期待办'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
       await tester.pumpAndSettle();
-    }
-
-    await setFilters(const HomeFilters(type: AssignmentTypeFilter.exam));
-    expect(find.text('手动考试安排'), findsOneWidget);
-    expect(find.text('手动普通待办'), findsNothing);
-    expect(find.text('学习通普通作业'), findsNothing);
-
-    await setFilters(const HomeFilters(
-      deadline: AssignmentDeadlineFilter.overdue,
-    ));
-    expect(find.text('手动逾期待办'), findsOneWidget);
-    expect(find.text('手动普通待办'), findsNothing);
-    expect(find.text('手动考试安排'), findsNothing);
-
-    await setFilters(const HomeFilters(
-      type: AssignmentTypeFilter.homework,
-      sortOrder: HomeSortOrder.deadlineDesc,
-    ));
-    expect(find.text('学习通普通作业'), findsOneWidget);
-    expect(find.text('手动普通待办'), findsNothing);
-    expect(find.text('手动逾期待办'), findsNothing);
-    expect(find.text('手动考试安排'), findsNothing);
-
-    await setFilters(const HomeFilters(
-      type: AssignmentTypeFilter.todo,
-      sortOrder: HomeSortOrder.deadlineDesc,
-    ));
-    expect(find.text('手动普通待办'), findsOneWidget);
-    // Overdue rows are collapsed in the bottom group unless the deadline
-    // filter is "overdue"; expand it to keep checking their position.
-    expect(find.text('手动逾期待办'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
-    await tester.pumpAndSettle();
-    expect(find.text('手动逾期待办'), findsOneWidget);
-    expect(find.text('学习通普通作业'), findsNothing);
-    expect(find.text('手动考试安排'), findsNothing);
-    expect(
-      tester.getTopLeft(find.text('手动逾期待办')).dy,
-      greaterThan(tester.getTopLeft(find.text('手动普通待办')).dy),
-    );
-  });
+      expect(find.text('手动逾期待办'), findsOneWidget);
+      expect(find.text('学习通普通作业'), findsNothing);
+      expect(find.text('手动考试安排'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('手动逾期待办')).dy,
+        greaterThan(tester.getTopLeft(find.text('手动普通待办')).dy),
+      );
+    },
+  );
 
   testWidgets(
-      'FB-005 overdue manual and coursework pin to top and return to bottom on unpin',
-      (tester) async {
-    final upcoming = _work(
-      'w-upcoming',
-      title: '学习通普通作业',
-      due: now.add(const Duration(hours: 3)),
-      syncedAt: now,
-    );
-    final overdueWork = _work(
-      'w-overdue',
-      title: '学习通逾期作业',
-      due: now.subtract(const Duration(hours: 3)),
-      syncedAt: now,
-    );
-    final overdueManual = _manual(
-      'm-overdue-pin',
-      title: '手动逾期待办',
-      at: now.subtract(const Duration(hours: 2)),
-    );
-    final store = await _store([upcoming, overdueWork],
-        entries: [overdueManual], clock: () => now);
-    addTearDown(store.dispose);
-    await _pumpHome(tester, store, now);
-    // The bottom overdue tier starts collapsed; expand it so the FB-005
-    // position checks below keep observing the real card positions.
-    await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
-    await tester.pumpAndSettle();
-
-    double topOf(String title) => tester.getTopLeft(find.text(title)).dy;
-
-    void expectOverdueAtBottom() {
-      expect(topOf(overdueWork.title), greaterThan(topOf(upcoming.title)));
-      expect(topOf(overdueManual.title), greaterThan(topOf(upcoming.title)));
-    }
-
-    void expectOverdueOnTop() {
-      expect(topOf(overdueWork.title), lessThan(topOf(upcoming.title)));
-      expect(topOf(overdueManual.title), lessThan(topOf(upcoming.title)));
-    }
-
-    for (final order in [
-      HomeSortOrder.deadlineAsc,
-      HomeSortOrder.deadlineDesc,
-    ]) {
-      await store.saveHomeFilters(
-        HomeFilters(sortOrder: order),
-        store.accountEpoch,
+    'FB-005 overdue manual and coursework pin to top and return to bottom on unpin',
+    (tester) async {
+      final upcoming = _work(
+        'w-upcoming',
+        title: '学习通普通作业',
+        due: now.add(const Duration(hours: 3)),
+        syncedAt: now,
       );
+      final overdueWork = _work(
+        'w-overdue',
+        title: '学习通逾期作业',
+        due: now.subtract(const Duration(hours: 3)),
+        syncedAt: now,
+      );
+      final overdueManual = _manual(
+        'm-overdue-pin',
+        title: '手动逾期待办',
+        at: now.subtract(const Duration(hours: 2)),
+      );
+      final store = await _store(
+        [upcoming, overdueWork],
+        entries: [overdueManual],
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+      await _pumpHome(tester, store, now);
+      // The bottom overdue tier starts collapsed; expand it so the FB-005
+      // position checks below keep observing the real card positions.
+      await tester.tap(find.byKey(const ValueKey('home-overdue-group-header')));
       await tester.pumpAndSettle();
-      expectOverdueAtBottom();
 
-      expect(store.canTogglePin(overdueWork), isTrue);
-      expect(store.canToggleManualPin(overdueManual), isTrue);
-      expect(await store.togglePin(overdueWork), isTrue);
-      expect(await store.toggleManualPin(overdueManual), isTrue);
-      await tester.pumpAndSettle();
-      expect(store.isPinned(overdueWork), isTrue);
-      expect(store.isManualPinned(overdueManual), isTrue);
-      expectOverdueOnTop();
+      double topOf(String title) => tester.getTopLeft(find.text(title)).dy;
 
-      expect(await store.togglePin(overdueWork), isTrue);
-      expect(await store.toggleManualPin(overdueManual), isTrue);
-      await tester.pumpAndSettle();
-      expect(store.isPinned(overdueWork), isFalse);
-      expect(store.isManualPinned(overdueManual), isFalse);
-      expectOverdueAtBottom();
-    }
-  });
+      void expectOverdueAtBottom() {
+        expect(topOf(overdueWork.title), greaterThan(topOf(upcoming.title)));
+        expect(topOf(overdueManual.title), greaterThan(topOf(upcoming.title)));
+      }
 
-  testWidgets('manual card stays overflow-free at 360dp for 1.5x and 2.0x text',
-      (tester) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final entry = _manual(
-      'm-long',
-      title: '这是一条很长的手动待办标题，用来核对窄屏与大字号的换行和按钮避让',
-      course: '一门名字很长很长的课程',
-      location: '教学楼 A 区 101 教室',
-      at: now.add(const Duration(hours: 2)),
-    );
+      void expectOverdueOnTop() {
+        expect(topOf(overdueWork.title), lessThan(topOf(upcoming.title)));
+        expect(topOf(overdueManual.title), lessThan(topOf(upcoming.title)));
+      }
 
-    for (final scale in [1.5, 2.0]) {
-      for (final pinned in [false, true]) {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: TextScaler.linear(scale),
+      for (final order in [
+        HomeSortOrder.deadlineAsc,
+        HomeSortOrder.deadlineDesc,
+      ]) {
+        await store.saveHomeFilters(
+          HomeFilters(sortOrder: order),
+          store.accountEpoch,
+        );
+        await tester.pumpAndSettle();
+        expectOverdueAtBottom();
+
+        expect(store.canTogglePin(overdueWork), isTrue);
+        expect(store.canToggleManualPin(overdueManual), isTrue);
+        expect(await store.togglePin(overdueWork), isTrue);
+        expect(await store.toggleManualPin(overdueManual), isTrue);
+        await tester.pumpAndSettle();
+        expect(store.isPinned(overdueWork), isTrue);
+        expect(store.isManualPinned(overdueManual), isTrue);
+        expectOverdueOnTop();
+
+        expect(await store.togglePin(overdueWork), isTrue);
+        expect(await store.toggleManualPin(overdueManual), isTrue);
+        await tester.pumpAndSettle();
+        expect(store.isPinned(overdueWork), isFalse);
+        expect(store.isManualPinned(overdueManual), isFalse);
+        expectOverdueAtBottom();
+      }
+    },
+  );
+
+  testWidgets(
+    'manual card stays overflow-free at 360dp for 1.5x and 2.0x text',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final entry = _manual(
+        'm-long',
+        title: '这是一条很长的手动待办标题，用来核对窄屏与大字号的换行和按钮避让',
+        course: '一门名字很长很长的课程',
+        location: '教学楼 A 区 101 教室',
+        at: now.add(const Duration(hours: 2)),
+      );
+
+      for (final scale in [1.5, 2.0]) {
+        for (final pinned in [false, true]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
               ),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: SizedBox(
-                width: 360,
-                child: ManualHomeCard(
-                  entry: entry,
-                  now: now,
-                  countdown: true,
-                  inPinnedSection: pinned,
-                  dragHandle:
-                      pinned ? const SizedBox(width: 34, height: 48) : null,
-                  onTap: () {},
-                  onToggleDone: () {},
+              home: Scaffold(
+                body: SizedBox(
+                  width: 360,
+                  child: ManualHomeCard(
+                    entry: entry,
+                    now: now,
+                    countdown: true,
+                    inPinnedSection: pinned,
+                    dragHandle: pinned
+                        ? const SizedBox(width: 34, height: 48)
+                        : null,
+                    onTap: () {},
+                    onToggleDone: () {},
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: '$scale/$pinned');
-        expect(find.text(entry.title), findsOneWidget);
-        expect(find.text('标记完成'), findsOneWidget);
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$scale/$pinned');
+          expect(find.text(entry.title), findsOneWidget);
+          expect(find.text('标记完成'), findsOneWidget);
+        }
       }
-    }
-  });
+    },
+  );
 
-  testWidgets('manual card title clears inline actions at 1.0x text',
-      (tester) async {
+  testWidgets('manual card title clears inline actions at 1.0x text', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -563,8 +578,9 @@ void main() {
     }
   });
 
-  testWidgets('home page keeps header and add entry overflow-free at 360dp',
-      (tester) async {
+  testWidgets('home page keeps header and add entry overflow-free at 360dp', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -583,8 +599,11 @@ void main() {
       title: '窄屏手动待办',
       at: now.add(const Duration(hours: 2)),
     );
-    final store =
-        await _store(assignments, entries: [manual], clock: () => now);
+    final store = await _store(
+      assignments,
+      entries: [manual],
+      clock: () => now,
+    );
     addTearDown(store.dispose);
     await _pumpHome(
       tester,
@@ -601,9 +620,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(
-        find.byKey(const ValueKey('home-sliver-agenda-entry')), findsOneWidget);
+      find.byKey(const ValueKey('home-sliver-agenda-entry')),
+      findsOneWidget,
+    );
     expect(
-        find.byKey(const ValueKey('home-sliver-sound-toggle')), findsOneWidget);
+      find.byKey(const ValueKey('home-sliver-sound-toggle')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('home-sliver-more-menu')), findsOneWidget);
     expect(
       find.descendant(
@@ -635,59 +658,61 @@ void main() {
   });
 
   testWidgets(
-      'Option X local completion does not show 今日已交完 and emits only complete feedback without double tap/cheer',
-      (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    final calls = <MethodCall>[];
-    const channel = MethodChannel(PlatformChannels.interactionSound);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return null;
-    });
-    InteractionFeedback.debugReset();
-    try {
-      final dueToday = Assignment(
-        id: 'cx:work:1:2:today-optx',
-        courseName: '高等数学',
-        title: '今日唯一作业',
-        deadlineAt: now.add(const Duration(hours: 2)),
-        deadlineTrusted: true,
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: now,
-      );
-      final store = await _store([dueToday], clock: () => now);
-      await store.saveDisplay(
-        const DisplayPreferences(soundEnabled: true, hapticsEnabled: true),
-      );
-      addTearDown(store.dispose);
-
-      await _pumpHome(tester, store, now);
-      await tester.longPress(find.text('今日唯一作业'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('标记为本机已完成'));
-      await tester.pumpAndSettle();
-      calls.clear();
-
-      await tester
-          .tap(find.byKey(const ValueKey('local-complete-confirm-button')));
-      await tester.pumpAndSettle();
-
-      expect(find.textContaining('今日已交完'), findsNothing);
-      final kinds = calls
-          .where((c) => c.method == 'feedback')
-          .map((c) => (c.arguments as Map)['kind'])
-          .toList();
-      expect(kinds, [InteractionSoundKind.complete.name]);
-      await tester.pumpWidget(const SizedBox.shrink());
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-      InteractionFeedback.debugReset();
+    'Option X local completion does not show 今日已交完 and emits only complete feedback without double tap/cheer',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final calls = <MethodCall>[];
+      const channel = MethodChannel(PlatformChannels.interactionSound);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
-    }
-  });
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return null;
+          });
+      InteractionFeedback.debugReset();
+      try {
+        final dueToday = Assignment(
+          id: 'cx:work:1:2:today-optx',
+          courseName: '高等数学',
+          title: '今日唯一作业',
+          deadlineAt: now.add(const Duration(hours: 2)),
+          deadlineTrusted: true,
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        );
+        final store = await _store([dueToday], clock: () => now);
+        await store.saveDisplay(
+          const DisplayPreferences(soundEnabled: true, hapticsEnabled: true),
+        );
+        addTearDown(store.dispose);
+
+        await _pumpHome(tester, store, now);
+        await tester.longPress(find.text('今日唯一作业'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('标记为本机已完成'));
+        await tester.pumpAndSettle();
+        calls.clear();
+
+        await tester.tap(
+          find.byKey(const ValueKey('local-complete-confirm-button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('今日已交完'), findsNothing);
+        final kinds = calls
+            .where((c) => c.method == 'feedback')
+            .map((c) => (c.arguments as Map)['kind'])
+            .toList();
+        expect(kinds, [InteractionSoundKind.complete.name]);
+        await tester.pumpWidget(const SizedBox.shrink());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        InteractionFeedback.debugReset();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      }
+    },
+  );
 
   test('manual editor routes register before the assignment detail route', () {
     final source = File('lib/main.dart').readAsStringSync();
@@ -699,12 +724,15 @@ void main() {
     expect(detailIndex, greaterThan(manualIndex));
   });
 
-  testWidgets('editor reports a deleted manual entry instead of creating one',
-      (tester) async {
+  testWidgets('editor reports a deleted manual entry instead of creating one', (
+    tester,
+  ) async {
     final store = await _store([], clock: () => now);
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(home: ManualEntryEditor(store: store, entryId: 'gone')),
+      MaterialApp(
+        home: ManualEntryEditor(store: store, entryId: 'gone'),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('个人安排不存在'), findsOneWidget);
@@ -713,14 +741,11 @@ void main() {
   testWidgets('editor course picker fills the course field', (tester) async {
     final store = await _store([], clock: () => now);
     addTearDown(store.dispose);
-    await store.repository.saveCourses(
-      const [CourseRef(courseId: '1', clazzId: '2', name: '高等数学')],
-      account: store.account,
-    );
+    await store.repository.saveCourses(const [
+      CourseRef(courseId: '1', clazzId: '2', name: '高等数学'),
+    ], account: store.account);
     await store.restoreSession();
-    await tester.pumpWidget(
-      MaterialApp(home: ManualEntryEditor(store: store)),
-    );
+    await tester.pumpWidget(MaterialApp(home: ManualEntryEditor(store: store)));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('从我的课程选择'));
@@ -730,8 +755,9 @@ void main() {
     expect(find.widgetWithText(TextFormField, '高等数学'), findsOneWidget);
   });
 
-  testWidgets('deleting after editing leaves without an unsaved dialog',
-      (tester) async {
+  testWidgets('deleting after editing leaves without an unsaved dialog', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

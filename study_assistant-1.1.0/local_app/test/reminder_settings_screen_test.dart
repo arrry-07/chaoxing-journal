@@ -12,14 +12,9 @@ import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
-import 'package:study_assistant_mobile/src/services/assignment_reminder_planner.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/background_check_settings.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
-import 'package:study_assistant_mobile/src/services/daily_summary.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
 import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
@@ -38,88 +33,101 @@ void main() {
     WidgetTester tester,
     Finder finder, [
     double delta = 200,
-  ]) =>
-      tester.scrollUntilVisible(
-        finder,
-        delta,
-        scrollable: find.byType(Scrollable).first,
-      );
+  ]) => tester.scrollUntilVisible(
+    finder,
+    delta,
+    scrollable: find.byType(Scrollable).first,
+  );
 
   testWidgets(
-      'reminder switch tracks align with the adjacent delete and status controls',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['30', '45'],
-    });
-    tester.view
-      ..devicePixelRatio = 1
-      ..physicalSize = const Size(360, 900);
-    addTearDown(tester.view.reset);
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpWidget(MaterialApp(
-        theme: theme,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: const TextScaler.linear(1.3)),
-          child: child!,
-        ),
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
-      ));
-      final toggle = find.byKey(const ValueKey('night-breakthrough-switch'));
-      await scrollTo(tester, toggle);
-      await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
-      await tester.pumpAndSettle();
-      final delete = find.byTooltip('删除 提前 45 分钟');
-      expect(tester.getSize(delete), const Size(48, 48));
-      final icon = find.descendant(
-        of: delete,
-        matching: find.byIcon(Icons.delete_outline_rounded),
+    'reminder switch tracks align with the adjacent delete and status controls',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'auto_sync_interval_minutes': 0,
+        'reminder_offsets_minutes': ['30', '45'],
+      });
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 900);
+      addTearDown(tester.view.reset);
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
       );
-      final switchControl =
-          find.descendant(of: toggle, matching: find.byType(Switch));
-      final deleteRight = tester.getRect(icon).right - 5;
-      final row = tester.getRect(toggle);
-      expect(row.height, greaterThanOrEqualTo(48));
-      final initialValue = tester.widget<Switch>(switchControl).value;
-      expect(paintedSwitchTrackRight(tester, switchControl),
-          closeTo(deleteRight, 2));
-      await tester.tapAt(Offset(row.right - 2, row.center.dy));
-      await tester.pumpAndSettle();
-      expect(tester.widget<Switch>(switchControl).value, !initialValue);
-      expect(paintedSwitchTrackRight(tester, switchControl),
-          closeTo(deleteRight, 2));
-
-      final status = find.widgetWithText(JournalGroupTile, '每日摘要提醒状态');
-      await scrollTo(tester, status);
-      final chevron = find.descendant(
-        of: status,
-        matching: find.byIcon(Icons.chevron_right_rounded),
-      );
-      final statusRight = tester.getRect(chevron).right - 7;
-      for (final title in [
-        '通知显示详细内容',
-        '学习通通知触发核对',
-        '新增正式作业提醒',
-        '每天一次课业摘要',
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      for (final theme in [
+        StudyAssistantTheme.light,
+        StudyAssistantTheme.dark,
       ]) {
-        final tile = find.widgetWithText(SwitchListTile, title);
-        final control =
-            find.descendant(of: tile, matching: find.byType(Switch));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: ReminderSettingsScreen(assignmentStore: store),
+            ),
+          ),
+        );
+        final toggle = find.byKey(const ValueKey('night-breakthrough-switch'));
+        await scrollTo(tester, toggle);
+        await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
+        await tester.pumpAndSettle();
+        final delete = find.byTooltip('删除 提前 45 分钟');
+        expect(tester.getSize(delete), const Size(48, 48));
+        final icon = find.descendant(
+          of: delete,
+          matching: find.byIcon(Icons.delete_outline_rounded),
+        );
+        final switchControl = find.descendant(
+          of: toggle,
+          matching: find.byType(Switch),
+        );
+        final deleteRight = tester.getRect(icon).right - 5;
+        final row = tester.getRect(toggle);
+        expect(row.height, greaterThanOrEqualTo(48));
+        final initialValue = tester.widget<Switch>(switchControl).value;
         expect(
-            paintedSwitchTrackRight(tester, control), closeTo(statusRight, 2));
+          paintedSwitchTrackRight(tester, switchControl),
+          closeTo(deleteRight, 2),
+        );
+        await tester.tapAt(Offset(row.right - 2, row.center.dy));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(switchControl).value, !initialValue);
+        expect(
+          paintedSwitchTrackRight(tester, switchControl),
+          closeTo(deleteRight, 2),
+        );
+
+        final status = find.widgetWithText(JournalGroupTile, '每日摘要提醒状态');
+        await scrollTo(tester, status);
+        final chevron = find.descendant(
+          of: status,
+          matching: find.byIcon(Icons.chevron_right_rounded),
+        );
+        final statusRight = tester.getRect(chevron).right - 7;
+        for (final title in ['通知显示详细内容', '学习通通知触发核对', '新增正式作业提醒', '每天一次课业摘要']) {
+          final tile = find.widgetWithText(SwitchListTile, title);
+          final control = find.descendant(
+            of: tile,
+            matching: find.byType(Switch),
+          );
+          expect(
+            paintedSwitchTrackRight(tester, control),
+            closeTo(statusRight, 2),
+          );
+        }
+        expect(tester.takeException(), isNull);
       }
-      expect(tester.takeException(), isNull);
-    }
-  });
+    },
+  );
 
   testWidgets('shows permission controls needed for reminders', (tester) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
@@ -158,8 +166,9 @@ void main() {
     expect(find.text('提前提醒时间'), findsOneWidget);
   });
 
-  testWidgets('missing setting activity explains where to search manually',
-      (tester) async {
+  testWidgets('missing setting activity explains where to search manually', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -193,15 +202,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(service.exactAlarmChecks, 1);
-    expect(
-      find.textContaining('手机系统设置中搜索“学习通课业手记”'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('手机系统设置中搜索“学习通课业手记”'), findsOneWidget);
     expect(find.textContaining('学习通作业提醒'), findsNothing);
   });
 
-  testWidgets('missing notification channel explains the list fallback',
-      (tester) async {
+  testWidgets('missing notification channel explains the list fallback', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -235,14 +242,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(service.channelId, 'assignment_deadlines_v3');
-    expect(
-      find.textContaining('已打开相关系统设置列表'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('已打开相关系统设置列表'), findsOneWidget);
   });
 
-  testWidgets('battery fallback explains that app details were opened',
-      (tester) async {
+  testWidgets('battery fallback explains that app details were opened', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -275,10 +280,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(
-      find.textContaining('已打开“学习通课业手记”的应用详情'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('已打开“学习通课业手记”的应用详情'), findsOneWidget);
     expect(find.textContaining('请进入电池或后台运行设置自行核对'), findsWidgets);
   });
 
@@ -317,8 +319,9 @@ void main() {
     expect(service.listenerChecks, 2);
   });
 
-  testWidgets('refreshes listener permission when the page opens',
-      (tester) async {
+  testWidgets('refreshes listener permission when the page opens', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -346,80 +349,89 @@ void main() {
   });
 
   testWidgets(
-      'daytime checks offer low, medium and off with a battery shortcut',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 360,
-    });
-    final permission = _ScriptedPermissionSettingsService();
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _DetailedHealthNotificationService(
-        const ReminderHealth(ignoringBatteryOptimizations: false),
-      ),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
+    'daytime checks offer low, medium and off with a battery shortcut',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'auto_sync_interval_minutes': 360,
+      });
+      final permission = _ScriptedPermissionSettingsService();
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: _DetailedHealthNotificationService(
+          const ReminderHealth(ignoringBatteryOptimizations: false),
+        ),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
 
-    final router = GoRouter(
-      initialLocation: '/reminders',
-      routes: [
-        GoRoute(
-          path: '/reminders',
-          builder: (_, __) => Scaffold(
-            body: ReminderSettingsScreen(
-              assignmentStore: store,
-              permissionSettingsService: permission,
+      final router = GoRouter(
+        initialLocation: '/reminders',
+        routes: [
+          GoRoute(
+            path: '/reminders',
+            builder: (_, __) => Scaffold(
+              body: ReminderSettingsScreen(
+                assignmentStore: store,
+                permissionSettingsService: permission,
+              ),
             ),
           ),
-        ),
-        GoRoute(
-          path: '/sync',
-          builder: (_, __) => const Scaffold(body: Text('目标同步页')),
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
+          GoRoute(
+            path: '/sync',
+            builder: (_, __) => const Scaffold(body: Text('目标同步页')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
 
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
 
-    expect(store.backgroundCheckIntervalMinutes, 240);
-    final link = find.byKey(const ValueKey('reminder-background-check-link'));
-    final shortcut = find.text('打开电池与后台设置');
-    await scrollTo(tester, link);
-    expect(link, findsOneWidget);
-    expect(find.byKey(const ValueKey('background-check-switch')), findsNothing);
-    expect(find.text('低频 · 每 4 小时'), findsOneWidget);
-    expect(find.textContaining('前往同步页调整'), findsOneWidget);
-    expect(shortcut, findsNothing);
+      expect(store.backgroundCheckIntervalMinutes, 240);
+      final link = find.byKey(const ValueKey('reminder-background-check-link'));
+      final shortcut = find.text('打开电池与后台设置');
+      await scrollTo(tester, link);
+      expect(link, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('background-check-switch')),
+        findsNothing,
+      );
+      expect(find.text('低频 · 每 4 小时'), findsOneWidget);
+      expect(find.textContaining('前往同步页调整'), findsOneWidget);
+      expect(shortcut, findsNothing);
 
-    await store.saveBackgroundCheckIntervalMinutes(60);
-    await tester.pumpAndSettle();
-    expect(find.text('中频 · 每 1 小时'), findsOneWidget);
-    expect(find.text('系统省电策略可能延迟中频后台检查。'), findsOneWidget);
-    await scrollTo(tester, shortcut);
-    await Scrollable.ensureVisible(tester.element(shortcut), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(shortcut);
-    await tester.pumpAndSettle();
-    expect(permission.batteryChecks, 1);
+      await store.saveBackgroundCheckIntervalMinutes(60);
+      await tester.pumpAndSettle();
+      expect(find.text('中频 · 每 1 小时'), findsOneWidget);
+      expect(find.text('系统省电策略可能延迟中频后台检查。'), findsOneWidget);
+      await scrollTo(tester, shortcut);
+      await Scrollable.ensureVisible(tester.element(shortcut), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(shortcut);
+      await tester.pumpAndSettle();
+      expect(permission.batteryChecks, 1);
 
-    await store.saveBackgroundCheckEnabled(false);
-    await tester.pumpAndSettle();
-    expect(find.text('已关闭'), findsOneWidget);
-    expect(shortcut, findsNothing);
-    expect(find.byKey(const ValueKey('notification-listener-switch')),
-        findsOneWidget);
-    expect(find.byKey(const ValueKey('new-assignment-switch')), findsOneWidget);
+      await store.saveBackgroundCheckEnabled(false);
+      await tester.pumpAndSettle();
+      expect(find.text('已关闭'), findsOneWidget);
+      expect(shortcut, findsNothing);
+      expect(
+        find.byKey(const ValueKey('notification-listener-switch')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('new-assignment-switch')),
+        findsOneWidget,
+      );
 
-    await Scrollable.ensureVisible(tester.element(link), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(link);
-    await tester.pumpAndSettle();
-    expect(find.text('目标同步页'), findsOneWidget);
-  });
+      await Scrollable.ensureVisible(tester.element(link), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(find.text('目标同步页'), findsOneWidget);
+    },
+  );
 
   testWidgets('adds and removes a custom reminder time', (tester) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
@@ -435,9 +447,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(assignmentStore: store),
-        ),
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
     );
     await tester.pumpAndSettle();
@@ -478,9 +488,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(assignmentStore: store),
-        ),
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
     );
     await tester.pumpAndSettle();
@@ -499,8 +507,9 @@ void main() {
     expect(find.text('提前 1 小时 30 分钟'), findsOneWidget);
   });
 
-  testWidgets('custom reminders enforce the backup limit and deduplicate',
-      (tester) async {
+  testWidgets('custom reminders enforce the backup limit and deduplicate', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -511,9 +520,7 @@ void main() {
     await store.restoreSession();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(assignmentStore: store),
-        ),
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
     );
     await tester.pumpAndSettle();
@@ -553,64 +560,70 @@ void main() {
     );
   });
 
-  test('a false write result is confirmed by reloaded durable content',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'reminder_offsets_minutes': ['30'],
-    });
-    final prefs = await SharedPreferences.getInstance();
-    SharedPreferencesStorePlatform.instance = _PersistThenReportFalseStore({
-      for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
-    });
-    final reminderStore = ReminderRuleStore();
-
-    final saved = await reminderStore.saveOffsetsMinutes([30, 60]);
-
-    expect(saved, [60, 30]);
-    expect(prefs.getStringList('reminder_offsets_minutes'), ['60', '30']);
-  });
-
-  test('a false write result with unchanged durable value fails explicitly',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'reminder_offsets_minutes': ['30'],
-    });
-    final prefs = await SharedPreferences.getInstance();
-    _installFailingStore(prefs, {'flutter.reminder_offsets_minutes'});
-
-    await expectLater(
-      ReminderRuleStore().saveOffsetsMinutes([30, 60]),
-      throwsA(isA<StateError>().having(
-        (error) => error.message,
-        'message',
-        contains('未能保存'),
-      )),
-    );
-
-    expect(prefs.getStringList('reminder_offsets_minutes'), ['30']);
-  });
-
-  test('a false write result with partial durable mismatch is rejected',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'reminder_offsets_minutes': ['30'],
-    });
-    final prefs = await SharedPreferences.getInstance();
-    SharedPreferencesStorePlatform.instance =
-        _PersistAlternateThenReportFalseStore(
-      {
+  test(
+    'a false write result is confirmed by reloaded durable content',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'reminder_offsets_minutes': ['30'],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      SharedPreferencesStorePlatform.instance = _PersistThenReportFalseStore({
         for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
-      },
-      alternate: ['60', '180'],
-    );
+      });
+      final reminderStore = ReminderRuleStore();
 
-    await expectLater(
-      ReminderRuleStore().saveOffsetsMinutes([30, 60]),
-      throwsStateError,
-    );
+      final saved = await reminderStore.saveOffsetsMinutes([30, 60]);
 
-    expect(prefs.getStringList('reminder_offsets_minutes'), ['60', '180']);
-  });
+      expect(saved, [60, 30]);
+      expect(prefs.getStringList('reminder_offsets_minutes'), ['60', '30']);
+    },
+  );
+
+  test(
+    'a false write result with unchanged durable value fails explicitly',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'reminder_offsets_minutes': ['30'],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      _installFailingStore(prefs, {'flutter.reminder_offsets_minutes'});
+
+      await expectLater(
+        ReminderRuleStore().saveOffsetsMinutes([30, 60]),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('未能保存'),
+          ),
+        ),
+      );
+
+      expect(prefs.getStringList('reminder_offsets_minutes'), ['30']);
+    },
+  );
+
+  test(
+    'a false write result with partial durable mismatch is rejected',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'reminder_offsets_minutes': ['30'],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      SharedPreferencesStorePlatform
+          .instance = _PersistAlternateThenReportFalseStore(
+        {for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!},
+        alternate: ['60', '180'],
+      );
+
+      await expectLater(
+        ReminderRuleStore().saveOffsetsMinutes([30, 60]),
+        throwsStateError,
+      );
+
+      expect(prefs.getStringList('reminder_offsets_minutes'), ['60', '180']);
+    },
+  );
 
   test('reload failure reports an uncertain persistence result', () async {
     SharedPreferences.setMockInitialValues({
@@ -623,11 +636,13 @@ void main() {
 
     await expectLater(
       ReminderRuleStore().saveOffsetsMinutes([30, 60]),
-      throwsA(isA<StateError>().having(
-        (error) => error.message,
-        'message',
-        contains('无法确认'),
-      )),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('无法确认'),
+        ),
+      ),
     );
   });
 
@@ -679,58 +694,63 @@ void main() {
     expect(notifications.assignmentsScheduled, 1);
   });
 
-  test('reminder storage enforces 32 rules without truncating stored rules',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final store = ReminderRuleStore();
-    final maximumRules = List.generate(32, (index) => index + 1);
+  test(
+    'reminder storage enforces 32 rules without truncating stored rules',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ReminderRuleStore();
+      final maximumRules = List.generate(32, (index) => index + 1);
 
-    expect(await store.saveOffsetsMinutes(maximumRules), hasLength(32));
-    expect(await store.loadOffsetsMinutes(), hasLength(32));
-    await expectLater(
-      store.saveOffsetsMinutes([...maximumRules, 33]),
-      throwsA(isA<ArgumentError>()),
-    );
+      expect(await store.saveOffsetsMinutes(maximumRules), hasLength(32));
+      expect(await store.loadOffsetsMinutes(), hasLength(32));
+      await expectLater(
+        store.saveOffsetsMinutes([...maximumRules, 33]),
+        throwsA(isA<ArgumentError>()),
+      );
 
-    final deduplicated = await store.saveOffsetsMinutes(
-      [...maximumRules, maximumRules.first],
-    );
-    expect(deduplicated, hasLength(32));
-    expect(deduplicated.toSet(), hasLength(32));
+      final deduplicated = await store.saveOffsetsMinutes([
+        ...maximumRules,
+        maximumRules.first,
+      ]);
+      expect(deduplicated, hasLength(32));
+      expect(deduplicated.toSet(), hasLength(32));
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      'reminder_offsets_minutes',
-      [for (var value = 1; value <= 33; value++) '$value'],
-    );
-    expect(await store.loadOffsetsMinutes(), hasLength(33));
-  });
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('reminder_offsets_minutes', [
+        for (var value = 1; value <= 33; value++) '$value',
+      ]);
+      expect(await store.loadOffsetsMinutes(), hasLength(33));
+    },
+  );
 
-  test('old reminder rules load without truncation or range filtering',
-      () async {
-    final legacyRules = [
-      for (var value = 1; value <= 32; value++) '$value',
-      '${400 * 24 * 60}',
-    ];
-    SharedPreferences.setMockInitialValues({
-      'reminder_offsets_minutes': legacyRules,
-    });
-    final store = ReminderRuleStore();
+  test(
+    'old reminder rules load without truncation or range filtering',
+    () async {
+      final legacyRules = [
+        for (var value = 1; value <= 32; value++) '$value',
+        '${400 * 24 * 60}',
+      ];
+      SharedPreferences.setMockInitialValues({
+        'reminder_offsets_minutes': legacyRules,
+      });
+      final store = ReminderRuleStore();
 
-    final loaded = await store.loadOffsetsMinutes();
+      final loaded = await store.loadOffsetsMinutes();
 
-    expect(loaded, hasLength(33));
-    expect(loaded, contains(400 * 24 * 60));
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('reminder_offsets_minutes'), legacyRules);
-  });
+      expect(loaded, hasLength(33));
+      expect(loaded, contains(400 * 24 * 60));
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('reminder_offsets_minutes'), legacyRules);
+    },
+  );
 
-  testWidgets('reminder screen rejects a 33rd rule before adding it',
-      (tester) async {
+  testWidgets('reminder screen rejects a 33rd rule before adding it', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': [
-        for (var value = 1; value <= 32; value++) '$value'
+        for (var value = 1; value <= 32; value++) '$value',
       ],
     });
     final store = AssignmentStore(
@@ -742,9 +762,7 @@ void main() {
     await store.restoreSession();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(assignmentStore: store),
-        ),
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
     );
 
@@ -768,69 +786,70 @@ void main() {
     expect(find.text('最多保存 32 条提醒规则'), findsOneWidget);
   });
 
-  testWidgets('legacy over-limit rules stay visible and auto-save once trimmed',
-      (tester) async {
-    final legacyRules = [
-      for (var value = 1; value <= 32; value++) '$value',
-      '${400 * 24 * 60}',
-    ];
-    SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': legacyRules,
-    });
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(assignmentStore: store),
+  testWidgets(
+    'legacy over-limit rules stay visible and auto-save once trimmed',
+    (tester) async {
+      final legacyRules = [
+        for (var value = 1; value <= 32; value++) '$value',
+        '${400 * 24 * 60}',
+      ];
+      SharedPreferences.setMockInitialValues({
+        'auto_sync_interval_minutes': 0,
+        'reminder_offsets_minutes': legacyRules,
+      });
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(store.reminderOffsetsMinutes, hasLength(33));
-    expect(store.reminderOffsetsMinutes, contains(400 * 24 * 60));
-    expect(find.textContaining('旧版提醒规则已保留'), findsOneWidget);
-    await scrollTo(tester, find.text('提前 400 天'));
-    expect(find.text('提前 400 天'), findsOneWidget);
-    await scrollTo(tester, find.text('提前 32 分钟'));
-    expect(find.text('提前 32 分钟'), findsOneWidget);
+      expect(store.reminderOffsetsMinutes, hasLength(33));
+      expect(store.reminderOffsetsMinutes, contains(400 * 24 * 60));
+      expect(find.textContaining('旧版提醒规则已保留'), findsOneWidget);
+      await scrollTo(tester, find.text('提前 400 天'));
+      expect(find.text('提前 400 天'), findsOneWidget);
+      await scrollTo(tester, find.text('提前 32 分钟'));
+      expect(find.text('提前 32 分钟'), findsOneWidget);
 
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('reminder_offsets_minutes'), legacyRules);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('reminder_offsets_minutes'), legacyRules);
 
-    await scrollTo(tester, find.text('提前 400 天'), -200);
-    final legacyTile = find.widgetWithText(ListTile, '提前 400 天');
-    await Scrollable.ensureVisible(
-      tester.element(legacyTile),
-      alignment: 0.5,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: legacyTile,
-        matching: find.byIcon(Icons.delete_outline_rounded),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('提前 400 天'), findsNothing);
+      await scrollTo(tester, find.text('提前 400 天'), -200);
+      final legacyTile = find.widgetWithText(ListTile, '提前 400 天');
+      await Scrollable.ensureVisible(
+        tester.element(legacyTile),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: legacyTile,
+          matching: find.byIcon(Icons.delete_outline_rounded),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('提前 400 天'), findsNothing);
 
-    final adjusted = prefs
-        .getStringList('reminder_offsets_minutes')!
-        .map(int.parse)
-        .toList();
-    expect(adjusted, hasLength(32));
-    expect(adjusted, isNot(contains(400 * 24 * 60)));
-  });
+      final adjusted = prefs
+          .getStringList('reminder_offsets_minutes')!
+          .map(int.parse)
+          .toList();
+      expect(adjusted, hasLength(32));
+      expect(adjusted, isNot(contains(400 * 24 * 60)));
+    },
+  );
 
-  testWidgets('normal bounded reminder rule toggle saves immediately',
-      (tester) async {
+  testWidgets('normal bounded reminder rule toggle saves immediately', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': ['1440', '180', '30'],
@@ -846,9 +865,7 @@ void main() {
     notifications.assignmentsScheduled = 0;
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(assignmentStore: store),
-        ),
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
     );
     await tester.pumpAndSettle();
@@ -866,8 +883,9 @@ void main() {
     expect(notifications.assignmentsScheduled, 1);
   });
 
-  testWidgets('confirmed unchanged durable write reports save success',
-      (tester) async {
+  testWidgets('confirmed unchanged durable write reports save success', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': ['1440'],
@@ -885,9 +903,7 @@ void main() {
     await prefs.reload();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(assignmentStore: store),
-        ),
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
     );
     await tester.pumpAndSettle();
@@ -908,47 +924,44 @@ void main() {
   });
 
   testWidgets(
-      'reminder scheduling failure reports both saved and schedule failure warning',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['1440'],
-    });
-    final service = _NoopNotificationService();
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: service,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    service.failAssignments = true;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(assignmentStore: store),
+    'reminder scheduling failure reports both saved and schedule failure warning',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'auto_sync_interval_minutes': 0,
+        'reminder_offsets_minutes': ['1440'],
+      });
+      final service = _NoopNotificationService();
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: service,
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      service.failAssignments = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    final choice = find.widgetWithText(CheckboxListTile, '提前 30 分钟');
-    await scrollTo(tester, choice);
-    await Scrollable.ensureVisible(tester.element(choice), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(choice);
-    await tester.pumpAndSettle();
+      final choice = find.widgetWithText(CheckboxListTile, '提前 30 分钟');
+      await scrollTo(tester, choice);
+      await Scrollable.ensureVisible(tester.element(choice), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(choice);
+      await tester.pumpAndSettle();
 
-    expect(store.reminderOffsetsMinutes, [1440, 30]);
-    expect(
-      find.textContaining('提醒时间已保存；提醒安排失败'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('保存失败'), findsNothing);
-  });
+      expect(store.reminderOffsetsMinutes, [1440, 30]);
+      expect(find.textContaining('提醒时间已保存；提醒安排失败'), findsOneWidget);
+      expect(find.textContaining('保存失败'), findsNothing);
+    },
+  );
 
-  testWidgets('instant-save reminder change leaves without a discard prompt',
-      (tester) async {
+  testWidgets('instant-save reminder change leaves without a discard prompt', (
+    tester,
+  ) async {
     final store = await _launchApp(tester, '/reminders');
     final preset = find.widgetWithText(CheckboxListTile, '提前 1 天');
     await scrollTo(tester, preset);
@@ -972,11 +985,11 @@ void main() {
     final store = _GatedRuleStore();
     addTearDown(store.dispose);
     await store.restoreSession();
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReminderSettingsScreen(assignmentStore: store),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     final preset = find.widgetWithText(CheckboxListTile, '提前 1 天');
     await scrollTo(tester, preset);
@@ -992,10 +1005,11 @@ void main() {
       expect(field.enabled, isFalse);
     }
     expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, '添加'))
-            .onPressed,
-        isNull);
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '添加'))
+          .onPressed,
+      isNull,
+    );
     final deleteIcon = find.byIcon(Icons.delete_outline_rounded);
     await scrollTo(tester, deleteIcon);
     final deleteButton = find.ancestor(
@@ -1017,11 +1031,11 @@ void main() {
   testWidgets('failedInstantSaveRollsBackAndAllowsRetry', (tester) async {
     final store = await _gatedStore();
     addTearDown(store.dispose);
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReminderSettingsScreen(assignmentStore: store),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     final preset = find.widgetWithText(CheckboxListTile, '提前 1 天');
     await scrollTo(tester, preset);
@@ -1054,11 +1068,11 @@ void main() {
   testWidgets('blockingRemovalOfFinalReminderOffset', (tester) async {
     final store = await _gatedStore();
     addTearDown(store.dispose);
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReminderSettingsScreen(assignmentStore: store),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     final preset = find.widgetWithText(CheckboxListTile, '提前 30 分钟');
     await scrollTo(tester, preset);
@@ -1073,8 +1087,9 @@ void main() {
     expect(find.text('至少保留 1 个提前提醒时间'), findsOneWidget);
   });
 
-  testWidgets('immediate settings persist independently of reminder rules',
-      (tester) async {
+  testWidgets('immediate settings persist independently of reminder rules', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': ['30'],
@@ -1087,11 +1102,11 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     final initialDetails = store.notificationDetails;
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReminderSettingsScreen(assignmentStore: store),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
 
     final detailsTile = find.widgetWithText(SwitchListTile, '通知显示详细内容');
@@ -1105,8 +1120,9 @@ void main() {
     expect(store.reminderOffsetsMinutes, [30]);
   });
 
-  testWidgets('Phase 4A night breakthrough switch defaults off and toggles',
-      (tester) async {
+  testWidgets('Phase 4A night breakthrough switch defaults off and toggles', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
@@ -1115,11 +1131,11 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReminderSettingsScreen(assignmentStore: store),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
 
     final toggle = find.byKey(const ValueKey('night-breakthrough-switch'));
@@ -1138,262 +1154,438 @@ void main() {
   });
 
   testWidgets(
-      'Phase 4B presets: brand-new defaults to recommended, existing rules kept, preset atomic save & failure rollback',
-      (tester) async {
-    // 1. Brand-new user with empty prefs loads 推荐冲刺 [1440, 720, 360, 180, 60, 30].
+    'Phase 4B presets: brand-new defaults to recommended, existing rules kept, preset atomic save & failure rollback',
+    (tester) async {
+      // 1. Brand-new user with empty prefs loads 推荐冲刺 [1440, 720, 360, 180, 60, 30].
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      final notifications = _NoopNotificationService();
+      final brandNewStore = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: notifications,
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(brandNewStore.dispose);
+      await brandNewStore.restoreSession();
+      expect(brandNewStore.reminderOffsetsMinutes, [
+        1440,
+        720,
+        360,
+        180,
+        60,
+        30,
+      ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(assignmentStore: brandNewStore),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('当前：推荐冲刺'), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.byKey(const ValueKey('reminder-preset-recommended')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(find.byKey(const ValueKey('reminder-preset-reset')), findsNothing);
+
+      // Tap 温和 -> saves once with [1440, 180].
+      notifications.assignmentsScheduled = 0;
+      final gentle = find.byKey(const ValueKey('reminder-preset-gentle'));
+      await Scrollable.ensureVisible(tester.element(gentle), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(gentle);
+      await tester.pumpAndSettle();
+      expect(brandNewStore.reminderOffsetsMinutes, [1440, 180]);
+      expect(notifications.assignmentsScheduled, 1);
+      expect(find.text('当前：温和'), findsOneWidget);
+
+      // Edit checkbox manually -> switches label to 自定义 and exposes 恢复默认.
+      final checkTen = find.widgetWithText(CheckboxListTile, '提前 10 分钟');
+      await scrollTo(tester, checkTen);
+      await Scrollable.ensureVisible(tester.element(checkTen), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(checkTen);
+      await tester.pumpAndSettle();
+      expect(brandNewStore.reminderOffsetsMinutes, [1440, 180, 10]);
+      expect(find.textContaining('当前：自定义'), findsOneWidget);
+      final resetBtn = find.byKey(const ValueKey('reminder-preset-reset'));
+      expect(resetBtn, findsOneWidget);
+      await Scrollable.ensureVisible(tester.element(resetBtn), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+      expect(brandNewStore.reminderOffsetsMinutes, [
+        1440,
+        720,
+        360,
+        180,
+        60,
+        30,
+      ]);
+      expect(find.text('当前：推荐冲刺'), findsOneWidget);
+
+      // 2. Existing user [1440, 180, 30] is preserved without auto-rewrite.
+      SharedPreferences.setMockInitialValues({
+        'auto_sync_interval_minutes': 0,
+        'reminder_offsets_minutes': ['1440', '180', '30'],
+      });
+      final existingStore = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
+      addTearDown(existingStore.dispose);
+      await existingStore.restoreSession();
+      expect(existingStore.reminderOffsetsMinutes, [1440, 180, 30]);
+
+      // 3. Atomic preset save failure rolls back UI selection.
+      final gated = await _gatedStore();
+      addTearDown(gated.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ReminderSettingsScreen(assignmentStore: gated)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final intensive = find.byKey(const ValueKey('reminder-preset-intensive'));
+      await Scrollable.ensureVisible(tester.element(intensive), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(intensive);
+      await tester.pump();
+      expect(gated.calls, hasLength(1));
+      expect(
+        gated.calls.single.toSet(),
+        ReminderFrequencyPreset.intensive.offsetsMinutes.toSet(),
+      );
+      gated.gate.complete(false);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('保存失败'), findsOneWidget);
+      expect(tester.widget<ChoiceChip>(intensive).selected, isFalse);
+    },
+  );
+
+  testWidgets(
+    'health card flags muted sound and disabled vibration and shows exact alarm, battery, and lockscreen details',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      final notif = _DetailedHealthNotificationService(
+        const ReminderHealth(
+          notifications: true,
+          exact: false,
+          assignmentChannel: ReminderChannelHealth(
+            ReminderChannelStatus.enabled,
+            importance: 4,
+            channelId: LocalNotificationService.assignmentChannel,
+            soundMuted: true,
+            vibrationEnabled: false,
+            lockscreenVisibility: 0,
+          ),
+          assignmentUpdatesChannel: ReminderChannelHealth(
+            ReminderChannelStatus.enabled,
+            importance: 3,
+          ),
+          summaryChannel: ReminderChannelHealth(
+            ReminderChannelStatus.enabled,
+            importance: 3,
+          ),
+          manualChannel: ReminderChannelHealth(
+            ReminderChannelStatus.enabled,
+            importance: 4,
+          ),
+          silentChannel: ReminderChannelHealth(
+            ReminderChannelStatus.enabled,
+            importance: 2,
+            soundMuted: true,
+            vibrationEnabled: false,
+          ),
+          activeDeadlineChannelId: LocalNotificationService.assignmentChannel,
+          ignoringBatteryOptimizations: false,
+          lockscreenShowNotifications: true,
+          lockscreenAllowPrivateNotifications: false,
+        ),
+      );
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: notif,
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        clock: () => DateTime(2030, 11, 20, 10, 0),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await store.saveDeadlineChannelId(
+        LocalNotificationService.assignmentChannel,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(
+              assignmentStore: store,
+              initialExpandHealth: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('有 2 项提醒状态需关注'), findsOneWidget);
+      expect(find.textContaining('截止提醒渠道在系统中已静音'), findsOneWidget);
+      expect(find.textContaining('截止提醒渠道振动已关闭'), findsOneWidget);
+      expect(find.textContaining('未开启精确闹钟，提醒可能延迟'), findsOneWidget);
+      expect(find.textContaining('受系统电池优化限制（可能延迟）'), findsOneWidget);
+      expect(find.textContaining('v1（assignment_deadlines）'), findsOneWidget);
+      expect(find.textContaining('系统锁屏仅显示脱敏摘要'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'enabling v3 deadline channel hides v3 button and routes channel settings tap to v3',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      final notif = _DetailedHealthNotificationService(
+        const ReminderHealth(
+          notifications: true,
+          exact: true,
+          assignmentChannel: ReminderChannelHealth(
+            ReminderChannelStatus.enabled,
+            importance: 4,
+          ),
+        ),
+      );
+      final permissions = _ScriptedPermissionSettingsService();
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: notif,
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        clock: () => DateTime(2030, 11, 20, 10, 0),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await store.saveDeadlineChannelId(
+        LocalNotificationService.assignmentV2Channel,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(
+              assignmentStore: store,
+              permissionSettingsService: permissions,
+              initialExpandHealth: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('v2（assignment_deadlines_v2）'),
+        findsOneWidget,
+      );
+      final v3Button = find.byKey(const ValueKey('enable-v3-deadline-channel'));
+      expect(v3Button, findsOneWidget);
+      expect(find.text('启用新版有声截止渠道（v3）'), findsOneWidget);
+
+      await tester.tap(v3Button);
+      await tester.pumpAndSettle();
+
+      expect(store.isUsingV3DeadlineChannel, isTrue);
+      expect(v3Button, findsNothing);
+      expect(
+        find.textContaining('v3（assignment_deadlines_v3）'),
+        findsOneWidget,
+      );
+
+      final channelTile = find.widgetWithText(ListTile, '截止提醒通知渠道').first;
+      await scrollTo(tester, channelTile);
+      await tester.tap(channelTile);
+      await tester.pumpAndSettle();
+      expect(
+        permissions.channelId,
+        LocalNotificationService.assignmentV3Channel,
+      );
+    },
+  );
+
+  testWidgets(
+    'notification stream volume zero shows warning even in normal ringer mode and preview chime button reports status',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      final notif =
+          _DetailedHealthNotificationService(
+              const ReminderHealth(
+                notifications: true,
+                exact: true,
+                ringerMode: 'normal',
+                notificationStreamVolume: 0,
+                notificationStreamMaxVolume: 7,
+                notificationStreamMuted: false,
+                assignmentChannel: ReminderChannelHealth(
+                  ReminderChannelStatus.enabled,
+                  importance: 4,
+                ),
+              ),
+            )
+            ..chimePreviewResult = const NotificationChimePreviewResult(
+              played: false,
+              supported: true,
+              notificationStreamVolume: 0,
+              notificationStreamMaxVolume: 7,
+              notificationStreamMuted: false,
+              ringerMode: 'normal',
+            );
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: notif,
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        clock: () => DateTime(2030, 11, 20, 10, 0),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(
+              assignmentStore: store,
+              initialExpandHealth: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(
+          const ValueKey('reminder-health-notification-volume-warning'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('系统通知音量为 0/7'), findsOneWidget);
+      expect(find.textContaining('系统通知音量为 0 或已静音'), findsOneWidget);
+
+      final previewButton = find.byKey(
+        const ValueKey('preview-notification-chime-button'),
+      );
+      expect(previewButton, findsOneWidget);
+      await scrollTo(tester, previewButton);
+      await tester.tap(previewButton);
+      await tester.pumpAndSettle();
+      expect(notif.previewChimeCalls, 1);
+      expect(find.textContaining('无法听到试听铃声'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'vibrate ringer suppresses duplicate volume warning and preview asks for ringer mode',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      final notif =
+          _DetailedHealthNotificationService(
+              const ReminderHealth(
+                notifications: true,
+                exact: true,
+                ringerMode: 'vibrate',
+                notificationStreamVolume: 0,
+                notificationStreamMaxVolume: 7,
+                notificationStreamMuted: true,
+                assignmentChannel: ReminderChannelHealth(
+                  ReminderChannelStatus.enabled,
+                  importance: 4,
+                ),
+              ),
+            )
+            ..chimePreviewResult = const NotificationChimePreviewResult(
+              played: false,
+              supported: true,
+              notificationStreamVolume: 0,
+              notificationStreamMaxVolume: 7,
+              notificationStreamMuted: true,
+              ringerMode: 'vibrate',
+            );
+      final store = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: notif,
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        clock: () => DateTime(2030, 11, 20, 10, 0),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(
+              assignmentStore: store,
+              initialExpandHealth: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('reminder-health-ringer-warning')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('reminder-health-notification-volume-warning'),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('即使处于响铃模式'), findsNothing);
+      expect(find.textContaining('系统通知音量为 0 或已静音'), findsNothing);
+
+      final previewButton = find.byKey(
+        const ValueKey('preview-notification-chime-button'),
+      );
+      await scrollTo(tester, previewButton);
+      await tester.tap(previewButton);
+      await tester.pumpAndSettle();
+
+      expect(notif.previewChimeCalls, 1);
+      expect(find.text('当前手机处于静音或振动模式，无法听到试听铃声；请切换为响铃模式后再试。'), findsOneWidget);
+      expect(find.textContaining('请按音量键调高通知音量'), findsNothing);
+    },
+  );
+
+  testWidgets('do not disturb blocks chime preview with explicit guidance', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final notifications = _NoopNotificationService();
-    final brandNewStore = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: notifications,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-    );
-    addTearDown(brandNewStore.dispose);
-    await brandNewStore.restoreSession();
-    expect(brandNewStore.reminderOffsetsMinutes, [1440, 720, 360, 180, 60, 30]);
-
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReminderSettingsScreen(assignmentStore: brandNewStore),
-      ),
-    ));
-    await tester.pumpAndSettle();
-
-    expect(find.text('当前：推荐冲刺'), findsOneWidget);
-    expect(
-      tester
-          .widget<ChoiceChip>(
-            find.byKey(const ValueKey('reminder-preset-recommended')),
+    final notif =
+        _DetailedHealthNotificationService(
+            const ReminderHealth(
+              notifications: true,
+              exact: true,
+              ringerMode: 'normal',
+              interruptionFilter: 'priority',
+              notificationStreamVolume: 5,
+              notificationStreamMaxVolume: 7,
+              notificationStreamMuted: false,
+              assignmentChannel: ReminderChannelHealth(
+                ReminderChannelStatus.enabled,
+                importance: 4,
+              ),
+            ),
           )
-          .selected,
-      isTrue,
-    );
-    expect(find.byKey(const ValueKey('reminder-preset-reset')), findsNothing);
-
-    // Tap 温和 -> saves once with [1440, 180].
-    notifications.assignmentsScheduled = 0;
-    final gentle = find.byKey(const ValueKey('reminder-preset-gentle'));
-    await Scrollable.ensureVisible(tester.element(gentle), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(gentle);
-    await tester.pumpAndSettle();
-    expect(brandNewStore.reminderOffsetsMinutes, [1440, 180]);
-    expect(notifications.assignmentsScheduled, 1);
-    expect(find.text('当前：温和'), findsOneWidget);
-
-    // Edit checkbox manually -> switches label to 自定义 and exposes 恢复默认.
-    final checkTen = find.widgetWithText(CheckboxListTile, '提前 10 分钟');
-    await scrollTo(tester, checkTen);
-    await Scrollable.ensureVisible(tester.element(checkTen), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(checkTen);
-    await tester.pumpAndSettle();
-    expect(brandNewStore.reminderOffsetsMinutes, [1440, 180, 10]);
-    expect(find.textContaining('当前：自定义'), findsOneWidget);
-    final resetBtn = find.byKey(const ValueKey('reminder-preset-reset'));
-    expect(resetBtn, findsOneWidget);
-    await Scrollable.ensureVisible(tester.element(resetBtn), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(resetBtn);
-    await tester.pumpAndSettle();
-    expect(brandNewStore.reminderOffsetsMinutes, [1440, 720, 360, 180, 60, 30]);
-    expect(find.text('当前：推荐冲刺'), findsOneWidget);
-
-    // 2. Existing user [1440, 180, 30] is preserved without auto-rewrite.
-    SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['1440', '180', '30'],
-    });
-    final existingStore = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _NoopNotificationService(),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-    );
-    addTearDown(existingStore.dispose);
-    await existingStore.restoreSession();
-    expect(existingStore.reminderOffsetsMinutes, [1440, 180, 30]);
-
-    // 3. Atomic preset save failure rolls back UI selection.
-    final gated = await _gatedStore();
-    addTearDown(gated.dispose);
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReminderSettingsScreen(assignmentStore: gated),
-      ),
-    ));
-    await tester.pumpAndSettle();
-    final intensive = find.byKey(const ValueKey('reminder-preset-intensive'));
-    await Scrollable.ensureVisible(tester.element(intensive), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(intensive);
-    await tester.pump();
-    expect(gated.calls, hasLength(1));
-    expect(
-      gated.calls.single.toSet(),
-      ReminderFrequencyPreset.intensive.offsetsMinutes.toSet(),
-    );
-    gated.gate.complete(false);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('保存失败'), findsOneWidget);
-    expect(
-      tester.widget<ChoiceChip>(intensive).selected,
-      isFalse,
-    );
-  });
-
-  testWidgets(
-      'health card flags muted sound and disabled vibration and shows exact alarm, battery, and lockscreen details',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final notif = _DetailedHealthNotificationService(
-      const ReminderHealth(
-        notifications: true,
-        exact: false,
-        assignmentChannel: ReminderChannelHealth(
-          ReminderChannelStatus.enabled,
-          importance: 4,
-          channelId: LocalNotificationService.assignmentChannel,
-          soundMuted: true,
-          vibrationEnabled: false,
-          lockscreenVisibility: 0,
-        ),
-        assignmentUpdatesChannel: ReminderChannelHealth(
-          ReminderChannelStatus.enabled,
-          importance: 3,
-        ),
-        summaryChannel: ReminderChannelHealth(
-          ReminderChannelStatus.enabled,
-          importance: 3,
-        ),
-        manualChannel: ReminderChannelHealth(
-          ReminderChannelStatus.enabled,
-          importance: 4,
-        ),
-        silentChannel: ReminderChannelHealth(
-          ReminderChannelStatus.enabled,
-          importance: 2,
-          soundMuted: true,
-          vibrationEnabled: false,
-        ),
-        activeDeadlineChannelId: LocalNotificationService.assignmentChannel,
-        ignoringBatteryOptimizations: false,
-        lockscreenShowNotifications: true,
-        lockscreenAllowPrivateNotifications: false,
-      ),
-    );
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: notif,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      clock: () => DateTime(2030, 11, 20, 10, 0),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    await store
-        .saveDeadlineChannelId(LocalNotificationService.assignmentChannel);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            initialExpandHealth: true,
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('有 2 项提醒状态需关注'), findsOneWidget);
-    expect(find.textContaining('截止提醒渠道在系统中已静音'), findsOneWidget);
-    expect(find.textContaining('截止提醒渠道振动已关闭'), findsOneWidget);
-    expect(find.textContaining('未开启精确闹钟，提醒可能延迟'), findsOneWidget);
-    expect(find.textContaining('受系统电池优化限制（可能延迟）'), findsOneWidget);
-    expect(find.textContaining('v1（assignment_deadlines）'), findsOneWidget);
-    expect(find.textContaining('系统锁屏仅显示脱敏摘要'), findsOneWidget);
-  });
-
-  testWidgets(
-      'enabling v3 deadline channel hides v3 button and routes channel settings tap to v3',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final notif = _DetailedHealthNotificationService(
-      const ReminderHealth(
-        notifications: true,
-        exact: true,
-        assignmentChannel: ReminderChannelHealth(
-          ReminderChannelStatus.enabled,
-          importance: 4,
-        ),
-      ),
-    );
-    final permissions = _ScriptedPermissionSettingsService();
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: notif,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      clock: () => DateTime(2030, 11, 20, 10, 0),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    await store
-        .saveDeadlineChannelId(LocalNotificationService.assignmentV2Channel);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            permissionSettingsService: permissions,
-            initialExpandHealth: true,
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('v2（assignment_deadlines_v2）'), findsOneWidget);
-    final v3Button = find.byKey(const ValueKey('enable-v3-deadline-channel'));
-    expect(v3Button, findsOneWidget);
-    expect(find.text('启用新版有声截止渠道（v3）'), findsOneWidget);
-
-    await tester.tap(v3Button);
-    await tester.pumpAndSettle();
-
-    expect(store.isUsingV3DeadlineChannel, isTrue);
-    expect(v3Button, findsNothing);
-    expect(find.textContaining('v3（assignment_deadlines_v3）'), findsOneWidget);
-
-    final channelTile = find.widgetWithText(ListTile, '截止提醒通知渠道').first;
-    await scrollTo(tester, channelTile);
-    await tester.tap(channelTile);
-    await tester.pumpAndSettle();
-    expect(permissions.channelId, LocalNotificationService.assignmentV3Channel);
-  });
-
-  testWidgets(
-      'notification stream volume zero shows warning even in normal ringer mode and preview chime button reports status',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final notif = _DetailedHealthNotificationService(
-      const ReminderHealth(
-        notifications: true,
-        exact: true,
-        ringerMode: 'normal',
-        notificationStreamVolume: 0,
-        notificationStreamMaxVolume: 7,
-        notificationStreamMuted: false,
-        assignmentChannel:
-            ReminderChannelHealth(ReminderChannelStatus.enabled, importance: 4),
-      ),
-    )..chimePreviewResult = const NotificationChimePreviewResult(
-        played: false,
-        supported: true,
-        notificationStreamVolume: 0,
-        notificationStreamMaxVolume: 7,
-        notificationStreamMuted: false,
-        ringerMode: 'normal',
-      );
+          ..chimePreviewResult = const NotificationChimePreviewResult(
+            played: false,
+            supported: true,
+            notificationStreamVolume: 5,
+            notificationStreamMaxVolume: 7,
+            notificationStreamMuted: false,
+            ringerMode: 'normal',
+            interruptionFilter: 'priority',
+          );
     final store = AssignmentStore(
       sessionStore: _MemorySessionStore(),
       notificationService: notif,
@@ -1415,221 +1607,89 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey('reminder-health-notification-volume-warning')),
-      findsOneWidget,
+    final previewButton = find.byKey(
+      const ValueKey('preview-notification-chime-button'),
     );
-    expect(find.textContaining('系统通知音量为 0/7'), findsOneWidget);
-    expect(find.textContaining('系统通知音量为 0 或已静音'), findsOneWidget);
-
-    final previewButton =
-        find.byKey(const ValueKey('preview-notification-chime-button'));
-    expect(previewButton, findsOneWidget);
-    await scrollTo(tester, previewButton);
-    await tester.tap(previewButton);
-    await tester.pumpAndSettle();
-    expect(notif.previewChimeCalls, 1);
-    expect(find.textContaining('无法听到试听铃声'), findsOneWidget);
-  });
-
-  testWidgets(
-      'vibrate ringer suppresses duplicate volume warning and preview asks for ringer mode',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final notif = _DetailedHealthNotificationService(
-      const ReminderHealth(
-        notifications: true,
-        exact: true,
-        ringerMode: 'vibrate',
-        notificationStreamVolume: 0,
-        notificationStreamMaxVolume: 7,
-        notificationStreamMuted: true,
-        assignmentChannel:
-            ReminderChannelHealth(ReminderChannelStatus.enabled, importance: 4),
-      ),
-    )..chimePreviewResult = const NotificationChimePreviewResult(
-        played: false,
-        supported: true,
-        notificationStreamVolume: 0,
-        notificationStreamMaxVolume: 7,
-        notificationStreamMuted: true,
-        ringerMode: 'vibrate',
-      );
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: notif,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      clock: () => DateTime(2030, 11, 20, 10, 0),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            initialExpandHealth: true,
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('reminder-health-ringer-warning')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('reminder-health-notification-volume-warning')),
-      findsNothing,
-    );
-    expect(find.textContaining('即使处于响铃模式'), findsNothing);
-    expect(find.textContaining('系统通知音量为 0 或已静音'), findsNothing);
-
-    final previewButton =
-        find.byKey(const ValueKey('preview-notification-chime-button'));
     await scrollTo(tester, previewButton);
     await tester.tap(previewButton);
     await tester.pumpAndSettle();
 
     expect(notif.previewChimeCalls, 1);
-    expect(
-      find.text('当前手机处于静音或振动模式，无法听到试听铃声；请切换为响铃模式后再试。'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('请按音量键调高通知音量'), findsNothing);
-  });
-
-  testWidgets('do not disturb blocks chime preview with explicit guidance',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final notif = _DetailedHealthNotificationService(
-      const ReminderHealth(
-        notifications: true,
-        exact: true,
-        ringerMode: 'normal',
-        interruptionFilter: 'priority',
-        notificationStreamVolume: 5,
-        notificationStreamMaxVolume: 7,
-        notificationStreamMuted: false,
-        assignmentChannel:
-            ReminderChannelHealth(ReminderChannelStatus.enabled, importance: 4),
-      ),
-    )..chimePreviewResult = const NotificationChimePreviewResult(
-        played: false,
-        supported: true,
-        notificationStreamVolume: 5,
-        notificationStreamMaxVolume: 7,
-        notificationStreamMuted: false,
-        ringerMode: 'normal',
-        interruptionFilter: 'priority',
-      );
-    final store = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: notif,
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      clock: () => DateTime(2030, 11, 20, 10, 0),
-    );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            initialExpandHealth: true,
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final previewButton =
-        find.byKey(const ValueKey('preview-notification-chime-button'));
-    await scrollTo(tester, previewButton);
-    await tester.tap(previewButton);
-    await tester.pumpAndSettle();
-
-    expect(notif.previewChimeCalls, 1);
-    expect(
-      find.text('当前已开启系统勿扰模式，已暂停试听铃声；请关闭勿扰模式后再试。'),
-      findsOneWidget,
-    );
+    expect(find.text('当前已开启系统勿扰模式，已暂停试听铃声；请关闭勿扰模式后再试。'), findsOneWidget);
   });
 
   testWidgets(
-      'send test audible notification button reports daytime schedule and nighttime quiet block',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final gateway = _TestAudibleGateway();
-    final dayStore = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _DetailedHealthNotificationService(
-        const ReminderHealth(notifications: true, exact: true),
-      ),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      backgroundReminderGateway: gateway,
-      nativeReminderDeliveryEnabled: true,
-      manageBackgroundSchedule: false,
-      clock: () => DateTime(2030, 11, 20, 10, 0),
-    );
-    addTearDown(dayStore.dispose);
-    await dayStore.restoreSession();
+    'send test audible notification button reports daytime schedule and nighttime quiet block',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      final gateway = _TestAudibleGateway();
+      final dayStore = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: _DetailedHealthNotificationService(
+          const ReminderHealth(notifications: true, exact: true),
+        ),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        backgroundReminderGateway: gateway,
+        nativeReminderDeliveryEnabled: true,
+        manageBackgroundSchedule: false,
+        clock: () => DateTime(2030, 11, 20, 10, 0),
+      );
+      addTearDown(dayStore.dispose);
+      await dayStore.restoreSession();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: dayStore,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(assignmentStore: dayStore),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    final testButton =
-        find.byKey(const ValueKey('send-test-notification-button'));
-    expect(testButton, findsOneWidget);
-    expect(find.text('发送测试有声提醒'), findsOneWidget);
-    await tester.tap(testButton);
-    await tester.pumpAndSettle();
-    expect(gateway.sendCalls, 1);
-    expect(find.textContaining('已安排测试有声提醒'), findsOneWidget);
+      final testButton = find.byKey(
+        const ValueKey('send-test-notification-button'),
+      );
+      expect(testButton, findsOneWidget);
+      expect(find.text('发送测试有声提醒'), findsOneWidget);
+      await tester.tap(testButton);
+      await tester.pumpAndSettle();
+      expect(gateway.sendCalls, 1);
+      expect(find.textContaining('已安排测试有声提醒'), findsOneWidget);
 
-    final nightStore = AssignmentStore(
-      sessionStore: _MemorySessionStore(),
-      notificationService: _DetailedHealthNotificationService(
-        const ReminderHealth(notifications: true, exact: true),
-      ),
-      widgetSnapshotService: _NoopWidgetSnapshotService(),
-      backgroundReminderGateway: gateway,
-      nativeReminderDeliveryEnabled: true,
-      manageBackgroundSchedule: false,
-      clock: () => DateTime(2030, 11, 20, 23, 45),
-    );
-    addTearDown(nightStore.dispose);
-    await nightStore.restoreSession();
+      final nightStore = AssignmentStore(
+        sessionStore: _MemorySessionStore(),
+        notificationService: _DetailedHealthNotificationService(
+          const ReminderHealth(notifications: true, exact: true),
+        ),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+        backgroundReminderGateway: gateway,
+        nativeReminderDeliveryEnabled: true,
+        manageBackgroundSchedule: false,
+        clock: () => DateTime(2030, 11, 20, 23, 45),
+      );
+      addTearDown(nightStore.dispose);
+      await nightStore.restoreSession();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            key: ValueKey(nightStore),
-            assignmentStore: nightStore,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(
+              key: ValueKey(nightStore),
+              assignmentStore: nightStore,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    await tester
-        .tap(find.byKey(const ValueKey('send-test-notification-button')));
-    await tester.pumpAndSettle();
-    expect(gateway.sendCalls, 1);
-    expect(find.textContaining('当前处于夜间静音时段'), findsOneWidget);
-  });
+      await tester.tap(
+        find.byKey(const ValueKey('send-test-notification-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(gateway.sendCalls, 1);
+      expect(find.textContaining('当前处于夜间静音时段'), findsOneWidget);
+    },
+  );
 }
 
 Future<AssignmentStore> _launchApp(WidgetTester tester, String location) async {
@@ -1642,10 +1702,12 @@ Future<AssignmentStore> _launchApp(WidgetTester tester, String location) async {
   await store.restoreSession();
   tester.binding.platformDispatcher.defaultRouteNameTestValue = location;
   addTearDown(tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
-  await tester.pumpWidget(StudyAssistantApp(
-    assignmentStore: store,
-    notificationService: _NoopNotificationService(),
-  ));
+  await tester.pumpWidget(
+    StudyAssistantApp(
+      assignmentStore: store,
+      notificationService: _NoopNotificationService(),
+    ),
+  );
   await tester.pumpAndSettle();
   return store;
 }
@@ -1662,11 +1724,11 @@ Future<_GatedRuleStore> _gatedStore() async {
 
 class _LaunchStore extends AssignmentStore {
   _LaunchStore()
-      : super(
-          sessionStore: _MemorySessionStore(),
-          notificationService: _NoopNotificationService(),
-          widgetSnapshotService: _NoopWidgetSnapshotService(),
-        );
+    : super(
+        sessionStore: _MemorySessionStore(),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
 
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
@@ -1674,11 +1736,11 @@ class _LaunchStore extends AssignmentStore {
 
 class _GatedRuleStore extends AssignmentStore {
   _GatedRuleStore()
-      : super(
-          sessionStore: _MemorySessionStore(),
-          notificationService: _NoopNotificationService(),
-          widgetSnapshotService: _NoopWidgetSnapshotService(),
-        );
+    : super(
+        sessionStore: _MemorySessionStore(),
+        notificationService: _NoopNotificationService(),
+        widgetSnapshotService: _NoopWidgetSnapshotService(),
+      );
 
   final calls = <List<int>>[];
   Completer<bool> gate = Completer<bool>();
@@ -1704,8 +1766,11 @@ class _NoopNotificationService extends LocalNotificationService {
   Future<void> rescheduleManual(List<ManualEntry> items) async {}
 
   @override
-  Future<void> rescheduleSummary(List<Assignment> items,
-      PersonalWorkspace personal, DateTime? lastSync) async {}
+  Future<void> rescheduleSummary(
+    List<Assignment> items,
+    PersonalWorkspace personal,
+    DateTime? lastSync,
+  ) async {}
 
   @override
   Future<void> rescheduleAssignments(
@@ -1782,15 +1847,14 @@ class _NoopWidgetSnapshotService extends WidgetSnapshotService {
   Future<void> saveAssignments(List<Assignment> assignments) async {}
 }
 
-void _installFailingStore(
-  SharedPreferences prefs,
-  Set<String> failingKeys,
-) {
+void _installFailingStore(SharedPreferences prefs, Set<String> failingKeys) {
   final values = {
-    for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!
+    for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
   };
-  SharedPreferencesStorePlatform.instance =
-      _FailSelectedWrites(values, failingKeys);
+  SharedPreferencesStorePlatform.instance = _FailSelectedWrites(
+    values,
+    failingKeys,
+  );
 }
 
 class _FailSelectedWrites extends InMemorySharedPreferencesStore {
@@ -1817,10 +1881,8 @@ class _PersistThenReportFalseStore extends InMemorySharedPreferencesStore {
 
 class _PersistAlternateThenReportFalseStore
     extends InMemorySharedPreferencesStore {
-  _PersistAlternateThenReportFalseStore(
-    super.data, {
-    required this.alternate,
-  }) : super.withData();
+  _PersistAlternateThenReportFalseStore(super.data, {required this.alternate})
+    : super.withData();
 
   final List<String> alternate;
 
@@ -1921,18 +1983,17 @@ class _TestAudibleGateway extends BackgroundReminderGateway {
   Future<ReminderPlanState> loadPlanState({
     required String accountHash,
     required int sessionEpoch,
-  }) async =>
-      ReminderPlanState(
-        accountHash: accountHash,
-        sessionEpoch: sessionEpoch,
-        baselineCompleted: true,
-        knownAssignmentIds: const {},
-        sentNewAssignmentIds: const {},
-        lastAttemptAt: null,
-        lastFullSuccessAt: null,
-        pendingUpdate: false,
-        mutationVersion: 0,
-      );
+  }) async => ReminderPlanState(
+    accountHash: accountHash,
+    sessionEpoch: sessionEpoch,
+    baselineCompleted: true,
+    knownAssignmentIds: const {},
+    sentNewAssignmentIds: const {},
+    lastAttemptAt: null,
+    lastFullSuccessAt: null,
+    pendingUpdate: false,
+    mutationVersion: 0,
+  );
 
   @override
   Future<ReminderPlanApplyResult> applyPlan({
@@ -1943,32 +2004,30 @@ class _TestAudibleGateway extends BackgroundReminderGateway {
     required String? failure,
     required bool syncCompleted,
     required int expectedMutationVersion,
-  }) async =>
-      const ReminderPlanApplyResult(
-        scheduledDeadlineCount: 0,
-        pendingNewCount: 0,
-        warning: null,
-      );
+  }) async => const ReminderPlanApplyResult(
+    scheduledDeadlineCount: 0,
+    pendingNewCount: 0,
+    warning: null,
+  );
 
   @override
   Future<BackgroundReminderHealth> inspectHealth({
     required String accountHash,
     required int sessionEpoch,
-  }) async =>
-      const BackgroundReminderHealth(
-        backgroundEnabled: true,
-        intervalMinutes: 240,
-        newAssignmentReminderEnabled: false,
-        notificationListenerEnabled: false,
-        notificationListenerGranted: false,
-        nextCheckAt: null,
-        pendingNewCount: 0,
-        pendingDeadlineCount: 0,
-        baselineCompleted: true,
-        pendingSignalCount: 0,
-        migrationPending: false,
-        lastFailure: null,
-      );
+  }) async => const BackgroundReminderHealth(
+    backgroundEnabled: true,
+    intervalMinutes: 240,
+    newAssignmentReminderEnabled: false,
+    notificationListenerEnabled: false,
+    notificationListenerGranted: false,
+    nextCheckAt: null,
+    pendingNewCount: 0,
+    pendingDeadlineCount: 0,
+    baselineCompleted: true,
+    pendingSignalCount: 0,
+    migrationPending: false,
+    lastFailure: null,
+  );
 
   @override
   Future<TestDeadlineNotificationOutcome> sendTestDeadlineNotification({

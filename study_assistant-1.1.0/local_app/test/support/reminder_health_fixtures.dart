@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
-import 'package:study_assistant_mobile/src/services/reminder_health.dart';
+import 'package:journal_core/journal_core.dart';
 
 import 'core_test_fakes.dart' as f;
 
@@ -56,10 +56,7 @@ class CountingHealthNotifications extends InspectableNotifications {
   @override
   Future<ReminderHealth> inspectHealth() async {
     inspections++;
-    return const ReminderHealth(
-      notifications: true,
-      exact: true,
-    );
+    return const ReminderHealth(notifications: true, exact: true);
   }
 }
 
@@ -69,34 +66,33 @@ BackgroundReminderHealth nativeHealth({
   int pendingDeadlineCount = 0,
   int pendingNewCount = 0,
   bool baselineCompleted = true,
-}) =>
-    BackgroundReminderHealth(
-      backgroundEnabled: true,
-      intervalMinutes: 60,
-      newAssignmentReminderEnabled: true,
-      notificationListenerEnabled: notificationListenerEnabled,
-      notificationListenerGranted: notificationListenerGranted,
-      nextCheckAt: null,
-      pendingNewCount: pendingNewCount,
-      pendingDeadlineCount: pendingDeadlineCount,
-      baselineCompleted: baselineCompleted,
-      pendingSignalCount: 0,
-      migrationPending: false,
-      lastFailure: null,
-    );
+}) => BackgroundReminderHealth(
+  backgroundEnabled: true,
+  intervalMinutes: 60,
+  newAssignmentReminderEnabled: true,
+  notificationListenerEnabled: notificationListenerEnabled,
+  notificationListenerGranted: notificationListenerGranted,
+  nextCheckAt: null,
+  pendingNewCount: pendingNewCount,
+  pendingDeadlineCount: pendingDeadlineCount,
+  baselineCompleted: baselineCompleted,
+  pendingSignalCount: 0,
+  migrationPending: false,
+  lastFailure: null,
+);
 
 Map<String, Object?> channelRow(String id, String name, int importance) => {
-      'id': id,
-      'name': name,
-      'description': '',
-      'groupId': null,
-      'showBadge': true,
-      'importance': importance,
-      'sound': null,
-      'playSound': false,
-      'enableLights': false,
-      'enableVibration': false,
-      'vibrationPattern': null,
-      'ledColor': 0,
-      'audioAttributesUsage': 5,
-    };
+  'id': id,
+  'name': name,
+  'description': '',
+  'groupId': null,
+  'showBadge': true,
+  'importance': importance,
+  'sound': null,
+  'playSound': false,
+  'enableLights': false,
+  'enableVibration': false,
+  'vibrationPattern': null,
+  'ledColor': 0,
+  'audioAttributesUsage': 5,
+};
