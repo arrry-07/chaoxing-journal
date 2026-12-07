@@ -95,6 +95,15 @@ dependencies {
     coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
 }
 
+// Track shared cross-language policy JSON vectors as unit-test inputs so
+// JSON-only edits invalidate :app:testDebugUnitTest instead of hitting UP-TO-DATE.
+tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+    inputs.dir(rootProject.file("../../packages/journal_core/test_vectors"))
+        .withPropertyName("crossLanguagePolicyTestVectors")
+        .withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+        .optional()
+}
+
 // Debug builds remain available; publishing must never silently use a debug key.
 gradle.taskGraph.whenReady { graph ->
     if (!keystorePropertiesFile.exists() && graph.allTasks.any {
