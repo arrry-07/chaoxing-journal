@@ -119,7 +119,11 @@ class SelectAffectedTestsUnitTests(unittest.TestCase):
             )
             self.assertEqual(
                 selection.local_app_tests,
-                ["test/screen_test.dart", "test/store_test.dart"],
+                [
+                    "test/guards/architecture_guard_test.dart",
+                    "test/screen_test.dart",
+                    "test/store_test.dart",
+                ],
             )
 
     def test_commented_import_is_ignored_and_leaf_change_stays_narrow(self) -> None:
@@ -133,7 +137,13 @@ class SelectAffectedTestsUnitTests(unittest.TestCase):
             )
             self.assertFalse(selection.requires_full)
             self.assertEqual(selection.pure_package_tests, {})
-            self.assertEqual(selection.local_app_tests, ["test/unrelated_test.dart"])
+            self.assertEqual(
+                selection.local_app_tests,
+                [
+                    "test/guards/architecture_guard_test.dart",
+                    "test/unrelated_test.dart",
+                ],
+            )
 
             # Editing a.dart must NOT select b_only_test.dart despite commented import in b.dart.
             sel_a = mod.select_affected_tests(
@@ -157,17 +167,42 @@ class SelectAffectedTestsUnitTests(unittest.TestCase):
             )
             self.assertEqual(vec_sel.local_app_tests, [])
 
-            manifest_sel = mod.select_affected_tests(
+            for android_rel in (
+                "study_assistant-1.1.0/local_app/android/app/src/main/AndroidManifest.xml",
+                "study_assistant-1.1.0/local_app/android/app/src/main/res/values/dimens.xml",
+                "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/MainActivity.kt",
+                "study_assistant-1.1.0/local_app/android/app/build.gradle",
+            ):
+                android_sel = mod.select_affected_tests(repo, [android_rel])
+                self.assertFalse(android_sel.requires_full, msg=android_rel)
+                self.assertEqual(
+                    android_sel.local_app_tests,
+                    [
+                        "test/guards/android_manifest_test.dart",
+                        "test/guards/architecture_guard_test.dart",
+                    ],
+                    msg=android_rel,
+                )
+
+    def test_unmapped_workspace_file_fails_closed_while_docs_stay_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._build_synthetic_workspace(repo)
+
+            unmapped = mod.select_affected_tests(
                 repo,
-                ["study_assistant-1.1.0/local_app/android/app/src/main/AndroidManifest.xml"],
+                ["study_assistant-1.1.0/local_app/custom_config.json"],
             )
-            self.assertEqual(
-                manifest_sel.local_app_tests,
-                [
-                    "test/guards/android_manifest_test.dart",
-                    "test/guards/architecture_guard_test.dart",
-                ],
+            self.assertTrue(unmapped.requires_full)
+            self.assertTrue(unmapped.reasons)
+
+            docs_only = mod.select_affected_tests(
+                repo,
+                ["docs/ai-workflow/DEV_STATE.md"],
             )
+            self.assertFalse(docs_only.requires_full)
+            self.assertEqual(docs_only.pure_package_tests, {})
+            self.assertEqual(docs_only.local_app_tests, [])
 
     def test_pubspec_change_fails_closed_to_requires_full(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
