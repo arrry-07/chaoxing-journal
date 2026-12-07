@@ -301,7 +301,9 @@ jobs:
         run: |
           for timezone in Asia/Shanghai America/Los_Angeles; do
             echo "Testing deadlines in $timezone"
-            TZ="$timezone" flutter test --no-pub test/journal_flow_test.dart test/chaoxing_api_parser_test.dart test/review_core_remediation_test.dart test/assignment_detail_navigation_test.dart test/signed_deadline_anchor_test.dart test/assignment_query_test.dart test/home_scope_sort_1806_test.dart test/academic_term_scope_test.dart test/calendar_clock_test.dart test/calendar_scope_test.dart test/exam_notice_metadata_test.dart test/home_swipe_and_context_menu_test.dart test/home_manual_timeline_test.dart test/home_manual_coursework_test.dart
+            TZ="$timezone" dart test ../packages/journal_core/test/assignment_query_test.dart ../packages/journal_core/test/home_manual_timeline_test.dart
+            TZ="$timezone" dart test ../packages/chaoxing_client/test/chaoxing_api_parser_test.dart ../packages/chaoxing_client/test/signed_deadline_anchor_test.dart
+            TZ="$timezone" flutter test --no-pub test/features/journal_flow_test.dart test/services/core_store_remediation_test.dart test/features/assignment_detail_navigation_test.dart test/features/home_scope_sort_test.dart test/features/academic_term_scope_test.dart test/features/calendar_clock_test.dart test/features/calendar_scope_test.dart test/features/exam_notice_metadata_test.dart test/features/home_swipe_and_context_menu_test.dart test/features/home_manual_coursework_test.dart
           done
       - name: Build Android debug APK
         if: ${{ steps.scope.outputs.full_ci == 'true' }}
