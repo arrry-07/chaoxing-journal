@@ -379,6 +379,7 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
     String? account,
     bool completeSync = true,
     DateTime? at,
+    DateTime Function()? clock,
     Future<bool> Function()? canCommit,
   }) => _repository.runScopedWrite(
     (prefs) async {
@@ -388,7 +389,7 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
         observedIds,
         completeSync: completeSync,
         prefs: prefs,
-        at: at,
+        at: at ?? clock?.call(),
       );
       final all = await loadAssignmentChangesUnlocked(prefs: prefs);
       return (all: all, delta: delta);

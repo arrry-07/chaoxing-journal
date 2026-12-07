@@ -89,6 +89,7 @@ abstract interface class SyncMetadataRepository {
     String? account,
     bool completeSync = true,
     DateTime? at,
+    DateTime Function()? clock,
     Future<bool> Function()? canCommit,
   });
 }

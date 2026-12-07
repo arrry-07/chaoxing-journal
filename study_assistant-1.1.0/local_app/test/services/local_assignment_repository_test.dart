@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/services/assignment_change_log.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 
@@ -1505,6 +1507,66 @@ void main() {
         isFalse,
       );
     },
+  );
+
+  test(
+    'syncAssignments samples change-log clock inside the scoped write lease after admission',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories();
+      final repo = _ObservedScopedWriteRepository();
+      addTearDown(repo.dispose);
+      final store = JournalTestHarness.createStore(
+        repository: repo,
+        sessionStore: core_fakes.Session(),
+        notificationService: core_fakes.Notifications(),
+        widgetSnapshotService: core_fakes.WidgetService(),
+        chaoxingClient: core_fakes.Client(),
+        manageBackgroundSchedule: false,
+        clock: () => DateTime.utc(
+          2026,
+          12,
+          7,
+          0,
+          0,
+          Zone.current[_scopedWriteZoneMark] == true ? 2 : 1,
+        ),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        AssignmentChangeLog.key,
+        '{"version":1,"initialized":true,"events":[]}',
+      );
+      await store.syncAssignments();
+
+      final seconds = store.changes
+          .map((AssignmentChange c) => c.at.toUtc().second)
+          .toList();
+      expect(seconds, isNotEmpty);
+      expect(seconds, everyElement(2));
+    },
+  );
+}
+
+final Object _scopedWriteZoneMark = Object();
+
+class _ObservedScopedWriteRepository extends LocalAssignmentRepository {
+  @override
+  Future<T> runScopedWrite<T>(
+    Future<T> Function(SharedPreferences) action, {
+    String? account,
+    Future<bool> Function()? canCommit,
+    String rejectedMessage = 'rejected',
+  }) => super.runScopedWrite(
+    (SharedPreferences p) => runZoned(
+      () => action(p),
+      zoneValues: <Object?, Object?>{_scopedWriteZoneMark: true},
+    ),
+    account: account,
+    canCommit: canCommit,
+    rejectedMessage: rejectedMessage,
   );
 }
 

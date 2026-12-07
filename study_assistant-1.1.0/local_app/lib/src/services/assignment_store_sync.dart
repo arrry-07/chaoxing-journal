@@ -516,7 +516,7 @@ extension _AssignmentStoreSync on AssignmentStore {
         observedIds,
         account: snap.authenticated ? snap.account : null,
         completeSync: completeSync,
-        at: _clock(),
+        clock: _clock,
         canCommit: _scopedWriteGateFor(snap),
       );
       final loaded = all;
