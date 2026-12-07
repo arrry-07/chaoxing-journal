@@ -1,3 +1,30 @@
+// Architecture & storage-layer static guard suite.
+//
+// 已知限制（P2.6 StorageKeyRegistry 物理键守卫）：
+// 本守卫面向日常开发防呆，采用单文件词法/平衡括号与固定点来源追踪拦截常见直写、
+// 空感知/级联调用、方法 tear-off、相邻/`+` 字面量拼接及从固定键插值/拼接派生新键，
+// 并非完整 Dart AST + 跨文件类型解析器。当前守卫仍不拦截以下本仓现有源码未使用的构造写法
+// （后续若被构造出来，按 P2 记入本节）：
+// 1. 与集合等常用类型重名的 `get` / `remove` / `containsKey` 仅在当前文件已识别的
+//    `SharedPreferences` 变量（含同文件简单别名）及 `SharedPreferences.getInstance()` 接收者上
+//    检查；若将实例抹为 `dynamic` / `Object` 形参或类型转换（如 `(prefs as dynamic).remove(...)`）、
+//    经自定义工厂/getter 返回值直接调用这三个重名方法，或对上述未识别接收者取这三个方法的
+//    tear-off 再经 `Function.apply` 调用，守卫不追踪接收者静态类型（其余 10 个 `getBool`..
+//    `setStringList` 独有方法名不依赖接收者形态，调用与 tear-off 均会命中）。
+// 2. 跨文件/跨类包装调用及多跳间接形参透传：同文件函数仅对把位置 `String` 形参原样作为
+//    `SharedPreferences` 首个键实参的直接转发校验本文件调用点；若跨文件调用该包装函数、使用
+//    乱序命名形参、先把 `String` / `Iterable<String>` 形参重绑定到局部变量/集合/对象字段再调用
+//    `SharedPreferences`，或把包装函数作为高阶回调（如 `Iterable.forEach`）传入，单文件词法
+//    扫描不做跨过程数据流追踪。
+// 3. 不直接触发 `SharedPreferences` 调用的运行时字符串运算：在非 `SharedPreferences` 调用点
+//    （如普通 `Map` 构造）仅扫描字符串字面量、相邻/`+` 字面量拼接与同文件简单常量插值/`+` 组装；
+//    若通过 `List.join`、`String.fromCharCodes`、`substring`、`replaceAll` 等运行时方法在普通
+//    `Map` 中拼出已登记键名且不经过 `SharedPreferences` 调用点，守卫不会求值（一旦传入已识别的
+//    `SharedPreferences` 调用点，仍会被默认拒绝的来源白名单拦截）。
+// 4. 4 个已登记动态前缀（`'$prefix$suffix'`）的后缀运行时取值域：守卫强制前缀必须来自注册表
+//    4 个动态前缀常量或其别名且前后不得夹带额外字面量字符，但不对后缀表达式自身的运行时字符串内容
+//    做静态取值白名单校验。
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -693,6 +720,7 @@ void main() {
     );
   });
 
+  // 物理键字面量与 SharedPreferences 调用键来源守卫（已知限制见文件头注释）。
   test('StorageKeyRegistry owns all physical storage key literals and '
       'shared_preferences stays scoped to local storage layer (P2.6)', () {
     final registeredKeys = StorageKeyRegistry.allRegisteredKeysAndPrefixes;
@@ -701,17 +729,51 @@ void main() {
         if (spec.valueKind == StorageValueKind.dynamicMapPrefix) spec.key,
     ];
     expect(registeredKeys.length, greaterThanOrEqualTo(80));
-    expect(dynamicPrefixes, isNotEmpty);
+    expect(dynamicPrefixes, hasLength(4));
+    final dynamicPrefixSet = dynamicPrefixes.toSet();
+
+    final registrySourceFile = File(
+      '${purePackageDirs['journal_data']!.path}/lib/src/registry/storage_key_registry.dart',
+    );
+    expect(registrySourceFile.existsSync(), isTrue);
+    final registrySource = registrySourceFile.readAsStringSync();
+    final dynamicPrefixRegistryExprs = <String>{};
+    final fixedKeyRegistryExprs = <String>{};
+    for (final m in RegExp(
+      r"static\s+const\s+String\s+([A-Za-z_]\w*)\s*=\s*'([^']+)';",
+    ).allMatches(registrySource)) {
+      final member = m.group(1)!;
+      final val = m.group(2)!;
+      if (dynamicPrefixSet.contains(val)) {
+        dynamicPrefixRegistryExprs.add('StorageKeyRegistry.$member');
+      } else if (registeredKeys.contains(val)) {
+        fixedKeyRegistryExprs.add('StorageKeyRegistry.$member');
+      }
+    }
+    expect(dynamicPrefixRegistryExprs, hasLength(4));
+    expect(fixedKeyRegistryExprs.length, greaterThanOrEqualTo(50));
+
+    const registryCollectionExprs = <String>{
+      'StorageKeyRegistry.scopedKeys',
+      'StorageKeyRegistry.notebookCheckpointKeys',
+      'StorageKeyRegistry.settingsCheckpointKeys',
+      'StorageKeyRegistry.publicationKeys',
+      'StorageKeyRegistry.accountReloadKeys',
+      'StorageKeyRegistry.retiredAccountScopedKeys',
+      'StorageKeyRegistry.allRegisteredKeysAndPrefixes',
+    };
 
     ({
       String codeWithoutComments,
       String codeWithoutCommentsOrStrings,
       List<({int line, String text})> stringSegments,
+      List<({int offset, int line, String expr})> interpolations,
     })
     lexDartSource(String source) {
       final noComments = StringBuffer();
       final noStrings = StringBuffer();
       final segments = <({int line, String text})>[];
+      final interpolations = <({int offset, int line, String expr})>[];
       var i = 0;
       var line = 1;
       final n = source.length;
@@ -859,6 +921,12 @@ void main() {
         );
       }
 
+      void writeMaskedStringChars(String s) {
+        for (var idx = 0; idx < s.length; idx++) {
+          noStrings.write(s[idx] == '\n' ? '\n' : ' ');
+        }
+      }
+
       void parseDart({required bool untilClosingBrace}) {
         var braceDepth = 0;
         while (i < n) {
@@ -908,15 +976,19 @@ void main() {
             var activeRaw = isRaw;
             final startLine = line;
             var multiline = activeQuote.length == 3;
-            if (activeRaw) noComments.write('r');
+            if (activeRaw) {
+              noComments.write('r');
+              noStrings.write(' ');
+            }
             noComments.write(activeQuote);
-            noStrings.write('""');
+            noStrings.write('"${' ' * (activeQuote.length - 1)}');
             i += activeQuote.length;
             final seg = StringBuffer();
             while (true) {
               while (i < n) {
                 if (source.startsWith(activeQuote, i)) {
                   noComments.write(activeQuote);
+                  noStrings.write('${' ' * (activeQuote.length - 1)}"');
                   i += activeQuote.length;
                   break;
                 }
@@ -926,10 +998,13 @@ void main() {
                 }
                 if (!activeRaw && ch == '\\') {
                   noComments.write('\\');
+                  noStrings.write(' ');
                   var nextIdx = i + 1;
                   final decoded = decodeEscape(i + 1, (nxt) => nextIdx = nxt);
                   if (nextIdx <= n) {
-                    noComments.write(source.substring(i + 1, nextIdx));
+                    final escSlice = source.substring(i + 1, nextIdx);
+                    noComments.write(escSlice);
+                    writeMaskedStringChars(escSlice);
                   }
                   seg.write(decoded);
                   i = nextIdx;
@@ -940,29 +1015,54 @@ void main() {
                   if (nextCh == '{') {
                     segments.add((line: startLine, text: seg.toString()));
                     seg.clear();
+                    final interpOffset = noComments.length;
+                    final interpLine = line;
                     noComments.write('\${');
-                    noStrings.write(' ');
+                    noStrings.write('" ');
                     i += 2;
+                    final exprStartInNoComments = noComments.length;
                     parseDart(untilClosingBrace: true);
+                    final exprText = noComments.toString().substring(
+                      exprStartInNoComments,
+                    );
+                    interpolations.add((
+                      offset: interpOffset,
+                      line: interpLine,
+                      expr: exprText,
+                    ));
                     noComments.write('}');
-                    noStrings.write(' ""');
+                    noStrings.write('"');
                     continue;
                   } else if (RegExp(r'[A-Za-z_]').hasMatch(nextCh)) {
                     segments.add((line: startLine, text: seg.toString()));
                     seg.clear();
+                    final interpOffset = noComments.length;
+                    final interpLine = line;
                     noComments.write('\$');
+                    noStrings.write(' ');
                     i++;
+                    final idBuf = StringBuffer();
                     while (i < n &&
                         RegExp(r'[A-Za-z0-9_]').hasMatch(source[i])) {
                       noComments.write(source[i]);
                       noStrings.write(source[i]);
+                      idBuf.write(source[i]);
                       i++;
                     }
-                    noStrings.write(' ""');
+                    interpolations.add((
+                      offset: interpOffset,
+                      line: interpLine,
+                      expr: idBuf.toString(),
+                    ));
                     continue;
                   }
                 }
-                if (ch == '\n') line++;
+                if (ch == '\n') {
+                  line++;
+                  noStrings.write('\n');
+                } else {
+                  noStrings.write(' ');
+                }
                 noComments.write(ch);
                 seg.write(ch);
                 i++;
@@ -972,13 +1072,13 @@ void main() {
                 break;
               }
               noComments.write(chained.betweenNoComments);
-              for (var c = 0; c < chained.betweenNoComments.length; c++) {
-                if (chained.betweenNoComments[c] == '\n') {
-                  noStrings.write('\n');
-                }
+              writeMaskedStringChars(chained.betweenNoComments);
+              if (chained.isRaw) {
+                noComments.write('r');
+                noStrings.write(' ');
               }
-              if (chained.isRaw) noComments.write('r');
               noComments.write(chained.quote);
+              writeMaskedStringChars(chained.quote);
               i = chained.pos;
               line = chained.line;
               activeRaw = chained.isRaw;
@@ -1009,10 +1109,14 @@ void main() {
       }
 
       parseDart(untilClosingBrace: false);
+      final outNoComments = noComments.toString();
+      final outNoStrings = noStrings.toString();
+      expect(outNoComments.length, equals(outNoStrings.length));
       return (
-        codeWithoutComments: noComments.toString(),
-        codeWithoutCommentsOrStrings: noStrings.toString(),
+        codeWithoutComments: outNoComments,
+        codeWithoutCommentsOrStrings: outNoStrings,
         stringSegments: segments,
+        interpolations: interpolations,
       );
     }
 
@@ -1133,6 +1237,55 @@ void main() {
     String? extractBalancedCallArgs(String text, int openParenIndex) =>
         extractBalancedDelimited(text, openParenIndex, '(', ')');
 
+    int findTopLevelSemicolon(String text, int startIndex) {
+      var paren = 0;
+      var bracket = 0;
+      var brace = 0;
+      var i = startIndex;
+      final n = text.length;
+      while (i < n) {
+        final ch = text[i];
+        if (ch == '\'' || ch == '"') {
+          String quote = ch;
+          if (text.startsWith("'''", i)) {
+            quote = "'''";
+          } else if (text.startsWith('"""', i)) {
+            quote = '"""';
+          }
+          i += quote.length;
+          while (i < n) {
+            if (text.startsWith(quote, i)) {
+              i += quote.length;
+              break;
+            }
+            if (text[i] == '\\' && i + 1 < n) {
+              i += 2;
+              continue;
+            }
+            i++;
+          }
+          continue;
+        }
+        if (ch == '(') {
+          paren++;
+        } else if (ch == ')') {
+          if (paren > 0) paren--;
+        } else if (ch == '[') {
+          bracket++;
+        } else if (ch == ']') {
+          if (bracket > 0) bracket--;
+        } else if (ch == '{') {
+          brace++;
+        } else if (ch == '}') {
+          if (brace > 0) brace--;
+        } else if (ch == ';' && paren == 0 && bracket == 0 && brace == 0) {
+          return i;
+        }
+        i++;
+      }
+      return -1;
+    }
+
     int lineOfOffset(String text, int offset) {
       var line = 1;
       for (var i = 0; i < offset && i < text.length; i++) {
@@ -1144,10 +1297,25 @@ void main() {
     List<String> detectStorageCallKeyViolations(
       String relPath,
       String codeWithoutComments,
+      String codeWithoutCommentsOrStrings,
+      List<({int offset, int line, String expr})> interpolations,
     ) {
       final violations = <String>[];
 
-      // 1) Identify SharedPreferences-typed variables & callback handles.
+      String unwrapParens(String rawExpr) {
+        var expr = rawExpr.trim();
+        while (expr.startsWith('(') && expr.endsWith(')')) {
+          final inner = extractBalancedCallArgs(expr, 0);
+          if (inner != null && inner.length == expr.length - 2) {
+            expr = inner.trim();
+          } else {
+            break;
+          }
+        }
+        return expr;
+      }
+
+      // 1) Identify SharedPreferences-typed variables, callback handles & aliases.
       final prefsVars = <String>{};
       for (final m in RegExp(
         r'\bSharedPreferences\??\s+([A-Za-z_]\w*)\b',
@@ -1160,40 +1328,57 @@ void main() {
         prefsVars.add(m.group(1)!);
       }
       for (final m in RegExp(
-        r'SharedPreferences\.getInstance\s*\(\s*\)\s*\.then\s*\(\s*\(\s*(?:SharedPreferences\s+)?([A-Za-z_]\w*)\s*\)',
+        r'SharedPreferences\.getInstance\s*\(\s*\)\s*\.then\s*\(\s*\(\s*(?:SharedPreferences\??\s+)?([A-Za-z_]\w*)\s*\)',
       ).allMatches(codeWithoutComments)) {
         prefsVars.add(m.group(1)!);
       }
       for (final m in RegExp(
-        r'\b_?runScopedWrite(?:<[^>]+>)?\s*\((?:[^()]*,\s*)?\(\s*(?:SharedPreferences\s+)?([A-Za-z_]\w*)\s*\)',
+        r'\b_?runScopedWrite(?:<[^>]+>)?\s*\((?:[^()]*,\s*)?\(\s*(?:SharedPreferences\??\s+)?([A-Za-z_]\w*)\s*\)',
       ).allMatches(codeWithoutComments)) {
         prefsVars.add(m.group(1)!);
       }
+      var prefsAliasChanged = true;
+      while (prefsAliasChanged) {
+        prefsAliasChanged = false;
+        for (final m in RegExp(
+          r'\b(?:const|final|var|SharedPreferences\??)\s+([A-Za-z_]\w*)\s*=\s*\(?\s*([A-Za-z_]\w*)\s*!?\s*\)?\s*;',
+        ).allMatches(codeWithoutComments)) {
+          final lhs = m.group(1)!;
+          final rhs = m.group(2)!;
+          if (prefsVars.contains(rhs) && prefsVars.add(lhs)) {
+            prefsAliasChanged = true;
+          }
+        }
+      }
 
-      const externalRegistryAliases = <String>{
+      const externalFixedKeyAliases = <String>{
         'LocalAssignmentRepository.allowUrgentNightBreakthroughKey',
         'LocalAssignmentRepository.deadlineNotificationChannelKey',
+        'LocalAssignmentRepository.deadlineChannelV2AutoMigratedKey',
         'LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey',
         'AssignmentChangeLog.key',
       };
 
+      bool evalDynamicPrefixExpr(
+        String rawExpr,
+        Set<String> activeDynamicPrefixIds,
+      ) {
+        final expr = unwrapParens(rawExpr);
+        if (expr.isEmpty) return false;
+        return dynamicPrefixRegistryExprs.contains(expr) ||
+            activeDynamicPrefixIds.contains(expr);
+      }
+
       bool evalRegistryKeyExpr(
         String rawExpr,
-        Set<String> activeIds,
+        Set<String> activeKeyIds,
+        Set<String> activeDynamicPrefixIds,
         Set<String> activeFns,
       ) {
-        var expr = rawExpr.trim();
-        while (expr.startsWith('(') && expr.endsWith(')')) {
-          final inner = extractBalancedCallArgs(expr, 0);
-          if (inner != null && inner.length == expr.length - 2) {
-            expr = inner.trim();
-          } else {
-            break;
-          }
-        }
+        final expr = unwrapParens(rawExpr);
         if (expr.isEmpty) return false;
-        if (externalRegistryAliases.contains(expr)) return true;
-        if (RegExp(r'^StorageKeyRegistry\.[A-Za-z_]\w*$').hasMatch(expr)) {
+        if (externalFixedKeyAliases.contains(expr) ||
+            fixedKeyRegistryExprs.contains(expr)) {
           return true;
         }
         final registryCall = RegExp(
@@ -1204,9 +1389,14 @@ void main() {
               .group(2)!
               .trim()
               .replaceFirst(RegExp(r',\s*$'), '');
-          return evalRegistryKeyExpr(innerArg, activeIds, activeFns);
+          return evalRegistryKeyExpr(
+            innerArg,
+            activeKeyIds,
+            activeDynamicPrefixIds,
+            activeFns,
+          );
         }
-        if (activeIds.contains(expr)) return true;
+        if (activeKeyIds.contains(expr)) return true;
         final fnCall = RegExp(
           r'^([A-Za-z_]\w*)\s*\(([\s\S]*)\)$',
         ).firstMatch(expr);
@@ -1215,13 +1405,24 @@ void main() {
         }
         if ((expr.startsWith('\'') && expr.endsWith('\'')) ||
             (expr.startsWith('"') && expr.endsWith('"'))) {
+          final quote = expr[0];
+          if (expr.length < 2 || expr.startsWith('$quote$quote$quote')) {
+            return false;
+          }
           final body = expr.substring(1, expr.length - 1);
+          // Only the 4 registered dynamic prefixes (or their aliases) may form
+          // interpolated keys, and ONLY with a pure suffix interpolation and
+          // zero extra literal characters anywhere.
           final interp = RegExp(
-            r'^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})',
+            r'^(?:\$([A-Za-z_]\w*)|\$\{\s*(StorageKeyRegistry\.[A-Za-z_]\w*|[A-Za-z_]\w*)\s*\})(?:\$([A-Za-z_]\w*)|\$\{([^{}'
+            '\'"'
+            r']+)\})$',
           ).firstMatch(body);
           if (interp != null) {
-            final prefixId = interp.group(1) ?? interp.group(2)!;
-            return activeIds.contains(prefixId);
+            final prefixRef = (interp.group(1) ?? interp.group(2)!).trim();
+            final suffixRef = (interp.group(3) ?? interp.group(4)!).trim();
+            return suffixRef.isNotEmpty &&
+                evalDynamicPrefixExpr(prefixRef, activeDynamicPrefixIds);
           }
           return false;
         }
@@ -1230,22 +1431,74 @@ void main() {
 
       bool evalRegistryCollectionExpr(
         String rawExpr,
-        Set<String> activeIds,
+        Set<String> activeKeyIds,
+        Set<String> activeDynamicPrefixIds,
         Set<String> activeCollections,
         Set<String> activeFns,
       ) {
-        final expr = rawExpr.trim();
+        final expr = unwrapParens(rawExpr);
         if (expr.isEmpty) return false;
-        if (expr.startsWith('StorageKeyRegistry.')) return true;
-        if (activeCollections.contains(expr) || activeIds.contains(expr)) {
-          return true;
+        if (registryCollectionExprs.contains(expr)) return true;
+        if (activeCollections.contains(expr)) return true;
+        if ((expr.startsWith('[') && expr.endsWith(']')) ||
+            (expr.startsWith('{') && expr.endsWith('}'))) {
+          var inner = expr.substring(1, expr.length - 1).trim();
+          if (inner.isEmpty) return false;
+          final elems = splitTopLevelCallArgs(inner);
+          if (elems.isEmpty) return false;
+          bool checkElem(String rawElem) {
+            var elem = rawElem.trim();
+            if (elem.isEmpty) return true;
+            if (elem.startsWith('if')) {
+              final afterIf = elem.substring(2).trimLeft();
+              if (afterIf.startsWith('(')) {
+                final cond = extractBalancedCallArgs(afterIf, 0);
+                if (cond != null) {
+                  elem = afterIf.substring(cond.length + 2).trim();
+                }
+              }
+            }
+            if (elem.startsWith('...?')) {
+              return evalRegistryCollectionExpr(
+                elem.substring(4),
+                activeKeyIds,
+                activeDynamicPrefixIds,
+                activeCollections,
+                activeFns,
+              );
+            }
+            if (elem.startsWith('...')) {
+              return evalRegistryCollectionExpr(
+                elem.substring(3),
+                activeKeyIds,
+                activeDynamicPrefixIds,
+                activeCollections,
+                activeFns,
+              );
+            }
+            return evalRegistryKeyExpr(
+              elem,
+              activeKeyIds,
+              activeDynamicPrefixIds,
+              activeFns,
+            );
+          }
+
+          return elems.every(checkElem);
         }
-        if (expr.startsWith('[') && expr.endsWith(']')) {
-          final elems = splitTopLevelCallArgs(
-            expr.substring(1, expr.length - 1),
-          );
-          return elems.isNotEmpty &&
-              elems.every((e) => evalRegistryKeyExpr(e, activeIds, activeFns));
+        final getKeysWhere = RegExp(
+          r'^([A-Za-z_]\w*)\.getKeys\s*\(\s*\)\s*\.where\s*\(([\s\S]+)\)$',
+        ).firstMatch(expr);
+        if (getKeysWhere != null && prefsVars.contains(getKeysWhere.group(1))) {
+          final pred = getKeysWhere.group(2)!;
+          final startsWithMatches = RegExp(
+            r'\.startsWith\s*\(([^)]+)\)',
+          ).allMatches(pred).toList();
+          return startsWithMatches.isNotEmpty &&
+              startsWithMatches.every(
+                (m) =>
+                    evalDynamicPrefixExpr(m.group(1)!, activeDynamicPrefixIds),
+              );
         }
         if (expr.contains('?') && expr.contains(':')) {
           final q = expr.indexOf('?');
@@ -1256,14 +1509,16 @@ void main() {
             return (left == 'raw.keys' ||
                     evalRegistryCollectionExpr(
                       left,
-                      activeIds,
+                      activeKeyIds,
+                      activeDynamicPrefixIds,
                       activeCollections,
                       activeFns,
                     )) &&
                 (right == 'raw.keys' ||
                     evalRegistryCollectionExpr(
                       right,
-                      activeIds,
+                      activeKeyIds,
+                      activeDynamicPrefixIds,
                       activeCollections,
                       activeFns,
                     ));
@@ -1273,7 +1528,8 @@ void main() {
           final recv = expr.split('.').first.trim();
           return evalRegistryCollectionExpr(
             recv,
-            activeIds,
+            activeKeyIds,
+            activeDynamicPrefixIds,
             activeCollections,
             activeFns,
           );
@@ -1281,38 +1537,193 @@ void main() {
         return false;
       }
 
-      // 2) File-wide static/top-level constant & arrow-helper provenance.
-      final allVarDecls = <String, List<String>>{};
+      // 2) Discover all function/method scopes (handles nullable/generic/record
+      //    return types and full balanced `=> ...;` arrow bodies).
+      const excludedFnKeywords = <String>{
+        'if',
+        'for',
+        'while',
+        'switch',
+        'catch',
+        'return',
+        'await',
+        'throw',
+        'new',
+        'const',
+        'assert',
+        'super',
+        'case',
+      };
+      const invalidPrecedingWords = <String>{
+        'return',
+        'await',
+        'throw',
+        'case',
+        'new',
+        'const',
+        'else',
+        'in',
+        'is',
+        'as',
+        'yield',
+      };
+      final rawFnScopes =
+          <
+            ({
+              String name,
+              int declOffset,
+              int bodyOffset,
+              int bodyEnd,
+              String body,
+              String rawParams,
+            })
+          >[];
+      final declCallOffsets = <int>{};
       for (final m in RegExp(
-        r'\b(?:static\s+)?(?:const|final|var|String)\s+(?:(?:List|Set|Iterable)<String>\s+|String\s+)?([A-Za-z_]\w*)\s*=\s*([^;]+);',
+        r'(?<![.\w])([A-Za-z_]\w*)\s*(?:<(?:[^<>{};()]|<[^<>{};()]*>)*>\s*)?\(',
       ).allMatches(codeWithoutComments)) {
-        allVarDecls
-            .putIfAbsent(m.group(1)!, () => <String>[])
-            .add(m.group(2)!.trim());
+        final fnName = m.group(1)!;
+        if (excludedFnKeywords.contains(fnName)) continue;
+        // Require a return-type / modifier token before `fnName` so closures
+        // or pattern arms like `case Foo(x) =>` do not masquerade as functions.
+        var prev = m.start - 1;
+        while (prev >= 0 && RegExp(r'\s').hasMatch(codeWithoutComments[prev])) {
+          prev--;
+        }
+        if (prev < 0 ||
+            !RegExp(r'[A-Za-z0-9_>?)]').hasMatch(codeWithoutComments[prev])) {
+          continue;
+        }
+        if (RegExp(r'[A-Za-z0-9_]').hasMatch(codeWithoutComments[prev])) {
+          var wordStart = prev;
+          while (wordStart > 0 &&
+              RegExp(
+                r'[A-Za-z0-9_]',
+              ).hasMatch(codeWithoutComments[wordStart - 1])) {
+            wordStart--;
+          }
+          final prevWord = codeWithoutComments.substring(wordStart, prev + 1);
+          if (invalidPrecedingWords.contains(prevWord)) continue;
+        }
+
+        final openParenIdx = m.end - 1;
+        final rawParams = extractBalancedCallArgs(
+          codeWithoutComments,
+          openParenIdx,
+        );
+        if (rawParams == null) continue;
+        var cursor = openParenIdx + rawParams.length + 2;
+        while (cursor < codeWithoutComments.length &&
+            RegExp(r'\s').hasMatch(codeWithoutComments[cursor])) {
+          cursor++;
+        }
+        for (final asyncMod in const <String>['async*', 'async', 'sync*']) {
+          if (codeWithoutComments.startsWith(asyncMod, cursor)) {
+            final afterMod = cursor + asyncMod.length;
+            if (afterMod >= codeWithoutComments.length ||
+                !RegExp(
+                  r'[A-Za-z0-9_]',
+                ).hasMatch(codeWithoutComments[afterMod])) {
+              cursor = afterMod;
+              while (cursor < codeWithoutComments.length &&
+                  RegExp(r'\s').hasMatch(codeWithoutComments[cursor])) {
+                cursor++;
+              }
+              break;
+            }
+          }
+        }
+        String? body;
+        var bodyOffset = cursor;
+        var bodyEnd = cursor;
+        if (cursor < codeWithoutComments.length &&
+            codeWithoutComments[cursor] == '{') {
+          final inner = extractBalancedDelimited(
+            codeWithoutComments,
+            cursor,
+            '{',
+            '}',
+          );
+          if (inner == null) continue;
+          body = inner;
+          bodyOffset = cursor + 1;
+          bodyEnd = bodyOffset + inner.length;
+        } else if (cursor < codeWithoutComments.length &&
+            codeWithoutComments.startsWith('=>', cursor)) {
+          final semi = findTopLevelSemicolon(codeWithoutComments, cursor + 2);
+          if (semi == -1) continue;
+          body = codeWithoutComments.substring(cursor + 2, semi);
+          bodyOffset = cursor + 2;
+          bodyEnd = semi;
+        } else {
+          continue;
+        }
+        declCallOffsets.add(m.start);
+        rawFnScopes.add((
+          name: fnName,
+          declOffset: m.start,
+          bodyOffset: bodyOffset,
+          bodyEnd: bodyEnd,
+          body: body,
+          rawParams: rawParams,
+        ));
+      }
+
+      bool isInsideAnyFnBody(int offset) => rawFnScopes.any(
+        (sc) => offset >= sc.declOffset && offset <= sc.bodyEnd,
+      );
+
+      // 3) File-wide class/top-level constant & arrow-helper provenance.
+      final varDeclPattern = RegExp(
+        r'\b(?:static\s+)?(?:const|final|var|(?:(?:List|Set|Iterable)<String>|String))\s+(?:(?:List|Set|Iterable)<String>\s+|String\s+)?([A-Za-z_]\w*)\s*=\s*([^;]+);',
+      );
+      final topVarDecls = <String, List<String>>{};
+      final allVarDeclsForStaticEval = <String, List<String>>{};
+      for (final m in varDeclPattern.allMatches(codeWithoutComments)) {
+        final id = m.group(1)!;
+        final rhs = m.group(2)!.trim();
+        allVarDeclsForStaticEval.putIfAbsent(id, () => <String>[]).add(rhs);
+        if (!isInsideAnyFnBody(m.start)) {
+          topVarDecls.putIfAbsent(id, () => <String>[]).add(rhs);
+        }
       }
 
       final arrowFns = <String, String>{};
-      for (final m in RegExp(
-        r'\bString\s+([A-Za-z_]\w*)\s*\([^)]*\)\s*=>\s*([^;]+);',
-      ).allMatches(codeWithoutComments)) {
-        arrowFns[m.group(1)!] = m.group(2)!.trim();
+      for (final sc in rawFnScopes) {
+        final codeStart = sc.bodyOffset - 2;
+        if (codeStart >= 0 && codeWithoutComments.startsWith('=>', codeStart)) {
+          arrowFns[sc.name] = sc.body.trim();
+        }
       }
 
-      final baseRegistryIds = <String>{};
+      final baseFixedKeyIds = <String>{};
+      final baseDynamicPrefixIds = <String>{};
       final baseRegistryCollections = <String>{};
       final baseRegistryFns = <String>{};
       var baseChanged = true;
       while (baseChanged) {
         baseChanged = false;
-        for (final entry in allVarDecls.entries) {
+        for (final entry in topVarDecls.entries) {
           final id = entry.key;
-          if (!baseRegistryIds.contains(id) &&
+          if (!baseDynamicPrefixIds.contains(id) &&
               entry.value.isNotEmpty &&
               entry.value.every(
-                (rhs) =>
-                    evalRegistryKeyExpr(rhs, baseRegistryIds, baseRegistryFns),
+                (rhs) => evalDynamicPrefixExpr(rhs, baseDynamicPrefixIds),
               )) {
-            baseRegistryIds.add(id);
+            baseDynamicPrefixIds.add(id);
+            baseChanged = true;
+          } else if (!baseFixedKeyIds.contains(id) &&
+              !baseDynamicPrefixIds.contains(id) &&
+              entry.value.isNotEmpty &&
+              entry.value.every(
+                (rhs) => evalRegistryKeyExpr(
+                  rhs,
+                  baseFixedKeyIds,
+                  baseDynamicPrefixIds,
+                  baseRegistryFns,
+                ),
+              )) {
+            baseFixedKeyIds.add(id);
             baseChanged = true;
           }
           if (!baseRegistryCollections.contains(id) &&
@@ -1320,7 +1731,8 @@ void main() {
               entry.value.every(
                 (rhs) => evalRegistryCollectionExpr(
                   rhs,
-                  baseRegistryIds,
+                  baseFixedKeyIds,
+                  baseDynamicPrefixIds,
                   baseRegistryCollections,
                   baseRegistryFns,
                 ),
@@ -1333,7 +1745,8 @@ void main() {
           if (!baseRegistryFns.contains(entry.key) &&
               evalRegistryKeyExpr(
                 entry.value,
-                baseRegistryIds,
+                baseFixedKeyIds,
+                baseDynamicPrefixIds,
                 baseRegistryFns,
               )) {
             baseRegistryFns.add(entry.key);
@@ -1342,91 +1755,27 @@ void main() {
         }
       }
 
-      // 3) Parse function/method scopes so local variables (`final key = ...`)
-      //    are validated per-method without cross-method name collisions.
+      // 4) Build enriched per-function scopes (local provenance + `for` ranges).
       final fnScopes =
           <
             ({
               String name,
+              int declOffset,
               int bodyOffset,
+              int bodyEnd,
               String body,
               List<({String name, bool isKeyParam})> params,
               Set<String> validKeyParams,
+              Set<String> provenFixedKeyIds,
+              Set<String> localOnlyProvenFixedKeyIds,
+              Set<String> dynamicPrefixIds,
+              Set<String> collections,
+              List<({String id, int start, int end})> forKeyRanges,
             })
           >[];
-      final declCallOffsets = <int>{};
-      final fnHeaderPattern = RegExp(
-        r'\b(?:Future<[^>()]+>|void|bool|int|String\??|Object\??|[A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*\(',
-      );
-      for (final m in fnHeaderPattern.allMatches(codeWithoutComments)) {
-        final fnName = m.group(1)!;
-        if (const <String>{
-          'if',
-          'for',
-          'while',
-          'switch',
-          'catch',
-          'return',
-          'await',
-          'throw',
-          'new',
-          'const',
-        }.contains(fnName)) {
-          continue;
-        }
-        final openParenIdx = m.end - 1;
-        final rawParams = extractBalancedCallArgs(
-          codeWithoutComments,
-          openParenIdx,
-        );
-        if (rawParams == null) continue;
-        final afterParen = openParenIdx + rawParams.length + 2;
-        var cursor = afterParen;
-        while (cursor < codeWithoutComments.length &&
-            RegExp(r'\s').hasMatch(codeWithoutComments[cursor])) {
-          cursor++;
-        }
-        if (cursor < codeWithoutComments.length &&
-            codeWithoutComments.startsWith('async', cursor)) {
-          cursor += 5;
-          if (cursor < codeWithoutComments.length &&
-              codeWithoutComments[cursor] == '*') {
-            cursor++;
-          }
-          while (cursor < codeWithoutComments.length &&
-              RegExp(r'\s').hasMatch(codeWithoutComments[cursor])) {
-            cursor++;
-          }
-        }
-        String? body;
-        var bodyOffset = cursor;
-        if (cursor < codeWithoutComments.length &&
-            codeWithoutComments[cursor] == '{') {
-          final inner = extractBalancedDelimited(
-            codeWithoutComments,
-            cursor,
-            '{',
-            '}',
-          );
-          if (inner == null) continue;
-          body = inner;
-          bodyOffset = cursor + 1;
-        } else if (cursor < codeWithoutComments.length &&
-            codeWithoutComments.startsWith('=>', cursor)) {
-          final semi = codeWithoutComments.indexOf(';', cursor + 2);
-          if (semi == -1) continue;
-          body = codeWithoutComments.substring(cursor + 2, semi);
-          bodyOffset = cursor + 2;
-        } else {
-          continue;
-        }
 
-        final nameIdx = codeWithoutComments.lastIndexOf(fnName, openParenIdx);
-        if (nameIdx >= 0) {
-          declCallOffsets.add(nameIdx);
-        }
-
-        final cleanedParams = rawParams
+      for (final raw in rawFnScopes) {
+        final cleanedParams = raw.rawParams
             .replaceAll('{', '')
             .replaceAll('}', '')
             .replaceAll('[', '')
@@ -1434,6 +1783,7 @@ void main() {
         final parts = splitTopLevelCallArgs(cleanedParams);
         final recorded = <({String name, bool isKeyParam})>[];
         final validKeyParams = <String>{};
+        final validCollectionParams = <String>{};
         for (final part in parts) {
           final eqIdx = part.indexOf('=');
           final lhs = (eqIdx == -1 ? part : part.substring(0, eqIdx)).trim();
@@ -1444,7 +1794,8 @@ void main() {
               defaultRhs != null &&
               !evalRegistryKeyExpr(
                 defaultRhs,
-                baseRegistryIds,
+                baseFixedKeyIds,
+                baseDynamicPrefixIds,
                 baseRegistryFns,
               );
           final strMatch = RegExp(
@@ -1462,7 +1813,7 @@ void main() {
           } else if (iterMatch != null) {
             final pName = iterMatch.group(1)!;
             if (!defaultTainted) {
-              validKeyParams.add(pName);
+              validCollectionParams.add(pName);
             }
             recorded.add((name: pName, isKeyParam: true));
           } else {
@@ -1470,15 +1821,310 @@ void main() {
             recorded.add((name: anyMatch?.group(1) ?? '', isKeyParam: false));
           }
         }
+
+        bool isInsideNestedFn(int absPos) => rawFnScopes.any(
+          (other) =>
+              other.declOffset > raw.declOffset &&
+              other.bodyEnd <= raw.bodyEnd &&
+              absPos >= other.declOffset &&
+              absPos <= other.bodyEnd,
+        );
+
+        final localVarDecls = <String, List<String>>{};
+        for (final m in varDeclPattern.allMatches(raw.body)) {
+          if (isInsideNestedFn(raw.bodyOffset + m.start)) continue;
+          localVarDecls
+              .putIfAbsent(m.group(1)!, () => <String>[])
+              .add(m.group(2)!.trim());
+        }
+
+        final provenFixed = <String>{...baseFixedKeyIds};
+        final localDynPrefixes = <String>{...baseDynamicPrefixIds};
+        final localCollections = <String>{
+          ...baseRegistryCollections,
+          ...validCollectionParams,
+        };
+
+        var changed = true;
+        while (changed) {
+          changed = false;
+          for (final entry in localVarDecls.entries) {
+            final id = entry.key;
+            if (!localDynPrefixes.contains(id) &&
+                entry.value.isNotEmpty &&
+                entry.value.every(
+                  (rhs) => evalDynamicPrefixExpr(rhs, localDynPrefixes),
+                )) {
+              localDynPrefixes.add(id);
+              changed = true;
+            } else if (!provenFixed.contains(id) &&
+                !localDynPrefixes.contains(id) &&
+                entry.value.isNotEmpty &&
+                entry.value.every(
+                  (rhs) => evalRegistryKeyExpr(
+                    rhs,
+                    <String>{...provenFixed, ...validKeyParams},
+                    localDynPrefixes,
+                    baseRegistryFns,
+                  ),
+                )) {
+              provenFixed.add(id);
+              changed = true;
+            }
+            if (!localCollections.contains(id) &&
+                entry.value.isNotEmpty &&
+                entry.value.every(
+                  (rhs) => evalRegistryCollectionExpr(
+                    rhs,
+                    <String>{...provenFixed, ...validKeyParams},
+                    localDynPrefixes,
+                    localCollections,
+                    baseRegistryFns,
+                  ),
+                )) {
+              localCollections.add(id);
+              changed = true;
+            }
+          }
+        }
+        for (final entry in localVarDecls.entries) {
+          final id = entry.key;
+          final okKey = entry.value.every(
+            (rhs) => evalRegistryKeyExpr(
+              rhs,
+              <String>{...provenFixed, ...validKeyParams},
+              localDynPrefixes,
+              baseRegistryFns,
+            ),
+          );
+          final okDyn = entry.value.every(
+            (rhs) => evalDynamicPrefixExpr(rhs, localDynPrefixes),
+          );
+          final okCol = entry.value.every(
+            (rhs) => evalRegistryCollectionExpr(
+              rhs,
+              <String>{...provenFixed, ...validKeyParams},
+              localDynPrefixes,
+              localCollections,
+              baseRegistryFns,
+            ),
+          );
+          if (!okKey && !okCol) provenFixed.remove(id);
+          if (!okDyn) localDynPrefixes.remove(id);
+        }
+
+        final forKeyRanges = <({String id, int start, int end})>[];
+        for (final fm in RegExp(r'\bfor\s*\(').allMatches(raw.body)) {
+          if (isInsideNestedFn(raw.bodyOffset + fm.start)) continue;
+          final openParen = fm.end - 1;
+          final forHeader = extractBalancedCallArgs(raw.body, openParen);
+          if (forHeader == null) continue;
+          final inMatch = RegExp(
+            r'^(?:final|var|String)\s+(?:String\s+)?([A-Za-z_]\w*)\s+in\s+([\s\S]+)$',
+          ).firstMatch(forHeader.trim());
+          if (inMatch == null) continue;
+          final loopVar = inMatch.group(1)!;
+          final iterExpr = inMatch.group(2)!.trim();
+          if (!evalRegistryCollectionExpr(
+            iterExpr,
+            <String>{...provenFixed, ...validKeyParams},
+            localDynPrefixes,
+            localCollections,
+            baseRegistryFns,
+          )) {
+            continue;
+          }
+          var afterFor = openParen + forHeader.length + 2;
+          while (afterFor < raw.body.length &&
+              RegExp(r'\s').hasMatch(raw.body[afterFor])) {
+            afterFor++;
+          }
+          int rangeEnd = raw.body.length;
+          if (afterFor < raw.body.length && raw.body[afterFor] == '{') {
+            final block = extractBalancedDelimited(
+              raw.body,
+              afterFor,
+              '{',
+              '}',
+            );
+            if (block != null) {
+              rangeEnd = afterFor + block.length + 2;
+            }
+          } else {
+            // Single-statement or collection-`for` element: scan to top-level
+            // `,`, `;`, `}`, or `]`.
+            var p = 0, b = 0, c = 0;
+            var k = afterFor;
+            while (k < raw.body.length) {
+              final ch = raw.body[k];
+              if (ch == '\'' || ch == '"') {
+                final q = raw.body.startsWith("'''", k)
+                    ? "'''"
+                    : (raw.body.startsWith('"""', k) ? '"""' : ch);
+                k += q.length;
+                while (k < raw.body.length) {
+                  if (raw.body.startsWith(q, k)) {
+                    k += q.length;
+                    break;
+                  }
+                  if (raw.body[k] == '\\' && k + 1 < raw.body.length) {
+                    k += 2;
+                    continue;
+                  }
+                  k++;
+                }
+                continue;
+              }
+              if (ch == '(') {
+                p++;
+              } else if (ch == ')') {
+                if (p == 0) break;
+                p--;
+              } else if (ch == '[') {
+                b++;
+              } else if (ch == ']') {
+                if (b == 0) break;
+                b--;
+              } else if (ch == '{') {
+                c++;
+              } else if (ch == '}') {
+                if (c == 0) break;
+                c--;
+              } else if ((ch == ';' || ch == ',') &&
+                  p == 0 &&
+                  b == 0 &&
+                  c == 0) {
+                rangeEnd = k + 1;
+                break;
+              }
+              k++;
+            }
+            if (rangeEnd == raw.body.length) rangeEnd = k;
+          }
+          forKeyRanges.add((
+            id: loopVar,
+            start: raw.bodyOffset + afterFor,
+            end: raw.bodyOffset + rangeEnd,
+          ));
+        }
+
         fnScopes.add((
-          name: fnName,
-          bodyOffset: bodyOffset,
-          body: body,
+          name: raw.name,
+          declOffset: raw.declOffset,
+          bodyOffset: raw.bodyOffset,
+          bodyEnd: raw.bodyEnd,
+          body: raw.body,
           params: recorded,
           validKeyParams: validKeyParams,
+          provenFixedKeyIds: provenFixed,
+          localOnlyProvenFixedKeyIds: provenFixed.difference(baseFixedKeyIds),
+          dynamicPrefixIds: localDynPrefixes,
+          collections: localCollections,
+          forKeyRanges: forKeyRanges,
         ));
       }
 
+      int? innermostScopeIndexAt(int offset) {
+        int? bestIdx;
+        var bestSpan = 1 << 30;
+        for (var i = 0; i < fnScopes.length; i++) {
+          final sc = fnScopes[i];
+          if (offset >= sc.bodyOffset && offset <= sc.bodyEnd) {
+            final span = sc.bodyEnd - sc.bodyOffset;
+            if (span < bestSpan) {
+              bestSpan = span;
+              bestIdx = i;
+            }
+          }
+        }
+        return bestIdx;
+      }
+
+      bool isValidKeyExprAt(String expr, int absOffset) {
+        final idx = innermostScopeIndexAt(absOffset);
+        if (idx == null) {
+          return evalRegistryKeyExpr(
+            expr,
+            baseFixedKeyIds,
+            baseDynamicPrefixIds,
+            baseRegistryFns,
+          );
+        }
+        final sc = fnScopes[idx];
+        final activeKeys = <String>{
+          ...sc.provenFixedKeyIds,
+          ...sc.validKeyParams,
+          for (final r in sc.forKeyRanges)
+            if (absOffset >= r.start && absOffset <= r.end) r.id,
+        };
+        return evalRegistryKeyExpr(
+          expr,
+          activeKeys,
+          sc.dynamicPrefixIds,
+          baseRegistryFns,
+        );
+      }
+
+      // 5) Fixed-key constants & their aliases must NEVER appear in any string
+      //    interpolation or `+` concatenation anywhere in the file.
+      final globalFixedRefs = <String>{
+        ...fixedKeyRegistryExprs,
+        ...externalFixedKeyAliases,
+        ...baseFixedKeyIds,
+      };
+      for (final interp in interpolations) {
+        final idx = innermostScopeIndexAt(interp.offset);
+        final activeFixedRefs = <String>{
+          ...globalFixedRefs,
+          if (idx != null) ...fnScopes[idx].localOnlyProvenFixedKeyIds,
+        };
+        for (final ref in activeFixedRefs) {
+          if (RegExp('\\b${RegExp.escape(ref)}\\b').hasMatch(interp.expr)) {
+            violations.add(
+              '$relPath:${interp.line}: fixed storage key "$ref" cannot be '
+              'used in string interpolation',
+            );
+          }
+        }
+      }
+      for (final ref in globalFixedRefs) {
+        final plusPat = RegExp(
+          '(?:\\b${RegExp.escape(ref)}\\b\\s*\\+(?![+=])|\\+(?![+=])\\s*\\b${RegExp.escape(ref)}\\b)',
+        );
+        for (final pm in plusPat.allMatches(codeWithoutCommentsOrStrings)) {
+          final ln = lineOfOffset(codeWithoutCommentsOrStrings, pm.start);
+          violations.add(
+            '$relPath:$ln: fixed storage key "$ref" cannot be concatenated '
+            'with "+"',
+          );
+        }
+      }
+      for (var i = 0; i < fnScopes.length; i++) {
+        final sc = fnScopes[i];
+        if (sc.localOnlyProvenFixedKeyIds.isEmpty) continue;
+        final slice = codeWithoutCommentsOrStrings.substring(
+          sc.bodyOffset,
+          sc.bodyEnd,
+        );
+        for (final ref in sc.localOnlyProvenFixedKeyIds) {
+          final plusPat = RegExp(
+            '(?:\\b${RegExp.escape(ref)}\\b\\s*\\+(?![+=])|\\+(?![+=])\\s*\\b${RegExp.escape(ref)}\\b)',
+          );
+          for (final pm in plusPat.allMatches(slice)) {
+            final ln = lineOfOffset(
+              codeWithoutCommentsOrStrings,
+              sc.bodyOffset + pm.start,
+            );
+            violations.add(
+              '$relPath:$ln: fixed storage key "$ref" cannot be concatenated '
+              'with "+"',
+            );
+          }
+        }
+      }
+
+      // 6) Receiver-independent unique SharedPreferences calls/tear-offs and
+      //    prefs-variable `get`/`remove`/`containsKey` across `.` / `?.` / `..` / `?..`.
       const uniquePrefsMethods = <String>{
         'getBool',
         'getInt',
@@ -1492,174 +2138,204 @@ void main() {
         'setStringList',
       };
       const sharedAmbiguousMethods = <String>{'get', 'remove', 'containsKey'};
-      final prefsCallPattern = RegExp(
-        r'(?:([A-Za-z_]\w*)|SharedPreferences\.getInstance\s*\(\s*\)\s*\)?)\s*\.\s*(get|getBool|getInt|getDouble|getString|getStringList|setBool|setInt|setDouble|setString|setStringList|remove|containsKey)\s*\(',
-      );
 
-      final helperKeyParamIndices = <String, Set<int>>{};
-
-      void checkScope({
-        required String scopeName,
-        required String scopeBody,
-        required int scopeOffset,
-        required List<({String name, bool isKeyParam})> params,
-        required Set<String> validKeyParams,
-      }) {
-        final localIds = <String>{...baseRegistryIds, ...validKeyParams};
-        final localCollections = <String>{
-          ...baseRegistryCollections,
-          ...validKeyParams,
-        };
-        final localFns = <String>{...baseRegistryFns};
-
-        final localVarDecls = <String, List<String>>{};
-        for (final m in RegExp(
-          r'\b(?:const|final|var|String)\s+(?:(?:List|Set|Iterable)<String>\s+|String\s+)?([A-Za-z_]\w*)\s*=\s*([^;]+);',
-        ).allMatches(scopeBody)) {
-          localVarDecls
-              .putIfAbsent(m.group(1)!, () => <String>[])
-              .add(m.group(2)!.trim());
-        }
-        final localForLoops = <String, List<String>>{};
-        for (final m in RegExp(
-          r'\bfor\s*\(\s*(?:final|var|String)\s+(?:String\s+)?([A-Za-z_]\w*)\s+in\s+([^)]+)\)',
-        ).allMatches(scopeBody)) {
-          localForLoops
-              .putIfAbsent(m.group(1)!, () => <String>[])
-              .add(m.group(2)!.trim());
+      bool isRecognizedPrefsReceiverBefore(
+        String text,
+        int operatorStart,
+        String operatorToken,
+      ) {
+        final directSuffix = text.substring(0, operatorStart).trimRight();
+        bool matchesPrefsExprEnd(String candidate) {
+          final trimmed = candidate.trimRight();
+          if (RegExp(
+            r'SharedPreferences\.getInstance\s*\(\s*\)(?:\s*\))*$',
+          ).hasMatch(trimmed)) {
+            return true;
+          }
+          final idMatch = RegExp(
+            r'(?:^|[^.\w])([A-Za-z_]\w*)(?:\s*!|\s*\))*$',
+          ).firstMatch(trimmed);
+          if (idMatch != null && prefsVars.contains(idMatch.group(1))) {
+            return true;
+          }
+          return false;
         }
 
-        var changed = true;
-        while (changed) {
-          changed = false;
-          for (final entry in localVarDecls.entries) {
-            final id = entry.key;
-            if (!localIds.contains(id) &&
-                entry.value.isNotEmpty &&
-                entry.value.every(
-                  (rhs) => evalRegistryKeyExpr(rhs, localIds, localFns),
-                )) {
-              localIds.add(id);
-              changed = true;
+        if (matchesPrefsExprEnd(directSuffix)) return true;
+
+        // For chained cascades (`prefs..reload()..remove('k')`), walk back to
+        // the head expression before the first `..` / `?..` at depth 0.
+        if (operatorToken == '..' || operatorToken == '?..') {
+          var p = 0, b = 0, c = 0;
+          var k = operatorStart - 1;
+          int? firstCascadePos;
+          while (k >= 0) {
+            final ch = text[k];
+            if (ch == ')') {
+              p++;
+            } else if (ch == '(') {
+              if (p == 0) break;
+              p--;
+            } else if (ch == ']') {
+              b++;
+            } else if (ch == '[') {
+              if (b == 0) break;
+              b--;
+            } else if (ch == '}') {
+              c++;
+            } else if (ch == '{') {
+              if (c == 0) break;
+              c--;
+            } else if (p == 0 && b == 0 && c == 0) {
+              if (ch == ';' || ch == '=' && (k == 0 || text[k - 1] != '=')) {
+                break;
+              }
+              if (k >= 1 && text[k] == '.' && text[k - 1] == '.') {
+                if (k >= 2 && text[k - 2] == '?') {
+                  firstCascadePos = k - 2;
+                  k -= 3;
+                  continue;
+                }
+                firstCascadePos = k - 1;
+                k -= 2;
+                continue;
+              }
             }
-            if (!localCollections.contains(id) &&
-                entry.value.isNotEmpty &&
-                entry.value.every(
-                  (rhs) => evalRegistryCollectionExpr(
-                    rhs,
-                    localIds,
-                    localCollections,
-                    localFns,
-                  ),
-                )) {
-              localCollections.add(id);
-              changed = true;
-            }
+            k--;
           }
-          for (final entry in localForLoops.entries) {
-            final id = entry.key;
-            if (!localIds.contains(id) &&
-                entry.value.isNotEmpty &&
-                entry.value.every(
-                  (iter) => evalRegistryCollectionExpr(
-                    iter,
-                    localIds,
-                    localCollections,
-                    localFns,
-                  ),
-                )) {
-              localIds.add(id);
-              changed = true;
-            }
+          if (firstCascadePos != null) {
+            final head = text.substring(k + 1, firstCascadePos).trimRight();
+            if (matchesPrefsExprEnd(head)) return true;
           }
         }
-
-        for (final entry in localVarDecls.entries) {
-          if (!entry.value.every(
-            (rhs) =>
-                evalRegistryKeyExpr(rhs, localIds, localFns) ||
-                evalRegistryCollectionExpr(
-                  rhs,
-                  localIds,
-                  localCollections,
-                  localFns,
-                ),
-          )) {
-            localIds.remove(entry.key);
-          }
-        }
-
-        for (final m in prefsCallPattern.allMatches(scopeBody)) {
-          final recv = m.group(1);
-          final meth = m.group(2)!;
-          final isDirectGetInstance = recv == null;
-          final isPrefsCall =
-              uniquePrefsMethods.contains(meth) ||
-              (sharedAmbiguousMethods.contains(meth) &&
-                  (isDirectGetInstance || prefsVars.contains(recv)));
-          if (!isPrefsCall) continue;
-          final rawArgs = extractBalancedCallArgs(scopeBody, m.end - 1);
-          if (rawArgs == null) continue;
-          final args = splitTopLevelCallArgs(rawArgs);
-          if (args.isEmpty) continue;
-          final keyArg = args.first;
-          for (var idx = 0; idx < params.length; idx++) {
-            if (params[idx].isKeyParam && params[idx].name == keyArg) {
-              helperKeyParamIndices
-                  .putIfAbsent(scopeName, () => <int>{})
-                  .add(idx);
-            }
-          }
-          if (!evalRegistryKeyExpr(keyArg, localIds, localFns)) {
-            final ln = lineOfOffset(codeWithoutComments, scopeOffset + m.start);
-            final targetLabel = recv ?? 'SharedPreferences.getInstance()';
-            violations.add(
-              '$relPath:$ln: unregistered storage key expression "$keyArg" in $targetLabel.$meth(...)',
-            );
-          }
-        }
+        return false;
       }
 
-      if (fnScopes.isEmpty) {
-        checkScope(
-          scopeName: '<top>',
-          scopeBody: codeWithoutComments,
-          scopeOffset: 0,
-          params: const <({String name, bool isKeyParam})>[],
-          validKeyParams: const <String>{},
-        );
-      } else {
-        for (final sc in fnScopes) {
-          checkScope(
-            scopeName: sc.name,
-            scopeBody: sc.body,
-            scopeOffset: sc.bodyOffset,
-            params: sc.params,
-            validKeyParams: sc.validKeyParams,
+      final memberAccessPattern = RegExp(
+        r'(\?\.\.|\?\.|\.\.|\.)\s*(get|getBool|getInt|getDouble|getString|getStringList|setBool|setInt|setDouble|setString|setStringList|remove|containsKey)\b',
+      );
+
+      // 6a) Tear-off check on `codeWithoutCommentsOrStrings` (never fooled by
+      //     string contents).
+      for (final tm in memberAccessPattern.allMatches(
+        codeWithoutCommentsOrStrings,
+      )) {
+        final op = tm.group(1)!;
+        final meth = tm.group(2)!;
+        var next = tm.end;
+        while (next < codeWithoutCommentsOrStrings.length &&
+            RegExp(r'\s').hasMatch(codeWithoutCommentsOrStrings[next])) {
+          next++;
+        }
+        if (next < codeWithoutCommentsOrStrings.length &&
+            codeWithoutCommentsOrStrings[next] == '(') {
+          continue;
+        }
+        final isPrefsTearOff =
+            uniquePrefsMethods.contains(meth) ||
+            (sharedAmbiguousMethods.contains(meth) &&
+                isRecognizedPrefsReceiverBefore(
+                  codeWithoutCommentsOrStrings,
+                  tm.start,
+                  op,
+                ));
+        if (isPrefsTearOff) {
+          final ln = lineOfOffset(codeWithoutCommentsOrStrings, tm.start);
+          violations.add(
+            '$relPath:$ln: SharedPreferences method tear-off "$op$meth" is '
+            'forbidden',
           );
         }
       }
 
-      // 4) Check call sites of local helper functions whose `String` parameter
-      //    is forwarded into a SharedPreferences operation (transitively).
+      // 6b) Full-file call argument check on `codeWithoutComments`.
+      final helperKeyParamIndices = <String, Set<int>>{};
+      for (final cm in memberAccessPattern.allMatches(codeWithoutComments)) {
+        // Ensure this match is in real code, not inside a string literal.
+        if (cm.start >= codeWithoutCommentsOrStrings.length ||
+            !codeWithoutCommentsOrStrings
+                .substring(cm.start, cm.end)
+                .endsWith(cm.group(2)!)) {
+          continue;
+        }
+        final op = cm.group(1)!;
+        final meth = cm.group(2)!;
+        var openParen = cm.end;
+        while (openParen < codeWithoutComments.length &&
+            RegExp(r'\s').hasMatch(codeWithoutComments[openParen])) {
+          openParen++;
+        }
+        if (openParen >= codeWithoutComments.length ||
+            codeWithoutComments[openParen] != '(') {
+          continue;
+        }
+        final isPrefsCall =
+            uniquePrefsMethods.contains(meth) ||
+            (sharedAmbiguousMethods.contains(meth) &&
+                isRecognizedPrefsReceiverBefore(
+                  codeWithoutComments,
+                  cm.start,
+                  op,
+                ));
+        if (!isPrefsCall) continue;
+
+        final rawArgs = extractBalancedCallArgs(codeWithoutComments, openParen);
+        if (rawArgs == null) continue;
+        final args = splitTopLevelCallArgs(rawArgs);
+        if (args.isEmpty) continue;
+        final keyArg = args.first;
+
+        final scIdx = innermostScopeIndexAt(cm.start);
+        if (scIdx != null) {
+          final sc = fnScopes[scIdx];
+          for (var idx = 0; idx < sc.params.length; idx++) {
+            if (sc.params[idx].isKeyParam && sc.params[idx].name == keyArg) {
+              helperKeyParamIndices
+                  .putIfAbsent(sc.name, () => <int>{})
+                  .add(idx);
+            }
+          }
+        }
+        if (!isValidKeyExprAt(keyArg, cm.start)) {
+          final ln = lineOfOffset(codeWithoutComments, cm.start);
+          violations.add(
+            '$relPath:$ln: unregistered storage key expression "$keyArg" in '
+            '$op$meth(...)',
+          );
+        }
+      }
+
+      // 7) Check in-file call sites of local helper functions whose positional
+      //    `String` parameter is forwarded into a SharedPreferences operation.
       for (var pass = 0; pass < 2; pass++) {
         for (final entry in Map<String, Set<int>>.of(
           helperKeyParamIndices,
         ).entries) {
           final fnName = entry.key;
           final keyParamIndices = entry.value;
-          final callPattern = RegExp('\\b${RegExp.escape(fnName)}\\s*\\(');
-          for (final sc in fnScopes) {
-            final localIds = <String>{...baseRegistryIds, ...sc.validKeyParams};
-            for (final cm in callPattern.allMatches(sc.body)) {
-              final absOffset = sc.bodyOffset + cm.start;
-              if (declCallOffsets.contains(absOffset)) continue;
-              final rawArgs = extractBalancedCallArgs(sc.body, cm.end - 1);
-              if (rawArgs == null) continue;
-              final args = splitTopLevelCallArgs(rawArgs);
-              for (final idx in keyParamIndices) {
-                if (idx >= args.length) continue;
-                final passed = args[idx];
+          final callPattern = RegExp(
+            '\\b${RegExp.escape(fnName)}\\s*(?:<(?:[^<>{};()]|<[^<>{};()]*>)*>\\s*)?\\(',
+          );
+          for (final cm in callPattern.allMatches(codeWithoutComments)) {
+            if (declCallOffsets.contains(cm.start)) continue;
+            if (cm.start >= codeWithoutCommentsOrStrings.length ||
+                !codeWithoutCommentsOrStrings
+                    .substring(cm.start, cm.end)
+                    .contains(fnName)) {
+              continue;
+            }
+            final rawArgs = extractBalancedCallArgs(
+              codeWithoutComments,
+              cm.end - 1,
+            );
+            if (rawArgs == null) continue;
+            final args = splitTopLevelCallArgs(rawArgs);
+            final scIdx = innermostScopeIndexAt(cm.start);
+            for (final idx in keyParamIndices) {
+              if (idx >= args.length) continue;
+              final passed = args[idx];
+              if (scIdx != null) {
+                final sc = fnScopes[scIdx];
                 for (var pIdx = 0; pIdx < sc.params.length; pIdx++) {
                   if (sc.params[pIdx].isKeyParam &&
                       sc.params[pIdx].name == passed) {
@@ -1668,20 +2344,20 @@ void main() {
                         .add(pIdx);
                   }
                 }
-                if (pass == 1 &&
-                    !evalRegistryKeyExpr(passed, localIds, baseRegistryFns)) {
-                  final ln = lineOfOffset(codeWithoutComments, absOffset);
-                  violations.add(
-                    '$relPath:$ln: unregistered storage key expression "$passed" passed to $fnName(...)',
-                  );
-                }
+              }
+              if (pass == 1 && !isValidKeyExprAt(passed, cm.start)) {
+                final ln = lineOfOffset(codeWithoutComments, cm.start);
+                violations.add(
+                  '$relPath:$ln: unregistered storage key expression '
+                  '"$passed" passed to $fnName(...)',
+                );
               }
             }
           }
         }
       }
 
-      // 5) Resolve simple multi-variable string assembly (e.g.
+      // 8) Resolve simple multi-variable string assembly (e.g.
       //    `const a = 'notebook_'; const b = '${a}v1';` or `a + 'v1'`).
       final resolvedStrings = <String, String>{};
       String? tryEvalStaticString(String rawExpr) {
@@ -1721,7 +2397,7 @@ void main() {
       }
 
       for (var pass = 0; pass < 3; pass++) {
-        for (final entry in allVarDecls.entries) {
+        for (final entry in allVarDeclsForStaticEval.entries) {
           if (entry.value.length != 1) continue;
           final val = tryEvalStaticString(entry.value.single);
           if (val != null) {
@@ -1770,7 +2446,12 @@ void main() {
         }
       }
       found.addAll(
-        detectStorageCallKeyViolations(relPath, lexed.codeWithoutComments),
+        detectStorageCallKeyViolations(
+          relPath,
+          lexed.codeWithoutComments,
+          lexed.codeWithoutCommentsOrStrings,
+          lexed.interpolations,
+        ),
       );
       return found;
     }
@@ -1794,14 +2475,78 @@ void main() {
             '/* "notebook_v1" */\n'
             "const x = 'safe';\n"
             'static const _k = StorageKeyRegistry.notebookV1;\n'
-            'Future<void> ok(SharedPreferences prefs, Map<String, Object?> m) async {\n'
+            'static const _p = StorageKeyRegistry.journalAccountArchivePrefix;\n'
+            'Future<void> ok(SharedPreferences prefs, Map<String, Object?> m, String id) async {\n'
             "  if (m.containsKey('owner')) m.remove('alternateKey');\n"
             "  await prefs.setString(_k, 'payload');\n"
             "  await prefs.setString(StorageKeyRegistry.homeFiltersV1, 'payload');\n"
+            r"  await prefs.setString('$_p$id', 'payload');"
+            '\n'
+            r"  await prefs.setString('${StorageKeyRegistry.notificationScheduleV2JournalPrefix}${id}', 'payload');"
+            '\n'
             '}',
       ),
       isEmpty,
     );
+
+    // Exact 4 review regression fixtures (R1 two controls + R2 two bypasses),
+    // verified both standalone and appended to a real repository class file.
+    const r1ControlAdjacentSnippet =
+        'Future<void> c2GuardProbeAdjacent(SharedPreferences prefs) async {\n'
+        "  await prefs.setString('notebook_' 'v1', 'fixture');\n"
+        '}';
+    const r1ControlUnregisteredSnippet =
+        'Future<void> c2GuardProbeUnregistered(SharedPreferences prefs) async {\n'
+        "  await prefs.setString('c2_unregistered_setting_v1', 'fixture');\n"
+        '}';
+    const r1CombinedControlVerbatim =
+        'Future<void> reviewStorageControl(SharedPreferences prefs) async {\n'
+        "  await prefs.setString('notebook_' 'v1', 'fixture');\n"
+        "  await prefs.setString('c2_unregistered_setting_v1', 'fixture');\n"
+        '}';
+    const r2NullablePrefsVerbatim =
+        'Future<bool>? reviewStorageOptional(SharedPreferences? prefs) =>\n'
+        "    prefs?.setString('c2_unregistered_setting_v1', 'fixture');";
+    const r2FixedKeySuffixVerbatim =
+        'Future<void> reviewStorageDraft(SharedPreferences prefs) async {\n'
+        '  const baseKey = StorageKeyRegistry.notebookV1;\n'
+        r"  await prefs.setString('${baseKey}_draft', 'fixture');"
+        '\n'
+        '}';
+
+    final campusRepoTemplate = File(
+      '${libDir.path}/src/local/shared_prefs_campus_cache_repository.dart',
+    ).readAsStringSync();
+    for (final reviewFixture in <String>[
+      r1ControlAdjacentSnippet,
+      r1ControlUnregisteredSnippet,
+      r2NullablePrefsVerbatim,
+      r2FixedKeySuffixVerbatim,
+    ]) {
+      expect(
+        detectKeyLiteralViolations('synthetic.dart', reviewFixture),
+        isNotEmpty,
+        reason: 'Standalone review fixture was not blocked:\n$reviewFixture',
+      );
+      expect(
+        detectKeyLiteralViolations(
+          'local_app/src/local/shared_prefs_campus_cache_repository.dart',
+          '$campusRepoTemplate\n$reviewFixture\n',
+        ),
+        isNotEmpty,
+        reason:
+            'Embedded review fixture in repository class was not blocked:\n'
+            '$reviewFixture',
+      );
+    }
+    expect(
+      detectKeyLiteralViolations(
+        'local_app/src/local/shared_prefs_campus_cache_repository.dart',
+        '$campusRepoTemplate\n$r1CombinedControlVerbatim\n',
+      ),
+      hasLength(greaterThanOrEqualTo(2)),
+    );
+
     for (final badSnippet in <String>[
       "const k = 'chaoxing_journal_v2';",
       'const k = "notebook_v1";',
@@ -1824,11 +2569,46 @@ void main() {
       "Future<void> p9() async { await (await SharedPreferences.getInstance()).remove('c2_unregistered'); }",
       r"const _a = 'notebook_'; const _b = '${_a}v1';",
       "const _a = 'notebook_'; const _b = _a + 'v1';",
+      // Receiver-independent unique methods & `?.` / `..` / `?..` / tear-offs:
+      "void n1(SharedPreferences? p) { p?.remove('c2_unregistered'); }",
+      "void n2(SharedPreferences p) { p..setString('c2_unregistered', 'v'); }",
+      "void n3(SharedPreferences? p) { p?..remove('c2_unregistered'); }",
+      "void n4(SharedPreferences p) { p..reload()..remove('c2_unregistered'); }",
+      "void n5(Object holder) { (holder as dynamic).setString('c2_unregistered', 'v'); }",
+      'Object? t1(SharedPreferences p) => p.setString;',
+      'Object? t2(SharedPreferences? p) => p?.remove;',
+      // Fixed-key interpolation/concatenation & dynamic-prefix extra literals:
+      r"const _fk = StorageKeyRegistry.notebookV1; const _bad = '$_fk$suffix';",
+      "const _fk = StorageKeyRegistry.notebookV1; final _bad = _fk + '_draft';",
+      r"void d1(SharedPreferences p, String id) { const _dp = StorageKeyRegistry.journalAccountArchivePrefix; p.setString('${_dp}extra_$id', 'v'); }",
+      r"void d2(SharedPreferences p, String id) { const _dp = StorageKeyRegistry.journalAccountArchivePrefix; p.setString('$_dp${id}_tail', 'v'); }",
+      "void d3(SharedPreferences p) { p.setString(StorageKeyRegistry.journalAccountArchivePrefix, 'v'); }",
+      "void d4(SharedPreferences p) { p.setString(StorageKeyRegistry.singleRecoverySuffix, 'v'); }",
     ]) {
       expect(
         detectKeyLiteralViolations('synthetic.dart', badSnippet),
         isNotEmpty,
         reason: 'Key literal guard failed to detect: $badSnippet',
+      );
+    }
+
+    // Verify documented "已知限制" behaviors stay truthful to actual scanner behavior.
+    for (final documentedLimitationSnippet in <String>[
+      "void l1(SharedPreferences prefs) { (prefs as dynamic).remove('c2_unregistered'); }",
+      "void l2(SharedPreferences p, String key) { final alias = key; p.setString(alias, 'v'); } void callL2(SharedPreferences p) => l2(p, 'c2_unregistered');",
+      "Map<String, String> l3() => <String, String>{['notebook', 'v1'].join('_'): 'v'};",
+      r"void l4(SharedPreferences p) { const _dp = StorageKeyRegistry.journalAccountArchivePrefix; const custom = 'runtime_slot'; p.setString('$_dp$custom', 'v'); }",
+    ]) {
+      expect(
+        detectKeyLiteralViolations(
+          'synthetic.dart',
+          documentedLimitationSnippet,
+        ),
+        isEmpty,
+        reason:
+            'Documented known-limitation snippet changed behavior; keep the '
+            'file-header "已知限制" comment synchronized:\n'
+            '$documentedLimitationSnippet',
       );
     }
     expect(
