@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'package:flutter/foundation.dart' show debugPrint, listEquals;
+import 'package:flutter/foundation.dart'
+    show debugPrint, listEquals, visibleForTesting;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -2013,6 +2014,22 @@ class LocalAssignmentRepository {
     _key,
     'course_refs',
   };
+
+  @visibleForTesting
+  static ({
+    List<String> scopedKeys,
+    List<String> notebookCheckpointKeys,
+    List<String> settingsCheckpointKeys,
+    Set<String> publicationKeys,
+    Set<String> accountReloadKeys,
+  })
+  get storageKeyListsForTest => (
+    scopedKeys: _scopedKeys,
+    notebookCheckpointKeys: _notebookCheckpointKeys,
+    settingsCheckpointKeys: _settingsCheckpointKeys,
+    publicationKeys: _publicationKeys,
+    accountReloadKeys: _accountReloadKeys,
+  );
   bool get accountReloadDataNeedsRecovery =>
       _accountReloadKeys.any(_recoveryStatusByKey.containsKey);
   int _accountReloadRecoveryRevision = 0;
