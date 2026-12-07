@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 
 export 'package:journal_core/journal_core.dart'
     show
@@ -106,7 +107,7 @@ class BackgroundReminderHealth {
   final List<String> queryErrors;
 }
 
-class BackgroundReminderGateway {
+class BackgroundReminderGateway implements WriteLeasePort {
   const BackgroundReminderGateway({
     MethodChannel channel = const MethodChannel(
       PlatformChannels.backgroundReminders,
@@ -266,6 +267,7 @@ class BackgroundReminderGateway {
     });
   }
 
+  @override
   Future<bool> acquireWriteLease(String owner) async {
     final requestId =
         'dart-${DateTime.now().microsecondsSinceEpoch}-'
@@ -296,6 +298,7 @@ class BackgroundReminderGateway {
     }
   }
 
+  @override
   Future<void> releaseWriteLease(String owner) async {
     final active = _confirmedWrites[owner];
     final pending = _pendingReleases[owner];
@@ -353,6 +356,7 @@ class BackgroundReminderGateway {
 
   /// Schedules a bounded background retry to drain unconfirmed write-lease
   /// releases for [owner] even if no subsequent repository write occurs.
+  @override
   void schedulePendingWriteReleaseRetry(
     String owner, {
     Duration delay = const Duration(seconds: 2),
@@ -392,6 +396,7 @@ class BackgroundReminderGateway {
     });
   }
 
+  @override
   void cancelPendingWriteReleaseRetry(String owner) {
     _retryTimers.remove(owner)?.cancel();
     _retryAttempts.remove(owner);

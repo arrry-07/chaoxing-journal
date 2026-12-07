@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart'
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
-import '../services/background_reminder_gateway.dart';
 import 'reminder_and_background_prefs_codec.dart' as bg_codec;
 import 'package:chaoxing_client/chaoxing_client.dart';
 
@@ -152,8 +151,7 @@ class LocalAssignmentRepository
         CloudSyncRepository,
         ReminderSettingsRepository {
   LocalAssignmentRepository({
-    BackgroundReminderGateway backgroundReminderGateway =
-        const BackgroundReminderGateway(),
+    WriteLeasePort backgroundReminderGateway = const WriteLeasePort.unbound(),
     String? writeLeaseOwner,
     DateTime Function()? clock,
   }) : _backgroundReminderGateway = backgroundReminderGateway,
@@ -163,7 +161,7 @@ class LocalAssignmentRepository
            'repository-${(clock ?? DateTime.now)().microsecondsSinceEpoch}-'
                '${Random().nextInt(1 << 31)}';
 
-  final BackgroundReminderGateway _backgroundReminderGateway;
+  final WriteLeasePort _backgroundReminderGateway;
   final DateTime Function() _clock;
   final String _writeOwner;
 
