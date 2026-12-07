@@ -380,6 +380,27 @@ void main() {
     );
   });
 
+  test('fromEnvironment is centralized exclusively in BuildEnvConfig', () {
+    final rawEnvPattern = RegExp(r'\bfromEnvironment\s*\(');
+    final rawEnvLeaks = <String>[];
+    for (final file in libDir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'))) {
+      final rel = normalizeRel(file, libDir);
+      if (rel == 'src/models/build_env_config.dart') continue;
+      if (rawEnvPattern.hasMatch(file.readAsStringSync())) {
+        rawEnvLeaks.add(rel);
+      }
+    }
+    expect(
+      rawEnvLeaks,
+      isEmpty,
+      reason:
+          'All compile-time fromEnvironment switches must live in BuildEnvConfig',
+    );
+  });
+
   test(
       'test/ forbids test-to-test imports and freezes snapshot-named filenames',
       () {

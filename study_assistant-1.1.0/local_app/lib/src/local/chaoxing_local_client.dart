@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../models/assignment.dart';
+import '../models/build_env_config.dart';
 import '../models/platform_channels.dart';
 import '../models/assignment_sync_progress.dart';
 import '../models/course_chapter_progress.dart';

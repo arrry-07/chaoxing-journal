@@ -1,6 +1,7 @@
 import 'package:crypto/crypto.dart';
 import 'dart:convert';
 import '../app/app_version.dart';
+import '../models/build_env_config.dart';
 import 'dart:io';
 import 'dart:async';
 import 'dart:typed_data';
@@ -14,14 +15,6 @@ const _giteeStableManifestUrl =
     'https://raw.giteeusercontent.com/arrry-07/chaoxing-journal-updates/raw/master/update-stable.json';
 const _giteeManualManifestUrl =
     'https://raw.giteeusercontent.com/arrry-07/chaoxing-journal-updates/raw/master/update-manual.json';
-const _configuredLegacyManifestUrl =
-    String.fromEnvironment('UPDATE_MANIFEST_URL');
-const _configuredStableManifestUrl = String.fromEnvironment(
-  'UPDATE_STABLE_MANIFEST_URL',
-);
-const _configuredManualManifestUrl = String.fromEnvironment(
-  'UPDATE_MANUAL_MANIFEST_URL',
-);
 
 class AppUpdateInfo {
   const AppUpdateInfo({
@@ -64,11 +57,9 @@ class AppUpdateService {
       this.totalDownloadTimeout = const Duration(minutes: 5),
       this.staleDownloadAge = const Duration(hours: 24),
       this.now = DateTime.now,
-      this.manifestUrl = const String.fromEnvironment('UPDATE_MANIFEST_URL'),
-      this.stableManifestUrl =
-          const String.fromEnvironment('UPDATE_STABLE_MANIFEST_URL'),
-      this.manualManifestUrl =
-          const String.fromEnvironment('UPDATE_MANUAL_MANIFEST_URL'),
+      this.manifestUrl = BuildEnvConfig.updateManifestUrl,
+      this.stableManifestUrl = BuildEnvConfig.updateStableManifestUrl,
+      this.manualManifestUrl = BuildEnvConfig.updateManualManifestUrl,
       this.officialDualSource = false,
       this.githubFallbackEnabled = true})
       : _dio = dio ??
@@ -87,27 +78,23 @@ class AppUpdateService {
 
   factory AppUpdateService.withGiteeDefaults({
     Dio? dio,
-    String legacyManifestUrl = _configuredLegacyManifestUrl,
-    String stableManifestUrl = _configuredStableManifestUrl,
-    String manualManifestUrl = _configuredManualManifestUrl,
+    String legacyManifestUrl = BuildEnvConfig.updateManifestUrl,
+    String stableManifestUrl = BuildEnvConfig.updateStableManifestUrl,
+    String manualManifestUrl = BuildEnvConfig.updateManualManifestUrl,
   }) {
-    if (legacyManifestUrl.isNotEmpty) {
-      return AppUpdateService(
-        dio: dio,
-        manifestUrl: legacyManifestUrl,
-        stableManifestUrl: '',
-        manualManifestUrl: '',
-      );
-    }
-    final hasCustomManifest =
-        stableManifestUrl.isNotEmpty || manualManifestUrl.isNotEmpty;
+    final resolved = BuildEnvConfig.resolveUpdateManifestUrls(
+      legacyUrl: legacyManifestUrl,
+      stableUrl: stableManifestUrl,
+      manualUrl: manualManifestUrl,
+      defaultStableUrl: _giteeStableManifestUrl,
+      defaultManualUrl: _giteeManualManifestUrl,
+    );
     return AppUpdateService(
       dio: dio,
-      stableManifestUrl:
-          hasCustomManifest ? stableManifestUrl : _giteeStableManifestUrl,
-      manualManifestUrl:
-          hasCustomManifest ? manualManifestUrl : _giteeManualManifestUrl,
-      officialDualSource: !hasCustomManifest,
+      manifestUrl: resolved.manifestUrl,
+      stableManifestUrl: resolved.stableManifestUrl,
+      manualManifestUrl: resolved.manualManifestUrl,
+      officialDualSource: resolved.officialDualSource,
     );
   }
 

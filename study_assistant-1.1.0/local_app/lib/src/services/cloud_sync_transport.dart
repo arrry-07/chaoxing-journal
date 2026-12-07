@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../models/build_env_config.dart';
 import '../models/cloud_sync_state.dart';
 import 'cloud_sync_crypto.dart';
 import 'supabase_endpoint_config.dart';
@@ -145,10 +146,8 @@ abstract interface class CloudSyncTransport {
 class SupabaseCloudSyncTransport implements CloudSyncTransport {
   SupabaseCloudSyncTransport({
     SupabaseEndpointConfig feedbackConfig = const SupabaseEndpointConfig(),
-    String baseUrl =
-        const String.fromEnvironment('CLOUD_SYNC_SUPABASE_BASE_URL'),
-    String publishableKey =
-        const String.fromEnvironment('CLOUD_SYNC_SUPABASE_PUBLISHABLE_KEY'),
+    String baseUrl = BuildEnvConfig.cloudSyncSupabaseBaseUrl,
+    String publishableKey = BuildEnvConfig.cloudSyncSupabasePublishableKey,
     HttpClientAdapter? adapter,
   })  : _config = SupabaseEndpointConfig(
           baseUrl: baseUrl.isEmpty ? feedbackConfig.baseUrl : baseUrl,

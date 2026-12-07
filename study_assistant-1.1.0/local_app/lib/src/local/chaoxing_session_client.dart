@@ -237,7 +237,7 @@ extension _SessionClient on ChaoxingLocalClient {
     final status = response.statusCode ?? 0;
     final location = response.headers.value('location') ?? '';
     final retryAfterRaw = response.headers.value('retry-after');
-    if (const bool.fromEnvironment('AUTH_DIAGNOSTICS')) {
+    if (BuildEnvConfig.authDiagnostics) {
       // Local diagnostic builds record shape only, never response values,
       // credentials, cookies, redirect URLs or personal identifiers.
       final map = payload is Map ? payload : const {};

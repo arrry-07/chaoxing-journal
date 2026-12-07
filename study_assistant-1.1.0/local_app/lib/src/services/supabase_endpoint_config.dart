@@ -1,13 +1,11 @@
 import 'package:dio/dio.dart';
 
+import '../models/build_env_config.dart';
+
 class SupabaseEndpointConfig {
   const SupabaseEndpointConfig({
-    this.baseUrl = const String.fromEnvironment(
-      'FEEDBACK_SUPABASE_BASE_URL',
-      defaultValue: 'https://pooyjftjyjfjswyxfstz.supabase.co',
-    ),
-    this.publishableKey =
-        const String.fromEnvironment('FEEDBACK_SUPABASE_PUBLISHABLE_KEY'),
+    this.baseUrl = BuildEnvConfig.feedbackSupabaseBaseUrl,
+    this.publishableKey = BuildEnvConfig.feedbackSupabasePublishableKey,
   });
 
   final String baseUrl;

@@ -17,6 +17,7 @@ import '../local/local_assignment_repository.dart';
 import '../local/sync_timing_recorder.dart';
 import '../models/assignment.dart';
 import '../models/assignment_sync_progress.dart';
+import '../models/build_env_config.dart';
 import '../models/cloud_sync_state.dart';
 import '../models/checkpoint_recovery_copy.dart';
 import '../models/course_chapter_progress.dart';
