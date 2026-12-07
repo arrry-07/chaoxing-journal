@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -713,16 +712,6 @@ void main() {
       }
     },
   );
-
-  test('manual editor routes register before the assignment detail route', () {
-    final source = File('lib/main.dart').readAsStringSync();
-    final newIndex = source.indexOf("path: '/assignments/new'");
-    final manualIndex = source.indexOf("path: '/assignments/manual/:id'");
-    final detailIndex = source.indexOf("path: '/assignments/:id'");
-    expect(newIndex, greaterThanOrEqualTo(0));
-    expect(manualIndex, greaterThan(newIndex));
-    expect(detailIndex, greaterThan(manualIndex));
-  });
 
   testWidgets('editor reports a deleted manual entry instead of creating one', (
     tester,

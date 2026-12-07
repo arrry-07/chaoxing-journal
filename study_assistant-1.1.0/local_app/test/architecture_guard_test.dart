@@ -191,13 +191,23 @@ void main() {
           if (dst.startsWith('src/local/')) {
             violations.add('app -> local bypass: $src -> $dst');
           }
+          if (dst.startsWith('src/navigation/')) {
+            violations.add('app -> navigation upward edge: $src -> $dst');
+          }
           if (dst.startsWith('src/features/') &&
               !dst.startsWith('src/features/widgets/')) {
             violations.add('app -> screen forbidden edge: $src -> $dst');
           }
         }
+        if (src.startsWith('src/navigation/') && dst.startsWith('src/local/')) {
+          violations.add('navigation -> local bypass: $src -> $dst');
+        }
         if (src.startsWith('src/features/') && dst.startsWith('src/local/')) {
           violations.add('features -> local bypass: $src -> $dst');
+        }
+        if (src.startsWith('src/features/') &&
+            dst.startsWith('src/navigation/')) {
+          violations.add('features -> navigation upward edge: $src -> $dst');
         }
         if (src.startsWith('src/features/widgets/') &&
             dst.startsWith('src/features/') &&
@@ -474,6 +484,17 @@ void main() {
         reason:
             'Use ChaoxingHtmlText.decodeEntities instead of custom decoders',
       );
+    },
+  );
+
+  test(
+    'AndroidManifest keeps app label and forbids battery whitelist permission',
+    () {
+      final manifest = File(
+        '${appRoot.path}/android/app/src/main/AndroidManifest.xml',
+      ).readAsStringSync();
+      expect(manifest, isNot(contains('REQUEST_IGNORE_BATTERY_OPTIMIZATIONS')));
+      expect(manifest, contains('android:label="学习通课业手记"'));
     },
   );
 

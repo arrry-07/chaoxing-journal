@@ -24,13 +24,6 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private enum class SettingsOpenOutcome(val wireValue: String) {
-        DIRECT("direct"),
-        LIST_FALLBACK("listFallback"),
-        APP_DETAILS_FALLBACK("appDetailsFallback"),
-        UNAVAILABLE("unavailable"),
-    }
-
     private var interactionSoundBridge: InteractionSoundBridge? = null
     private var backupBridge: BackupBridge? = null
     private var personalFileBridge: PersonalFileBridge? = null
@@ -225,8 +218,7 @@ class MainActivity : FlutterActivity() {
             }
             result.success(
                 if (call.method.endsWith("Result")) outcome.wireValue
-                else (outcome == SettingsOpenOutcome.DIRECT ||
-                    outcome == SettingsOpenOutcome.LIST_FALLBACK)
+                else PermissionSettingsIntents.isLegacySuccess(outcome)
             )
         }
     }
@@ -237,111 +229,61 @@ class MainActivity : FlutterActivity() {
         personalFileBridge?.onActivityResult(requestCode, resultCode, data)
     }
 
-    private fun openNotificationSettings(): SettingsOpenOutcome {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            openAppNotificationSettings()
-        ) {
-            return SettingsOpenOutcome.DIRECT
-        }
-        return openAppDetailsFallback()
-    }
+    private fun openSettingsSpec(spec: SettingsIntentSpec): Boolean =
+        openIntent(PermissionSettingsIntents.toIntent(spec))
 
-    private fun openExactAlarmSettings(): SettingsOpenOutcome {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            openIntent(
-                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                    .setData(Uri.parse("package:$packageName"))
-            )
-        ) {
-            return SettingsOpenOutcome.DIRECT
-        }
-        return openAppDetailsFallback()
-    }
+    private fun openNotificationSettings(): SettingsOpenOutcome =
+        PermissionSettingsIntents.openNotificationSettings(
+            sdkInt = Build.VERSION.SDK_INT,
+            packageName = packageName,
+            launcher = ::openSettingsSpec,
+        )
+
+    private fun openExactAlarmSettings(): SettingsOpenOutcome =
+        PermissionSettingsIntents.openExactAlarmSettings(
+            sdkInt = Build.VERSION.SDK_INT,
+            packageName = packageName,
+            launcher = ::openSettingsSpec,
+        )
 
     private fun openNotificationChannelSettings(
         channelId: String?,
-    ): SettingsOpenOutcome {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !channelId.isNullOrBlank()
-        ) {
-            val hasChannel = runCatching {
-                getSystemService(NotificationManager::class.java)
-                    .getNotificationChannel(channelId) != null
-            }.getOrDefault(false)
-            if (hasChannel && openIntent(
-                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                    .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
-            )) {
-                return SettingsOpenOutcome.DIRECT
-            }
-            if (openAppNotificationSettings()) {
-                return SettingsOpenOutcome.LIST_FALLBACK
-            }
-        }
-        return openAppDetailsFallback()
-    }
-
-    private fun openBatterySettings(): SettingsOpenOutcome {
-        if (openAppDetailsSettings()) {
-            return SettingsOpenOutcome.APP_DETAILS_FALLBACK
-        }
-        if (openIntent(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) {
-            return SettingsOpenOutcome.LIST_FALLBACK
-        }
-        return SettingsOpenOutcome.UNAVAILABLE
-    }
-
-    private fun openNotificationListenerSettings(): SettingsOpenOutcome {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            openIntent(
-                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                    .putExtra(
-                        Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                        ComponentName(
-                            this,
-                            ChaoxingNotificationListener::class.java
-                        ).flattenToString()
-                    )
-            )
-        ) {
-            return SettingsOpenOutcome.DIRECT
-        }
-        if (openIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) {
-            return SettingsOpenOutcome.LIST_FALLBACK
-        }
-        return openAppDetailsFallback()
-    }
-
-    private fun openAppSettings(): SettingsOpenOutcome {
-        return if (openAppDetailsSettings()) {
-            SettingsOpenOutcome.DIRECT
-        } else {
-            SettingsOpenOutcome.UNAVAILABLE
-        }
-    }
-
-    private fun openAppNotificationSettings(): Boolean {
-        return openIntent(
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+    ): SettingsOpenOutcome =
+        PermissionSettingsIntents.openNotificationChannelSettings(
+            sdkInt = Build.VERSION.SDK_INT,
+            packageName = packageName,
+            channelId = channelId,
+            hasChannel = { id ->
+                runCatching {
+                    getSystemService(NotificationManager::class.java)
+                        .getNotificationChannel(id) != null
+                }.getOrDefault(false)
+            },
+            launcher = ::openSettingsSpec,
         )
-    }
 
-    private fun openAppDetailsSettings(): Boolean {
-        return openIntent(
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                .setData(Uri.parse("package:$packageName"))
+    private fun openBatterySettings(): SettingsOpenOutcome =
+        PermissionSettingsIntents.openBatterySettings(
+            packageName = packageName,
+            launcher = ::openSettingsSpec,
         )
-    }
 
-    private fun openAppDetailsFallback(): SettingsOpenOutcome {
-        return if (openAppDetailsSettings()) {
-            SettingsOpenOutcome.APP_DETAILS_FALLBACK
-        } else {
-            SettingsOpenOutcome.UNAVAILABLE
-        }
-    }
+    private fun openNotificationListenerSettings(): SettingsOpenOutcome =
+        PermissionSettingsIntents.openNotificationListenerSettings(
+            sdkInt = Build.VERSION.SDK_INT,
+            packageName = packageName,
+            flattenedComponentName = ComponentName(
+                this,
+                ChaoxingNotificationListener::class.java,
+            ).flattenToString(),
+            launcher = ::openSettingsSpec,
+        )
+
+    private fun openAppSettings(): SettingsOpenOutcome =
+        PermissionSettingsIntents.openAppSettings(
+            packageName = packageName,
+            launcher = ::openSettingsSpec,
+        )
 
     private fun openExternalUrl(url: String?): Boolean {
         if (url.isNullOrBlank() || !BrowserPolicy.isAllowed(url)) {

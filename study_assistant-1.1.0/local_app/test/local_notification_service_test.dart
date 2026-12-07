@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -671,51 +669,209 @@ void main() {
     );
   });
 
-  test('Android notifications default to private lock screen visibility', () {
-    final main = File(
-      'lib/src/services/local_notification_service.dart',
-    ).readAsStringSync();
-    final channels = File(
-      'lib/src/services/local_notification_channels.dart',
-    ).readAsStringSync();
+  group(
+    'notification privacy, Darwin details, payload prefix and tap routing',
+    () {
+      setUp(() {
+        SharedPreferences.setMockInitialValues({});
+      });
 
-    expect(main, contains('bool showDetails = false'));
-    expect(channels, contains('NotificationVisibility.private'));
-    expect(channels, contains('AndroidNotificationCategory.reminder'));
+      test(
+        'defaults to private lock-screen visibility and reminder category',
+        () async {
+          final plugin = _RecordingNotificationsPlugin();
+          final now = DateTime.utc(2026, 12, 7, 2, 0);
+          final service = LocalNotificationService(
+            plugin: plugin,
+            clock: () => now,
+          );
+          expect(service.showDetails, isFalse);
+
+          await service.rescheduleAssignments(
+            [
+              Assignment(
+                id: 'cx:work:1:2:hw-1',
+                courseName: '计算机网络',
+                title: '实验三报告',
+                deadlineAt: now.add(const Duration(hours: 6)),
+                deadlineTrusted: true,
+                requirementsText: '',
+                status: 'pending',
+                lastSyncedAt: now,
+              ),
+            ],
+            offsetsMinutes: const [60],
+          );
+
+          expect(service.lastWarning, isNull);
+          expect(plugin.zonedSchedules, isNotEmpty);
+          for (final scheduled in plugin.zonedSchedules) {
+            expect(scheduled.body, isNot(contains('计算机网络')));
+            expect(scheduled.body, isNot(contains('实验三报告')));
+            expect(
+              scheduled.details?.android?.visibility,
+              NotificationVisibility.private,
+            );
+            expect(
+              scheduled.details?.android?.category,
+              AndroidNotificationCategory.reminder,
+            );
+            expect(scheduled.details?.iOS?.presentBanner, isTrue);
+            expect(scheduled.details?.iOS?.presentList, isTrue);
+            expect(
+              scheduled.details?.iOS?.interruptionLevel,
+              InterruptionLevel.active,
+            );
+            expect(
+              scheduled.payload,
+              'a:studyassistant:///assignments/${Uri.encodeComponent('cx:work:1:2:hw-1')}',
+            );
+          }
+        },
+      );
+
+      test(
+        'cancelPrivateSchedules removes a: payloads and keeps unrelated ones',
+        () async {
+          final plugin = _RecordingNotificationsPlugin()
+            ..pending = [
+              const PendingNotificationRequest(
+                101,
+                '作业提醒',
+                '内容',
+                'a:studyassistant:///assignments/hw-1',
+              ),
+              const PendingNotificationRequest(
+                102,
+                '系统提示',
+                '内容',
+                'other:keep-me',
+              ),
+            ];
+          final service = LocalNotificationService(plugin: plugin);
+          await service.cancelPrivateSchedules();
+
+          expect(plugin.cancelledIds, contains(101));
+          expect(plugin.cancelledIds, isNot(contains(102)));
+        },
+      );
+
+      test(
+        'initialize wires tap responses and launch details into payload handler',
+        () async {
+          final plugin = _RecordingNotificationsPlugin()
+            ..launchDetails = const NotificationAppLaunchDetails(
+              true,
+              notificationResponse: NotificationResponse(
+                notificationResponseType:
+                    NotificationResponseType.selectedNotification,
+                payload: 'a:studyassistant:///assignments/launch-1',
+              ),
+            );
+          final received = <String>[];
+          final service = LocalNotificationService(plugin: plugin);
+          await service.initialize(onPayload: received.add);
+
+          expect(received, ['studyassistant:///assignments/launch-1']);
+          expect(plugin.onTap, isNotNull);
+
+          plugin.onTap!(
+            const NotificationResponse(
+              notificationResponseType:
+                  NotificationResponseType.selectedNotification,
+              payload: 'a:studyassistant:///assignments/tap-2',
+            ),
+          );
+          expect(received, [
+            'studyassistant:///assignments/launch-1',
+            'studyassistant:///assignments/tap-2',
+          ]);
+        },
+      );
+    },
+  );
+}
+
+class _RecordedSchedule {
+  const _RecordedSchedule({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.details,
+    required this.payload,
   });
 
-  test('Darwin notifications are presented immediately', () {
-    final service = File(
-      'lib/src/services/local_notification_schedulers.dart',
-    ).readAsStringSync();
+  final int id;
+  final String? title;
+  final String? body;
+  final NotificationDetails? details;
+  final String? payload;
+}
 
-    expect(service, contains('presentBanner: true'));
-    expect(service, contains('presentList: true'));
-    expect(service, contains('InterruptionLevel.active'));
-  });
+class _RecordingNotificationsPlugin implements FlutterLocalNotificationsPlugin {
+  final zonedSchedules = <_RecordedSchedule>[];
+  final cancelledIds = <int>[];
+  List<PendingNotificationRequest> pending = const [];
+  NotificationAppLaunchDetails? launchDetails =
+      const NotificationAppLaunchDetails(false);
+  DidReceiveNotificationResponseCallback? onTap;
 
-  test('scheduled assignment notifications use cancellable payload prefix', () {
-    final service = File(
-      'lib/src/services/local_notification_schedulers.dart',
-    ).readAsStringSync();
-    final transactions = File(
-      'lib/src/services/local_notification_transactions.dart',
-    ).readAsStringSync();
+  @override
+  Future<bool?> initialize(
+    InitializationSettings initializationSettings, {
+    DidReceiveNotificationResponseCallback? onDidReceiveNotificationResponse,
+    DidReceiveBackgroundNotificationResponseCallback?
+    onDidReceiveBackgroundNotificationResponse,
+  }) async {
+    onTap = onDidReceiveNotificationResponse;
+    return true;
+  }
 
-    expect(service, contains("'a:studyassistant:///assignments/"));
-    expect(service, contains("payload?.startsWith('a:')"));
-    expect(
-      transactions,
-      contains('NotificationSchedulePolicy.isPrivatePayload'),
+  @override
+  Future<NotificationAppLaunchDetails?>
+  getNotificationAppLaunchDetails() async => launchDetails;
+
+  @override
+  Future<List<PendingNotificationRequest>>
+  pendingNotificationRequests() async => pending;
+
+  @override
+  Future<List<ActiveNotification>> getActiveNotifications() async => const [];
+
+  @override
+  Future<void> cancel(int id, {String? tag}) async {
+    cancelledIds.add(id);
+  }
+
+  @override
+  Future<void> zonedSchedule(
+    int id,
+    String? title,
+    String? body,
+    tz.TZDateTime scheduledDate,
+    NotificationDetails notificationDetails, {
+    required UILocalNotificationDateInterpretation
+    uiLocalNotificationDateInterpretation,
+    required AndroidScheduleMode androidScheduleMode,
+    String? payload,
+    DateTimeComponents? matchDateTimeComponents,
+  }) async {
+    zonedSchedules.add(
+      _RecordedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        details: notificationDetails,
+        payload: payload,
+      ),
     );
-  });
+  }
 
-  test('notification taps are wired to route payloads', () {
-    final service = File(
-      'lib/src/services/local_notification_schedulers.dart',
-    ).readAsStringSync();
+  @override
+  T? resolvePlatformSpecificImplementation<
+    T extends FlutterLocalNotificationsPlatform
+  >() => null;
 
-    expect(service, contains('onDidReceiveNotificationResponse'));
-    expect(service, contains('getNotificationAppLaunchDetails'));
-  });
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

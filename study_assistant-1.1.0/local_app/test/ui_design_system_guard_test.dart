@@ -29,8 +29,6 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav
 import 'package:study_assistant_mobile/src/features/widgets/journal_modal_sheet.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_segmented_control.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_subpage_scaffold.dart';
-import 'package:study_assistant_mobile/src/features/widgets/journal_tab_header.dart';
-import 'package:study_assistant_mobile/src/features/widgets/journal_tactile_surface.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
@@ -1040,7 +1038,6 @@ JournalGroupedCard(
                       body: SingleChildScrollView(
                         child: Column(
                           children: [
-                            const JournalTabHeader(title: '标题区'),
                             const JournalHeading(
                               '分组标题',
                               trailing: Icon(Icons.tune),
@@ -1054,13 +1051,6 @@ JournalGroupedCard(
                               label: '筛选胶囊',
                               active: true,
                               onPressed: () {},
-                            ),
-                            JournalTactileSurface(
-                              onTap: () {},
-                              child: const Padding(
-                                padding: EdgeInsets.all(12),
-                                child: Text('触感表面'),
-                              ),
                             ),
                             JournalSegmentedControl<int>(
                               options: const [
