@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
@@ -13,7 +11,7 @@ import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.d
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _PreviewSyncClient extends ChaoxingLocalClient {
   _PreviewSyncClient({required this.onStart, required this.gate});
@@ -86,8 +84,8 @@ Future<_SpySaveStore> _setupStore(
   ChaoxingLocalClient? chaoxingClient,
   DateTime Function()? clock,
 }) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  FlutterSecureStorage.setMockInitialValues({});
+  TestStorageSeeder.autoSyncDisabled();
+  TestStorageSeeder.seedSecureStorage();
   final store = _SpySaveStore(chaoxingClient: chaoxingClient, clock: clock);
   await store.restoreSession();
   if (items.isNotEmpty) {

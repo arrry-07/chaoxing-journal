@@ -86,6 +86,46 @@ class GovernanceRatchetsTests(unittest.TestCase):
             metrics = mod.measure_metrics(repo)
             self.assertEqual(metrics["snapshot_named_tests"], 1)
 
+    def test_business_ui_mock_initial_values_enforces_zero_outside_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            app_test = repo / "study_assistant-1.1.0" / "local_app" / "test"
+            (app_test / "services").mkdir(parents=True)
+            (app_test / "features").mkdir(parents=True)
+            (app_test / "services" / "repo_contract_test.dart").write_text(
+                "void main() { SharedPreferences.setMockInitialValues({}); }\n",
+                encoding="utf-8",
+            )
+            (app_test / "features" / "home_ui_test.dart").write_text(
+                "void main() { SharedPreferences.setMockInitialValues({}); }\n",
+                encoding="utf-8",
+            )
+            allowlist = {
+                "study_assistant-1.1.0/local_app/test/services/repo_contract_test.dart",
+            }
+            metrics = mod.measure_metrics(repo, mock_initial_values_allowlist=allowlist)
+            self.assertEqual(metrics["mock_initial_values_calls"], 2)
+            self.assertEqual(metrics["business_ui_mock_initial_values_calls"], 1)
+
+            cfg = {
+                "assignment_store_fields_max": 0,
+                "assignment_store_lib_importers_max": 0,
+                "local_repository_lines_max": 0,
+                "shared_preferences_lib_files_max": 0,
+                "prefs_reload_calls_min": 0,
+                "prefs_reload_calls_max": 0,
+                "method_channel_ctors_max": 0,
+                "method_channel_invokes_max": 0,
+                "mock_initial_values_calls_max": 2,
+                "business_ui_mock_initial_values_calls_max": 0,
+                "silent_catch_underscore_max": 0,
+                "raw_from_environment_outside_config": 0,
+                "snapshot_named_tests": 0,
+            }
+            failures = mod.evaluate_ratchets(metrics, cfg)
+            self.assertEqual(len(failures), 1)
+            self.assertIn("business_ui_mock_initial_values_calls", failures[0])
+
     def test_cli_fails_when_config_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(mod.main(["--repo", tmp]), 1)

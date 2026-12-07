@@ -5,19 +5,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/features/login_screen.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   testWidgets('shows the learning account and password fields', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -37,8 +35,8 @@ void main() {
   testWidgets('keeps agreement default and validates before login', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -71,8 +69,8 @@ void main() {
   testWidgets('login failure is shown without additional typing', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -94,8 +92,8 @@ void main() {
   });
 
   testWidgets('agreement links navigate independently', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -127,8 +125,8 @@ void main() {
   testWidgets('agreement panel has readable links and full-size tap targets', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -222,8 +220,8 @@ void main() {
   testWidgets('agreement copy and links share the visible text baseline', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),

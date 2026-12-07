@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _NoopNotificationService extends LocalNotificationService {
   @override
@@ -51,8 +50,8 @@ Future<AssignmentStore> _buildStore({
   List<ManualEntry> initial = const [],
   LocalNotificationService? notifications,
 }) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  final store = JournalTestHarness.createStore(
     sessionStore: FakeSecureSessionStore(
       account: 'student',
       password: 'pw',

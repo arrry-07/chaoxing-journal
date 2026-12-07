@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
@@ -14,6 +13,8 @@ import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dar
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:journal_core/journal_core.dart';
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 class Notifications extends f.Notifications {
   @override
@@ -47,7 +48,7 @@ class Notifications extends f.Notifications {
 
 void main() {
   Future<AssignmentStore> setup() async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final s = f.makeStore(f.Session(), notifications: Notifications());
     await s.restoreSession();
     await s.repository.mergeAndSave([f.sample('shared')]);

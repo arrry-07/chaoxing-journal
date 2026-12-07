@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/course_study_hub_screen.dart';
@@ -14,6 +13,8 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -247,7 +248,7 @@ void main() {
   testWidgets(
     'tapping verified course label pushes /course-hub?courseKey=1:2 while unverified identity stays plain non-tappable text',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final store = _DetailStore(_url);
       addTearDown(store.dispose);
 

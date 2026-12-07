@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/clawd_speech_bubble.dart';
@@ -16,7 +14,7 @@ import 'package:study_assistant_mobile/src/services/clawd_companion_controller.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Snapshot extends WidgetSnapshotService {
   @override
@@ -104,9 +102,9 @@ Future<AssignmentStore> _createStore({
   SyncReport? syncReport,
   bool includeInitialSyncReport = true,
 }) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  FlutterSecureStorage.setMockInitialValues({});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  TestStorageSeeder.seedSecureStorage();
+  final store = JournalTestHarness.createStore(
     sessionStore: _Session(),
     notificationService: FakeNotificationService(),
     widgetSnapshotService: _Snapshot(),

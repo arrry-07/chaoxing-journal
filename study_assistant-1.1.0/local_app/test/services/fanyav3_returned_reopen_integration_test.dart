@@ -1,15 +1,16 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
+
+import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     AssignmentQuery.debugResetDisplayCaches();
   });
 

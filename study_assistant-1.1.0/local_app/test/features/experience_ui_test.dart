@@ -6,10 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import '../support/test_assembler.dart';
 
 void main() {
   testWidgets(
@@ -17,7 +18,7 @@ void main() {
     (t) async {
       final semantics = t.ensureSemantics();
       await initializeDateFormatting('zh_CN');
-      final s = AssignmentStore(
+      final s = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),

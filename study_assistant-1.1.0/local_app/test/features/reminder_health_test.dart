@@ -20,6 +20,8 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 
+import '../support/test_assembler.dart';
+
 class _HealthPermissionSettingsService extends PermissionSettingsService {
   _HealthPermissionSettingsService({
     this.channelResult = SettingsOpenResult.direct,
@@ -137,7 +139,7 @@ class _HealthGateway extends BackgroundReminderGateway {
 AssignmentStore _nativeHealthStore(
   LocalNotificationService notifications,
   BackgroundReminderGateway gateway,
-) => AssignmentStore(
+) => JournalTestHarness.createStore(
   sessionStore: f.Session(),
   notificationService: notifications,
   widgetSnapshotService: f.WidgetService(),
@@ -170,7 +172,7 @@ void main() {
   final calls = <MethodCall>[];
   final permissionCalls = <MethodCall>[];
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     FlutterLocalNotificationsPlatform.instance =
         AndroidFlutterLocalNotificationsPlugin();
@@ -1171,7 +1173,7 @@ void main() {
       notifications: InspectableNotifications(),
     );
     addTearDown(store.dispose);
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
       MaterialApp(
@@ -1224,7 +1226,7 @@ void main() {
       notifications: InspectableNotifications(),
     );
     addTearDown(store.dispose);
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     final permissions = _HealthPermissionSettingsService(
       channelResult: SettingsOpenResult.listFallback,
@@ -1259,7 +1261,7 @@ void main() {
     final notifications = CountingHealthNotifications();
     final store = f.makeStore(f.Session(), notifications: notifications);
     addTearDown(store.dispose);
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
       MaterialApp(
@@ -1294,7 +1296,7 @@ void main() {
       notifications: ThrowingHealthNotifications(),
     );
     addTearDown(store.dispose);
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
       MaterialApp(
@@ -1319,7 +1321,7 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
   testWidgets('nativeHealthFailureNeverFabricatesZeroCounts', (tester) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'legacy_assignment_schedule_cleanup_v2': true,
     });
@@ -1361,7 +1363,7 @@ void main() {
   testWidgets('healthInspectionTimeoutKeepsLastResultAndIsRetryable', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'legacy_assignment_schedule_cleanup_v2': true,
     });
@@ -1431,7 +1433,7 @@ void main() {
   testWidgets('unsupportedPlatformDiffersFromInspectionFailure', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'legacy_assignment_schedule_cleanup_v2': true,
     });
@@ -1493,7 +1495,7 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
   testWidgets('successfulRetryClearsStaleError', (tester) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'legacy_assignment_schedule_cleanup_v2': true,
     });
@@ -1541,7 +1543,7 @@ void main() {
       final notifications = PendingRecoveryNotifications();
       final store = f.makeStore(f.Session(), notifications: notifications);
       addTearDown(store.dispose);
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       await store.restoreSession();
       await tester.pumpWidget(
         MaterialApp(
@@ -1572,7 +1574,7 @@ void main() {
       ..failAfterFinish = true;
     final store = f.makeStore(f.Session(), notifications: notifications);
     addTearDown(store.dispose);
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
       MaterialApp(
@@ -1940,7 +1942,7 @@ void main() {
   test(
     'legacy valid personal reminder survives failed replacement and other categories stay untouched',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_manual': ['1800000002'],
         'notification_schedule_v2_active_assignments': ['2000000500'],
         'notification_schedule_v2_active_summary': ['2000000501'],
@@ -2119,7 +2121,7 @@ void main() {
         {'id': 904, 'title': 'other', 'body': '', 'payload': 'external:other'},
       ];
       final cancelled = <int>[];
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_assignments': ['not-an-id'],
         'notification_schedule_v2_journal_assignments': '{broken-json',
         'notification_schedule_v2_active_manual': ['$deliveredManualId'],
@@ -2191,7 +2193,7 @@ void main() {
     () async {
       const oldId = 1800000101;
       const newId = 2000000101;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_assignments': ['not-an-id'],
         'notification_schedule_v2_journal_assignments': jsonEncode({
           'version': 1,
@@ -2241,7 +2243,7 @@ void main() {
       const activeDeliveredId = 916;
       const summaryJournalOldId = 1900000094;
       const summaryJournalNewId = 2000000095;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_journal_assignments': '{broken-json',
         'notification_schedule_v2_active_manual': ['$deliveredManualId'],
         'notification_schedule_v2_journal_summary': jsonEncode({
@@ -2324,7 +2326,7 @@ void main() {
     'privacy cleanup cancels visible private notifications when manifests are missing',
     () async {
       const deliveredId = 917;
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final cancelled = <int>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -2362,7 +2364,7 @@ void main() {
     () async {
       const oldId = 701;
       const orphanId = 2000000702;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_assignments': ['$oldId'],
       });
       final pending = <Map<String, Object?>>[
@@ -2410,7 +2412,7 @@ void main() {
     'startup preserves orphan IDs when the active manifest is also missing',
     () async {
       const orphanId = 2000000712;
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final pending = <Map<String, Object?>>[
         {'id': orphanId, 'title': 'new', 'body': '', 'payload': 'p:new'},
       ];
@@ -2448,7 +2450,7 @@ void main() {
     () async {
       const oldManualId = 718;
       const newManualId = 2000000719;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_manual': ['$oldManualId'],
         'notification_schedule_v2_journal_assignments': jsonEncode({
           'version': 2,
@@ -2495,7 +2497,7 @@ void main() {
     () async {
       const oldForeignId = 730;
       const newForeignId = 2000000731;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_manual': [
           '$oldForeignId',
           '$newForeignId',
@@ -2540,7 +2542,7 @@ void main() {
     () async {
       const oldForeignId = 732;
       const newForeignId = 2000000733;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_journal_assignments': jsonEncode({
           'version': 2,
           'category': 'assignments',
@@ -2593,7 +2595,7 @@ void main() {
   test('startup refuses visible v2 IDs without category evidence', () async {
     const oldId = 734;
     const newId = 2000000735;
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'notification_schedule_v2_journal_assignments': jsonEncode({
         'version': 2,
         'category': 'assignments',
@@ -2634,7 +2636,7 @@ void main() {
       const oldAssignmentId = 720;
       const oldManualId = 721;
       const newAssignmentId = 2000000720;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_assignments': ['$oldAssignmentId'],
         'notification_schedule_v2_active_manual': ['$oldManualId'],
         'notification_schedule_v2_journal_manual': jsonEncode({
@@ -2692,7 +2694,7 @@ void main() {
     () async {
       const oldId = 724;
       const newId = 2000000725;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_manual': ['$newId'],
         'notification_schedule_v2_journal_manual': jsonEncode({
           'version': 1,
@@ -2734,7 +2736,7 @@ void main() {
     () async {
       const oldId = 722;
       const deliveredOrphanId = 2000000723;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_assignments': ['$oldId'],
       });
       final pending = <Map<String, Object?>>[
@@ -2782,7 +2784,7 @@ void main() {
       const failedId = 913;
       const succeedingId = 914;
       const pendingId = 915;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_manual': [
           '$failedId',
           '$succeedingId',
@@ -3218,7 +3220,7 @@ void main() {
   test(
     'corrupt assignment journal is visible and does not block summary',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_journal_assignments': '{broken-json',
       });
       final active = <int, Map<Object?, Object?>>{
@@ -3281,7 +3283,7 @@ void main() {
     () async {
       const oldId = 807;
       const stagedId = 2000000807;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_assignments': ['$oldId'],
         'notification_schedule_v2_journal_assignments': jsonEncode({
           'version': 1,
@@ -3332,7 +3334,7 @@ void main() {
   test(
     'damaged active manifest is visible and recovery cannot claim success',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_schedule_v2_active_assignments': ['not-an-id'],
       });
       final service = LocalNotificationService();
@@ -3397,7 +3399,7 @@ void main() {
   testWidgets(
     'health overview summarizes normal state and tucks recovery status into technical info while surfacing pending recovery',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final healthyStore = f.makeStore(
         f.Session(),
         notifications: CountingHealthNotifications(),
@@ -3486,11 +3488,11 @@ void main() {
   test(
     'AssignmentStore saveDeadlineChannelId persists per account, updates settings, and resets on logout/switch',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final session = f.Session();
       final gateway = _Channel4CGateway();
       final notifications = f.Notifications();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: notifications,
         widgetSnapshotService: f.WidgetService(),
@@ -3526,7 +3528,7 @@ void main() {
         LocalNotificationService.assignmentV2Channel,
       );
 
-      final restartedA = AssignmentStore(
+      final restartedA = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3542,7 +3544,7 @@ void main() {
       expect(restartedA.isUsingV2DeadlineChannel, isTrue);
 
       session.account = 'B';
-      final storeB = AssignmentStore(
+      final storeB = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3572,14 +3574,14 @@ void main() {
   test(
     'AssignmentStore one-time v3 migration upgrades v1/v2 per account without overwriting explicit downgrade',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'deadline_notification_channel_v1':
             LocalNotificationService.assignmentV2Channel,
       });
       final session = f.Session()..account = 'A';
       final gateway = _Channel4CGateway();
-      final storeA = AssignmentStore(
+      final storeA = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3609,7 +3611,7 @@ void main() {
         ),
         isTrue,
       );
-      final restartedA = AssignmentStore(
+      final restartedA = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3626,7 +3628,7 @@ void main() {
 
       // Account B retains isolated migration flag & defaults to v3.
       session.account = 'B';
-      final storeB = AssignmentStore(
+      final storeB = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3678,9 +3680,9 @@ void main() {
   test(
     'AssignmentStore sendTestDeadlineNotification blocks quiet hours even with breakthrough and falls back cleanly',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final gateway = _Channel4CGateway();
-      final nightStore = AssignmentStore(
+      final nightStore = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3702,7 +3704,7 @@ void main() {
       expect(quietOutcome.retryAfterAt, DateTime(2030, 11, 21, 7, 30));
       expect(gateway.testSendCalls, 0);
 
-      final dayStore = AssignmentStore(
+      final dayStore = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3719,7 +3721,7 @@ void main() {
       expect(gateway.testSendCalls, 1);
 
       final fallbackNotifications = _TestShowNotifications()..result = true;
-      final fallbackStore = AssignmentStore(
+      final fallbackStore = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: fallbackNotifications,
         widgetSnapshotService: f.WidgetService(),

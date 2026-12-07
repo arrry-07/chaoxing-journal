@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_back_navigation_policy.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
@@ -13,7 +12,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/core_test_fakes.dart' as f;
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   testWidgets(
@@ -22,8 +21,8 @@ void main() {
       tester.view.physicalSize = const Size(412, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      SharedPreferences.setMockInitialValues({});
-      final store = AssignmentStore(
+      TestStorageSeeder.empty();
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -124,8 +123,8 @@ void main() {
       tester.view.physicalSize = const Size(412, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      SharedPreferences.setMockInitialValues({});
-      final store = AssignmentStore(
+      TestStorageSeeder.empty();
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -326,9 +325,7 @@ void main() {
         tester.view.physicalSize = const Size(412, 800);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         var now = DateTime.utc(2026, 11, 23, 2, 0, 0);
         var exitCalls = 0;
         final session = f.Session();
@@ -550,9 +547,7 @@ void main() {
         tester.view.physicalSize = const Size(412, 800);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final session = f.Session();
         final store = _ShellTestStore(sessionStore: session);
         await store.restoreSession();
@@ -624,8 +619,8 @@ void main() {
       tester.view.physicalSize = const Size(720, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      SharedPreferences.setMockInitialValues({});
-      final store = AssignmentStore(
+      TestStorageSeeder.empty();
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -703,7 +698,7 @@ void main() {
   testWidgets(
     'NavigationRail enables scrolling on wide short viewports so the last tab stays reachable',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       tester.view.physicalSize = const Size(720, 220);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);

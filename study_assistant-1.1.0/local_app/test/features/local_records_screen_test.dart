@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
@@ -17,7 +16,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import '../support/core_test_fakes.dart' as f;
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 final _recordsNow = DateTime.utc(2026, 11, 17, 2);
 
@@ -37,8 +36,8 @@ Assignment _record(String title, int index, {bool otherSource = false}) =>
     );
 
 Future<AssignmentStore> _recordsStore(List<Assignment> records) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  final store = JournalTestHarness.createStore(
     sessionStore: f.Session(),
     notificationService: FakeNotificationService(),
     widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -121,8 +120,8 @@ void main() {
   testWidgets(
     'local records screen supports source tabs, status chips, reset banner and detail restore of hidden item',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      final store = AssignmentStore(
+      TestStorageSeeder.autoSyncDisabled();
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -458,8 +457,8 @@ void main() {
   testWidgets(
     'local records screen clears scoped filters on account logout or change',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      final store = AssignmentStore(
+      TestStorageSeeder.autoSyncDisabled();
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -799,9 +798,9 @@ void main() {
   testWidgets(
     'local records preserves termScope across filter edits, updates on initialFilter.termScope change, and resets to all local including unfollowed courses',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),

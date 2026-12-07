@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import '../support/core_test_fakes.dart' as f;
 
+import '../support/test_assembler.dart';
+
 Assignment task(String id, String status) => Assignment(
   id: id,
   source: AssignmentSource.classroomActivity,
@@ -38,7 +40,7 @@ class IdentityClient extends f.Client {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
   test(
     'identity conflicts report partial and cannot complete source baseline',
     () async {

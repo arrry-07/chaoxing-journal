@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:study_assistant_mobile/src/features/help_feedback_screen.dart';
 import 'package:study_assistant_mobile/src/features/open_source_screen.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,8 +13,7 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   testWidgets('sample UI evidence at narrow and large font sizes', (t) async {
@@ -23,13 +21,13 @@ void main() {
     await (FontLoader(
       Journal.bodyFamily,
     )..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf'))).load();
-    final s = AssignmentStore(
+    final s = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(displayName: '样例同学'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(s.dispose);
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     await s.repository.saveCourses([
       const CourseRef(courseId: '1', clazzId: '2', name: '样例 · 高等数学'),
       const CourseRef(courseId: '3', clazzId: '4', name: '样例 · 大学物理与天文学'),

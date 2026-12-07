@@ -21,6 +21,8 @@ import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+import '../support/test_assembler.dart';
+
 class _MemSessionStore extends SecureSessionStore {
   _MemSessionStore({this.account = 'account-a', this.password = 'pass-a'});
 
@@ -342,7 +344,7 @@ void main() {
     test(
       'stale background sync tail after cross-engine account switch cannot pollute change log, sync metadata, or widget snapshot',
       () async {
-        SharedPreferences.setMockInitialValues({
+        TestStorageSeeder.seedRaw({
           'assignment_changes_v1': jsonEncode({
             'version': 1,
             'initialized': true,
@@ -355,7 +357,7 @@ void main() {
           backgroundReminderGateway: gateway,
           writeLeaseOwner: 'bg-worker',
         );
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemSessionStore(account: 'account-a'),
           repository: repo,
           chaoxingClient: _FixedClient([_work('a1', '账号A机密作业')]),
@@ -470,7 +472,7 @@ void main() {
         // Breakpoint 1: switch right AFTER sync_data_at is written (before sync_report_v1).
         // Breakpoint 2: switch right AFTER sync_report_v1 is written (before widget & change log).
         for (final stage in ['beforeReport', 'beforeWidgetAndChangeLog']) {
-          SharedPreferences.setMockInitialValues({
+          TestStorageSeeder.seedRaw({
             'assignment_changes_v1': jsonEncode({
               'version': 1,
               'initialized': true,
@@ -483,7 +485,7 @@ void main() {
             backgroundReminderGateway: gateway,
             writeLeaseOwner: 'bg-worker-$stage',
           );
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: repo,
             chaoxingClient: _FixedClient([_work('a1', '账号A敏感作业')]),
@@ -573,7 +575,7 @@ void main() {
     test(
       'S4/P0-03: uncaught error escaping _execute (notifyListeners throw in finally) does not permanently poison _run queue',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final store = _ThrowingNotifyStore(
           sessionStore: _MemSessionStore(account: 'account-a'),
           notificationService: _NoopNotifications(),
@@ -604,7 +606,7 @@ void main() {
     test(
       'S4/P0-03: _loginRunning resets in finally even when _run rejects out of loginChaoxing',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final store = _ThrowingNotifyStore(
           sessionStore: _MemSessionStore(account: null, password: null),
           chaoxingClient: _ThrowingThenSucceedingLoginClient(),
@@ -644,13 +646,13 @@ void main() {
       test(
         'concurrent login during logout is not wiped by stale logout cleanup',
         () async {
-          SharedPreferences.setMockInitialValues({});
+          TestStorageSeeder.empty();
           final session = _MemSessionStore(
             account: 'account-a',
             password: 'pass-a',
           );
           final gateway = _FakeGateway();
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: session,
             repository: LocalAssignmentRepository(
               backgroundReminderGateway: gateway,
@@ -713,7 +715,7 @@ void main() {
     releases;
 
     setUp(() async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       prefs = await SharedPreferences.getInstance();
       session = _ObservableGrantSessionStore(account: oldAccount);
       gateway = _FakeGateway();
@@ -756,7 +758,7 @@ void main() {
           null,
         ),
       );
-      store = AssignmentStore(
+      store = JournalTestHarness.createStore(
         sessionStore: session,
         repository: repo,
         chaoxingClient: _FixedClient(const []),
@@ -865,7 +867,7 @@ void main() {
     test(
       'stale createReminderFromNotice cannot write into switched account',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final noticeA = CourseNotice(
           id: 'cx:notice:${'a' * 64}',
           courseId: '1',
@@ -879,7 +881,7 @@ void main() {
           lastSyncedAt: DateTime.utc(2030, 5, 1, 8, 0),
         );
         final client = _NoticeClient([noticeA]);
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: client,
           notificationService: _NoopNotifications(),
@@ -913,7 +915,7 @@ void main() {
       'CourseStudyHubScreen notice detail sheet auto-closes when account switches',
       (tester) async {
         await initializeDateFormatting('zh_CN');
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final noticeA = CourseNotice(
           id: 'cx:notice:${'a' * 64}',
           courseId: '1',
@@ -927,7 +929,7 @@ void main() {
           lastSyncedAt: DateTime.utc(2030, 5, 1, 8, 0),
         );
         final client = _NoticeClient([noticeA]);
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: client,
           notificationService: _NoopNotifications(),
@@ -971,7 +973,7 @@ void main() {
       'Batch 1B.5 S3: account switch while DatePicker is open over notice sheet closes both without popping parent page',
       (tester) async {
         await initializeDateFormatting('zh_CN');
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final noticeA = CourseNotice(
           id: 'cx:notice:${'c' * 64}',
           courseId: '1',
@@ -985,7 +987,7 @@ void main() {
           lastSyncedAt: DateTime.utc(2030, 5, 1, 8, 0),
         );
         final client = _NoticeClient([noticeA]);
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: client,
           notificationService: _NoopNotifications(),
@@ -1061,12 +1063,12 @@ void main() {
       test(
         'followCourse, saveReminderRule and saveBackgroundCheckEnabled use write lease and reject stale account switch',
         () async {
-          SharedPreferences.setMockInitialValues({});
+          TestStorageSeeder.empty();
           final gateway = _FakeGateway();
           final repo = LocalAssignmentRepository(
             backgroundReminderGateway: gateway,
           );
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: repo,
             chaoxingClient: _FixedClient([_work('a1', '作业1')]),
@@ -1141,9 +1143,9 @@ void main() {
       testWidgets(
         'CourseListScreen disables course follow switch while loading',
         (tester) async {
-          SharedPreferences.setMockInitialValues({});
+          TestStorageSeeder.empty();
           final blockClient = _BlockingFetchClient();
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: _MemSessionStore(account: 'account-a'),
             chaoxingClient: blockClient,
             notificationService: _NoopNotifications(),
@@ -1203,10 +1205,10 @@ void main() {
     test(
       'S4/P1-07: retryReminderRecovery waits for active _run task, aborts on generation change, and notifies on same generation',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final notifications = _TrackingRecoveryNotifications();
         final blockClient = _BlockingFetchClient();
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: blockClient,
           notificationService: notifications,
@@ -1246,7 +1248,7 @@ void main() {
         // 2) Generation change (logout) while queued must cancel stale recovery.
         final blockClient2 = _BlockingFetchClient();
         final notifications2 = _TrackingRecoveryNotifications();
-        final store2 = AssignmentStore(
+        final store2 = JournalTestHarness.createStore(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: blockClient2,
           notificationService: notifications2,
@@ -1276,14 +1278,14 @@ void main() {
     test(
       'switching account while previous sync is unwinding does not swallow new account first sync',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final gateway = _FakeGateway();
         final releaseLeaseGate = Completer<void>();
         final releaseLeaseStarted = Completer<void>();
         gateway.releaseSyncLeaseGate = releaseLeaseGate;
         gateway.releaseSyncLeaseStarted = releaseLeaseStarted;
         final client = _AccountAwareBlockingClient();
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemSessionStore(account: 'account-a'),
           repository: LocalAssignmentRepository(
             backgroundReminderGateway: gateway,
@@ -1345,7 +1347,7 @@ void main() {
     test(
       '_refreshChaoxingSession does not overwrite new account credentials after await',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final displayNameGate = Completer<void>();
         final displayNameStarted = Completer<void>();
         final session = _GatedSessionStore(
@@ -1355,7 +1357,7 @@ void main() {
           displayNameGate: displayNameGate,
         );
         final client = _NeedsInitRefreshClient();
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: session,
           chaoxingClient: client,
           notificationService: _NoopNotifications(),
@@ -1392,7 +1394,7 @@ void main() {
       test(
         'S1: loginChaoxing interrupted by dispose after activateAccount rolls back native and repository to old account',
         () async {
-          SharedPreferences.setMockInitialValues({});
+          TestStorageSeeder.empty();
           final gateway = _FakeGateway();
           final repo = _GatedActivateRepository(
             backgroundReminderGateway: gateway,
@@ -1402,7 +1404,7 @@ void main() {
             password: 'pass-a',
           );
           final client = _FixedClient(const []);
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: session,
             repository: repo,
             chaoxingClient: client,
@@ -1449,10 +1451,10 @@ void main() {
       test(
         'S2: saveDisplay widgetRange update acquires write lease and rejects stale account switch',
         () async {
-          SharedPreferences.setMockInitialValues({});
+          TestStorageSeeder.empty();
           final gateway = _FakeGateway();
           final widgetSnapshot = _RecordingWidgetSnapshot();
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: LocalAssignmentRepository(
               backgroundReminderGateway: gateway,
@@ -1506,9 +1508,7 @@ void main() {
       test(
         'S2: _restoreAccountData backgroundCheckSettingsStore.loadAndMigrate runs inside write lease',
         () async {
-          SharedPreferences.setMockInitialValues({
-            'auto_sync_interval_minutes': 60,
-          });
+          TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 60});
           final gateway = _FakeGateway();
           var leaseHeldDuringMigration = false;
           final settingsStore = _LeaseObservingBackgroundSettingsStore(
@@ -1518,7 +1518,7 @@ void main() {
               }
             },
           );
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: LocalAssignmentRepository(
               backgroundReminderGateway: gateway,
@@ -1543,10 +1543,10 @@ void main() {
       test(
         'S2: cancelled sync in _execute catch block uses original sync session and cannot overwrite Account B report',
         () async {
-          SharedPreferences.setMockInitialValues({});
+          TestStorageSeeder.empty();
           final gateway = _FakeGateway();
           final client = _AccountAwareBlockingClient();
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: LocalAssignmentRepository(
               backgroundReminderGateway: gateway,
@@ -1594,8 +1594,8 @@ void main() {
       test(
         'S2: non-backup stale StaleSessionWriteException never surfaces backup-page wording',
         () async {
-          SharedPreferences.setMockInitialValues({});
-          final store = AssignmentStore(
+          TestStorageSeeder.empty();
+          final store = JournalTestHarness.createStore(
             sessionStore: _MemSessionStore(account: 'account-a'),
             notificationService: _NoopNotifications(),
             widgetSnapshotService: _RecordingWidgetSnapshot(),
@@ -1627,9 +1627,9 @@ void main() {
       test(
         'M6: cancelling syncCourseChapters and starting syncAssignments never un-cancels chapter loop',
         () async {
-          SharedPreferences.setMockInitialValues({});
+          TestStorageSeeder.empty();
           final client = _TwoCourseBlockingChapterClient();
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: _MemSessionStore(account: 'account-a'),
             chaoxingClient: client,
             notificationService: _NoopNotifications(),

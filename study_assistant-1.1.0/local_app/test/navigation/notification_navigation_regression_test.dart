@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/app/app_deep_links.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
@@ -12,6 +11,8 @@ import 'package:study_assistant_mobile/src/features/course_study_hub_screen.dart
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 class _Store extends AssignmentStore {
   _Store({f.Session? session})
@@ -71,7 +72,7 @@ void main() {
   test(
     'production startup waits for local restoration before consuming links',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final session = _GatedSession();
       final store = _Store(session: session);
       addTearDown(store.dispose);
@@ -93,7 +94,7 @@ void main() {
   test(
     'launchRestoredApp runs startupTasks concurrently with restoreSession before launch',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final session = _GatedSession();
       final store = _Store(session: session);
       addTearDown(store.dispose);
@@ -206,9 +207,7 @@ void main() {
       'native digest opens safe list on ${cold ? 'cold' : 'warm'} launch',
       (tester) async {
         await initializeDateFormatting('zh_CN');
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final store = _Store();
         await store.restoreSession();
         addTearDown(store.dispose);
@@ -252,7 +251,7 @@ void main() {
     'system back from stackless notification detail link returns to home without exiting',
     (tester) async {
       await initializeDateFormatting('zh_CN');
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final notifications = _RecordingNotifications();
       final store = _Store()..replaceAssignmentsForTest([f.sample('restored')]);
       await store.restoreSession();
@@ -291,7 +290,7 @@ void main() {
     'deep link detail pushes /course-hub?courseKey=1:2 slice and returns cleanly to detail',
     (tester) async {
       await initializeDateFormatting('zh_CN');
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final store = _Store();
       await store.restoreSession();
       await store.repository.activateAccount('A');

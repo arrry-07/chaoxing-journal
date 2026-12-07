@@ -9,10 +9,11 @@ import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart
 import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import '../support/test_assembler.dart';
 
 void main() {
   testWidgets(
@@ -23,7 +24,7 @@ void main() {
       t.view.physicalSize = const Size(320, 720);
       addTearDown(t.view.resetDevicePixelRatio);
       addTearDown(t.view.resetPhysicalSize);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),

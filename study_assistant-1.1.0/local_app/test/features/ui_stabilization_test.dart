@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/app/transient_feedback.dart';
@@ -17,7 +15,7 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_swipe_tile.d
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 /// Regression net for the v1.8.25 Batch 1A UI stabilization items
 /// (P0-06..P0-11, P1-29). Every case reproduces a defect seen in the
@@ -85,7 +83,7 @@ Widget _scaled(Widget child, {double scale = 1, ThemeData? theme}) =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
 
   group('P0-06 login loading indicator', () {
     for (final mode in [
@@ -140,10 +138,10 @@ void main() {
     testWidgets('home undo action inherits the readable theme color', (
       tester,
     ) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      FlutterSecureStorage.setMockInitialValues({});
+      TestStorageSeeder.autoSyncDisabled();
+      TestStorageSeeder.seedSecureStorage();
       final now = DateTime(2026, 11, 22, 10);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(
           account: 'student-1a',
           password: 'secret',

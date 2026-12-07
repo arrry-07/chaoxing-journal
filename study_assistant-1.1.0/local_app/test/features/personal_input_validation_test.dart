@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/personal_work_screen.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:journal_core/journal_core.dart';
 import '../support/core_test_fakes.dart' as f;
 
+import '../support/test_assembler.dart';
+
 Future<AssignmentStore> setup() async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+  TestStorageSeeder.autoSyncDisabled();
   final store = f.makeStore(f.Session());
   await store.restoreSession();
   await store.repository.mergeAndSave([f.sample('shared')]);

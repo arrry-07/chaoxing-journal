@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/unsaved_edit_guard.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
@@ -16,7 +14,7 @@ import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.d
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 Assignment _work(
   String id, {
@@ -57,9 +55,9 @@ Future<AssignmentStore> _store(
   List<ManualEntry> entries = const [],
   DateTime Function()? clock,
 }) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  FlutterSecureStorage.setMockInitialValues({});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  TestStorageSeeder.seedSecureStorage();
+  final store = JournalTestHarness.createStore(
     sessionStore: FakeSecureSessionStore(
       account: 'student-1',
       password: 'secret',

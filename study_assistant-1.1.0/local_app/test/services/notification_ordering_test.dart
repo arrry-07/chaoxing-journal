@@ -8,12 +8,11 @@ import 'package:flutter_local_notifications_platform_interface/flutter_local_not
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import '../support/core_test_fakes.dart' as f;
 import '../support/reminder_health_fixtures.dart' as h;
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 // Keep the real show/cleanup queue and Store identity transitions. Unrelated
 // schedule creation is covered by reminder_health_test, not this race fixture.
@@ -34,7 +33,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     FlutterLocalNotificationsPlatform.instance =
         AndroidFlutterLocalNotificationsPlugin();
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     active = [];
     pending = [];
     events = [];
@@ -168,7 +167,7 @@ void main() {
           stubCancelCampusDetails: false,
           stubRemoveLegacyAssignmentSchedules: false,
         );
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: f.Session(),
           notificationService: service,
           widgetSnapshotService: f.WidgetService(),

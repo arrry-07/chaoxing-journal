@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
@@ -15,7 +14,7 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {
   String? account = 'A';
@@ -53,7 +52,7 @@ class _CalendarPreviewStore extends _AuthenticatedStore {
   final List<Assignment> homeCatalogAssignments;
 }
 
-AssignmentStore _makeStore(_Session session) => AssignmentStore(
+AssignmentStore _makeStore(_Session session) => JournalTestHarness.createStore(
   sessionStore: session,
   notificationService: FakeNotificationService(),
   widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -126,11 +125,7 @@ class _CalendarRefreshStore extends AssignmentStore {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(
-    () => SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 0,
-    }),
-  );
+  setUp(() => TestStorageSeeder.autoSyncDisabled());
 
   test('calendar grouping matches forDay for 30 cross-month days', () {
     final now = DateTime.utc(2026, 11, 30, 15, 58);
@@ -1073,7 +1068,7 @@ void main() {
     'Phase 2B calendar places manual deadline on Beijing day and shows manual label',
     (tester) async {
       await initializeDateFormatting('zh_CN');
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime.utc(2026, 11, 20, 2); // 10:00 Beijing
       // Cross-day UTC instant: 2026-11-24T16:30:00Z == 2026-11-25 00:30 Beijing (Los Angeles still Nov 24 08:30!).
       final beijingNov25 = DateTime.utc(2026, 11, 24, 16, 30);
@@ -1137,7 +1132,7 @@ void main() {
   test(
     'Phase 5A CalendarDayWorkload dedupes exam identity, includes manual deadlines/entries, and excludes completed/ended',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime.utc(2026, 12, 20, 2); // Beijing 10:00
       final day1Start = DateTime.utc(2026, 12, 22, 1); // Beijing Dec 22 09:00
 
@@ -1262,7 +1257,7 @@ void main() {
     'Phase 5A calendar + 记一条 creates todo or manual exam on selected Beijing day including blank cross-year day',
     (tester) async {
       await initializeDateFormatting('zh_CN');
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(420, 900);
       addTearDown(tester.view.resetDevicePixelRatio);

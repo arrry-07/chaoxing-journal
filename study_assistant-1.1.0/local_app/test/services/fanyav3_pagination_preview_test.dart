@@ -3,14 +3,12 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 // 2026-11-07T12:00:00Z, inside the accepted timestamp range.
 const _trustedEnd = 1794052800000;
@@ -250,7 +248,7 @@ void main() {
   });
 
   test('previewNeverSchedulesOrPersists', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final secondPageStarted = Completer<void>();
     final secondPageGate = Completer<void>();
     final dio = _v3Dio([_course('1')], (request, handler) async {
@@ -278,7 +276,7 @@ void main() {
     final old = _oldWork(99);
     await repository.mergeAndSave([old]);
     final notifications = _RecordingNotificationService();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -331,7 +329,7 @@ void main() {
     expect(notifications.scheduledIds, isNot(contains('cx:work:1:2:1')));
   });
   test('saving preview uses the retracted snapshot', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final secondPageStarted = Completer<void>();
     final secondPageGate = Completer<void>();
     final dio = _v3Dio(
@@ -366,7 +364,7 @@ void main() {
     );
     final repository = _BlockingCourseRepository();
     await repository.mergeAndSave([_oldWork(99, courseId: '2')]);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),

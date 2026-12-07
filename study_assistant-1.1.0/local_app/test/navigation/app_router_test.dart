@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_back_navigation_policy.dart';
 import 'package:study_assistant_mobile/src/app/study_assistant_app.dart';
 import 'package:study_assistant_mobile/src/app/unsaved_edit_guard.dart';
@@ -12,7 +10,7 @@ import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/manual_entry_detail_screen.dart';
 import 'package:study_assistant_mobile/src/navigation/app_router.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -23,9 +21,9 @@ void main() {
 
   Future<AssignmentStore> buildAuthenticatedStore() async {
     final now = DateTime(2026, 12, 7, 10, 0);
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    FlutterSecureStorage.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    TestStorageSeeder.seedSecureStorage();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(
         account: 'student-1',
         password: 'secret',

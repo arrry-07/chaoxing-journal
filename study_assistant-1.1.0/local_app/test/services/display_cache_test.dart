@@ -1,9 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import '../support/test_assembler.dart';
 
 void main() {
   test('display projection and notice ranges are resolved once per input', () {
@@ -80,7 +81,7 @@ void main() {
   test(
     'store keeps its display index across status notifications and replaces it on data change',
     () {
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),

@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/local_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/local_record_query.dart';
@@ -14,6 +12,8 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 class _MigratedNotifications extends f.Notifications {
   @override
@@ -283,7 +283,7 @@ void main() {
     testWidgets(
       'StatsScreen excludes ended competition & noticeOnly account exam from pending courses and labels active unknown as 待核对',
       (tester) async {
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: SecureSessionStore(),
           notificationService: LocalNotificationService(),
           widgetSnapshotService: WidgetSnapshotService(),
@@ -344,7 +344,7 @@ void main() {
     testWidgets(
       'LocalRecordsScreen renders AssignmentCard.examStateLabel for ended and cancelled exams',
       (tester) async {
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: SecureSessionStore(),
           notificationService: LocalNotificationService(),
           widgetSnapshotService: WidgetSnapshotService(),
@@ -399,9 +399,7 @@ void main() {
     testWidgets(
       'long-press course row offers unfollow with undo and restores on undo',
       (tester) async {
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final store = f.makeStore(f.Session());
         addTearDown(store.dispose);
         await store.restoreSession();
@@ -456,7 +454,7 @@ void main() {
     testWidgets('left swipe on course row unfollows immediately with undo', (
       tester,
     ) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final store = f.makeStore(f.Session());
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -497,9 +495,7 @@ void main() {
     testWidgets(
       'long-press active account exam row offers local hide with undo',
       (tester) async {
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final store = f.makeStore(f.Session());
         addTearDown(store.dispose);
         await store.restoreSession();
@@ -559,11 +555,9 @@ void main() {
     test(
       'hiding formal exam hides all sibling sources in hiddenCourseworkGroups from reminder planner',
       () async {
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final gateway = _CapturingGateway();
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: f.Session(),
           notificationService: _MigratedNotifications(),
           widgetSnapshotService: f.WidgetService(),

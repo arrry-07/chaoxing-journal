@@ -14,13 +14,13 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   test('cold session authenticates before requesting courses', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final client = _ColdClient();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(account: 'student', password: 'dummy'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -46,9 +46,9 @@ void main() {
     );
   });
   test('network failure does not trigger credential login', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final client = _OfflineClient();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(account: 'student', password: 'dummy'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -61,10 +61,10 @@ void main() {
     expect(store.error, isNotNull);
   });
   test('partial sync attempt cools down repeated foreground refresh', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final client = _PartialClient();
     final now = DateTime(2026, 11, 11, 10);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -87,7 +87,7 @@ void main() {
   test(
     'auto sync updates changed deadlines and reschedules reminders',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final initialDeadline = DateTime(2026, 5, 7, 8);
       final updatedDeadline = DateTime(2026, 5, 8, 20);
       var clockNow = DateTime(2026, 5, 7, 10);
@@ -96,7 +96,7 @@ void main() {
         [_assignment(deadlineAt: updatedDeadline)],
       ]);
       final notificationService = _RecordingNotificationService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -138,10 +138,10 @@ void main() {
   );
 
   test('one-hour interval is saved and used by due checks', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     var now = DateTime(2026, 11, 11, 10);
     final client = _PartialClient();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -161,7 +161,7 @@ void main() {
     await store.runDueAutoSync(now: now);
     expect(client.calls, 2);
 
-    final restored = AssignmentStore(
+    final restored = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -180,9 +180,7 @@ void main() {
     test(
       'automatic restriction $status/$retryAfter stops later requests and survives manual success',
       () async {
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 60,
-        });
+        TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 60});
         var now = DateTime(2026, 11, 11, 10);
         final requests = <String>[];
         final waits = <Duration>[];
@@ -263,7 +261,7 @@ void main() {
   test(
     'quick refresh rechecks list status and reuses only unchanged detail',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       var now = DateTime(2026, 11, 11, 10);
       final requests = <String>[];
       var submitted = false;
@@ -326,7 +324,7 @@ void main() {
     test(
       'quick refresh stops at three in-flight courses on $expectedIssue',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final now = DateTime(2026, 11, 11, 10);
         final requests = <String>[];
         final threeStarted = Completer<void>();
@@ -400,7 +398,7 @@ void main() {
   test(
     'classroom restriction discards already-observed quick work changes',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime(2026, 11, 11, 10);
       var restricted = false;
       final requests = <String>[];
@@ -463,7 +461,7 @@ void main() {
   );
 
   test('manual refresh uses detail evidence despite a dated V3 list', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final now = DateTime(2026, 11, 11, 10);
     final requests = <String>[];
     final dio = _formalSyncDio([_formalCourse('1')], (request) async {
@@ -501,7 +499,7 @@ void main() {
   test(
     'manual refresh queues behind an automatic list read and revalidates the V3 deadline and status',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime(2026, 11, 11, 10);
       final listStarted = Completer<void>();
       final releaseList = Completer<void>();
@@ -556,7 +554,7 @@ void main() {
   test(
     'manual refresh detail deadline survives subsequent background poll within and after 6h TTL',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       var now = DateTime(2026, 11, 11, 10);
       final requests = <String>[];
       var detailDeadline = '2026-11-15 20:00';
@@ -612,7 +610,7 @@ void main() {
   test(
     'manual refresh revalidates completed dated item and expired-TTL 403 retains confirmed detail without renewing cache',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       var now = DateTime(2026, 11, 11, 10);
       final requests = <String>[];
       var workStatus = 4; // completed on list initially
@@ -636,7 +634,7 @@ void main() {
         return (detailStatus, detailBody, const <String, List<String>>{});
       }, requests);
       final notifications = _RecordingNotificationService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -705,7 +703,7 @@ void main() {
       'background login $status persists 4h backoff during session init and reauth',
       () async {
         for (final needsInit in [true, false]) {
-          SharedPreferences.setMockInitialValues({});
+          TestStorageSeeder.empty();
           final now = DateTime(2026, 11, 11, 10);
           var stage = 0;
           final dio = Dio()
@@ -745,7 +743,7 @@ void main() {
               ),
             );
           final client = _ColdLoginClient(dio: dio, ready: !needsInit);
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             sessionStore: _MemorySessionStore(
               account: 'student',
               password: 'pw',
@@ -785,9 +783,7 @@ void main() {
   test(
     'background 429 persists across restore and allows manual retry',
     () async {
-      SharedPreferences.setMockInitialValues({
-        'auto_sync_interval_minutes': 60,
-      });
+      TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 60});
       var now = DateTime(2026, 11, 11, 10);
       final client = _RestrictedClient(
         const SyncIssue(
@@ -796,7 +792,7 @@ void main() {
           retryAfterSeconds: 30,
         ),
       );
-      AssignmentStore makeStore() => AssignmentStore(
+      AssignmentStore makeStore() => JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -837,13 +833,13 @@ void main() {
   );
 
   test('thrown 9010 holds daytime polling until the next morning', () async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 60});
+    TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 60});
     final client = _RestrictedClient(
       const SyncIssue(SyncIssueKind.verificationRequired, '9010'),
       throws: true,
     );
     final now = DateTime(2026, 11, 11, 21);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -871,11 +867,11 @@ void main() {
   test(
     'failed reminder write keeps old offsets and schedules unchanged',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'reminder_offsets_minutes': ['1440'],
       });
       final notificationService = _RecordingNotificationService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -900,10 +896,8 @@ void main() {
   test(
     'failed background interval write keeps old value in memory and on disk',
     () async {
-      SharedPreferences.setMockInitialValues({
-        'auto_sync_interval_minutes': 30,
-      });
-      final store = AssignmentStore(
+      TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 30});
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -928,11 +922,11 @@ void main() {
   test(
     'sync timestamp mirror failures are visible and canonical report survives',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: DateTime.now().add(const Duration(days: 2)))],
       ]);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -991,7 +985,7 @@ void main() {
       expect(prefs.getString('sync_attempt_at'), isNull);
       expect(prefs.getString('sync_data_at'), isNull);
 
-      final restored = AssignmentStore(
+      final restored = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1018,8 +1012,8 @@ void main() {
   test(
     'manual schedule degradation warning is surfaced by the store',
     () async {
-      SharedPreferences.setMockInitialValues({});
-      final store = AssignmentStore(
+      TestStorageSeeder.empty();
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1039,7 +1033,7 @@ void main() {
     () async {
       final attempted = DateTime.now().subtract(const Duration(minutes: 5));
       final dataSaved = DateTime.now().subtract(const Duration(minutes: 2));
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'sync_attempt_at': attempted.toUtc().toIso8601String(),
         'sync_data_at': dataSaved.toUtc().toIso8601String(),
         'sync_report_v1': jsonEncode({
@@ -1052,7 +1046,7 @@ void main() {
           'issues': [],
         }),
       });
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1081,9 +1075,7 @@ void main() {
   test(
     'corrupt sync report is recovered as partial when journal has data',
     () async {
-      SharedPreferences.setMockInitialValues({
-        'sync_report_v1': '{broken-json',
-      });
+      TestStorageSeeder.seedRaw({'sync_report_v1': '{broken-json'});
       final repository = LocalAssignmentRepository();
       final savedAt = DateTime.now().subtract(const Duration(minutes: 3));
       await repository.mergeAndSave([
@@ -1091,7 +1083,7 @@ void main() {
       ]);
       final durable = await repository.lastSyncAt();
       expect(durable, isNotNull);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1124,7 +1116,7 @@ void main() {
     () async {
       final attempted = DateTime.now().subtract(const Duration(minutes: 4));
       final dataSaved = DateTime.now().subtract(const Duration(minutes: 2));
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'sync_attempt_at': attempted.toUtc().toIso8601String(),
         'sync_data_at': dataSaved.toUtc().toIso8601String(),
         'sync_report_v1': '{broken-json',
@@ -1139,7 +1131,7 @@ void main() {
         reason:
             'a partial course sync must not advance the full-sync timestamp',
       );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1176,7 +1168,7 @@ void main() {
     'newer durable full-sync timestamp downgrades stale success report and persists repair',
     () async {
       final previous = DateTime.now().subtract(const Duration(days: 1));
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'sync_attempt_at': previous.toUtc().toIso8601String(),
         'sync_data_at': previous.toUtc().toIso8601String(),
         'sync_report_v1': jsonEncode(
@@ -1195,7 +1187,7 @@ void main() {
       ]);
       final durable = await repository.lastSyncAt();
       expect(durable, isNotNull);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1238,7 +1230,7 @@ void main() {
     'failed running-report write retains the new attempt timestamp',
     () async {
       final previousAttempt = DateTime.now().subtract(const Duration(days: 1));
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'sync_attempt_at': previousAttempt.toUtc().toIso8601String(),
         'sync_report_v1': jsonEncode(
           SyncReport(
@@ -1250,7 +1242,7 @@ void main() {
         ),
       });
       final client = _QueuedChaoxingClient([[]]);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1291,11 +1283,11 @@ void main() {
   test(
     'failed final report write recovers saved data as partial after restart',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: DateTime.now().add(const Duration(days: 2)))],
       ]);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1329,7 +1321,7 @@ void main() {
         reason: 'the failed final write must not be represented as committed',
       );
 
-      final restored = AssignmentStore(
+      final restored = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1369,7 +1361,7 @@ void main() {
         'historical_sweep_state_v1_recovery_backup': 'older invalid state',
         'historical_sweep_state_v1_recovery_backups': 'older invalid history',
       };
-      SharedPreferences.setMockInitialValues(legacyValues);
+      TestStorageSeeder.seedRaw(legacyValues);
       final prefs = await SharedPreferences.getInstance();
       final platform = _RecordingPreferenceRemovals({
         for (final entry in legacyValues.entries)
@@ -1379,7 +1371,7 @@ void main() {
 
       for (var launch = 0; launch < 2; launch++) {
         final repository = LocalAssignmentRepository();
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemorySessionStore(account: 'student'),
           repository: repository,
           notificationService: _RecordingNotificationService(),
@@ -1422,13 +1414,13 @@ void main() {
     test(
       'restores legacy report scope ${jsonEncode(legacyScope)} as all',
       () async {
-        SharedPreferences.setMockInitialValues({
+        TestStorageSeeder.seedRaw({
           'sync_report_v1': jsonEncode({
             'phase': 'success',
             if (legacyScope != null) 'syncScope': legacyScope,
           }),
         });
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemorySessionStore(account: 'student'),
           notificationService: _RecordingNotificationService(),
           widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1447,7 +1439,7 @@ void main() {
     test(
       'daytime polling and unidentified notification signals read current courses only',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         var clockNow = DateTime(2026, 11, 20, 11, 0);
         final requestedCourses = <String>[];
         final courseRequestIds = <String>[];
@@ -1593,7 +1585,7 @@ void main() {
           enableClassroomTasks: false,
           wait: (_) async {},
         );
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           repository: repo,
           sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
           notificationService: _RecordingNotificationService(),
@@ -1648,7 +1640,7 @@ void main() {
         lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
         issues: const [SyncIssue(SyncIssueKind.network, 'timeout')],
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 173,
         'sync_report_v1': jsonEncode(staleReport.toJson()),
@@ -1657,7 +1649,7 @@ void main() {
         [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
         [_assignment(deadlineAt: now.add(const Duration(days: 2)))],
       ]);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1677,7 +1669,7 @@ void main() {
       expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
 
       // Reopening the same version does not trigger another unscheduled refresh.
-      final reopened = AssignmentStore(
+      final reopened = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1705,7 +1697,7 @@ void main() {
         lastDataSuccessAt: now.subtract(const Duration(hours: 3)),
         issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 174,
         'sync_report_v1': jsonEncode(networkReport.toJson()),
@@ -1713,7 +1705,7 @@ void main() {
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
       ]);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1741,12 +1733,12 @@ void main() {
         lastDataSuccessAt: now.subtract(const Duration(hours: 3)),
         issues: const [SyncIssue(SyncIssueKind.verificationRequired, '9010')],
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 174,
         'sync_report_v1': jsonEncode(verifyReport.toJson()),
       });
-      final blockedStore = AssignmentStore(
+      final blockedStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1773,7 +1765,7 @@ void main() {
         lastDataSuccessAt: lateNight.subtract(const Duration(hours: 6)),
         issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 173,
         'sync_report_v1': jsonEncode(staleReport.toJson()),
@@ -1783,7 +1775,7 @@ void main() {
         [_assignment(deadlineAt: lateNight.add(const Duration(days: 2)))],
       ]);
       final gateway = _ToggleLeaseGateway(allowAcquire: false);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1810,12 +1802,12 @@ void main() {
       expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
 
       // Pure-network foreground retry also runs during 00:00-08:00 after cooldown.
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 174,
         'sync_report_v1': jsonEncode(staleReport.toJson()),
       });
-      final retryStore = AssignmentStore(
+      final retryStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1834,14 +1826,14 @@ void main() {
   test(
     'fresh install first login stamps app version so second launch on same version does not misdetect upgrade',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final now = DateTime(2026, 12, 6, 15, 0);
       final sessionStore = _MutableMemorySessionStore();
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: now.add(const Duration(days: 2)))],
         [_assignment(deadlineAt: now.add(const Duration(days: 3)))],
       ]);
-      final first = AssignmentStore(
+      final first = JournalTestHarness.createStore(
         sessionStore: sessionStore,
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1861,7 +1853,7 @@ void main() {
       expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
       final fetchesAfterLogin = client.fetchCount;
 
-      final second = AssignmentStore(
+      final second = JournalTestHarness.createStore(
         sessionStore: sessionStore,
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1888,7 +1880,7 @@ void main() {
       ]);
 
       // 1. authExpired must never auto-retry.
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 174,
         'sync_report_v1': jsonEncode(
@@ -1900,7 +1892,7 @@ void main() {
           ).toJson(),
         ),
       });
-      final authStore = AssignmentStore(
+      final authStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1916,7 +1908,7 @@ void main() {
       expect(authPrefs.getInt('last_launched_app_version_code_v1'), 174);
 
       // 2. Active server backoff blocks both upgrade and pure-network auto-retry.
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 173,
         'background_server_backoff_until_v1': now
@@ -1932,7 +1924,7 @@ void main() {
           ).toJson(),
         ),
       });
-      final backoffStore = AssignmentStore(
+      final backoffStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1946,7 +1938,7 @@ void main() {
       expect(client.fetchCount, 0);
 
       // 3. Interrupted running report deserialized with synthetic network issue must not auto-retry.
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 174,
         'sync_report_v1': jsonEncode({
@@ -1961,7 +1953,7 @@ void main() {
               .toIso8601String(),
         }),
       });
-      final interruptedStore = AssignmentStore(
+      final interruptedStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1984,7 +1976,7 @@ void main() {
     'account logout clears pending upgrade flag and blocks stale upgrade refresh',
     () async {
       final now = DateTime(2026, 12, 6, 16, 0);
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 173,
         'sync_report_v1': jsonEncode(
@@ -1999,7 +1991,7 @@ void main() {
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
       ]);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MutableMemorySessionStore(
           account: 'student',
           password: 'pw',
@@ -2023,7 +2015,7 @@ void main() {
     'scheduled foreground sync crossing midnight while awaiting lease is blocked by execution clock',
     () async {
       var clockNow = DateTime(2026, 12, 6, 23, 59);
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 60,
         'last_launched_app_version_code_v1': 174,
       });
@@ -2034,7 +2026,7 @@ void main() {
         allowAcquire: true,
         onAcquire: () => clockNow = DateTime(2026, 12, 7, 0, 1),
       );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -2059,7 +2051,7 @@ void main() {
     'upgrade refresh blocked mid-flight by 9010 verificationRequired does not stamp new app version',
     () async {
       final now = DateTime(2026, 12, 6, 16, 0);
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'last_launched_app_version_code_v1': 173,
         'sync_report_v1': jsonEncode(
@@ -2075,7 +2067,7 @@ void main() {
         const SyncIssue(SyncIssueKind.verificationRequired, '需要滑块验证 9010'),
         throws: true,
       );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -2307,7 +2299,7 @@ AssignmentStore _formalSyncStore(
   DateTime Function() clock, {
   List<Duration>? waits,
   bool enableClassroomTasks = false,
-}) => AssignmentStore(
+}) => JournalTestHarness.createStore(
   sessionStore: _MemorySessionStore(account: 'student'),
   notificationService: _RecordingNotificationService(),
   widgetSnapshotService: FakeWidgetSnapshotService(),

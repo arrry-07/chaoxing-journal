@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -11,6 +10,8 @@ import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+
+import '../support/test_assembler.dart';
 
 class _Store extends AssignmentStore {
   _Store(this.records)
@@ -90,7 +91,7 @@ Future<void> _home(
 
 void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
 
   testWidgets('notice-only wall date participates in chronological sorting', (
     tester,

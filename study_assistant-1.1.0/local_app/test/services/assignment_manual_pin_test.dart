@@ -12,6 +12,8 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 
 import '../support/core_test_fakes.dart' as core;
 
+import '../support/test_assembler.dart';
+
 final _now = DateTime.utc(2026, 11, 23, 6); // Beijing 14:00
 
 ManualEntry _manual(String id, {bool done = false}) => ManualEntry(
@@ -163,7 +165,7 @@ Future<_FixedStore> _pinStore(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
 
   test(
     'legacy mirror failure retains the verified pin in memory and on disk',
@@ -706,7 +708,7 @@ void main() {
       expect(stored.keys, contains(manualKey));
 
       // 5b: the last manual pin removed from memory retries via saveNotebook.
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repo2 = _ControllablePinRepository();
       final store2 = await _pinStore(repo2);
       final first = _manual('m-prune-notebook');

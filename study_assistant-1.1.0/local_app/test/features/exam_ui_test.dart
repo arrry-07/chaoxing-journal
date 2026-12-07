@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
@@ -15,6 +14,8 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import '../support/test_assembler.dart';
 
 final _now = DateTime.utc(2026, 11, 16, 0);
 
@@ -97,7 +98,7 @@ Future<void> _tap(WidgetTester tester, String text) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async => initializeDateFormatting('zh_CN'));
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
 
   test(
     'type preferences persist while old or unknown types preserve other filters',

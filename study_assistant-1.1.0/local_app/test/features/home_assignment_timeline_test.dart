@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
@@ -17,6 +16,8 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 class _Store extends AssignmentStore {
   _Store()
@@ -70,7 +71,7 @@ String _heading(DateTime instant, DateTime now, {bool fullYear = false}) {
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
 
   setUp(resetHomeOverdueGroupExpandedForTesting);
 
@@ -636,7 +637,7 @@ void main() {
     'Phase 5A upcoming exam strip respects selected course scope and restores previous deadline filter at 360dp',
     (tester) async {
       final now = DateTime.utc(2026, 11, 16, 2); // Beijing 10:00
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final session = f.Session();
       final store = _PinTimelineStore(sessionStore: session, clock: () => now);
       addTearDown(store.dispose);
@@ -735,7 +736,7 @@ void main() {
     'Phase 5A exiting upcoming exam view restores pre-exam scope while keeping newly saved sort order',
     (tester) async {
       final now = DateTime.utc(2026, 11, 16, 2); // Beijing 10:00
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final session = f.Session();
       final store = _PinTimelineStore(sessionStore: session, clock: () => now);
       addTearDown(store.dispose);
@@ -813,7 +814,7 @@ void main() {
     'pending sort write preserves new sort order when exiting upcoming exam view immediately',
     (tester) async {
       final now = DateTime.utc(2026, 11, 16, 2); // Beijing 10:00
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final session = f.Session();
       final store = _PendingSortStore(sessionStore: session, clock: () => now);
       addTearDown(() {

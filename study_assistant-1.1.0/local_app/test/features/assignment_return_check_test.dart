@@ -6,13 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 class TargetClient extends f.Client {
   int targets = 0;
@@ -56,7 +56,7 @@ class ClassroomTargetClient extends TargetClient {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
   test(
     'classroom return persists unknown and removes pending reminder eligibility',
     () async {
@@ -158,7 +158,7 @@ void main() {
     'return check only runs after leaving and confirms server result',
     () async {
       final client = TargetClient();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -182,7 +182,7 @@ void main() {
     'failed refresh preserves pending state and does not claim submission',
     () async {
       final client = TargetClient()..fail = true;
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -202,7 +202,7 @@ void main() {
   test(
     'Phase 2C fetchReturnedWork hits only target work/classroom and avoids 9010 full-sync fallback',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final requests = <String>[];
       var workStatusCode = 4; // submitted on Chaoxing
       var blockWith9010 = false;
@@ -274,7 +274,7 @@ void main() {
       final client = _MockAuthChaoxingClient(dio);
       final notifications = f.Notifications();
       final session = f.Session()..account = 'return-2c-student';
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: notifications,
         widgetSnapshotService: f.WidgetService(),
@@ -360,7 +360,7 @@ void main() {
   testWidgets(
     'Phase 2C AppShell consumes return confirmation once and plays complete sound only on pending -> submitted',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       InteractionFeedback.debugReset();
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;

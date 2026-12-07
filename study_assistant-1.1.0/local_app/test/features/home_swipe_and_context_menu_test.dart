@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
@@ -14,7 +12,7 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _MemorySessionStore extends SecureSessionStore {
   String? account = 'student-1';
@@ -86,9 +84,9 @@ Assignment _work(
 );
 
 Future<AssignmentStore> _authenticatedStore(List<Assignment> items) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  FlutterSecureStorage.setMockInitialValues({});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  TestStorageSeeder.seedSecureStorage();
+  final store = JournalTestHarness.createStore(
     sessionStore: _MemorySessionStore(),
     notificationService: FakeNotificationService(),
     widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -402,7 +400,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(store.pinnedKeys.take(2).toList(), [k1, k2]);
-        final reloaded = AssignmentStore(
+        final reloaded = JournalTestHarness.createStore(
           sessionStore: _MemorySessionStore(),
           notificationService: FakeNotificationService(),
           widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -539,10 +537,8 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         final repo = _ControllablePinRepo();
         final session = _MemorySessionStore();
         final w1 = _work(
@@ -557,7 +553,7 @@ void main() {
           due: fixedMorning.add(const Duration(hours: 8)),
           syncedAt: fixedMorning,
         );
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           repository: repo,
           sessionStore: session,
           notificationService: FakeNotificationService(),
@@ -717,10 +713,8 @@ void main() {
         tester.view.physicalSize = const Size(412, 1000);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         final repo = _ControllablePinRepo();
         final entries = [
           for (final (i, title) in ['分组 A', '隐藏 B', '分组 C'].indexed)
@@ -731,7 +725,7 @@ void main() {
               syncedAt: fixedMorning,
             ),
         ];
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           repository: repo,
           sessionStore: _MemorySessionStore(),
           notificationService: FakeNotificationService(),

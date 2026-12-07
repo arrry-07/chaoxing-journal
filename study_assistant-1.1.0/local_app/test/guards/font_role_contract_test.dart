@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
@@ -16,7 +15,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/main.dart';
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {}
 
@@ -60,7 +59,7 @@ void main() {
     expect(Journal.titleFamily, 'LXGW WenKai Screen');
     expect(Journal.bodyFamily, 'LXGW WenKai Screen');
     await initializeDateFormatting('zh_CN');
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -123,7 +122,7 @@ void main() {
   testWidgets('settings, inputs, dialogs and floating navigation use WenKai', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -217,7 +216,7 @@ void main() {
     'StudyAssistantApp applies the font choice to tabs, nav bar and menus',
     (tester) async {
       await initializeDateFormatting('zh_CN');
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       tester.binding.platformDispatcher.defaultRouteNameTestValue =
           '/assignments';
       addTearDown(
@@ -369,7 +368,7 @@ void main() {
     tester,
   ) async {
     await initializeDateFormatting('zh_CN');
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);

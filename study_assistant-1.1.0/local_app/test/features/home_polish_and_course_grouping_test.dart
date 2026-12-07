@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -34,7 +33,7 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 double _contrastRatio(Color fg, Color bg) {
   final l1 = fg.computeLuminance();
@@ -174,8 +173,8 @@ Future<AssignmentStore> _createStore({
   List<CourseChapterSnapshot> chapters = const [],
   SyncReport? syncReport,
 }) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  FlutterSecureStorage.setMockInitialValues({});
+  TestStorageSeeder.autoSyncDisabled();
+  TestStorageSeeder.seedSecureStorage();
   final repo = LocalAssignmentRepository();
   await repo.activateAccount(account);
   if (syncReport != null) {
@@ -966,10 +965,8 @@ void main() {
     test(
       'deadline_channel_v3_auto_migrated_v1 is account-scoped so secondary legacy accounts still migrate to v3',
       () async {
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         final repo = LocalAssignmentRepository();
         final prefs = await SharedPreferences.getInstance();
 
@@ -1578,10 +1575,8 @@ void main() {
         const courseC = CourseRef(courseId: 'c-c', clazzId: 'k3', name: '线性代数');
 
         final session = _Session('13800000001');
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         final repo = LocalAssignmentRepository();
         await repo.activateAccount('13800000001');
         await repo.saveCourses(const [
@@ -1938,10 +1933,8 @@ void main() {
       (tester) async {
         final now = DateTime.utc(2026, 11, 20, 4);
         final session = _Session('13800000001');
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         const course = CourseRef(
           courseId: '101',
           clazzId: '10',
@@ -2015,10 +2008,8 @@ void main() {
       (tester) async {
         final now = DateTime.utc(2026, 11, 20, 4);
         final session = _Session('13800000001');
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         const course = CourseRef(
           courseId: '101',
           clazzId: '10',

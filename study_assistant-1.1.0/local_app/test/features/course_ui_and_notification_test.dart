@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 // ignore: depend_on_referenced_packages
 import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,11 +21,10 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_swipe_tile.d
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 double _contrastRatio(Color fg, Color bg) {
   double luminance(Color c) => c.computeLuminance();
@@ -87,7 +85,7 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final createdChannels = <Map<String, Object?>>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(permissions, (call) async => 35);
@@ -135,10 +133,8 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(permissions, (call) async => 35);
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -161,7 +157,7 @@ void main() {
           'deadline_notification_channel_v1',
           'assignment_deadlines_v2',
         );
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           repository: repo,
           sessionStore: _LegacySession('legacy-user'),
           notificationService: LocalNotificationService(),
@@ -199,7 +195,7 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final log = <String>[];
         final existing = <String>{
           'daily_summary',
@@ -308,10 +304,8 @@ void main() {
         final now = DateTime.utc(2030, 11, 20, 4, 0); // 12:00 Beijing
 
         for (final failReschedule in [false, true]) {
-          SharedPreferences.setMockInitialValues({
-            'auto_sync_interval_minutes': 0,
-          });
-          FlutterSecureStorage.setMockInitialValues({});
+          TestStorageSeeder.autoSyncDisabled();
+          TestStorageSeeder.seedSecureStorage();
           final events = <String>[];
           final existing = <String>{'assignment_deadlines'};
 
@@ -393,7 +387,7 @@ void main() {
           // savedDeadlineChannel remains null in SharedPreferences.
           expect(await repo.loadDeadlineChannelId('null-saved-user'), isNull);
 
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             repository: repo,
             sessionStore: _LegacySession('null-saved-user'),
             notificationService: LocalNotificationService(clock: () => now),
@@ -436,10 +430,8 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         final shownChannels = <String>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(permissions, (call) async => 35);
@@ -481,7 +473,7 @@ void main() {
               };
             });
 
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: FakeSecureSessionStore(),
           notificationService: LocalNotificationService(
             clock: () => DateTime(2030, 11, 20, 10, 0),
@@ -508,7 +500,7 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         var showCount = 0;
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(permissions, (call) async => 35);
@@ -590,7 +582,7 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         var showCount = 0;
         final healthGate = Completer<void>();
         var healthEntered = false;
@@ -661,10 +653,8 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         final existing = <String>{'assignment_deadlines', 'assignment_updates'};
         final deleted = <String>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -717,7 +707,7 @@ void main() {
           backgroundReminderGateway: gateway,
         );
         await repo.activateAccount('native-unverified-user');
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           repository: repo,
           sessionStore: _LegacySession('native-unverified-user'),
           notificationService: FakeNotificationService(
@@ -1032,13 +1022,11 @@ void main() {
       (tester) async {
         final now = DateTime.utc(2026, 11, 20, 4);
         for (final reduced in [false, true]) {
-          SharedPreferences.setMockInitialValues({
-            'auto_sync_interval_minutes': 0,
-          });
-          FlutterSecureStorage.setMockInitialValues({});
+          TestStorageSeeder.autoSyncDisabled();
+          TestStorageSeeder.seedSecureStorage();
           final repo = LocalAssignmentRepository();
           await repo.activateAccount('m8-agenda');
-          final store = AssignmentStore(
+          final store = JournalTestHarness.createStore(
             repository: repo,
             sessionStore: _LegacySession('m8-agenda'),
             notificationService: _NoopAgendaNotif(),

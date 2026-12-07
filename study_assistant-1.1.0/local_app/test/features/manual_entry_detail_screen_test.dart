@@ -4,11 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 // ignore: depend_on_referenced_packages
 import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_deep_links.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
@@ -22,15 +20,15 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 Future<AssignmentStore> _buildStore(
   DateTime now, {
   List<ManualEntry> entries = const [],
 }) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  FlutterSecureStorage.setMockInitialValues({});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  TestStorageSeeder.seedSecureStorage();
+  final store = JournalTestHarness.createStore(
     sessionStore: FakeSecureSessionStore(
       account: 'student-m6',
       password: 'secret',
@@ -566,8 +564,8 @@ void main() {
   testWidgets(
     'ManualEntryEditor dark agenda kind segment uses segmentThumbBorder and subtle unselected text',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      final store = AssignmentStore(
+      TestStorageSeeder.autoSyncDisabled();
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(
           account: 'student-m6',
           password: 'secret',

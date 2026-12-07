@@ -1,7 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_change_log.dart';
+
+import '../support/test_assembler.dart';
 
 Assignment row(
   String id, {
@@ -25,7 +26,7 @@ Assignment row(
 );
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
   test(
     'partial empty read and return checks do not establish a complete baseline',
     () async {
@@ -262,9 +263,7 @@ void main() {
   test(
     'corrupted change log JSON recovers cleanly without crashing sync',
     () async {
-      SharedPreferences.setMockInitialValues({
-        AssignmentChangeLog.key: '{corrupted-json',
-      });
+      TestStorageSeeder.seedRaw({AssignmentChangeLog.key: '{corrupted-json'});
       final log = AssignmentChangeLog();
       expect(await log.load(), isEmpty);
       await log.record([], [row('1')], {'1'});

@@ -2,11 +2,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
@@ -24,7 +22,7 @@ import 'package:study_assistant_mobile/src/services/interaction_feedback_service
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Snapshot extends WidgetSnapshotService {
   @override
@@ -84,9 +82,9 @@ Future<AssignmentStore> _createSeededStore({
   List<ManualEntry> entries = const [],
   _Session? session,
 }) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  FlutterSecureStorage.setMockInitialValues({});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  TestStorageSeeder.seedSecureStorage();
+  final store = JournalTestHarness.createStore(
     sessionStore: session ?? _Session(),
     notificationService: FakeNotificationService(),
     widgetSnapshotService: _Snapshot(),
@@ -1549,10 +1547,8 @@ void main() {
           addTearDown(tester.view.reset);
 
           final now = DateTime.utc(2026, 11, 26, 2, 0);
-          SharedPreferences.setMockInitialValues({
-            'auto_sync_interval_minutes': 0,
-          });
-          FlutterSecureStorage.setMockInitialValues({});
+          TestStorageSeeder.autoSyncDisabled();
+          TestStorageSeeder.seedSecureStorage();
           final store = _WarningStore(clock: () => now);
           await store.restoreSession();
           store.syncReport = SyncReport(
@@ -2891,12 +2887,10 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         final now = DateTime.utc(2026, 11, 20, 4);
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _Session(),
           notificationService: FakeNotificationService(),
           widgetSnapshotService: _Snapshot(),

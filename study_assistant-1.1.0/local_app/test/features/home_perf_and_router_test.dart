@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 class _CountingNotifications extends LocalNotificationService {
   int assignmentReschedules = 0;
@@ -77,9 +77,7 @@ void main() {
     testWidgets(
       'scrolling within first 80px does not trigger AssignmentListScreen body setState or rebuild cards',
       (tester) async {
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final store = f.makeStore(f.Session());
         addTearDown(store.dispose);
         await store.restoreSession();
@@ -134,12 +132,10 @@ void main() {
     test(
       'savePersonal plan/note edits do not trigger assignment, manual, or widget reschedules',
       () async {
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final notifications = _CountingNotifications();
         final widgets = _CountingWidgets();
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: f.Session(),
           notificationService: notifications,
           widgetSnapshotService: widgets,
@@ -257,9 +253,7 @@ void main() {
     test(
       'saveHomeFilters does not toggle isLoading and authListenable ignores non-auth updates',
       () async {
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final store = f.makeStore(f.Session());
         addTearDown(store.dispose);
         await store.restoreSession();

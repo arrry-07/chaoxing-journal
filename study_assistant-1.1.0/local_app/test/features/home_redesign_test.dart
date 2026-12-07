@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
@@ -13,7 +11,7 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Store extends AssignmentStore {
   _Store({
@@ -471,8 +469,8 @@ void main() {
   testWidgets('Home local completion and undo use the long-press menu', (
     t,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    FlutterSecureStorage.setMockInitialValues({});
+    TestStorageSeeder.autoSyncDisabled();
+    TestStorageSeeder.seedSecureStorage();
     final now = _filterTestClock();
     final yesterday = now.subtract(const Duration(hours: 20));
     final store = _Store(

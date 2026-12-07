@@ -1,10 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
+
+import '../support/test_assembler.dart';
 
 final _now = DateTime(2026, 11, 16, 9);
 final _start = DateTime(2026, 11, 17, 10);
@@ -384,7 +385,7 @@ void main() {
   test(
     'repository restores related notice without trusting it as a live exam',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('synthetic-owner');
       final notice = _exam(notice: true, relatedExamId: '123456');
@@ -499,7 +500,7 @@ void main() {
   test(
     'repository restore retains exam and notice metadata until genuine sync',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('synthetic-owner');
       await repo.restoreBackupSnapshot(

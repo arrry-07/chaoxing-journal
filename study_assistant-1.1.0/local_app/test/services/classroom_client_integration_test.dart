@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 
 import '../support/chaoxing_sync_fixtures.dart';
+
+import '../support/test_assembler.dart';
 
 Future<List<Assignment>> _quickRefresh(
   ChaoxingLocalClient client, {
@@ -111,7 +112,7 @@ void main() {
     test(
       '${targeted ? 'targeted' : 'account'} quick refresh preserves saved group-task completion without UID and recovers',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final f = ClassroomFixture()..submittedTask = true;
         final signed = ChaoxingLocalClient(dio: f.dio, enableExams: false);
         final repository = LocalAssignmentRepository();
@@ -208,7 +209,7 @@ void main() {
   test(
     'explicit group-task unavailability replaces a saved row without UID',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final f = ClassroomFixture()..submittedTask = true;
       final signed = ChaoxingLocalClient(dio: f.dio, enableExams: false);
       final repository = LocalAssignmentRepository();
@@ -255,7 +256,7 @@ void main() {
   test(
     'forced refresh persists reopened and late-submitted classroom tasks',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final f = ClassroomFixture()..submittedTask = true;
       final now = DateTime.utc(2026, 12, 5);
       final client = ChaoxingLocalClient(
@@ -295,7 +296,7 @@ void main() {
   test(
     'quick refresh preserves the saved journal when the activity list fails',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final f = ClassroomFixture()..submittedTask = true;
       final client = ChaoxingLocalClient(dio: f.dio, enableExams: false);
       final repository = LocalAssignmentRepository();
@@ -330,7 +331,7 @@ void main() {
     ('deep detail request fails', false, false, true),
   ]) {
     test('refresh preserves saved task when $description', () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final f = ClassroomFixture()..submittedTask = true;
       final client = ChaoxingLocalClient(dio: f.dio, enableExams: false);
       final repository = LocalAssignmentRepository();
@@ -402,7 +403,7 @@ void main() {
   test(
     'forced refresh persists validated unknown and unavailable activities',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final f = ClassroomFixture()
         ..submittedTask = true
         ..answered = true;

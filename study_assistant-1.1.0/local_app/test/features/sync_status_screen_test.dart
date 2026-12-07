@@ -13,7 +13,7 @@ import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   setUpAll(() async {
@@ -240,8 +240,8 @@ void main() {
   testWidgets('sync status links to the single background-check setting', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -268,8 +268,8 @@ void main() {
   testWidgets('legacy disabled background check remains visibly disabled', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -297,8 +297,8 @@ void main() {
   testWidgets('failed last attempt shows a warning instead of a check', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -323,8 +323,8 @@ void main() {
   });
 
   testWidgets('issue query opens grouped details immediately', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -495,7 +495,7 @@ void main() {
   testWidgets('empty cache never shows the cached records card', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final report = SyncReport(
       phase: SyncPhase.partial,
       attemptedAt: DateTime.utc(2026, 11, 19, 4),
@@ -514,7 +514,7 @@ void main() {
     await repo.mergeAndSave(const []);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('sync_report_v1', jsonEncode(report.toJson()));
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       repository: repo,
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
@@ -592,10 +592,10 @@ void main() {
       expect(homePresentation.summary, '刚刚更新');
       expect(homePresentation.action, HomeSyncAction.none);
 
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'sync_report_v1': jsonEncode(legacyPartialPayload),
       });
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -711,7 +711,7 @@ void main() {
   testWidgets(
     'displays current-term vs full sync scope summary and triggers syncAllTerms from button',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final currentAt = DateTime(2026, 11, 22, 11, 30);
       final fullAt = DateTime(2026, 11, 20, 9, 15);
       var fullScanCalled = false;
@@ -763,8 +763,8 @@ void main() {
   testWidgets('inline background check switch and interval chips persist', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 240});
-    final store = AssignmentStore(
+    TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 240});
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -843,10 +843,8 @@ Future<void> _pumpRestoredReport(
   List<SyncIssue> issues,
 ) async {
   final report = SyncReport(phase: SyncPhase.partial, issues: issues);
-  SharedPreferences.setMockInitialValues({
-    'sync_report_v1': jsonEncode(report.toJson()),
-  });
-  final store = AssignmentStore(
+  TestStorageSeeder.seedRaw({'sync_report_v1': jsonEncode(report.toJson())});
+  final store = JournalTestHarness.createStore(
     sessionStore: FakeSecureSessionStore(account: 'student'),
     notificationService: FakeNotificationService(),
     widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -860,7 +858,7 @@ Future<AssignmentStore> _storeWithCachedRecords(
   SyncReport report, {
   bool includeNewWork = true,
 }) async {
-  SharedPreferences.setMockInitialValues({});
+  TestStorageSeeder.empty();
   final repo = LocalAssignmentRepository();
   await repo.activateAccount('student');
   final oldExam = Assignment(
@@ -895,7 +893,7 @@ Future<AssignmentStore> _storeWithCachedRecords(
   await repo.mergeAndSave([oldExam, if (includeNewWork) newWork]);
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString('sync_report_v1', jsonEncode(report.toJson()));
-  final store = AssignmentStore(
+  final store = JournalTestHarness.createStore(
     repository: repo,
     sessionStore: FakeSecureSessionStore(account: 'student'),
     notificationService: FakeNotificationService(),

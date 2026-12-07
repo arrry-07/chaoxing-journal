@@ -11,7 +11,7 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {
   @override
@@ -31,7 +31,7 @@ void main() {
   testWidgets(
     'course page distinguishes loading empty errors and cached data',
     (t) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final s = _CourseStateStore();
       addTearDown(s.dispose);
       final router = GoRouter(
@@ -101,7 +101,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final s = _CourseStateStore()
         ..cached = [
           for (var i = 1; i <= 40; i++)
@@ -142,8 +142,8 @@ void main() {
   testWidgets('records keep other sources separate and restore hidden work', (
     t,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final s = AssignmentStore(
+    TestStorageSeeder.empty();
+    final s = JournalTestHarness.createStore(
       sessionStore: _LoggedInSession(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -182,13 +182,13 @@ void main() {
   testWidgets('same-name classes remain separate and follow choice persists', (
     t,
   ) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'course_refs': jsonEncode([
         for (final c in ['2', '3'])
           {'courseId': '1', 'clazzId': c, 'name': '概率论与数理统计'},
       ]),
     });
-    final s = AssignmentStore(
+    final s = JournalTestHarness.createStore(
       sessionStore: _Session(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),

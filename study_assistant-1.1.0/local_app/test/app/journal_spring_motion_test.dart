@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal_motion.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
@@ -13,9 +12,8 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_picker_sheet
 import 'package:study_assistant_mobile/src/features/widgets/journal_swipe_tile.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   group('M3 · JournalMotion spring presets & modalSheetAnimationStyle', () {
@@ -304,11 +302,9 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final now = DateTime.utc(2026, 11, 20, 4);
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: FakeSecureSessionStore(
             account: 'student-spring',
             password: 'pw',

@@ -9,10 +9,11 @@ import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart
 import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pill.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import '../support/test_assembler.dart';
 
 Assignment sample(String id, {String status = 'pending', DateTime? due}) =>
     Assignment(
@@ -29,7 +30,7 @@ void main() {
   testWidgets('home restores journal heading without losing sync actions', (
     t,
   ) async {
-    final s = AssignmentStore(
+    final s = JournalTestHarness.createStore(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),

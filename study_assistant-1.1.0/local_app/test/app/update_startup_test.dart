@@ -1,16 +1,16 @@
 import 'package:dio/dio.dart';
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:study_assistant_mobile/main.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
 import 'package:study_assistant_mobile/src/services/app_update_service.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
+
+import '../support/test_assembler.dart';
 
 const next = AppUpdateInfo(
   versionName: '9.0.0',
@@ -60,7 +60,7 @@ class DelayedIgnore extends AppUpdateController {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
   test('startup network failure stays silent', () async {
     final source = DelayedRelease();
     final task = AppUpdateController(service: source);
@@ -76,7 +76,7 @@ void main() {
   ) async {
     final source = DelayedRelease();
     final task = AppUpdateController(service: source);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -228,7 +228,7 @@ void main() {
     (t) async {
       final source = Releases();
       final task = AppUpdateController(service: source);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),

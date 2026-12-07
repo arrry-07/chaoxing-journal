@@ -15,7 +15,7 @@ import 'package:study_assistant_mobile/src/services/background_reminder_gateway.
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 Assignment _examNotice({
   String id = '801',
@@ -106,7 +106,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => initializeDateFormatting('zh_CN'));
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
   });
 
   testWidgets(
@@ -130,7 +130,7 @@ void main() {
         [formal, notice, earlierWork],
       ]);
       final repository = LocalAssignmentRepository();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -198,7 +198,7 @@ void main() {
       await repository.mergeAndSave([notice, formal], completeSync: true);
       await repository.savePinnedIds({notice.id}, account);
 
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -251,7 +251,7 @@ void main() {
         [endedFormal, linkedNotice],
       ]);
       final repository = LocalAssignmentRepository();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -291,7 +291,7 @@ void main() {
     'queued pin and hide are safely dropped across logout and account switch',
     () async {
       Future<void> verifyInterleave({required bool switchAccount}) async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final now = DateTime.now();
         final work = _work(
           '11',
@@ -312,7 +312,7 @@ void main() {
         final repository = LocalAssignmentRepository(
           backgroundReminderGateway: gateway,
         );
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemorySessionStore(
             account: 'student-a',
             password: 'pw',
@@ -385,7 +385,7 @@ void main() {
     'throttled home progress preview timer discards stale callbacks across logout and switch',
     () async {
       Future<void> verifyProgress({required bool switchAccount}) async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final now = DateTime.now();
         final previewA1 = _work(
           '101',
@@ -447,7 +447,7 @@ void main() {
           ],
         );
         final widgets = _RecordingWidgetSnapshotService();
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemorySessionStore(
             account: 'student-a',
             password: 'pw',
@@ -543,7 +543,7 @@ void main() {
         backgroundReminderGateway: gateway,
         writeLeaseOwner: 'fg-owner',
       );
-      final fgStore = AssignmentStore(
+      final fgStore = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -585,7 +585,7 @@ void main() {
         backgroundReminderGateway: gateway,
         writeLeaseOwner: 'bg-owner',
       );
-      final bgStore = AssignmentStore(
+      final bgStore = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -674,7 +674,7 @@ void main() {
         await repo.activateAccount(account);
         await repo.mergeAndSave([workA, noticeB, workC], completeSync: true);
 
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: session,
           notificationService: FakeNotificationService(
             legacyAssignmentMigrationComplete: true,
@@ -739,7 +739,7 @@ void main() {
         ]);
 
         // Reopen cold store: manual order and all 3 pins survive restart.
-        final coldStore = AssignmentStore(
+        final coldStore = JournalTestHarness.createStore(
           sessionStore: session,
           notificationService: FakeNotificationService(
             legacyAssignmentMigrationComplete: true,
@@ -792,7 +792,7 @@ void main() {
           ),
           legacyAccount,
         );
-        final legacyStore = AssignmentStore(
+        final legacyStore = JournalTestHarness.createStore(
           sessionStore: _MemorySessionStore(
             account: legacyAccount,
             password: 'pw',
@@ -821,7 +821,7 @@ void main() {
           account: 'other',
           password: 'pw',
         );
-        final otherStore = AssignmentStore(
+        final otherStore = JournalTestHarness.createStore(
           sessionStore: staleSession,
           notificationService: FakeNotificationService(
             legacyAssignmentMigrationComplete: true,

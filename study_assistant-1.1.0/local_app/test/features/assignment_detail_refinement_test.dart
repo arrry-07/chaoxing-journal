@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -26,7 +25,7 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   setUp(resetHomeOverdueGroupExpandedForTesting);
@@ -37,7 +36,7 @@ void main() {
   testWidgets(
     'real detail route remains readable and operable at 320x640 with 2x text and a bottom inset',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       tester.view.devicePixelRatio = 2;
       tester.view.physicalSize = const Size(640, 1280);
       tester.view.padding = const FakeViewPadding(
@@ -204,7 +203,7 @@ void main() {
   testWidgets('return-check banner stays above the injected system inset', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     tester.view.devicePixelRatio = 2;
     tester.view.physicalSize = const Size(640, 1280);
     tester.view.padding = const FakeViewPadding(
@@ -308,7 +307,7 @@ void main() {
   testWidgets(
     'detail tool pairs switch layout at the specified width and text scale',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       addTearDown(tester.view.reset);
       final now = DateTime.utc(2026, 11, 18, 4);
       final item = Assignment(
@@ -378,7 +377,7 @@ void main() {
   testWidgets(
     'short, long-requirement, unconfirmed and exam details stay operable across the visual matrix',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       addTearDown(tester.view.reset);
       final now = DateTime.utc(2026, 11, 18, 4);
       final short = Assignment(
@@ -575,9 +574,9 @@ void main() {
     'detail pin moves one filtered home row and is pruned on submission and hiding',
     (tester) async {
       const account = 'pin-test-student';
-      SharedPreferences.setMockInitialValues({});
-      FlutterSecureStorage.setMockInitialValues({'chaoxingAccount': account});
-      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+      TestStorageSeeder.empty();
+      TestStorageSeeder.seedSecureStorage({'chaoxingAccount': account});
+      addTearDown(() => TestStorageSeeder.seedSecureStorage());
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 1500);
       addTearDown(tester.view.reset);
@@ -796,7 +795,7 @@ void main() {
   testWidgets(
     'exam notice detail suppresses redundant course eyebrow, orphan timezone line and duplicated notice lines',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       addTearDown(tester.view.reset);
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
@@ -931,7 +930,7 @@ void main() {
   testWidgets(
     'normal detail stacks time label/value at 360dp 1.0/1.5x and styles actions for light/dark',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       addTearDown(tester.view.reset);
       final now = DateTime.utc(2026, 11, 18, 4);
       final openItem = Assignment(
@@ -1094,7 +1093,7 @@ void main() {
   testWidgets(
     'Phase 2B detail manual deadline picker, gate boundaries, past label, and official takeover clear',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime.utc(2026, 11, 20, 4); // 12:00 Beijing
       const account = 'detail-2b-student';
       final session = _DetailMemorySession(account);
@@ -1282,7 +1281,7 @@ void main() {
   testWidgets(
     'Phase 2C detail locallyCompleted toggle marks local completion, undoes safely, and yields to official submitted',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime.utc(2026, 11, 20, 4);
       const account = 'detail-2c-student';
       final session = _DetailMemorySession(account);
@@ -1383,7 +1382,7 @@ void main() {
   testWidgets(
     'detail hides empty personal note preview, shows verbatim note and steps at 320x640@2x, and opens personal editor',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       tester.view.devicePixelRatio = 2;
       tester.view.physicalSize = const Size(640, 1280);
       addTearDown(tester.view.reset);
@@ -1491,7 +1490,7 @@ void main() {
   testWidgets(
     'detail shows Beijing deadline alert with 待确认 fallback, keeps it during visit while persisting ack, and preserves alert on ack write failure',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       tester.view.devicePixelRatio = 2;
       tester.view.physicalSize = const Size(640, 1280);
       addTearDown(tester.view.reset);
@@ -1654,7 +1653,7 @@ void main() {
   testWidgets(
     'neutral pending status renders inside CourseworkStatusPill instead of bare metadata text',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime.utc(2026, 11, 20, 2);
       final pendingWork = Assignment(
         id: 'cx:work:1:2:neutral-pill',

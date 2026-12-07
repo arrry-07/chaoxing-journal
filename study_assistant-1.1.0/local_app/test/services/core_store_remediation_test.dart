@@ -6,6 +6,8 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:journal_core/journal_core.dart';
 import '../support/core_test_fakes.dart';
 
+import '../support/test_assembler.dart';
+
 void main() {
   test(
     'restored synchronization timestamps preserve local display semantics',
@@ -23,7 +25,7 @@ void main() {
     },
   );
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
   test(
     'switching account isolates completed, hidden and followed state',
     () async {

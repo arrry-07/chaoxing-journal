@@ -24,7 +24,7 @@ import 'package:study_assistant_mobile/src/features/widgets/appearance_controls.
 
 import '../fixtures/painted_switch_track.dart';
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Widgets extends WidgetSnapshotService {
   List<WidgetSnapshotItem> items = [];
@@ -43,7 +43,7 @@ class _BlockedJournal extends LocalAssignmentRepository {
   Future<List<Assignment>> loadJournal() => read.future;
 }
 
-AssignmentStore store() => AssignmentStore(
+AssignmentStore store() => JournalTestHarness.createStore(
   sessionStore: SecureSessionStore(),
   notificationService: LocalNotificationService(),
   widgetSnapshotService: _Widgets(),
@@ -52,7 +52,7 @@ void main() {
   testWidgets('display controls and picker align in either theme at 360dp', (
     t,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     t.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(360, 900);
@@ -251,7 +251,7 @@ void main() {
   testWidgets(
     'display settings picks 3-mode Clawd visibility without widget snapshot',
     (t) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final s = store();
       addTearDown(s.dispose);
       final widgets = s.widgetSnapshotService as _Widgets;
@@ -302,10 +302,10 @@ void main() {
   );
 
   test('theme updates while journal operations wait', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final repository = _BlockedJournal();
     final widgets = _Widgets();
-    final s = AssignmentStore(
+    final s = JournalTestHarness.createStore(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: widgets,
@@ -626,7 +626,7 @@ void main() {
   testWidgets(
     'settings save and restore without publishing logged-out records',
     (t) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final s = store();
       addTearDown(s.dispose);
       await t.pumpWidget(MaterialApp(home: DisplaySettingsScreen(store: s)));
@@ -665,8 +665,8 @@ void main() {
   testWidgets(
     'course filter uses class identity and preserves stored assignments',
     (t) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      final s = AssignmentStore(
+      TestStorageSeeder.autoSyncDisabled();
+      final s = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'synthetic-filter'),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: _Widgets(),
@@ -962,7 +962,7 @@ void main() {
   testWidgets('font choice previews each family, saves and persists', (
     t,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     t.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(420, 2400);

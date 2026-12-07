@@ -10,11 +10,13 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+import '../support/test_assembler.dart';
+
 void main() {
   testWidgets(
     'preview writes nothing and unsuccessful restore never announces success',
     (t) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final store = _Store();
       addTearDown(store.dispose);
       await store.repository.activateAccount('alice');
@@ -53,7 +55,7 @@ void main() {
   testWidgets('leaving page while picker is pending safely disposes password', (
     t,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final store = _Store();
     addTearDown(store.dispose);
     final service = _PendingService();
@@ -72,7 +74,7 @@ void main() {
   });
 
   testWidgets('account roundtrip invalidates an existing preview', (t) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final store = _Store();
     addTearDown(store.dispose);
     await store.repository.activateAccount('alice');
@@ -95,7 +97,7 @@ void main() {
   testWidgets('export blocks incomplete data and explains recovery warning', (
     t,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final store = _Store();
     addTearDown(store.dispose);
     await store.repository.activateAccount('alice');
@@ -132,7 +134,7 @@ void main() {
   testWidgets(
     'import loading isolates export spinner and formats reminder durations',
     (t) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final store = _Store();
       addTearDown(store.dispose);
       final pendingService = _PendingService();

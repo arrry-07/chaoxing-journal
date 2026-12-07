@@ -6,7 +6,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/course_list_screen.dart';
@@ -17,18 +16,17 @@ import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/app_update_service.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   testWidgets(
     'github copy control is a 48x48 frameless muted icon button with tooltip',
     (t) async {
-      SharedPreferences.setMockInitialValues({});
-      final store = AssignmentStore(
+      TestStorageSeeder.empty();
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -62,12 +60,12 @@ void main() {
   );
 
   testWidgets('profile copy aligns with settings at 360dp and 1.3x', (t) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     t.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(360, 900);
     addTearDown(t.view.reset);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -119,12 +117,12 @@ void main() {
   testWidgets('profile uses tinted groups and berry destructive actions', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -229,8 +227,8 @@ void main() {
   testWidgets('hidden assignments can be restored from profile', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -289,12 +287,12 @@ void main() {
   testWidgets('profile exposes appearance controls before learning settings', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -324,8 +322,8 @@ void main() {
   testWidgets('profile offers learning account synchronization', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -338,8 +336,8 @@ void main() {
   });
 
   testWidgets('profile uses Chaoxing student display name', (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(
         displayName: '李雷',
         avatarUrl: 'https://photo.chaoxing.com/p/998877_160',
@@ -362,8 +360,8 @@ void main() {
   });
 
   testWidgets('profile avatar sends Chaoxing image headers', (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(
         displayName: '鏉庨浄',
         avatarUrl: 'https://p.cldisk.com/star3/160_160c/sample-avatar.png',
@@ -389,8 +387,8 @@ void main() {
   testWidgets('profile avatar normalizes old Chaoxing photo URLs', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(
         displayName: '鏉庨浄',
         avatarUrl: 'http://photo.chaoxing.com/p/200002_120?flag=1',
@@ -415,7 +413,7 @@ void main() {
   testWidgets('profile checks app update and offers apk download', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final downloadedApk = File(
       '${Directory.systemTemp.path}/study-assistant-v1.0.7.apk',
     );
@@ -432,7 +430,7 @@ void main() {
       downloadedApk: downloadedApk,
     );
     final externalLinkService = _FakeExternalLinkService();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -471,13 +469,13 @@ void main() {
   });
 
   testWidgets('profile shows download progress while updating', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final downloadedApk = File(
       '${Directory.systemTemp.path}/study-assistant-v1.0.11.apk',
     );
     final updateService = _SlowUpdateService(downloadedApk: downloadedApk);
     final externalLinkService = _FakeExternalLinkService();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -519,9 +517,9 @@ void main() {
   testWidgets(
     'source copies link while independent button opens it; about keeps credits accessible',
     (t) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final external = _FakeExternalLinkService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -613,8 +611,8 @@ void main() {
   testWidgets('profile settings contain reminder and sync entries', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -642,8 +640,8 @@ void main() {
   testWidgets('compact course entry updates count and opens all courses', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -712,8 +710,8 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        SharedPreferences.setMockInitialValues({});
-        final store = AssignmentStore(
+        TestStorageSeeder.empty();
+        final store = JournalTestHarness.createStore(
           sessionStore: _MemorySessionStore(),
           notificationService: FakeNotificationService(),
           widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -790,8 +788,8 @@ void main() {
   }
 
   testWidgets('profile settings are grouped by user task', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -813,8 +811,8 @@ void main() {
   testWidgets('profile masks 11-digit mobile accounts while keeping others', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final phoneStore = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final phoneStore = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(
         account: '13974737522',
         displayName: '测试用户',
@@ -831,7 +829,7 @@ void main() {
     expect(find.text('139****7522'), findsOneWidget);
     expect(find.text('13974737522'), findsNothing);
 
-    final plainStore = AssignmentStore(
+    final plainStore = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(
         account: 'student',
         displayName: '测试用户',
@@ -851,12 +849,12 @@ void main() {
   testWidgets('theme swatch selects light mode and adapts to large text', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     tester.view.physicalSize = const Size(360, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),

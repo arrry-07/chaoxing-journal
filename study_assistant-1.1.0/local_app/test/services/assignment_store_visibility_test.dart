@@ -1,14 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   test('visibleAssignments only contains unfinished assignments', () {
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: SecureSessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -33,7 +31,7 @@ void main() {
   test(
     'Phase 2C locallyCompleted hides from visible todo, prunes pin, keeps official status untouched, and official completed wins',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       const account = 'vis-2c-student';
       final session = _VisSession(account);
       final repo = LocalAssignmentRepository();
@@ -45,7 +43,7 @@ void main() {
       );
       await repo.mergeAndSave([pending, officialDone], completeSync: true);
 
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),

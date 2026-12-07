@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/backup_screen.dart';
 import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
@@ -16,6 +15,8 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/manual_attachment_service.dart';
 
 import '../support/core_test_fakes.dart' as core;
+
+import '../support/test_assembler.dart';
 
 ManualAttachment _att(
   String id, {
@@ -83,8 +84,8 @@ class _FakeAttachmentService extends ManualAttachmentService {
 }
 
 Future<AssignmentStore> _makeStore(_FakeAttachmentService attachments) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  final store = JournalTestHarness.createStore(
     sessionStore: core.Session(),
     notificationService: core.Notifications(),
     widgetSnapshotService: core.WidgetService(),

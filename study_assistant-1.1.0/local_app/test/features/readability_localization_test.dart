@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
@@ -16,11 +15,11 @@ import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.d
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 Future<AssignmentStore> _buildStore(DateTime now) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  final store = JournalTestHarness.createStore(
     sessionStore: FakeSecureSessionStore(
       account: 'student-v1830',
       password: 'secret',
@@ -324,8 +323,8 @@ void main() {
   testWidgets(
     'M3 Gate 1: AssignmentChangesScreen deadline adjustment uses ochre instead of berry',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final store = AssignmentStore(
+      TestStorageSeeder.empty();
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(
           account: 'student-v1830',
           password: 'secret',

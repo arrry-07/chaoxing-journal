@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/course_list_screen.dart';
@@ -9,7 +8,7 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 DateTime _beijing(
   int year,
@@ -277,7 +276,7 @@ void main() {
   });
 
   group('Phase 3C AcademicTerm & CourseTermCatalog', () {
-    setUp(() => SharedPreferences.setMockInitialValues({}));
+    setUp(() => TestStorageSeeder.empty());
 
     test('resolves Beijing Mar 1 and Sep 1 boundaries across UTC midnight', () {
       expect(
@@ -639,7 +638,7 @@ void main() {
           accountExam,
         ], completeSync: true);
 
-        AssignmentStore makeStore() => AssignmentStore(
+        AssignmentStore makeStore() => JournalTestHarness.createStore(
           repository: repo,
           sessionStore: session,
           notificationService: FakeNotificationService(
@@ -744,7 +743,7 @@ void main() {
           currentCourse,
           pastCourse,
         ], account: 'student-ui');
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           repository: repo,
           sessionStore: session,
           notificationService: FakeNotificationService(

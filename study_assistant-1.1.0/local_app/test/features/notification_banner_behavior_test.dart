@@ -4,19 +4,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 // ignore: depend_on_referenced_packages
 import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
 import '../support/reminder_health_fixtures.dart' as lns_fixture;
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _FakeNotifications extends LocalNotificationService {
   _FakeNotifications(this.health);
@@ -152,7 +149,7 @@ void main() {
       late TestDefaultBinaryMessenger messenger;
 
       setUp(() {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
@@ -171,7 +168,7 @@ void main() {
       test(
         'initialize creates personal_schedule_v3 first without dropping legacy alarms, then migrateLegacyManualChannelIfNeeded reschedules onto v3 before retiring personal_schedule and personal_schedule_v2',
         () async {
-          SharedPreferences.setMockInitialValues({
+          TestStorageSeeder.seedRaw({
             'notification_schedule_v2_active_manual': ['2000000101'],
           });
           final calls = <MethodCall>[];
@@ -393,10 +390,8 @@ void main() {
       addTearDown(tester.view.reset);
 
       for (final dark in [false, true]) {
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.autoSyncDisabled();
+        TestStorageSeeder.seedSecureStorage();
         final events = <String>[];
         final fakeNotif = _FakeNotifications(
           const ReminderHealth(
@@ -416,7 +411,7 @@ void main() {
             interruptionFilter: 'priority',
           ),
         );
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: FakeSecureSessionStore(
             account: 'student-m7',
             password: 'secret',
@@ -494,8 +489,8 @@ void main() {
   testWidgets(
     'M7 Gate 1: ReminderSettingsScreen flags muted manualChannel audio/vibration and catches test manual notification errors',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      FlutterSecureStorage.setMockInitialValues({});
+      TestStorageSeeder.autoSyncDisabled();
+      TestStorageSeeder.seedSecureStorage();
       final fakeNotif = _ThrowingTestManualNotifications(
         const ReminderHealth(
           notifications: true,
@@ -514,7 +509,7 @@ void main() {
           ),
         ),
       );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(
           account: 'student-m7',
           password: 'secret',

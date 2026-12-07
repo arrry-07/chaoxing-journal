@@ -11,11 +11,10 @@ import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {
   String? account = 'A';
@@ -101,7 +100,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     FlutterLocalNotificationsPlatform.instance =
         AndroidFlutterLocalNotificationsPlugin();
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(permissions, (call) async {
           if (call.method == 'getAndroidSdkInt') return 35;
@@ -120,7 +119,7 @@ void main() {
   test(
     'account switch cancels delivered legacy private notifications',
     () async {
-      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestStorageSeeder.seedRaw({'notification_details_v1': true});
       final active = <Map<String, Object?>>[
         {
           'id': 730001,
@@ -157,7 +156,7 @@ void main() {
             }
           });
 
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _Session(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -181,7 +180,7 @@ void main() {
   test(
     'active notification read failure keeps the old account selected',
     () async {
-      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestStorageSeeder.seedRaw({'notification_details_v1': true});
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(notifications, (call) async {
             switch (call.method) {
@@ -198,7 +197,7 @@ void main() {
             }
           });
       final session = _Session();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -223,7 +222,7 @@ void main() {
   test(
     'first login also clears private notifications left from an old session',
     () async {
-      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestStorageSeeder.seedRaw({'notification_details_v1': true});
       final active = <Map<String, Object?>>[
         {
           'id': 730002,
@@ -254,7 +253,7 @@ void main() {
             }
           });
       final session = _Session()..account = null;
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -279,7 +278,7 @@ void main() {
   test(
     'logout performs full privacy cleanup when details are enabled',
     () async {
-      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestStorageSeeder.seedRaw({'notification_details_v1': true});
       final active = <Map<String, Object?>>[
         {
           'id': 730003,
@@ -316,7 +315,7 @@ void main() {
             }
           });
       final service = LocalNotificationService()..showDetails = true;
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _Session(),
         notificationService: service,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -339,11 +338,9 @@ void main() {
   test(
     'logout performs full privacy cleanup when details are hidden',
     () async {
-      SharedPreferences.setMockInitialValues({
-        'notification_details_v1': false,
-      });
+      TestStorageSeeder.seedRaw({'notification_details_v1': false});
       final notifications = _RecordingNotifications();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _Session(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -362,10 +359,10 @@ void main() {
   );
 
   test('same-account reauthentication preserves existing reminders', () async {
-    SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+    TestStorageSeeder.seedRaw({'notification_details_v1': true});
     final notifications = _RecordingNotifications()..showDetails = true;
     final session = _Session();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: session,
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -388,12 +385,12 @@ void main() {
   test(
     'cleanup failure blocks account replacement and remains retryable',
     () async {
-      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestStorageSeeder.seedRaw({'notification_details_v1': true});
       final notifications = _RecordingNotifications()
         ..showDetails = true
         ..failCleanup = true;
       final session = _Session();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -420,12 +417,12 @@ void main() {
   test(
     'logout completes after cleanup failure and retries after restart',
     () async {
-      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestStorageSeeder.seedRaw({'notification_details_v1': true});
       final session = _Session();
       final failing = _RecordingNotifications()
         ..showDetails = true
         ..failCleanup = true;
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: failing,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -444,7 +441,7 @@ void main() {
       expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
 
       final retry = _RecordingNotifications()..showDetails = true;
-      final restarted = AssignmentStore(
+      final restarted = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: retry,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -462,7 +459,7 @@ void main() {
   test(
     'test deadline notification leaks no coursework details and channel resets on logout',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_details_v1': true,
         'auto_sync_interval_minutes': 0,
       });
@@ -534,7 +531,7 @@ void main() {
       });
 
       final client = _PrivacyAssignmentClient();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _Session(),
         notificationService: LocalNotificationService(
           clock: () => DateTime(2030, 11, 20, 10, 0),
@@ -585,7 +582,7 @@ void main() {
         endAt: DateTime.utc(2030, 12, 10, 4),
         eventKind: CampusEventKind.exam,
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'notification_details_v1': false,
         'notification_privacy_cleanup_pending_v1': true,
         'csust_campus_local_v1': jsonEncode({
@@ -601,7 +598,7 @@ void main() {
       final recorder = _RecordingNotifications()..failCleanup = true;
       var campusCleanups = 0;
       final replanned = <({int count, bool clearVisible})>[];
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _Session(),
         notificationService: recorder,
         cancelCampusDetails: () async {

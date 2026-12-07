@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
@@ -15,6 +14,8 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
+
+import '../support/test_assembler.dart';
 
 void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
@@ -48,7 +49,7 @@ void main() {
   testWidgets(
     'Direction A renders semantic pills and announces bottom overdue tier without altering FB-005 order',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime.now();
       final store = _PilotStore()
         ..replaceAssignmentsForTest([
@@ -114,7 +115,7 @@ void main() {
   testWidgets(
     'active filter chips display explicit conditions and support one-tap single removal',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime.now();
       final store = _PilotStore()
         ..replaceAssignmentsForTest([
@@ -161,7 +162,7 @@ void main() {
   testWidgets(
     'reduce motion degrades loading spinners to static indicators without active tickers',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final store = _PilotStore()
         ..syncing = true
         ..customReport = const SyncReport(phase: SyncPhase.running)
@@ -200,7 +201,7 @@ void main() {
       tester.view.physicalSize = const Size(412, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime.now();
       final item = buildWork(
         'ov1',
@@ -268,7 +269,7 @@ void main() {
   testWidgets(
     '320dp at 2.0x text scale preserves multi-class suffixes in filter sheet without overflow',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 900);
       addTearDown(tester.view.resetDevicePixelRatio);

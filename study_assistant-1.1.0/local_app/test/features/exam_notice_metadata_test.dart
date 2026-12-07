@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import '../support/chaoxing_sync_fixtures.dart' show pcRow, course, ExamFixture;
+
+import '../support/test_assembler.dart';
 
 Map<String, dynamic> noticePayload(
   String body, {
@@ -629,7 +630,7 @@ void main() {
   test(
     'a newer notice is flagged for verification when the formal time stayed cached',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repo = LocalAssignmentRepository();
       final payload = noticePayload(
         '考试时间：2026-11-26 09:00 至 2026-11-26 11:00\r考试地点：新地点',

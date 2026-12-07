@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/local_records_screen.dart';
@@ -11,12 +10,13 @@ import 'package:study_assistant_mobile/src/features/widgets/completion_pie_chart
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 Assignment work(int id, String status, {DateTime? due}) => Assignment(
   id: 'cx:work:1:${id.isEven ? 2 : 3}:$id',
@@ -34,7 +34,7 @@ void main() {
     (t) async {
       final semantics = t.ensureSemantics();
       final now = DateTime.utc(2026, 11, 10, 2);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -107,7 +107,7 @@ void main() {
   testWidgets('status rows separate expired from unknown inside one card', (
     t,
   ) async {
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -148,7 +148,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -181,7 +181,7 @@ void main() {
   testWidgets(
     'unknown-only stats do not present a definite zero completion rate while pending-only renders real 0%',
     (t) async {
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -222,7 +222,7 @@ void main() {
     'multi-segment stats bar renders proportional segment widths and light/dark palette colors',
     (t) async {
       final now = DateTime.utc(2026, 11, 10, 2);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -279,7 +279,7 @@ void main() {
   testWidgets('empty statistics keep the empty card and no overview bar', (
     t,
   ) async {
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -299,7 +299,7 @@ void main() {
   testWidgets('three primary rows remain visible when unknown is zero', (
     t,
   ) async {
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -324,7 +324,7 @@ void main() {
   testWidgets('FB-001 account exam without course key renders its own row', (
     t,
   ) async {
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -363,9 +363,9 @@ void main() {
   testWidgets(
     'stats range switching and interactive drill-down preserve HomeFilters and restore nav on back',
     (t) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 10, 2); // Beijing 10:00
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -536,9 +536,9 @@ void main() {
   testWidgets(
     'StatsScreen filters across currentTerm, currentAcademicYear, pastTerms, and allTerms and splits recalled courses cleanly',
     (t) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -674,7 +674,7 @@ void main() {
       t.view.devicePixelRatio = 1.0;
       addTearDown(t.view.reset);
 
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4);
       final s = f.makeStore(f.Session());
       addTearDown(s.dispose);
@@ -716,9 +716,9 @@ void main() {
   testWidgets(
     'unkeyed past-term exams route to pastTerms (3-tier inference) and noticeOnly exams stay in LocalRecords(all) while excluded from stats overview & status drill-down',
     (t) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -1012,7 +1012,7 @@ void main() {
     'pending uses warm terracotta, completed uses pine green, unknown uses ochre hollow ring, and dark segmented range uses elevated thumb border',
     (tester) async {
       final now = DateTime.utc(2026, 11, 10, 2);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -1101,7 +1101,7 @@ void main() {
     (t) async {
       final semantics = t.ensureSemantics();
       final now = DateTime.utc(2026, 11, 10, 2);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),

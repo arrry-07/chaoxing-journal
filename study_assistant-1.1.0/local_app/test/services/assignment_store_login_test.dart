@@ -4,26 +4,25 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
   });
 
   test(
     'login keeps a specific platform refusal and leaves credentials unsaved',
     () async {
       final session = _MemorySessionStore();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -57,11 +56,11 @@ void main() {
         return true;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(web, null));
-      FlutterSecureStorage.setMockInitialValues({});
+      TestStorageSeeder.seedSecureStorage();
       final session = _FailingCredentialWrite();
       const secure = FlutterSecureStorage();
       await secure.write(key: unrelatedSlot, value: base64Encode(unrelatedKey));
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         repository: repositoryRollbackFails ? _FailingLoginRollback() : null,
         notificationService: FakeNotificationService(),
@@ -92,7 +91,7 @@ void main() {
 
   test('authentication returns while homework remains blocked', () async {
     final client = _BlockedClient();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -117,7 +116,7 @@ void main() {
       final session = _MemorySessionStore()
         ..account = 'student'
         ..password = 'p';
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -157,7 +156,7 @@ void main() {
     final session = _MemorySessionStore()
       ..account = 'student'
       ..password = 'p';
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: session,
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -229,7 +228,7 @@ void main() {
       final session = _MemorySessionStore()
         ..account = 'student'
         ..password = 'p';
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -257,14 +256,14 @@ void main() {
   test(
     'foreground preview respects the account course-follow filter',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'unfollowed_courses': ['1:2'],
       });
       final client = _PreviewSyncClient();
       final session = _MemorySessionStore()
         ..account = 'student'
         ..password = 'p';
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -288,7 +287,7 @@ void main() {
       final session = _MemorySessionStore()
         ..account = 'student'
         ..password = 'p';
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -313,7 +312,7 @@ void main() {
       expect(store.homeDisplayAssignments, isEmpty);
 
       final client = _PreviewSyncClient(firstStatus: 'returned');
-      final previewStore = AssignmentStore(
+      final previewStore = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -344,7 +343,7 @@ void main() {
   test(
     'login marks session authenticated even when first assignment sync fails',
     () async {
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -388,8 +387,8 @@ void main() {
     test(
       'restores account after upgrade from ${credentials.keys.join(",")}',
       () async {
-        FlutterSecureStorage.setMockInitialValues({...credentials});
-        final store = AssignmentStore(
+        TestStorageSeeder.seedSecureStorage({...credentials});
+        final store = JournalTestHarness.createStore(
           sessionStore: SecureSessionStore(),
           notificationService: FakeNotificationService(),
           widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -413,7 +412,7 @@ void main() {
     final sessionStore = _MemorySessionStore()
       ..account = 'student'
       ..password = 'password';
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: sessionStore,
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -520,7 +519,7 @@ void main() {
             },
           ),
         );
-      store = AssignmentStore(
+      store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -671,7 +670,7 @@ void main() {
     'login and quick refresh skip task-engine probing while deep check keeps it',
     () async {
       final client = _LoginProbeClient();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),

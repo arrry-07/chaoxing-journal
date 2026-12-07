@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
@@ -18,7 +16,7 @@ import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _TestStore extends AssignmentStore {
   _TestStore({super.clock})
@@ -139,7 +137,7 @@ void main() {
   });
 
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
   });
 
   group('DeadlineUrgencyPolicy.tierFor', () {
@@ -1084,7 +1082,7 @@ void main() {
           syncedAt: now,
         );
 
-        FlutterSecureStorage.setMockInitialValues({});
+        TestStorageSeeder.seedSecureStorage();
         final store = _TestStore(clock: () => now);
         addTearDown(store.dispose);
         await store.restoreSession();
@@ -1213,7 +1211,7 @@ void main() {
         syncedAt: now,
       );
 
-      FlutterSecureStorage.setMockInitialValues({});
+      TestStorageSeeder.seedSecureStorage();
       final store = _TestStore(clock: () => now);
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1372,7 +1370,7 @@ void main() {
       addTearDown(campus.dispose);
       final store = _TestStore(clock: () => now);
       addTearDown(store.dispose);
-      FlutterSecureStorage.setMockInitialValues({});
+      TestStorageSeeder.seedSecureStorage();
       await store.restoreSession();
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 1400);

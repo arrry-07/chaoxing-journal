@@ -19,13 +19,13 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   test(
     'background engine mirrors settings without reconciling schedules',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final store = _store(
         gateway: gateway,
@@ -42,7 +42,7 @@ void main() {
   );
 
   test('notification signal outside the window reports skip reason', () async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'background_check_enabled_v1': false,
       'background_check_interval_minutes_v1': 240,
@@ -74,7 +74,7 @@ void main() {
   test(
     'notification signal cannot read remotely before native authorization',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'background_check_enabled_v1': true,
         'background_check_interval_minutes_v1': 240,
@@ -112,7 +112,7 @@ void main() {
   );
 
   test('granted remote authorization is visible in the sync result', () async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'background_check_enabled_v1': true,
       'background_check_interval_minutes_v1': 240,
@@ -149,7 +149,7 @@ void main() {
   test(
     'lease wait crossing midnight preserves outside-window reason',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'background_check_enabled_v1': true,
         'background_check_interval_minutes_v1': 240,
@@ -181,7 +181,7 @@ void main() {
   test(
     'store baselines new sources silently and retains formal new reminders',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway()
         ..baseline = true
         ..baselinedSources = {'courseWork'};
@@ -256,7 +256,7 @@ void main() {
   test(
     'local reminder rebuild cannot establish stale successful source baseline',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final client = _ClientQueue([[]])
         ..sourceResults = const [
@@ -277,7 +277,7 @@ void main() {
   test(
     'complete sync builds a silent baseline then emits one new event',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final client = _ClientQueue([
         [_assignment('old', DateTime.now().add(const Duration(days: 2)))],
@@ -317,7 +317,7 @@ void main() {
   test(
     'hiding a pending assignment removes its deadline plan immediately',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final assignment = _assignment(
         'deadline',
@@ -346,7 +346,7 @@ void main() {
   test(
     'stale native session rejects a late group hide without a write',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final assignment = _assignment(
         'stale-hide',
@@ -377,7 +377,7 @@ void main() {
           ? 'waitedSuccessReleasesSyncLease'
           : 'waitedFailureReleasesSyncLease',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final gateway = _FakeGateway()..waitedResult = fullSuccess;
         final client = _ClientQueue([<Assignment>[]]);
         final store = _store(gateway: gateway, client: client);
@@ -407,7 +407,7 @@ void main() {
     final today = DateTime.now();
     final now = DateTime(today.year, today.month, today.day, 12, 13);
     final previous = now.subtract(const Duration(days: 2));
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'sync_report_v1': jsonEncode(
         SyncReport(
           phase: SyncPhase.success,
@@ -472,7 +472,7 @@ void main() {
   test(
     'foreground lease waiter ignores a journal switched to another account',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway()..waitedResult = true;
       final client = _ClientQueue([[]]);
       final reader = _store(gateway: gateway, client: client);
@@ -513,7 +513,7 @@ void main() {
     test(
       'foreground lease waiter recovers a peer report that is $description',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final gateway = _FakeGateway()..waitedResult = true;
         final client = _ClientQueue([[]]);
         final repository = LocalAssignmentRepository(
@@ -587,7 +587,7 @@ void main() {
   test(
     'manual refresh keeps its own read after waiting for another engine',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway()..waitedResult = true;
       final client = _ClientQueue([<Assignment>[]]);
       final store = _store(gateway: gateway, client: client);
@@ -602,7 +602,7 @@ void main() {
   );
 
   test('reloadFailureStillReleasesLease', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final gateway = _FakeGateway()..waitedResult = true;
     final repository = _FailingReloadRepository(gateway);
     final store = _store(
@@ -619,7 +619,7 @@ void main() {
   });
 
   test('unacquiredSyncLeaseIsNotReleased', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final gateway = _FakeGateway()..syncAcquired = false;
     final store = _store(gateway: gateway, client: _ClientQueue([[]]));
     addTearDown(store.dispose);
@@ -629,7 +629,7 @@ void main() {
   });
 
   test('nativeSettingsFailureDoesNotReportAppliedOrApplyPlan', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final gateway = _FakeGateway();
     final store = _store(gateway: gateway, client: _ClientQueue([[]]));
     addTearDown(store.dispose);
@@ -647,7 +647,7 @@ void main() {
   });
 
   test('daytimeScheduleFailureIsVisible', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final gateway = _FakeGateway();
     final store = _store(gateway: gateway, client: _ClientQueue([[]]));
     addTearDown(store.dispose);
@@ -658,7 +658,7 @@ void main() {
   });
 
   test('nativePrivacyFailureKeepsCleanupPending', () async {
-    SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+    TestStorageSeeder.seedRaw({'notification_details_v1': true});
     final gateway = _FakeGateway();
     final store = _store(gateway: gateway, client: _ClientQueue([[]]));
     addTearDown(store.dispose);
@@ -675,7 +675,7 @@ void main() {
   });
 
   test('logoutRetriesNativeCleanupAfterIdentityRemoved', () async {
-    SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+    TestStorageSeeder.seedRaw({'notification_details_v1': true});
     final session = _MemorySessionStore();
     final gateway = _FakeGateway();
     final store = _store(
@@ -710,7 +710,7 @@ void main() {
   });
 
   test('nativeSwitchFailureNeverCommitsNewIdentity', () async {
-    SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+    TestStorageSeeder.seedRaw({'notification_details_v1': true});
     final gateway = _FakeGateway();
     final session = _MemorySessionStore();
     final client = _LoginClient();
@@ -736,9 +736,7 @@ void main() {
   });
 
   test('legacyV1MarkerDoesNotSkipV2Cleanup', () async {
-    SharedPreferences.setMockInitialValues({
-      'legacy_assignment_schedule_cleanup_v1': true,
-    });
+    TestStorageSeeder.seedRaw({'legacy_assignment_schedule_cleanup_v1': true});
     final notifications = _NoopNotificationService();
     final store = _store(
       gateway: _FakeGateway(),
@@ -753,9 +751,7 @@ void main() {
   });
 
   test('failedLegacyMigrationKeepsV2PendingAndRetries', () async {
-    SharedPreferences.setMockInitialValues({
-      'legacy_assignment_schedule_cleanup_v1': true,
-    });
+    TestStorageSeeder.seedRaw({'legacy_assignment_schedule_cleanup_v1': true});
     final notifications = _NoopNotificationService()..failLegacyCleanup = true;
     final store = _store(
       gateway: _FakeGateway(),
@@ -772,7 +768,7 @@ void main() {
   });
 
   test('cancelled sync never advances full success', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final gateway = _FakeGateway();
     final client = _BlockingClient();
     final store = _store(gateway: gateway, client: client);
@@ -792,7 +788,7 @@ void main() {
   });
 
   test('failed legacy migration blocks native plan until retry', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final gateway = _FakeGateway();
     final notifications = _NoopNotificationService()..failLegacyCleanup = true;
     final store = _store(
@@ -811,7 +807,7 @@ void main() {
   });
 
   test('legacy assignment cleanup runs once per install', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final gateway = _FakeGateway();
     final notifications = _NoopNotificationService();
     final store = _store(
@@ -837,7 +833,7 @@ void main() {
   });
 
   test('same account relogin rotates native session epoch', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final gateway = _FakeGateway();
     final store = _store(
       gateway: gateway,
@@ -860,7 +856,7 @@ void main() {
   test(
     'background observation skips quiet daytime coalesce and records outsideWindow as deferred with stable key',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'background_check_enabled_v1': true,
         'background_check_interval_minutes_v1': 240,
         'notification_listener_enabled_v1': true,
@@ -872,7 +868,7 @@ void main() {
       // daytime clock on the current local date so a UTC date rollover cannot
       // turn a same-day coalesce into a new-day due check.
       var currentNow = todayAt(9);
-      final quietStore = AssignmentStore(
+      final quietStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -901,7 +897,7 @@ void main() {
       expect(quietResult.success, isTrue);
       expect(gateway.recordedObservations, isEmpty);
 
-      final nightStore = AssignmentStore(
+      final nightStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -936,10 +932,10 @@ void main() {
   test(
     'manual reschedule failure records cancelFailed and completion records completed',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final notifications = _NoopNotificationService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1058,11 +1054,11 @@ void main() {
   test(
     'explainReminder surfaces health query failure as queryFailed and batches >50 refs',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final notifications = _NoopNotificationService()
         ..failInspectHealth = true;
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1116,9 +1112,7 @@ void main() {
   test(
     'B1: native privacy cleanup runs once until details are re-enabled',
     () async {
-      SharedPreferences.setMockInitialValues({
-        'notification_details_v1': false,
-      });
+      TestStorageSeeder.seedRaw({'notification_details_v1': false});
       final gateway1 = _FakeGateway();
       final store1 = _store(gateway: gateway1, client: _ClientQueue([[]]));
       addTearDown(store1.dispose);
@@ -1148,10 +1142,10 @@ void main() {
   test(
     'H2: logout retains reminder history cleanup failure warning in store error',
     () async {
-      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestStorageSeeder.seedRaw({'notification_details_v1': true});
       final gateway = _FakeGateway()..failFinishLogout = true;
       final notifications = _NoopNotificationService()..showDetails = true;
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1177,13 +1171,13 @@ void main() {
   test(
     'H3: cross-account login rollback preserves old history and same-account rollback re-enables session',
     () async {
-      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestStorageSeeder.seedRaw({'notification_details_v1': true});
       final gateway = _FakeGateway();
       final session = _MemorySessionStore()
         ..account = 'acct-old'
         ..password = 'saved-pw';
       final notifications = _NoopNotificationService()..showDetails = true;
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1226,10 +1220,10 @@ void main() {
   test(
     'H6: skipped manual reschedule under privacy pending records cancelFailed not cancelled',
     () async {
-      SharedPreferences.setMockInitialValues({'notification_details_v1': true});
+      TestStorageSeeder.seedRaw({'notification_details_v1': true});
       final gateway = _FakeGateway();
       final notifications = _NoopNotificationService()..showDetails = true;
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1325,7 +1319,7 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null);
       });
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final service = LocalNotificationService();
 
       await service.rescheduleSummary(
@@ -1401,7 +1395,7 @@ void main() {
       final anchor = DateTime.now().toUtc();
       final now = DateTime.utc(anchor.year, anchor.month, anchor.day, 2);
       final daytimeClock = todayAt(10).add(const Duration(days: 1));
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'background_check_enabled_v1': true,
         'background_check_interval_minutes_v1': 240,
         'notification_listener_enabled_v1': false,
@@ -1563,7 +1557,7 @@ void main() {
   test(
     'Phase 4A night breakthrough persists per-account, updates native settings, and rebuilds plan',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final session = _MemorySessionStore()..account = 'account-a';
       final daytime = DateTime(2026, 11, 20, 20, 0);
@@ -1645,7 +1639,7 @@ void main() {
   test(
     'native migration false and applyPlan warning log deadline_schedule_failed to bg recorder',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final dir = await Directory.systemTemp.createTemp('native_bg_log_test');
       addTearDown(() => dir.delete(recursive: true));
       final previousProvider = PathProviderPlatform.instance;
@@ -1717,7 +1711,7 @@ AssignmentStore _store({
   DateTime Function()? clock,
   NotificationRemoteStartContext? remoteStart,
   AppLogRecorder? logRecorder,
-}) => AssignmentStore(
+}) => JournalTestHarness.createStore(
   sessionStore: session ?? _MemorySessionStore(),
   notificationService: notifications ?? _NoopNotificationService(),
   widgetSnapshotService: FakeWidgetSnapshotService(),

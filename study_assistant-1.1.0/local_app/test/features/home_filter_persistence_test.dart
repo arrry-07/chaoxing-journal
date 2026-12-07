@@ -12,7 +12,7 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class Session extends SecureSessionStore {
   String? account = 'A';
@@ -37,7 +37,7 @@ class FailingPreferences extends InMemorySharedPreferencesStore {
       : super.setValue(type, key, value);
 }
 
-AssignmentStore makeStore(Session session) => AssignmentStore(
+AssignmentStore makeStore(Session session) => JournalTestHarness.createStore(
   sessionStore: session,
   notificationService: FakeNotificationService(),
   widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -62,11 +62,7 @@ Future<void> tapSheetOption(WidgetTester tester, String label) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(
-    () => SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 0,
-    }),
-  );
+  setUp(() => TestStorageSeeder.autoSyncDisabled());
 
   test(
     'sort and filters survive restart A B A and same-account restore',
@@ -172,7 +168,7 @@ void main() {
       expect(HomeFilters.decode(raw).deadline, AssignmentDeadlineFilter.all);
       expect(HomeFilters.decode(raw).sortOrder, HomeSortOrder.deadlineAsc);
     }
-    SharedPreferences.setMockInitialValues({'home_filters_v1': 42});
+    TestStorageSeeder.seedRaw({'home_filters_v1': 42});
     expect((await LocalAssignmentRepository().loadHomeFilters()).query, '');
   });
 
@@ -549,7 +545,7 @@ void main() {
     (t) async {
       var now = DateTime.utc(2026, 11, 16, 2);
       final session = Session();
-      final s = AssignmentStore(
+      final s = JournalTestHarness.createStore(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),

@@ -12,13 +12,13 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/chaoxing_sync_fixtures.dart'
     show ClassroomFixture, ExamFixture;
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   test(
     'quick refresh discovers new work, classroom quiz and unread notice',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final classroom = ClassroomFixture()
         ..includeQuiz = false
         ..submittedTask = true;
@@ -26,7 +26,7 @@ void main() {
         ..legacy = classroom.dio
         ..emptyPhone = true
         ..noticeRows = [];
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         repository: LocalAssignmentRepository(),
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: FakeNotificationService(),
@@ -102,7 +102,7 @@ void main() {
   test(
     'failed formal work never requests activities; legacy remains in records',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       var recovered = false;
       var activityRequests = 0;
       final dio = Dio()
@@ -145,7 +145,7 @@ void main() {
             },
           ),
         );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -179,14 +179,14 @@ void main() {
   test(
     'partial course sync retains old work and last successful sync time',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repository = LocalAssignmentRepository();
       await repository.mergeAndSave([_assignment(id: 'cx:one', title: '第一课')]);
       final previous = await repository.lastSyncAt();
       final client = _FakeChaoxingClient([
         _assignment(id: 'cx:two', title: '第二课'),
       ])..lastSyncWarning = '部分课程读取失败';
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -208,8 +208,8 @@ void main() {
   test(
     'course notice read failure is partial without losing homework',
     () async {
-      SharedPreferences.setMockInitialValues({});
-      final store = AssignmentStore(
+      TestStorageSeeder.empty();
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -238,7 +238,7 @@ void main() {
   );
 
   test('partial course notice keeps old cache and local read state', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final repository = LocalAssignmentRepository();
     await repository.activateAccount('student');
     final oldNotice = CourseNotice(
@@ -260,7 +260,7 @@ void main() {
       CourseNoticeCollection(items: [oldNotice]),
       'student',
     );
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -296,9 +296,9 @@ void main() {
   test(
     'course notice cache save failure is partial after homework save',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repository = _FailingNoticeSaveRepository();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -327,9 +327,9 @@ void main() {
   test(
     'overlapping refreshes share one fetch and logout clears its result',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final client = _DelayedClient();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -357,9 +357,9 @@ void main() {
   test(
     'syncAssignments cancelled immediately by logout before fetch starts aborts with zero fetches',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final client = _DelayedClient();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -381,7 +381,7 @@ void main() {
       'sync cancellation during password read prevents login '
       '(${retryAfterAuthFailure ? 'authentication retry' : 'initialization'})',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final session = _BlockingPasswordStore();
         final client = _SyncInterleaveClient()
           ..needsInitialization = !retryAfterAuthFailure;
@@ -390,7 +390,7 @@ void main() {
             throw const ChaoxingAuthenticationException();
           }
         };
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createStore(
           sessionStore: session,
           chaoxingClient: client,
           notificationService: FakeNotificationService(),
@@ -416,7 +416,7 @@ void main() {
   test(
     'sync cancellation during login clears the late session and skips retry',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final loginResult = Completer<ChaoxingLoginResult>();
       final client = _SyncInterleaveClient()..loginResult = loginResult.future;
       final session = _MemorySessionStore(
@@ -427,7 +427,7 @@ void main() {
         if (client.fetchCount == 1)
           throw const ChaoxingAuthenticationException();
       };
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: session,
         chaoxingClient: client,
         notificationService: FakeNotificationService(),
@@ -455,7 +455,7 @@ void main() {
   test(
     'sync cancellation while waiting for the course write lease keeps cache',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _GatedWriteLeaseGateway();
       final repository = LocalAssignmentRepository(
         backgroundReminderGateway: gateway,
@@ -472,7 +472,7 @@ void main() {
         ];
         gateway.gateNextWrite = true;
       };
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         repository: repository,
         chaoxingClient: client,
@@ -500,9 +500,9 @@ void main() {
   test(
     'late sync lease denial leaves logged-out warnings and listeners alone',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _GatedSyncAcquireGateway();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -539,9 +539,9 @@ void main() {
   test(
     'late sync lease release failure leaves logged-out warnings clean',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final gateway = _GatedSyncReleaseGateway();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -570,8 +570,8 @@ void main() {
   );
 
   test('syncAssignments stores Chaoxing homework', () async {
-    SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    TestStorageSeeder.empty();
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(
         account: 'student',
         password: 'password',
@@ -592,11 +592,11 @@ void main() {
   });
 
   test('failed sync preserves cached Chaoxing homework', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final repository = LocalAssignmentRepository();
     final oldChaoxing = _assignment(id: 'cx:activity:old', title: '旧学习通作业');
     await repository.mergeAndSave([oldChaoxing]);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _MemorySessionStore(
         account: 'student',
         password: 'password',
@@ -621,7 +621,7 @@ void main() {
   test(
     'sync context includes hidden assignments for deadline reconciliation',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repository = LocalAssignmentRepository();
       final hidden = _assignment(
         id: 'cx:activity:7:11:88',
@@ -630,7 +630,7 @@ void main() {
       await repository.mergeAndSave([hidden]);
       await repository.updateCompletion(hidden.id, true);
       final client = _InspectingClient();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -651,7 +651,7 @@ void main() {
   test(
     'hidden exam group stays hidden when a new notice is discovered',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final formal = _exam(id: 'cx:exam:1:2:3', examId: '3', title: '高等数学期末考试');
       final noticeA = _exam(
         id: 'cx:examNotice:inbox:701',
@@ -667,7 +667,7 @@ void main() {
         notice: true,
         title: '考试通知 B',
       );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -717,7 +717,7 @@ void main() {
   test(
     'deadline alert tracks official advance/unknown->72h per account, ignores manual/extension/backup/fail, and preserves unacknowledged on write error',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       var now = DateTime.utc(2026, 11, 20, 4);
       final client = _MutableSyncClient([
         Assignment(
@@ -741,14 +741,15 @@ void main() {
         ),
       ]);
       final repo = _FailingAckRepository();
-      AssignmentStore makeBoundStore(String account) => AssignmentStore(
-        sessionStore: _MemorySessionStore(account: account, password: 'pw'),
-        notificationService: FakeNotificationService(),
-        widgetSnapshotService: FakeWidgetSnapshotService(),
-        repository: repo,
-        chaoxingClient: client,
-        clock: () => now,
-      );
+      AssignmentStore makeBoundStore(String account) =>
+          JournalTestHarness.createStore(
+            sessionStore: _MemorySessionStore(account: account, password: 'pw'),
+            notificationService: FakeNotificationService(),
+            widgetSnapshotService: FakeWidgetSnapshotService(),
+            repository: repo,
+            chaoxingClient: client,
+            clock: () => now,
+          );
 
       var store = makeBoundStore('student-a');
       await store.restoreSession();
@@ -935,7 +936,7 @@ void main() {
   test(
     'Phase 3D sync scopes separate current vs full timestamps, keep skipped course data intact, bootstrap ungrouped first sync, and preserve verification scope',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       var now = DateTime(2026, 11, 20, 12);
       final requestedCourseIds = <String>[];
       var accountExamRequests = 0;
@@ -1109,7 +1110,7 @@ void main() {
         enableClassroomTasks: false,
         wait: (_) async {},
       );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         repository: repo,
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: FakeNotificationService(),

@@ -8,6 +8,8 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 
 import '../support/core_test_fakes.dart' as f;
 
+import '../support/test_assembler.dart';
+
 class _FailingNotifications extends f.Notifications {
   bool failSummary = false;
   bool failManual = false;
@@ -28,7 +30,7 @@ class _FailingNotifications extends f.Notifications {
 }
 
 Future<AssignmentStore> _setup(_FailingNotifications notifications) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+  TestStorageSeeder.autoSyncDisabled();
   final store = f.makeStore(f.Session(), notifications: notifications);
   await store.restoreSession();
   await store.repository.mergeAndSave([f.sample('shared')]);

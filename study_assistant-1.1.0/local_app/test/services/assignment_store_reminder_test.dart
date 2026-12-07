@@ -4,27 +4,25 @@ import 'dart:io';
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'schedule failures enter the diagnostic log without user data',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final dir = await Directory.systemTemp.createTemp('reminder_error_test');
       addTearDown(() => dir.delete(recursive: true));
       final previousProvider = PathProviderPlatform.instance;
       PathProviderPlatform.instance = _TestPathProvider(dir.path);
       addTearDown(() => PathProviderPlatform.instance = previousProvider);
 
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _FailingScheduleService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -63,7 +61,7 @@ void main() {
   test(
     'background reminder warnings and incomplete migration log deadline_schedule_failed to bg recorder',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final dir = await Directory.systemTemp.createTemp('reminder_bg_log_test');
       addTearDown(() => dir.delete(recursive: true));
       final previousProvider = PathProviderPlatform.instance;
@@ -72,7 +70,7 @@ void main() {
 
       final bgRecorder = AppLogRecorder(background: true);
       final notificationService = _WarningAndUnmigratedNotificationService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -107,9 +105,9 @@ void main() {
   test(
     'saveReminderRule persists custom offsets and reschedules assignments',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final notificationService = _RecordingNotificationService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -122,7 +120,7 @@ void main() {
       expect(store.reminderOffsetsMinutes, [1440, 30, 5]);
       expect(notificationService.lastOffsets, [1440, 30, 5]);
 
-      final restored = AssignmentStore(
+      final restored = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -137,9 +135,9 @@ void main() {
   test(
     'Phase 2C locallyCompleted clears scheduled deadline reminders and undo restores them',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final notificationService = _RecordingNotificationService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -162,9 +160,9 @@ void main() {
   test(
     'Phase 4B new user uses recommended preset while existing stored rules survive restart',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final notificationService = _RecordingNotificationService();
-      final freshStore = AssignmentStore(
+      final freshStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -177,10 +175,10 @@ void main() {
       );
 
       // Existing legacy default [1440, 180, 30] must remain untouched across restore.
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'reminder_offsets_minutes': ['1440', '180', '30'],
       });
-      final legacyStore = AssignmentStore(
+      final legacyStore = JournalTestHarness.createStore(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),

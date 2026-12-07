@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_version.dart';
 import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
 import 'package:study_assistant_mobile/src/services/app_update_service.dart';
+
+import '../support/test_assembler.dart';
 
 const giteeApkUrl =
     'https://gitee.com/arrry-07/chaoxing-journal-updates/releases/download/'
@@ -80,7 +81,7 @@ AppUpdateService dualService(Dio dio) => AppUpdateService.withGiteeDefaults(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
 
   test('Gitee latest does not hide a newer GitHub release', () async {
     final newer = nextPatchVersion();

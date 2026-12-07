@@ -8,12 +8,13 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 Assignment _exam(DateTime start, DateTime end, {bool startTrusted = true}) => f
     .sample('exam')
@@ -38,10 +39,10 @@ Future<AssignmentStore> _setup(
   f.Session session, {
   f.Notifications? notifications,
 }) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+  TestStorageSeeder.autoSyncDisabled();
   final store = notifications == null
       ? f.makeStore(session)
-      : AssignmentStore(
+      : JournalTestHarness.createStore(
           sessionStore: session,
           notificationService: notifications,
           widgetSnapshotService: f.WidgetService(),
@@ -68,7 +69,7 @@ class _FailingSaveStore extends AssignmentStore {
 }
 
 Future<AssignmentStore> _setupFailingSave() async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+  TestStorageSeeder.autoSyncDisabled();
   final store = _FailingSaveStore();
   await store.restoreSession();
   await store.repository.mergeAndSave([f.sample('shared')]);

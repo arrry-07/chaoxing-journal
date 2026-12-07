@@ -254,10 +254,18 @@ def count_class_fields(source: str, class_name: str) -> int:
     return count
 
 
-def measure_metrics(repo: Path) -> dict[str, int]:
+def measure_metrics(
+    repo: Path,
+    *,
+    mock_initial_values_allowlist: set[str] | None = None,
+) -> dict[str, int]:
     ws = repo / "study_assistant-1.1.0"
     app_lib = ws / "local_app" / "lib"
     lib_dirs, test_dirs = _discover_workspace_dirs(repo)
+    allowlist = {
+        p.replace("\\", "/").lstrip("./")
+        for p in (mock_initial_values_allowlist or ())
+    }
 
     store_path = app_lib / "src" / "services" / "assignment_store.dart"
     store_fields = (
@@ -314,11 +322,18 @@ def measure_metrics(repo: Path) -> dict[str, int]:
                 raw_from_env += len(re.findall(r"\bfromEnvironment\s*\(", text))
 
     mock_initial_values = 0
+    business_ui_mock_initial_values = 0
     snapshot_tests = 0
+    repo_resolved = repo.resolve()
     for d in test_dirs:
         for f in d.rglob("*.dart"):
             text = f.read_text(encoding="utf-8")
-            mock_initial_values += len(re.findall(r"\bsetMockInitialValues\s*\(", text))
+            calls = len(re.findall(r"\bsetMockInitialValues\s*\(", text))
+            mock_initial_values += calls
+            if calls:
+                rel = f.resolve().relative_to(repo_resolved).as_posix()
+                if rel not in allowlist:
+                    business_ui_mock_initial_values += calls
             if f.name.endswith("_test.dart") and SNAPSHOT_TEST_RE.search(f.name):
                 snapshot_tests += 1
 
@@ -331,6 +346,7 @@ def measure_metrics(repo: Path) -> dict[str, int]:
         "method_channel_ctors": method_channel_ctors,
         "method_channel_invokes": method_channel_invokes,
         "mock_initial_values_calls": mock_initial_values,
+        "business_ui_mock_initial_values_calls": business_ui_mock_initial_values,
         "silent_catch_underscore": silent_catch_underscore,
         "raw_from_environment_outside_config": raw_from_env,
         "snapshot_named_tests": snapshot_tests,
@@ -363,6 +379,15 @@ def evaluate_ratchets(
         limit = int(config[limit_key])
         if actual > limit:
             failures.append(f"{metric_key}: actual {actual} > max {limit} ({limit_key})")
+
+    if "business_ui_mock_initial_values_calls_max" in config:
+        actual_biz = metrics.get("business_ui_mock_initial_values_calls", 0)
+        limit_biz = int(config["business_ui_mock_initial_values_calls_max"])
+        if actual_biz > limit_biz:
+            failures.append(
+                f"business_ui_mock_initial_values_calls: actual {actual_biz} > max {limit_biz} "
+                "(business_ui_mock_initial_values_calls_max; use TestStorageSeeder instead of raw setMockInitialValues)"
+            )
 
     if "prefs_reload_calls_min" in config:
         min_reloads = int(config["prefs_reload_calls_min"])
@@ -401,7 +426,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[FAIL] Missing ratchet config: {config_path}", file=sys.stderr)
         return 1
     config = json.loads(config_path.read_text(encoding="utf-8"))
-    metrics = measure_metrics(repo)
+    raw_allowlist = config.get("mock_initial_values_allowlist") or []
+    metrics = measure_metrics(
+        repo,
+        mock_initial_values_allowlist={str(p) for p in raw_allowlist},
+    )
     if args.print_json:
         print(json.dumps(metrics, indent=2, sort_keys=True))
     failures = evaluate_ratchets(metrics, config)

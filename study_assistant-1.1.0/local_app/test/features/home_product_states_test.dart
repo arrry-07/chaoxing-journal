@@ -9,10 +9,10 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
-  AssignmentStore store() => AssignmentStore(
+  AssignmentStore store() => JournalTestHarness.createStore(
     sessionStore: SecureSessionStore(),
     notificationService: LocalNotificationService(),
     widgetSnapshotService: WidgetSnapshotService(),

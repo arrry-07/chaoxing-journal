@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
@@ -14,7 +13,7 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 final _now = DateTime.utc(2026, 11, 24, 2); // Beijing 10:00
 const _channel = MethodChannel('study_assistant/external_links');
@@ -256,7 +255,7 @@ Future<AssignmentStore> _store({
   required LocalAssignmentRepository repository,
   required ChaoxingLocalClient client,
 }) async {
-  final store = AssignmentStore(
+  final store = JournalTestHarness.createStore(
     sessionStore: session,
     notificationService: FakeNotificationService(
       legacyAssignmentMigrationComplete: true,
@@ -273,7 +272,7 @@ Future<AssignmentStore> _store({
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
 
   test('unique missing-year exam mixes with manual entries while overdue stays '
       'bottom in both sort orders', () {

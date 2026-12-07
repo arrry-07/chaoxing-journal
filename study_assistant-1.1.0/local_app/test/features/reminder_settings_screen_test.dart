@@ -20,7 +20,7 @@ import 'package:study_assistant_mobile/src/services/permission_settings_service.
 import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
 import '../fixtures/painted_switch_track.dart';
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -41,7 +41,7 @@ void main() {
   testWidgets(
     'reminder switch tracks align with the adjacent delete and status controls',
     (tester) async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'reminder_offsets_minutes': ['30', '45'],
       });
@@ -49,7 +49,7 @@ void main() {
         ..devicePixelRatio = 1
         ..physicalSize = const Size(360, 900);
       addTearDown(tester.view.reset);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -129,10 +129,10 @@ void main() {
   );
 
   testWidgets('shows permission controls needed for reminders', (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     final notifService = _NoopNotificationService();
     final sessionStore = FakeSecureSessionStore(account: 'student');
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: sessionStore,
       notificationService: notifService,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -168,8 +168,8 @@ void main() {
   testWidgets('missing setting activity explains where to search manually', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -208,8 +208,8 @@ void main() {
   testWidgets('missing notification channel explains the list fallback', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -247,8 +247,8 @@ void main() {
   testWidgets('battery fallback explains that app details were opened', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -284,8 +284,8 @@ void main() {
   });
 
   testWidgets('resuming refreshes notification listener state', (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -321,8 +321,8 @@ void main() {
   testWidgets('refreshes listener permission when the page opens', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -350,11 +350,9 @@ void main() {
   testWidgets(
     'daytime checks offer low, medium and off with a battery shortcut',
     (tester) async {
-      SharedPreferences.setMockInitialValues({
-        'auto_sync_interval_minutes': 360,
-      });
+      TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 360});
       final permission = _ScriptedPermissionSettingsService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _DetailedHealthNotificationService(
           const ReminderHealth(ignoringBatteryOptimizations: false),
@@ -433,10 +431,10 @@ void main() {
   );
 
   testWidgets('adds and removes a custom reminder time', (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     final notifService = _NoopNotificationService();
     final sessionStore = FakeSecureSessionStore(account: 'student');
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: sessionStore,
       notificationService: notifService,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -474,10 +472,10 @@ void main() {
   });
 
   testWidgets('adds a custom reminder with hours and minutes', (tester) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     final notifService = _NoopNotificationService();
     final sessionStore = FakeSecureSessionStore(account: 'student');
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: sessionStore,
       notificationService: notifService,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -509,8 +507,8 @@ void main() {
   testWidgets('custom reminders enforce the backup limit and deduplicate', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -549,7 +547,7 @@ void main() {
   });
 
   test('reminder storage rejects offsets outside the backup limit', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final store = ReminderRuleStore();
 
     expect(ReminderRuleStore.normalizeOffsets([1, 1, 525600]), [525600, 1]);
@@ -562,7 +560,7 @@ void main() {
   test(
     'a false write result is confirmed by reloaded durable content',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'reminder_offsets_minutes': ['30'],
       });
       final prefs = await SharedPreferences.getInstance();
@@ -581,7 +579,7 @@ void main() {
   test(
     'a false write result with unchanged durable value fails explicitly',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'reminder_offsets_minutes': ['30'],
       });
       final prefs = await SharedPreferences.getInstance();
@@ -605,7 +603,7 @@ void main() {
   test(
     'a false write result with partial durable mismatch is rejected',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'reminder_offsets_minutes': ['30'],
       });
       final prefs = await SharedPreferences.getInstance();
@@ -625,7 +623,7 @@ void main() {
   );
 
   test('reload failure reports an uncertain persistence result', () async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'reminder_offsets_minutes': ['30'],
     });
     final prefs = await SharedPreferences.getInstance();
@@ -646,12 +644,12 @@ void main() {
   });
 
   test('failed reminder persistence does not trigger new scheduling', () async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': ['30'],
     });
     final notifications = _NoopNotificationService();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -669,12 +667,12 @@ void main() {
   });
 
   test('confirmed false result saves rules and triggers scheduling', () async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': ['30'],
     });
     final notifications = _NoopNotificationService();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -696,7 +694,7 @@ void main() {
   test(
     'reminder storage enforces 32 rules without truncating stored rules',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final store = ReminderRuleStore();
       final maximumRules = List.generate(32, (index) => index + 1);
 
@@ -729,9 +727,7 @@ void main() {
         for (var value = 1; value <= 32; value++) '$value',
         '${400 * 24 * 60}',
       ];
-      SharedPreferences.setMockInitialValues({
-        'reminder_offsets_minutes': legacyRules,
-      });
+      TestStorageSeeder.seedRaw({'reminder_offsets_minutes': legacyRules});
       final store = ReminderRuleStore();
 
       final loaded = await store.loadOffsetsMinutes();
@@ -746,13 +742,13 @@ void main() {
   testWidgets('reminder screen rejects a 33rd rule before adding it', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': [
         for (var value = 1; value <= 32; value++) '$value',
       ],
     });
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -792,11 +788,11 @@ void main() {
         for (var value = 1; value <= 32; value++) '$value',
         '${400 * 24 * 60}',
       ];
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'reminder_offsets_minutes': legacyRules,
       });
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -849,12 +845,12 @@ void main() {
   testWidgets('normal bounded reminder rule toggle saves immediately', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': ['1440', '180', '30'],
     });
     final notifications = _NoopNotificationService();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -885,12 +881,12 @@ void main() {
   testWidgets('confirmed unchanged durable write reports save success', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': ['1440'],
     });
     final service = _NoopNotificationService();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: service,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -925,12 +921,12 @@ void main() {
   testWidgets(
     'reminder scheduling failure reports both saved and schedule failure warning',
     (tester) async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'reminder_offsets_minutes': ['1440'],
       });
       final service = _NoopNotificationService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: service,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -977,7 +973,7 @@ void main() {
   });
 
   testWidgets('ruleControlsLockedWhileSavePending', (tester) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': ['30', '45'],
     });
@@ -1089,11 +1085,11 @@ void main() {
   testWidgets('immediate settings persist independently of reminder rules', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       'auto_sync_interval_minutes': 0,
       'reminder_offsets_minutes': ['30'],
     });
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1122,8 +1118,8 @@ void main() {
   testWidgets('Phase 4A night breakthrough switch defaults off and toggles', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1156,9 +1152,9 @@ void main() {
     'Phase 4B presets: brand-new defaults to recommended, existing rules kept, preset atomic save & failure rollback',
     (tester) async {
       // 1. Brand-new user with empty prefs loads 推荐冲刺 [1440, 720, 360, 180, 60, 30].
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final notifications = _NoopNotificationService();
-      final brandNewStore = AssignmentStore(
+      final brandNewStore = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1231,11 +1227,11 @@ void main() {
       expect(find.text('当前：推荐冲刺'), findsOneWidget);
 
       // 2. Existing user [1440, 180, 30] is preserved without auto-rewrite.
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         'auto_sync_interval_minutes': 0,
         'reminder_offsets_minutes': ['1440', '180', '30'],
       });
-      final existingStore = AssignmentStore(
+      final existingStore = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1273,7 +1269,7 @@ void main() {
   testWidgets(
     'health card flags muted sound and disabled vibration and shows exact alarm, battery, and lockscreen details',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final notif = _DetailedHealthNotificationService(
         const ReminderHealth(
           notifications: true,
@@ -1310,7 +1306,7 @@ void main() {
           lockscreenAllowPrivateNotifications: false,
         ),
       );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1347,7 +1343,7 @@ void main() {
   testWidgets(
     'enabling v3 deadline channel hides v3 button and routes channel settings tap to v3',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final notif = _DetailedHealthNotificationService(
         const ReminderHealth(
           notifications: true,
@@ -1359,7 +1355,7 @@ void main() {
         ),
       );
       final permissions = _ScriptedPermissionSettingsService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1416,7 +1412,7 @@ void main() {
   testWidgets(
     'notification stream volume zero shows warning even in normal ringer mode and preview chime button reports status',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final notif =
           _DetailedHealthNotificationService(
               const ReminderHealth(
@@ -1440,7 +1436,7 @@ void main() {
               notificationStreamMuted: false,
               ringerMode: 'normal',
             );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1485,7 +1481,7 @@ void main() {
   testWidgets(
     'vibrate ringer suppresses duplicate volume warning and preview asks for ringer mode',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final notif =
           _DetailedHealthNotificationService(
               const ReminderHealth(
@@ -1509,7 +1505,7 @@ void main() {
               notificationStreamMuted: true,
               ringerMode: 'vibrate',
             );
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1559,7 +1555,7 @@ void main() {
   testWidgets('do not disturb blocks chime preview with explicit guidance', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     final notif =
         _DetailedHealthNotificationService(
             const ReminderHealth(
@@ -1585,7 +1581,7 @@ void main() {
             ringerMode: 'normal',
             interruptionFilter: 'priority',
           );
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notif,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1620,9 +1616,9 @@ void main() {
   testWidgets(
     'send test audible notification button reports daytime schedule and nighttime quiet block',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final gateway = _TestAudibleGateway();
-      final dayStore = AssignmentStore(
+      final dayStore = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _DetailedHealthNotificationService(
           const ReminderHealth(notifications: true, exact: true),
@@ -1655,7 +1651,7 @@ void main() {
       expect(gateway.sendCalls, 1);
       expect(find.textContaining('已安排测试有声提醒'), findsOneWidget);
 
-      final nightStore = AssignmentStore(
+      final nightStore = JournalTestHarness.createStore(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _DetailedHealthNotificationService(
           const ReminderHealth(notifications: true, exact: true),
@@ -1692,7 +1688,7 @@ void main() {
 }
 
 Future<AssignmentStore> _launchApp(WidgetTester tester, String location) async {
-  SharedPreferences.setMockInitialValues({
+  TestStorageSeeder.seedRaw({
     'auto_sync_interval_minutes': 0,
     'reminder_offsets_minutes': ['30'],
   });
@@ -1712,7 +1708,7 @@ Future<AssignmentStore> _launchApp(WidgetTester tester, String location) async {
 }
 
 Future<_GatedRuleStore> _gatedStore() async {
-  SharedPreferences.setMockInitialValues({
+  TestStorageSeeder.seedRaw({
     'auto_sync_interval_minutes': 0,
     'reminder_offsets_minutes': ['30'],
   });

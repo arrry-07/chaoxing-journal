@@ -3,11 +3,11 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 class _Snapshot extends WidgetSnapshotService {
   _Snapshot({super.clock});
@@ -200,9 +200,9 @@ void main() {
   test(
     'foreground logout preserves widget warning while headless sync refreshes best-effort',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final fgWidget = _Snapshot()..shouldFail = true;
-      final fgStore = AssignmentStore(
+      final fgStore = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: fgWidget,
@@ -215,7 +215,7 @@ void main() {
       expect(fgStore.error, contains('桌面内容可能仍保留'));
 
       final bgWidget = _Snapshot();
-      final bgStore = AssignmentStore(
+      final bgStore = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: bgWidget,
@@ -248,8 +248,8 @@ void main() {
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-    final store = AssignmentStore(
+    TestStorageSeeder.autoSyncDisabled();
+    final store = JournalTestHarness.createStore(
       sessionStore: f.Session(),
       notificationService: f.Notifications(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -458,7 +458,7 @@ void main() {
   test(
     'AssignmentStore updates widget on manual reschedule, local complete, archive/recall/dismiss, backup restore, account switch, and failed restore',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final fixedNow = DateTime.utc(2026, 11, 20, 4);
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('A');
@@ -508,7 +508,7 @@ void main() {
       await repo.mergeAndSave([work1, work2, recalledWork], completeSync: true);
 
       final widget = _Snapshot(clock: () => fixedNow);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         repository: repo,
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
@@ -595,7 +595,7 @@ void main() {
 
       // 6. Failed restoreSession fail-closes widget cache without throwing.
       final brokenWidget = _Snapshot(clock: () => fixedNow);
-      final brokenStore = AssignmentStore(
+      final brokenStore = JournalTestHarness.createStore(
         repository: _BrokenRestoreRepo(),
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
@@ -638,9 +638,9 @@ void main() {
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
 
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: f.Session(),
       notificationService: f.Notifications(),
       widgetSnapshotService: WidgetSnapshotService(clock: () => now),
@@ -672,7 +672,7 @@ void main() {
     expect(updateCount, updatesBefore + 2);
 
     // Background headless sync must never overwrite foreground locked themeMode.
-    final bgStore = AssignmentStore(
+    final bgStore = JournalTestHarness.createStore(
       sessionStore: f.Session(),
       notificationService: f.Notifications(),
       widgetSnapshotService: WidgetSnapshotService(clock: () => now),

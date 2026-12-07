@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_version.dart';
 import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
 import 'package:study_assistant_mobile/src/services/app_update_service.dart';
+
+import '../support/test_assembler.dart';
 
 Map<String, dynamic> release(
   String name, {
@@ -42,7 +43,7 @@ String nextMajorVersion() {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
 
   test(
     'manual intent suppresses a concurrent iteration startup prompt',

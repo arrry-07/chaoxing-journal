@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_changes_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_records_screen.dart';
@@ -10,11 +9,11 @@ import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {}
 
-AssignmentStore _store() => AssignmentStore(
+AssignmentStore _store() => JournalTestHarness.createStore(
   sessionStore: _Session(),
   notificationService: FakeNotificationService(),
   widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -55,7 +54,7 @@ void main() {
   testWidgets('learning settings expose four primary entries and child pages', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     final store = _store();
     addTearDown(store.dispose);
     final router = _router(store);
@@ -125,7 +124,7 @@ void main() {
     tester.view.physicalSize = const Size(412, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     final store = _store();
     addTearDown(store.dispose);
     final router = _router(store);

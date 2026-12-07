@@ -10,6 +10,8 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+import '../support/test_assembler.dart';
+
 Assignment _exam({
   required String id,
   required String examId,
@@ -40,7 +42,7 @@ Assignment _exam({
   lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
 );
 
-AssignmentStore _store() => AssignmentStore(
+AssignmentStore _store() => JournalTestHarness.createStore(
   sessionStore: SecureSessionStore(),
   notificationService: LocalNotificationService(),
   widgetSnapshotService: WidgetSnapshotService(),

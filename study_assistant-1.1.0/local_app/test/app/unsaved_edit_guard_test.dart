@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/unsaved_edit_guard.dart';
@@ -23,10 +22,12 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 
 import '../support/core_test_fakes.dart' as f;
 
+import '../support/test_assembler.dart';
+
 const _personalLocation = '/personal/cx%3Awork%3A1%3A2%3Ashared';
 
 Future<AssignmentStore> _store() async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+  TestStorageSeeder.autoSyncDisabled();
   final store = f.makeStore(f.Session());
   await store.restoreSession();
   await store.repository.mergeAndSave([f.sample('shared')]);
@@ -40,7 +41,7 @@ Future<AssignmentStore> _launchApp(
   f.Notifications? notifications,
   _LaunchStore? suppliedStore,
 }) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+  TestStorageSeeder.autoSyncDisabled();
   final store = suppliedStore ?? _LaunchStore(notifications: notifications);
   addTearDown(store.dispose);
   await store.restoreSession();
@@ -953,9 +954,7 @@ void main() {
       'stackless dirty personal editor returns to /assignments after single confirm without exiting',
       (tester) async {
         await initializeDateFormatting('zh_CN');
-        SharedPreferences.setMockInitialValues({
-          'auto_sync_interval_minutes': 0,
-        });
+        TestStorageSeeder.autoSyncDisabled();
         final store = _LaunchStore();
         addTearDown(store.dispose);
         await store.restoreSession();

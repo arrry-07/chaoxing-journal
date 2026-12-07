@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
 import 'package:study_assistant_mobile/src/features/campus_screen.dart';
@@ -12,7 +11,7 @@ import 'package:campus_client/campus_client.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/campus_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 const _storage = 'csust_campus_local_v1';
 const _student = 'fixture01';
@@ -69,7 +68,7 @@ void main() {
           ),
         ],
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({
           'owner': AccountIdentity.hash(_student),
           'data': {
@@ -129,7 +128,7 @@ void main() {
         const CampusCredentials(studentId: _student, password: 'fixture'),
       );
       const grade = CampusEntry(id: _id, title: '测试课程');
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({
           'owner': AccountIdentity.hash(_student),
           'gradeDetails': {
@@ -201,7 +200,7 @@ void main() {
       final credentials = _Credentials(
         const CampusCredentials(studentId: _student, password: 'fixture'),
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({
           'epoch': 4,
           'owner': AccountIdentity.hash(_student),
@@ -250,7 +249,7 @@ void main() {
       final credentials = _Credentials(
         const CampusCredentials(studentId: _student, password: 'fixture'),
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
       });
       var authed = false;
@@ -399,7 +398,7 @@ void main() {
       final credentials = _Credentials(
         const CampusCredentials(studentId: _student, password: 'fixture'),
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
       });
       var authed = false;
@@ -511,7 +510,7 @@ void main() {
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
       );
       addTearDown(store.dispose);
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
       });
       await store.restore();
@@ -519,7 +518,7 @@ void main() {
       final entries = store.data(CampusSource.grades)!.entries;
       final mathId = entries.first.id;
       final linearId = entries.last.id;
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({
           'owner': AccountIdentity.hash(_student),
           'gradeDetails': {
@@ -594,7 +593,7 @@ void main() {
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
       );
       addTearDown(store.dispose);
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
       });
       await store.restore();
@@ -632,7 +631,7 @@ void main() {
         '{"datas":{"pageInfo":{"totalCount":null},"courseId":"162"}}',
         '{"datas":{"pageInfo":{"totalCount":""},"courseId":"162"}}',
       ]) {
-        SharedPreferences.setMockInitialValues({
+        TestStorageSeeder.seedRaw({
           _storage: jsonEncode({
             'owner': AccountIdentity.hash(_student),
             'data': {
@@ -678,7 +677,7 @@ void main() {
   testWidgets('unbound campus routes offer binding in narrow large text', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final campus = CampusStore(credentials: _Credentials(null));
     addTearDown(campus.dispose);
     await campus.restore();
@@ -744,7 +743,7 @@ void main() {
           CampusEntry(id: 'elec-1', title: '东苑15栋 509', subtitle: '288.79 度'),
         ],
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({
           'owner': AccountIdentity.hash(_student),
           'showSchedule': true,
@@ -870,7 +869,7 @@ void main() {
           ),
         ],
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({
           'owner': AccountIdentity.hash(_student),
           'data': {
@@ -933,7 +932,7 @@ void main() {
   testWidgets(
     'unbound dorm electricity error is shown even before any dorm or cache exists',
     (tester) async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({'owner': AccountIdentity.hash(_student)}),
       });
       final adapter = FixtureDioAdapter.request((request) {
@@ -1026,7 +1025,7 @@ void main() {
           ),
         ],
       );
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({
           'owner': AccountIdentity.hash(_student),
           'data': {
@@ -1105,7 +1104,7 @@ void main() {
         'semesters': const ['2026-2027-1'],
         'semester': '2026-2027-1',
       };
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         _storage: jsonEncode({
           'owner': AccountIdentity.hash(_student),
           'showSchedule': true,

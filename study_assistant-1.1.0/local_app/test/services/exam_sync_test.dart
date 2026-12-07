@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import '../support/chaoxing_sync_fixtures.dart';
+
+import '../support/test_assembler.dart';
 
 void main() {
   test(
@@ -205,7 +206,7 @@ void main() {
   test(
     'failed PC time evidence retains historical times with trust revoked',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repo = LocalAssignmentRepository();
       final old = ChaoxingExamParser.make(
         id: '99',
@@ -347,7 +348,7 @@ void main() {
   test(
     'phone circuit protects prior exams and resets on the next refresh',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repo = LocalAssignmentRepository();
       final f = ExamFixture()
         ..courseCount = 3
@@ -459,7 +460,7 @@ void main() {
     test(
       'an unread exam after $phase failure remains in the journal',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final repo = LocalAssignmentRepository();
         final f = ExamFixture()
           ..phoneSecondPageFails = phase == 'phone-page'
@@ -499,7 +500,7 @@ void main() {
     test(
       'failed account/notice reads preserve only their unread history ($accountFails/$noticeFails)',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        TestStorageSeeder.empty();
         final repo = LocalAssignmentRepository();
         final f = ExamFixture();
         final client = f.client();
@@ -692,7 +693,7 @@ void main() {
   test(
     'account verification preserves unread exams with course identity',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repo = LocalAssignmentRepository();
       final f = ExamFixture()
         ..verificationPath = '/exam-ans/exam/test/examcode/examlist';
@@ -763,7 +764,7 @@ void main() {
     expect(f.middleReads, 1);
   });
   test('skipped PC supplement preserves the prior exam observation', () async {
-    SharedPreferences.setMockInitialValues({});
+    TestStorageSeeder.empty();
     final repo = LocalAssignmentRepository();
     final f = ExamFixture()
       ..unsignedCoursePage = '<main>课程入口</main>'
@@ -1059,7 +1060,7 @@ void main() {
   test(
     'journal reopens exams only with current personal evidence and preserves hidden IDs',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repo = LocalAssignmentRepository();
       final a = ChaoxingExamParser.make(
         id: '99',
@@ -1291,7 +1292,7 @@ void main() {
   test(
     'PC supplement circuit preserves trusted exam schedule and recovers to success',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final repo = LocalAssignmentRepository();
       final f = ExamFixture()
         ..courseCount = 2

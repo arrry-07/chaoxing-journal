@@ -22,6 +22,8 @@ import '../support/cloud_sync_test_servers.dart'
     show FakeCloudSyncServer, SettingsServer;
 import '../support/core_test_fakes.dart' as core;
 
+import '../support/test_assembler.dart';
+
 final _now = DateTime.utc(2026, 12, 1, 8);
 const _account = 'A';
 const _prefsMeta = 'cloud_sync_meta_v1';
@@ -53,8 +55,8 @@ void main() {
   late _Attachments attachments;
 
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
-    FlutterSecureStorage.setMockInitialValues({'chaoxingAccount': _account});
+    TestStorageSeeder.empty();
+    TestStorageSeeder.seedSecureStorage({'chaoxingAccount': _account});
     server = _Server();
     notifications = _Notifications();
     attachments = _Attachments();
@@ -67,7 +69,7 @@ void main() {
     core.Client? client,
     LocalAssignmentRepository? repository,
   }) async {
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       repository: repository,
       sessionStore: androidKeys
           ? SecureSessionStore.withAndroidCloudKeys()
@@ -128,7 +130,7 @@ void main() {
     test(
       'a failed marker removal preserves the only copy across later switches (edit=$editAfterReturn)',
       () async {
-        SharedPreferences.setMockInitialValues(mixed());
+        TestStorageSeeder.seedRaw(mixed());
         final native = _SwitchingNative();
         final store = await openStore(native: native);
         final original = SharedPreferencesStorePlatform.instance;
@@ -169,7 +171,7 @@ void main() {
   test(
     'logout clears other local records when the marker deletion fails',
     () async {
-      SharedPreferences.setMockInitialValues(mixed());
+      TestStorageSeeder.seedRaw(mixed());
       final store = await openStore(native: _SwitchingNative());
       final original = SharedPreferencesStorePlatform.instance;
       addTearDown(() => SharedPreferencesStorePlatform.instance = original);
@@ -428,10 +430,7 @@ void main() {
   );
 
   test('queued cloud fuse check cannot roll back a saved notebook', () async {
-    SharedPreferences.setMockInitialValues({
-      ownerKey: a,
-      'notebook_v1': book('old'),
-    });
+    TestStorageSeeder.seedRaw({ownerKey: a, 'notebook_v1': book('old')});
     final repo = LocalAssignmentRepository();
     await repo.activateAccount('A');
     final original = SharedPreferencesStorePlatform.instance;
@@ -463,7 +462,7 @@ void main() {
   test(
     'failed unverified copy rolls back login and retries the durable write',
     () async {
-      SharedPreferences.setMockInitialValues(mixed());
+      TestStorageSeeder.seedRaw(mixed());
       final native = _SwitchingNative();
       final store = await openStore(native: native);
       final original = SharedPreferencesStorePlatform.instance;
@@ -491,7 +490,7 @@ void main() {
   test(
     'a cached failed copy is rewritten when the same repository retries',
     () async {
-      SharedPreferences.setMockInitialValues(mixed());
+      TestStorageSeeder.seedRaw(mixed());
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('A');
       final original = SharedPreferencesStorePlatform.instance;
@@ -515,7 +514,7 @@ void main() {
   test(
     'clearing a damaged checkpoint still protects the official archive',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         ...mixed(),
         scopes: ['prior1', 'prior2', 'prior3'],
       });
@@ -545,7 +544,7 @@ void main() {
   test(
     'failed marker removal after commit keeps native, Store and disk aligned',
     () async {
-      SharedPreferences.setMockInitialValues(mixed());
+      TestStorageSeeder.seedRaw(mixed());
       final native = _SwitchingNative();
       final store = await openStore(native: native);
       final original = SharedPreferencesStorePlatform.instance;
@@ -567,7 +566,7 @@ void main() {
   test(
     'logout clears original history, legacy slot, marker and every copy',
     () async {
-      SharedPreferences.setMockInitialValues({
+      TestStorageSeeder.seedRaw({
         ...mixed(),
         scopes: ['prior'],
         backupKey: '{first',
@@ -599,7 +598,7 @@ void main() {
 
   test('full original history allows login and confirmed clear', () async {
     const originals = ['{second', '{third', '{fourth'];
-    SharedPreferences.setMockInitialValues({
+    TestStorageSeeder.seedRaw({
       ...mixed(),
       backupKey: '{first',
       history: originals,
@@ -627,7 +626,7 @@ void main() {
   test(
     'a missing owner claim carries the unverified marker to the account',
     () async {
-      SharedPreferences.setMockInitialValues(mixed()..remove(ownerKey));
+      TestStorageSeeder.seedRaw(mixed()..remove(ownerKey));
       final repo = LocalAssignmentRepository();
       final prefs = await SharedPreferences.getInstance();
       await repo.activateAccount('A', previousAccount: 'A');
@@ -642,7 +641,7 @@ void main() {
   test(
     'a persistent marker write error leaves recovery clear and logout usable',
     () async {
-      SharedPreferences.setMockInitialValues(mixed());
+      TestStorageSeeder.seedRaw(mixed());
       final original = SharedPreferencesStorePlatform.instance;
       addTearDown(() => SharedPreferencesStorePlatform.instance = original);
       final backend = _ReviewFailure(await original.getAll())
@@ -2293,7 +2292,7 @@ void main() {
     test(
       'damaged notice cache permits edits after backup restore (late login=$lateLogin)',
       () async {
-        SharedPreferences.setMockInitialValues({
+        TestStorageSeeder.seedRaw({
           'course_notices_v1': '{damaged notice cache',
         });
         final repo = _CloudPublicationFailureRepository();
@@ -2746,7 +2745,7 @@ void main() {
       expect(prefs.getString(_pinV2), isNull);
       expect(prefs.getString(_settingsMeta), isNull);
       await prefs.setString(_settingsMeta, retainedByOldCode);
-      FlutterSecureStorage.setMockInitialValues({'chaoxingAccount': _account});
+      TestStorageSeeder.seedSecureStorage({'chaoxingAccount': _account});
       final upgraded = await openStore(settings: settings);
       expect(upgraded.pinnedAssignments.isEmpty, isTrue);
       expect(
@@ -3412,7 +3411,7 @@ void main() {
           if (recovery == 'logout') {
             await store.logout();
             expect(store.notebook.entries, isEmpty);
-            FlutterSecureStorage.setMockInitialValues({'chaoxingAccount': 'B'});
+            TestStorageSeeder.seedSecureStorage({'chaoxingAccount': 'B'});
             await store.restoreSession();
           } else {
             client.failLogin = false;

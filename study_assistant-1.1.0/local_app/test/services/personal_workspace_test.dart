@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import '../support/core_test_fakes.dart' as f;
+
+import '../support/test_assembler.dart';
 
 class FailingSummaryNotifications extends f.Notifications {
   bool fail = false;
@@ -19,7 +20,7 @@ class FailingSummaryNotifications extends f.Notifications {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => TestStorageSeeder.empty());
   test('failed summary cancellation warns on disable and logout', () async {
     final notifications = FailingSummaryNotifications();
     final store = f.makeStore(f.Session(), notifications: notifications);

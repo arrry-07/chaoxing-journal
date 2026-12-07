@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/agreement_screen.dart';
@@ -17,14 +16,10 @@ import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
-  setUp(
-    () => SharedPreferences.setMockInitialValues({
-      'auto_sync_interval_minutes': 0,
-    }),
-  );
+  setUp(() => TestStorageSeeder.autoSyncDisabled());
 
   testWidgets('login requires active consent and exposes a labeled checkbox', (
     t,
@@ -200,7 +195,7 @@ void main() {
   testWidgets(
     'sync page has one background-check entry and no legacy controls',
     (t) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final s = _store();
       addTearDown(s.dispose);
       await s.restoreSession();
@@ -317,7 +312,7 @@ void main() {
 }
 
 AssignmentStore _store({_Session? session, ReminderRuleStore? rules}) =>
-    AssignmentStore(
+    JournalTestHarness.createStore(
       sessionStore: session ?? _Session(),
       reminderRuleStore: rules,
       notificationService: FakeNotificationService(),

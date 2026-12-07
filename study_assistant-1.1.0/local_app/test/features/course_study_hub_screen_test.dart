@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/course_list_screen.dart';
@@ -22,7 +21,7 @@ import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _TestSessionStore extends SecureSessionStore {
   String? _account = '13800000001';
@@ -437,8 +436,8 @@ class _HubNetworkFixture {
 }
 
 Future<AssignmentStore> _syncHub(ChaoxingLocalClient client) async {
-  SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-  final store = AssignmentStore(
+  TestStorageSeeder.autoSyncDisabled();
+  final store = JournalTestHarness.createStore(
     sessionStore: _TestSessionStore(),
     notificationService: _TestNotificationService(),
     widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -456,8 +455,8 @@ void main() {
   testWidgets(
     'notices default to linked courses and inbox exposes platform invitations',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      final store = AssignmentStore(
+      TestStorageSeeder.autoSyncDisabled();
+      final store = JournalTestHarness.createStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -699,8 +698,8 @@ void main() {
   testWidgets(
     'empty course directory still offers the inbox scope',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      final store = AssignmentStore(
+      TestStorageSeeder.autoSyncDisabled();
+      final store = JournalTestHarness.createStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -735,10 +734,10 @@ void main() {
   test(
     'quick refresh collects notices, deep check probes tasks, and background skips both',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final fixture = _HubNetworkFixture();
       final notifications = _TestNotificationService();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _TestSessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -859,8 +858,8 @@ void main() {
     'ProfileScreen navigates to /course-hub while keeping bottom bar on 我的 and SyncStatusScreen copies diagnostics',
     (tester) async {
       await initializeDateFormatting('zh_CN');
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      final store = AssignmentStore(
+      TestStorageSeeder.autoSyncDisabled();
+      final store = JournalTestHarness.createStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1019,9 +1018,9 @@ void main() {
   );
 
   test('cancelling chapter sync preserves prior syncReport phase', () async {
-    SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+    TestStorageSeeder.autoSyncDisabled();
     final fixture = _HubNetworkFixture();
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _TestSessionStore(),
       notificationService: _TestNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1054,8 +1053,8 @@ void main() {
     'CourseListScreen and CourseStudyHubScreen show teacher names, clip long teacher lists at 320w@2x, and search by teacher',
     (tester) async {
       await initializeDateFormatting('zh_CN');
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      final store = AssignmentStore(
+      TestStorageSeeder.autoSyncDisabled();
+      final store = JournalTestHarness.createStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1147,7 +1146,7 @@ void main() {
     'Phase 3E collapses system reminders, keeps primary unread badge accurate, isolates single-course slice by verified courseKey, and resets on account change',
     (tester) async {
       await initializeDateFormatting('zh_CN');
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4);
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('13800000001');
@@ -1241,7 +1240,7 @@ void main() {
         '13800000001',
       );
 
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         repository: repo,
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
@@ -1351,8 +1350,8 @@ void main() {
   testWidgets(
     'dark segmented tab bar uses segmentThumbBorder and subtle unselected text',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final store = AssignmentStore(
+      TestStorageSeeder.empty();
+      final store = JournalTestHarness.createStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1398,9 +1397,9 @@ void main() {
   testWidgets(
     'course slice card distinguishes local completion from online submission (UI-002)',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      TestStorageSeeder.empty();
       final now = DateTime.utc(2026, 11, 20, 4);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),

@@ -1,12 +1,10 @@
 import 'package:journal_core/journal_core.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/core_test_fakes.dart' as f;
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 Assignment _work({
   required String id,
@@ -185,9 +183,9 @@ void main() {
   test(
     'LocalRecordQuery status counts match AssignmentStatistics buckets 1:1',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 17, 2);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -407,9 +405,9 @@ void main() {
   test(
     'LocalRecordFilterSpec preserves termScope across copyWith and exits stats base scope on resetToAllLocal',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
+      TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -540,8 +538,8 @@ void main() {
   test(
     'findAnyAssignment resolves hidden records while findAssignment remains visible-only',
     () async {
-      SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
-      final store = AssignmentStore(
+      TestStorageSeeder.autoSyncDisabled();
+      final store = JournalTestHarness.createStore(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),

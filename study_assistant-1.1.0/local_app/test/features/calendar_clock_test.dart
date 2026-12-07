@@ -3,9 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {}
 
@@ -14,7 +13,7 @@ void main() {
     tester,
   ) async {
     var now = DateTime.utc(2026, 11, 13, 4);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _Session(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -51,7 +50,7 @@ void main() {
     tester,
   ) async {
     var now = DateTime.utc(2026, 11, 13, 4);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createStore(
       sessionStore: _Session(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
