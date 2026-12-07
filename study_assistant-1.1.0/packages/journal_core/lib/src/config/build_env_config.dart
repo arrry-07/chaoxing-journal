@@ -40,6 +40,8 @@ abstract final class BuildEnvConfig {
 
   static const bool authDiagnostics = bool.fromEnvironment('AUTH_DIAGNOSTICS');
 
+  static const bool demoMode = bool.fromEnvironment('DEMO_MODE');
+
   static const String updateManifestUrl = String.fromEnvironment(
     'UPDATE_MANIFEST_URL',
   );

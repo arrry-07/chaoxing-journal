@@ -179,6 +179,58 @@ class GovernanceRatchetsTests(unittest.TestCase):
             self.assertEqual(len(failures), 1)
             self.assertIn("business_ui_seed_raw_calls", failures[0])
 
+    def test_shared_preferences_lib_files_allowlist_is_exact_path_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            demo_dir = repo / "study_assistant-1.1.0" / "local_app" / "lib" / "src" / "demo"
+            svc_dir = repo / "study_assistant-1.1.0" / "local_app" / "lib" / "src" / "services"
+            demo_dir.mkdir(parents=True)
+            svc_dir.mkdir(parents=True)
+            (demo_dir / "demo_memory_storage.dart").write_text(
+                "import 'package:shared_preferences/shared_preferences.dart';\n"
+                "void reset() { SharedPreferences.setMockInitialValues({}); }\n",
+                encoding="utf-8",
+            )
+            (demo_dir / "demo_unlisted.dart").write_text(
+                "import 'package:shared_preferences/shared_preferences.dart';\n"
+                "Future<void> bad() async { await SharedPreferences.getInstance(); }\n",
+                encoding="utf-8",
+            )
+            (svc_dir / "real_service.dart").write_text(
+                "import 'package:shared_preferences/shared_preferences.dart';\n"
+                "Future<void> load() async { await SharedPreferences.getInstance(); }\n",
+                encoding="utf-8",
+            )
+            sp_allowlist = {
+                "study_assistant-1.1.0/local_app/lib/src/demo/demo_memory_storage.dart",
+            }
+            metrics = mod.measure_metrics(
+                repo,
+                shared_preferences_lib_files_allowlist=sp_allowlist,
+            )
+            # Only the exact allowlisted path is excluded; sibling file under demo/ is still counted.
+            self.assertEqual(metrics["shared_preferences_lib_files"], 2)
+
+            cfg = {
+                "assignment_store_fields_max": 0,
+                "assignment_store_lib_importers_max": 0,
+                "local_repository_lines_max": 0,
+                "shared_preferences_lib_files_max": 1,
+                "prefs_reload_calls_min": 0,
+                "prefs_reload_calls_max": 0,
+                "method_channel_ctors_max": 0,
+                "method_channel_invokes_max": 0,
+                "mock_initial_values_calls_max": 0,
+                "business_ui_mock_initial_values_calls_max": 0,
+                "business_ui_seed_raw_calls_max": 0,
+                "silent_catch_underscore_max": 0,
+                "raw_from_environment_outside_config": 0,
+                "snapshot_named_tests": 0,
+            }
+            failures = mod.evaluate_ratchets(metrics, cfg)
+            self.assertEqual(len(failures), 1)
+            self.assertIn("shared_preferences_lib_files", failures[0])
+
     def test_cli_fails_when_config_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(mod.main(["--repo", tmp]), 1)

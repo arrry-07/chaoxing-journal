@@ -5,6 +5,9 @@
   "assignment_store_lib_importers_max": 37,
   "local_repository_lines_max": 2975,
   "shared_preferences_lib_files_max": 14,
+  "shared_preferences_lib_files_allowlist": [
+    "study_assistant-1.1.0/local_app/lib/src/demo/demo_memory_storage.dart"
+  ],
   "prefs_reload_calls_min": 30,
   "prefs_reload_calls_max": 30,
   "method_channel_ctors_max": 13,

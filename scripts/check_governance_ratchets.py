@@ -266,6 +266,7 @@ def measure_metrics(
     repo: Path,
     *,
     mock_initial_values_allowlist: set[str] | None = None,
+    shared_preferences_lib_files_allowlist: set[str] | None = None,
 ) -> dict[str, int]:
     ws = repo / "study_assistant-1.1.0"
     app_lib = ws / "local_app" / "lib"
@@ -274,6 +275,11 @@ def measure_metrics(
         p.replace("\\", "/").lstrip("./")
         for p in (mock_initial_values_allowlist or ())
     }
+    sp_allowlist = {
+        p.replace("\\", "/").lstrip("./")
+        for p in (shared_preferences_lib_files_allowlist or ())
+    }
+    repo_resolved = repo.resolve()
 
     store_path = app_lib / "src" / "services" / "assignment_store.dart"
     store_fields = (
@@ -317,7 +323,9 @@ def measure_metrics(
                 "package:shared_preferences/" in _strip_comments(text)
                 or re.search(r"\bSharedPreferences\b", code_only)
             ):
-                shared_prefs_files += 1
+                rel_lib = f.resolve().relative_to(repo_resolved).as_posix()
+                if rel_lib not in sp_allowlist:
+                    shared_prefs_files += 1
             prefs_reload_calls += len(re.findall(r"\.reload\s*\(\s*\)", text))
             method_channel_ctors += len(re.findall(r"\bMethodChannel\s*\(", text))
             method_channel_invokes += len(
@@ -333,7 +341,6 @@ def measure_metrics(
     business_ui_mock_initial_values = 0
     business_ui_seed_raw = 0
     snapshot_tests = 0
-    repo_resolved = repo.resolve()
     for d in test_dirs:
         for f in d.rglob("*.dart"):
             text = f.read_text(encoding="utf-8")
@@ -457,9 +464,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     config = json.loads(config_path.read_text(encoding="utf-8"))
     raw_allowlist = config.get("mock_initial_values_allowlist") or []
+    raw_sp_allowlist = config.get("shared_preferences_lib_files_allowlist") or []
     metrics = measure_metrics(
         repo,
         mock_initial_values_allowlist={str(p) for p in raw_allowlist},
+        shared_preferences_lib_files_allowlist={str(p) for p in raw_sp_allowlist},
     )
     if args.print_json:
         print(json.dumps(metrics, indent=2, sort_keys=True))

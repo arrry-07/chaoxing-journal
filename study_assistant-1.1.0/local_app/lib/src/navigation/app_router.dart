@@ -32,10 +32,14 @@ import '../features/stats_screen.dart';
 import '../features/sync_status_screen.dart';
 import '../features/term_archives_screen.dart';
 import '../services/app_update_controller.dart';
+import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';
+import '../services/backup_service.dart';
 import '../services/campus_store.dart';
+import '../services/external_link_service.dart';
 import '../services/local_notification_service.dart';
 import '../services/local_record_query.dart';
+import '../services/permission_settings_service.dart';
 
 bool isCampusRoutePath(String path, {required bool campusEnabled}) =>
     campusEnabled &&
@@ -102,7 +106,8 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
       if (campusStore case final campus?) ...[
         GoRoute(
           path: '/campus',
-          builder: (_, __) => CampusScreen(store: campus),
+          builder: (_, __) =>
+              CampusScreen(store: campus, clock: bindings.clock),
         ),
         for (final entry in CampusScreen.paths.entries)
           GoRoute(
@@ -111,6 +116,7 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
               store: campus,
               source: entry.key,
               focusId: state.uri.queryParameters['event'],
+              clock: bindings.clock,
             ),
           ),
       ],
@@ -128,7 +134,10 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           GoRoute(
             path: '/agenda',
             onExit: (_, __) => leaveGuard.confirmLeave(routeScope: '/agenda'),
-            builder: (_, __) => ManualAgendaScreen(store: assignmentStore),
+            builder: (_, __) => ManualAgendaScreen(
+              store: assignmentStore,
+              clock: bindings.clock,
+            ),
           ),
           GoRoute(
             path: '/terms',
@@ -169,7 +178,10 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           ),
           GoRoute(
             path: '/backup',
-            builder: (_, __) => BackupScreen(store: assignmentStore),
+            builder: (_, __) => BackupScreen(
+              store: assignmentStore,
+              service: bindings.backupService,
+            ),
           ),
           GoRoute(
             path: '/settings/cloud-sync',
@@ -189,6 +201,7 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
                 child: AssignmentListScreen(
                   store: assignmentStore,
                   campusStore: campusStore,
+                  clock: bindings.clock,
                 ),
               ),
             ),
@@ -219,6 +232,7 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             builder: (_, state) => ManualEntryDetailScreen(
               store: assignmentStore,
               entryId: state.pathParameters['id']!,
+              clock: bindings.clock,
             ),
           ),
           GoRoute(
@@ -226,6 +240,7 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             builder: (_, state) => AssignmentDetailScreen(
               store: assignmentStore,
               assignmentId: state.pathParameters['id']!,
+              clock: bindings.clock,
             ),
           ),
           GoRoute(
@@ -234,7 +249,11 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             pageBuilder: (context, state) => _buildPrimaryTabPage(
               context,
               state,
-              CalendarScreen(store: assignmentStore, campusStore: campusStore),
+              CalendarScreen(
+                store: assignmentStore,
+                campusStore: campusStore,
+                clock: bindings.clock,
+              ),
             ),
           ),
           GoRoute(
@@ -252,7 +271,7 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             pageBuilder: (context, state) => _buildPrimaryTabPage(
               context,
               state,
-              StatsScreen(store: assignmentStore),
+              StatsScreen(store: assignmentStore, clock: bindings.clock),
             ),
           ),
           GoRoute(
@@ -264,8 +283,12 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           ),
           GoRoute(
             path: '/reminders',
-            builder: (_, __) =>
-                ReminderSettingsScreen(assignmentStore: assignmentStore),
+            builder: (_, __) => ReminderSettingsScreen(
+              assignmentStore: assignmentStore,
+              permissionSettingsService:
+                  bindings.permissionSettingsService ??
+                  const PermissionSettingsService(),
+            ),
           ),
           GoRoute(
             path: '/help',
@@ -278,18 +301,25 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
               initialFilter: LocalRecordFilterSpec.fromQueryParameters(
                 state.uri.queryParameters,
               ),
+              clock: bindings.clock,
             ),
           ),
           GoRoute(
             path: '/courses',
-            builder: (_, __) => CourseListScreen(store: assignmentStore),
+            builder: (_, __) =>
+                CourseListScreen(store: assignmentStore, clock: bindings.clock),
           ),
           GoRoute(
             path: '/profile',
             pageBuilder: (context, state) => _buildPrimaryTabPage(
               context,
               state,
-              ProfileScreen(store: assignmentStore, campusStore: campusStore),
+              ProfileScreen(
+                store: assignmentStore,
+                campusStore: campusStore,
+                updateService: bindings.updateService,
+                externalLinkService: bindings.externalLinkService,
+              ),
             ),
           ),
           GoRoute(
@@ -354,6 +384,10 @@ class StudyAssistantApp extends StatelessWidget {
     this.clock,
     this.onExitApp,
     this.campusStore,
+    this.permissionSettingsService,
+    this.backupService,
+    this.updateService,
+    this.externalLinkService,
   });
 
   final AssignmentStore assignmentStore;
@@ -362,6 +396,10 @@ class StudyAssistantApp extends StatelessWidget {
   final AppUpdateController? updateController;
   final DateTime Function()? clock;
   final Future<void> Function()? onExitApp;
+  final PermissionSettingsService? permissionSettingsService;
+  final BackupService? backupService;
+  final AppUpdateService? updateService;
+  final ExternalLinkService? externalLinkService;
 
   @override
   Widget build(BuildContext context) {
@@ -372,6 +410,10 @@ class StudyAssistantApp extends StatelessWidget {
       updateController: updateController,
       clock: clock,
       onExitApp: onExitApp,
+      permissionSettingsService: permissionSettingsService,
+      backupService: backupService,
+      updateService: updateService,
+      externalLinkService: externalLinkService,
       routerBuilder: createAppRouter,
       isCampusRoute: (path) =>
           isCampusRoutePath(path, campusEnabled: campusStore != null),

@@ -172,5 +172,6 @@ void main() {
     );
     expect(BuildEnvConfig.perfDiagnostics, isFalse);
     expect(BuildEnvConfig.authDiagnostics, isFalse);
+    expect(BuildEnvConfig.demoMode, isFalse);
   });
 }

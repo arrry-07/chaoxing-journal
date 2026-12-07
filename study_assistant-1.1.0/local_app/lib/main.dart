@@ -7,22 +7,177 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:journal_core/journal_core.dart';
 
 import 'src/app/journal_binding.dart';
+import 'src/demo/demo_data_catalog.dart';
+import 'src/demo/demo_fakes.dart';
+import 'src/demo/demo_memory_storage.dart';
 import 'src/navigation/app_router.dart';
 import 'src/services/app_log_recorder.dart';
+import 'src/services/app_update_controller.dart';
+import 'src/services/app_update_service.dart';
 import 'src/services/assignment_store.dart';
 import 'src/services/background_reminder_gateway.dart';
+import 'src/services/backup_service.dart';
 import 'src/services/campus_store.dart';
+import 'src/services/external_link_service.dart';
 import 'src/services/interaction_feedback_service.dart';
 import 'src/services/local_notification_service.dart';
+import 'src/services/permission_settings_service.dart';
 import 'src/services/reminder_rule_store.dart';
 import 'src/services/secure_session_store.dart';
 import 'src/services/widget_snapshot_service.dart';
 
 export 'src/navigation/app_router.dart' show StudyAssistantApp;
 
-Future<void> main() async {
-  JournalBinding.ensureInitialized();
-  _installAppLogHandlers(AppLogRecorder.foreground);
+/// Offline demo runtime dependencies assembled solely when `DEMO_MODE=true`
+/// or invoked from tests verifying the demo bootstrap path.
+class DemoAppContext {
+  const DemoAppContext({
+    required this.scenario,
+    required this.assignmentStore,
+    required this.notificationService,
+    required this.campusStore,
+    required this.updateController,
+    required this.permissionSettingsService,
+    required this.backupService,
+    required this.updateService,
+    required this.externalLinkService,
+  });
+
+  final DemoScenarioData scenario;
+  final AssignmentStore assignmentStore;
+  final DemoNotificationService notificationService;
+  final CampusStore campusStore;
+  final AppUpdateController updateController;
+  final PermissionSettingsService permissionSettingsService;
+  final BackupService backupService;
+  final AppUpdateService updateService;
+  final ExternalLinkService externalLinkService;
+
+  void dispose() {
+    updateController.dispose();
+    campusStore.dispose();
+    assignmentStore.dispose();
+  }
+}
+
+/// Switches process-local preferences to isolated in-memory storage and wires
+/// zero-network, zero-native fakes before restoring [scenario].
+Future<DemoAppContext> assembleDemoAppContext(
+  DemoScenario scenario, {
+  JournalThemeMode? themeModeOverride,
+}) async {
+  final data = await DemoDataCatalog.buildScenario(scenario);
+  resetDemoMemoryPreferences(
+    data.buildInitialPrefs(themeModeOverride: themeModeOverride),
+  );
+  DateTime clock() => data.clockNow;
+
+  final sessionStore = DemoSecureSessionStore(
+    account: data.authenticated ? data.account : null,
+    password: data.authenticated ? data.password : null,
+    displayName: data.authenticated ? data.displayName : null,
+  );
+  if (data.authenticated &&
+      data.accountHash != null &&
+      data.cloudSyncMasterKey != null) {
+    sessionStore.seedPrimaryCloudKey(
+      data.accountHash!,
+      data.cloudSyncMasterKey!,
+    );
+  }
+  final notificationService = DemoNotificationService(clock: clock);
+  final widgetSnapshotService = DemoWidgetSnapshotService(clock: clock);
+  final backgroundGateway = DemoBackgroundReminderGateway(
+    clockNow: data.clockNow,
+  );
+  final chaoxingClient = DemoChaoxingClient(
+    clock: clock,
+    assignments: data.assignments,
+    notices: data.notices?.items ?? const [],
+    chapters: data.chapters,
+  );
+  final cloudTransport = DemoCloudSyncTransport(
+    isConfigured: data.cloudSyncEnabled,
+  );
+  final assignmentStore = AssignmentStore(
+    sessionStore: sessionStore,
+    notificationService: notificationService,
+    cancelCampusDetails: notificationService.cancelCampusDetails,
+    widgetSnapshotService: widgetSnapshotService,
+    personalFileService: const DemoPersonalFileService(),
+    manualAttachmentService: DemoManualAttachmentService(),
+    chaoxingClient: chaoxingClient,
+    reminderRuleStore: ReminderRuleStore(),
+    backgroundReminderGateway: backgroundGateway,
+    manageBackgroundSchedule: false,
+    reminderHistoryEnabled: false,
+    nativeReminderDeliveryEnabled: false,
+    logRecorder: DemoAppLogRecorder(clock: clock),
+    clock: clock,
+    cloudSyncTransport: cloudTransport,
+    cloudSettingsTransport: cloudTransport,
+  );
+  final campusStore = CampusStore(
+    credentials: DemoCampusCredentialStore(credentials: data.campusCredentials),
+    createHttp: () => DemoCampusHttp(clock: clock),
+    writeNotifications: (_, {required clearVisible}) async {},
+    clock: clock,
+  );
+
+  await initializeDateFormatting('zh_CN');
+  await assignmentStore.restoreSession();
+  if (data.authenticated && data.account != null) {
+    if (data.courses.isNotEmpty) {
+      await assignmentStore.repository.saveCourses(
+        data.courses,
+        account: data.account,
+      );
+    }
+    if (data.assignments.isNotEmpty) {
+      await assignmentStore.repository.mergeAndSave(data.assignments);
+    }
+    if (data.pinnedIds.isNotEmpty) {
+      await assignmentStore.repository.savePinnedIds(
+        data.pinnedIds,
+        data.account!,
+      );
+    }
+    if (data.notices != null) {
+      await assignmentStore.repository.saveCourseNotices(
+        data.notices!,
+        data.account!,
+      );
+    }
+    if (data.chapters != null) {
+      await assignmentStore.repository.saveCourseChapters(
+        data.chapters!,
+        data.account!,
+      );
+    }
+    await assignmentStore.restoreSession();
+  }
+  await campusStore.restore();
+
+  final updateService = DemoAppUpdateService(now: clock);
+  final externalLinkService = DemoExternalLinkService();
+  final updateController = DemoAppUpdateController(
+    service: updateService,
+    links: externalLinkService,
+  );
+  return DemoAppContext(
+    scenario: data,
+    assignmentStore: assignmentStore,
+    notificationService: notificationService,
+    campusStore: campusStore,
+    updateController: updateController,
+    permissionSettingsService: const DemoPermissionSettingsService(),
+    backupService: DemoBackupService(),
+    updateService: updateService,
+    externalLinkService: externalLinkService,
+  );
+}
+
+void _registerBundledLicenses() {
   LicenseRegistry.addLicense(() async* {
     for (final entry in const {
       'HY': 'assets/licenses/HY.txt',
@@ -39,6 +194,35 @@ Future<void> main() async {
       ], await rootBundle.loadString(entry.value));
     }
   });
+}
+
+Future<void> _runDemoApp() async {
+  _registerBundledLicenses();
+  final demo = await assembleDemoAppContext(DemoScenario.fullMixedTimeline);
+  InteractionFeedback.systemClickPrefs = () => demo.assignmentStore.display;
+  runApp(
+    StudyAssistantApp(
+      assignmentStore: demo.assignmentStore,
+      notificationService: demo.notificationService,
+      campusStore: demo.campusStore,
+      updateController: demo.updateController,
+      clock: () => demo.scenario.clockNow,
+      permissionSettingsService: demo.permissionSettingsService,
+      backupService: demo.backupService,
+      updateService: demo.updateService,
+      externalLinkService: demo.externalLinkService,
+    ),
+  );
+}
+
+Future<void> main() async {
+  JournalBinding.ensureInitialized();
+  if (BuildEnvConfig.demoMode) {
+    await _runDemoApp();
+    return;
+  }
+  _installAppLogHandlers(AppLogRecorder.foreground);
+  _registerBundledLicenses();
   final sessionStore = SecureSessionStore();
   final notificationService = LocalNotificationService();
   final widgetSnapshotService = WidgetSnapshotService();
@@ -145,6 +329,9 @@ Future<void> launchRestoredApp(
 
 @pragma('vm:entry-point')
 Future<void> backgroundMain() async {
+  // In-memory SharedPreferences isolation only applies to the UI isolate.
+  // Short-circuit background engines before touching storage or native channels.
+  if (BuildEnvConfig.demoMode) return;
   WidgetsFlutterBinding.ensureInitialized();
   final recorder = AppLogRecorder(background: true);
   _installAppLogHandlers(recorder);

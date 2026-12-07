@@ -9,9 +9,13 @@ import 'package:journal_core/journal_core.dart';
 import '../features/widgets/update_dialog.dart';
 import '../features/widgets/update_scope.dart';
 import '../services/app_update_controller.dart';
+import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';
+import '../services/backup_service.dart';
 import '../services/campus_store.dart';
+import '../services/external_link_service.dart';
 import '../services/local_notification_service.dart';
+import '../services/permission_settings_service.dart';
 import 'app_back_navigation_policy.dart';
 import 'app_deep_links.dart';
 import 'app_shell.dart';
@@ -34,6 +38,10 @@ class StudyAssistantRouterBindings {
     required this.onExitApp,
     required this.fontChoice,
     required this.notificationTarget,
+    this.permissionSettingsService,
+    this.backupService,
+    this.updateService,
+    this.externalLinkService,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
@@ -47,6 +55,10 @@ class StudyAssistantRouterBindings {
   final Future<void> Function()? onExitApp;
   final FontChoice Function() fontChoice;
   final String Function(String payload) notificationTarget;
+  final PermissionSettingsService? permissionSettingsService;
+  final BackupService? backupService;
+  final AppUpdateService? updateService;
+  final ExternalLinkService? externalLinkService;
 }
 
 class StudyAssistantAppShell extends StatefulWidget {
@@ -60,6 +72,10 @@ class StudyAssistantAppShell extends StatefulWidget {
     this.clock,
     this.onExitApp,
     this.campusStore,
+    this.permissionSettingsService,
+    this.backupService,
+    this.updateService,
+    this.externalLinkService,
   });
 
   final AssignmentStore assignmentStore;
@@ -70,6 +86,10 @@ class StudyAssistantAppShell extends StatefulWidget {
   final AppUpdateController? updateController;
   final DateTime Function()? clock;
   final Future<void> Function()? onExitApp;
+  final PermissionSettingsService? permissionSettingsService;
+  final BackupService? backupService;
+  final AppUpdateService? updateService;
+  final ExternalLinkService? externalLinkService;
 
   @override
   State<StudyAssistantAppShell> createState() => _StudyAssistantAppShellState();
@@ -120,6 +140,10 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
         onExitApp: widget.onExitApp,
         fontChoice: () => _fontChoice,
         notificationTarget: _notificationTarget,
+        permissionSettingsService: widget.permissionSettingsService,
+        backupService: widget.backupService,
+        updateService: widget.updateService,
+        externalLinkService: widget.externalLinkService,
       ),
     );
     widget.notificationService.setPayloadHandler(_handleNotificationPayload);
