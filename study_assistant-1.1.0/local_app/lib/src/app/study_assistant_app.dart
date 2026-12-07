@@ -8,12 +8,14 @@ import 'package:journal_core/journal_core.dart';
 
 import '../features/widgets/update_dialog.dart';
 import '../features/widgets/update_scope.dart';
+import '../services/app_log_recorder.dart';
 import '../services/app_update_controller.dart';
 import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';
 import '../services/backup_service.dart';
 import '../services/campus_store.dart';
 import '../services/external_link_service.dart';
+import '../services/feedback_submission_service.dart';
 import '../services/local_notification_service.dart';
 import '../services/permission_settings_service.dart';
 import 'app_back_navigation_policy.dart';
@@ -42,6 +44,8 @@ class StudyAssistantRouterBindings {
     this.backupService,
     this.updateService,
     this.externalLinkService,
+    this.feedbackSubmissionService,
+    this.feedbackDiagnosticsLoader,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
@@ -59,6 +63,8 @@ class StudyAssistantRouterBindings {
   final BackupService? backupService;
   final AppUpdateService? updateService;
   final ExternalLinkService? externalLinkService;
+  final FeedbackSubmissionService? feedbackSubmissionService;
+  final Future<AppLogBundle> Function()? feedbackDiagnosticsLoader;
 }
 
 class StudyAssistantAppShell extends StatefulWidget {
@@ -76,6 +82,8 @@ class StudyAssistantAppShell extends StatefulWidget {
     this.backupService,
     this.updateService,
     this.externalLinkService,
+    this.feedbackSubmissionService,
+    this.feedbackDiagnosticsLoader,
   });
 
   final AssignmentStore assignmentStore;
@@ -90,6 +98,8 @@ class StudyAssistantAppShell extends StatefulWidget {
   final BackupService? backupService;
   final AppUpdateService? updateService;
   final ExternalLinkService? externalLinkService;
+  final FeedbackSubmissionService? feedbackSubmissionService;
+  final Future<AppLogBundle> Function()? feedbackDiagnosticsLoader;
 
   @override
   State<StudyAssistantAppShell> createState() => _StudyAssistantAppShellState();
@@ -144,6 +154,8 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
         backupService: widget.backupService,
         updateService: widget.updateService,
         externalLinkService: widget.externalLinkService,
+        feedbackSubmissionService: widget.feedbackSubmissionService,
+        feedbackDiagnosticsLoader: widget.feedbackDiagnosticsLoader,
       ),
     );
     widget.notificationService.setPayloadHandler(_handleNotificationPayload);

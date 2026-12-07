@@ -19,9 +19,11 @@ class PersonalWorkScreen extends StatefulWidget {
     super.key,
     required this.store,
     required this.assignmentId,
+    this.externalLinkService,
   });
   final AssignmentStore store;
   final String assignmentId;
+  final ExternalLinkService? externalLinkService;
   @override
   State<PersonalWorkScreen> createState() => _PersonalWorkState();
 }
@@ -447,8 +449,10 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                         onTap: busy
                             ? null
                             : () async {
-                                final ok = await ExternalLinkService()
-                                    .openBrowser(links[i].url);
+                                final ok =
+                                    await (widget.externalLinkService ??
+                                            ExternalLinkService())
+                                        .openBrowser(links[i].url);
                                 if (mounted && !ok) {
                                   _showStatusMessage('未能打开浏览器，请重试');
                                 }

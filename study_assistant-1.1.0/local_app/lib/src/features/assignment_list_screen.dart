@@ -263,10 +263,12 @@ class AssignmentListScreen extends StatefulWidget {
     required this.store,
     this.clock,
     this.campusStore,
+    this.externalLinkService,
   });
   final AssignmentStore store;
   final CampusStore? campusStore;
   final DateTime Function()? clock;
+  final ExternalLinkService? externalLinkService;
   @override
   State<AssignmentListScreen> createState() => _AssignmentListScreenState();
 }
@@ -748,7 +750,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     }
     setState(() => _openingAssignments.add(id));
     store.beginAssignmentVisit(id);
-    final target = await ExternalLinkService().openAssignment(url);
+    final target = await (widget.externalLinkService ?? ExternalLinkService())
+        .openAssignment(url);
     if (target == AssignmentLaunchTarget.unavailable) {
       store.cancelAssignmentVisit(id);
     }

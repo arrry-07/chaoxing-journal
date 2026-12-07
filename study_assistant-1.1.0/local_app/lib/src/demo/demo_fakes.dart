@@ -15,6 +15,7 @@ import '../services/background_reminder_gateway.dart';
 import '../services/backup_service.dart';
 import '../services/cloud_sync_transport.dart';
 import '../services/external_link_service.dart';
+import '../services/feedback_submission_service.dart';
 import '../services/local_notification_service.dart';
 import '../services/manual_attachment_service.dart';
 import '../services/permission_settings_service.dart';
@@ -851,12 +852,35 @@ class DemoManualAttachmentService extends ManualAttachmentService {
   Future<bool> deleteAllAttachments() async => true;
 }
 
-/// No-op diagnostic log recorder for `DEMO_MODE=true`. Never writes disk logs.
+/// Offline feedback submission service for `DEMO_MODE=true`. Never posts.
+class DemoFeedbackSubmissionService extends FeedbackSubmissionService {
+  DemoFeedbackSubmissionService()
+    : super(
+        config: const FeedbackEndpointConfig(baseUrl: '', publishableKey: ''),
+      );
+
+  @override
+  bool get isConfigured => false;
+
+  @override
+  Future<FeedbackSubmissionResult> submit(
+    FeedbackDraft draft, {
+    CancelToken? cancelToken,
+  }) async => FeedbackSubmissionResult.unavailable;
+}
+
+/// No-op diagnostic log recorder for `DEMO_MODE=true`. Never reads or writes disk logs.
 class DemoAppLogRecorder extends AppLogRecorder {
   DemoAppLogRecorder({super.clock});
 
   @override
   Future<void> flush() async {}
+
+  @override
+  Future<AppLogBundle> exportRecentBundle({
+    String? syncDiagnosticsJson,
+    DateTime? now,
+  }) async => const AppLogBundle();
 
   @override
   Future<void> recordWarning({

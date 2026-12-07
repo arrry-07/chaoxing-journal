@@ -21,9 +21,18 @@ import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_modal_sheet.dart';
 
 class HelpFeedbackScreen extends StatelessWidget {
-  const HelpFeedbackScreen({super.key, this.store});
+  const HelpFeedbackScreen({
+    super.key,
+    this.store,
+    this.links,
+    this.submissionService,
+    this.diagnosticsLoader,
+  });
 
   final AssignmentStore? store;
+  final ExternalLinkService? links;
+  final FeedbackSubmissionService? submissionService;
+  final Future<AppLogBundle> Function()? diagnosticsLoader;
 
   static String get feedbackTemplate =>
       '学习通课业手记 ${AppVersion.display}\n问题：\n复现步骤：\n预期结果：\n实际结果：';
@@ -87,7 +96,12 @@ class HelpFeedbackScreen extends StatelessWidget {
             label: '意见反馈',
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => FeedbackScreen(store: store),
+                builder: (_) => FeedbackScreen(
+                  store: store,
+                  links: links,
+                  submissionService: submissionService,
+                  diagnosticsLoader: diagnosticsLoader,
+                ),
               ),
             ),
           ),

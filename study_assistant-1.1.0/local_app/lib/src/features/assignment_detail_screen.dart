@@ -40,11 +40,13 @@ class AssignmentDetailScreen extends StatefulWidget {
     required this.store,
     required this.assignmentId,
     this.clock,
+    this.externalLinkService,
   });
 
   final AssignmentStore store;
   final String assignmentId;
   final DateTime Function()? clock;
+  final ExternalLinkService? externalLinkService;
 
   static DetailRequirementsDisplay formatRequirementsForDisplay(
     Assignment assignment, {
@@ -146,7 +148,7 @@ class AssignmentDetailScreen extends StatefulWidget {
 
 class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     with WidgetsBindingObserver {
-  final _links = ExternalLinkService();
+  late final _links = widget.externalLinkService ?? ExternalLinkService();
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<double> _headerProgress = ValueNotifier<double>(0.0);
   bool _opening = false, _hiding = false, _refreshing = false;

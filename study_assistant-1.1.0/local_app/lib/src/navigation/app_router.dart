@@ -33,12 +33,14 @@ import '../features/reminder_status_screen.dart';
 import '../features/stats_screen.dart';
 import '../features/sync_status_screen.dart';
 import '../features/term_archives_screen.dart';
+import '../services/app_log_recorder.dart';
 import '../services/app_update_controller.dart';
 import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';
 import '../services/backup_service.dart';
 import '../services/campus_store.dart';
 import '../services/external_link_service.dart';
+import '../services/feedback_submission_service.dart';
 import '../services/local_notification_service.dart';
 import '../services/local_record_query.dart';
 import '../services/permission_settings_service.dart';
@@ -169,6 +171,7 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             builder: (_, s) => PersonalWorkScreen(
               store: assignmentStore,
               assignmentId: s.pathParameters['id']!,
+              externalLinkService: bindings.externalLinkService,
             ),
           ),
           GoRoute(path: '/reminder-health', redirect: (_, __) => '/reminders'),
@@ -183,6 +186,9 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
               kind: state.pathParameters['kind']!,
               id: state.pathParameters['id']!,
               hasUnsavedEdits: state.uri.queryParameters['unsaved'] == '1',
+              permissionSettingsService:
+                  bindings.permissionSettingsService ??
+                  const PermissionSettingsService(),
             ),
           ),
           GoRoute(
@@ -215,6 +221,7 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
                   store: assignmentStore,
                   campusStore: campusStore,
                   clock: bindings.clock,
+                  externalLinkService: bindings.externalLinkService,
                 ),
               ),
             ),
@@ -254,6 +261,7 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
               store: assignmentStore,
               assignmentId: state.pathParameters['id']!,
               clock: bindings.clock,
+              externalLinkService: bindings.externalLinkService,
             ),
           ),
           GoRoute(
@@ -305,7 +313,12 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           ),
           GoRoute(
             path: '/help',
-            builder: (_, __) => HelpFeedbackScreen(store: assignmentStore),
+            builder: (_, __) => HelpFeedbackScreen(
+              store: assignmentStore,
+              links: bindings.externalLinkService,
+              submissionService: bindings.feedbackSubmissionService,
+              diagnosticsLoader: bindings.feedbackDiagnosticsLoader,
+            ),
           ),
           GoRoute(
             path: '/records',
@@ -405,6 +418,8 @@ class StudyAssistantApp extends StatelessWidget {
     this.backupService,
     this.updateService,
     this.externalLinkService,
+    this.feedbackSubmissionService,
+    this.feedbackDiagnosticsLoader,
   });
 
   final AssignmentStore assignmentStore;
@@ -417,6 +432,8 @@ class StudyAssistantApp extends StatelessWidget {
   final BackupService? backupService;
   final AppUpdateService? updateService;
   final ExternalLinkService? externalLinkService;
+  final FeedbackSubmissionService? feedbackSubmissionService;
+  final Future<AppLogBundle> Function()? feedbackDiagnosticsLoader;
 
   @override
   Widget build(BuildContext context) {
@@ -431,6 +448,8 @@ class StudyAssistantApp extends StatelessWidget {
       backupService: backupService,
       updateService: updateService,
       externalLinkService: externalLinkService,
+      feedbackSubmissionService: feedbackSubmissionService,
+      feedbackDiagnosticsLoader: feedbackDiagnosticsLoader,
       routerBuilder: createAppRouter,
       isCampusRoute: (path) =>
           isCampusRoutePath(path, campusEnabled: campusStore != null),

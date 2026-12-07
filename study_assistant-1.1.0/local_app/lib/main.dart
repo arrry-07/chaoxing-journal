@@ -19,6 +19,7 @@ import 'src/services/background_reminder_gateway.dart';
 import 'src/services/backup_service.dart';
 import 'src/services/campus_store.dart';
 import 'src/services/external_link_service.dart';
+import 'src/services/feedback_submission_service.dart';
 import 'src/services/interaction_feedback_service.dart';
 import 'src/services/local_notification_service.dart';
 import 'src/services/permission_settings_service.dart';
@@ -41,6 +42,8 @@ class DemoAppContext {
     required this.backupService,
     required this.updateService,
     required this.externalLinkService,
+    required this.feedbackSubmissionService,
+    required this.feedbackDiagnosticsLoader,
   });
 
   final DemoScenarioData scenario;
@@ -52,8 +55,11 @@ class DemoAppContext {
   final BackupService backupService;
   final AppUpdateService updateService;
   final ExternalLinkService externalLinkService;
+  final FeedbackSubmissionService feedbackSubmissionService;
+  final Future<AppLogBundle> Function() feedbackDiagnosticsLoader;
 
   void dispose() {
+    feedbackSubmissionService.dispose();
     updateController.dispose();
     campusStore.dispose();
     assignmentStore.dispose();
@@ -101,6 +107,7 @@ Future<DemoAppContext> assembleDemoAppContext(
   final cloudTransport = DemoCloudSyncTransport(
     isConfigured: data.cloudSyncEnabled,
   );
+  final logRecorder = DemoAppLogRecorder(clock: clock);
   final assignmentStore = AssignmentStore(
     sessionStore: sessionStore,
     notificationService: notificationService,
@@ -114,7 +121,7 @@ Future<DemoAppContext> assembleDemoAppContext(
     manageBackgroundSchedule: false,
     reminderHistoryEnabled: false,
     nativeReminderDeliveryEnabled: false,
-    logRecorder: DemoAppLogRecorder(clock: clock),
+    logRecorder: logRecorder,
     clock: clock,
     cloudSyncTransport: cloudTransport,
     cloudSettingsTransport: cloudTransport,
@@ -164,6 +171,7 @@ Future<DemoAppContext> assembleDemoAppContext(
 
   final updateService = DemoAppUpdateService(now: clock);
   final externalLinkService = DemoExternalLinkService();
+  final feedbackSubmissionService = DemoFeedbackSubmissionService();
   final updateController = DemoAppUpdateController(
     service: updateService,
     links: externalLinkService,
@@ -178,6 +186,8 @@ Future<DemoAppContext> assembleDemoAppContext(
     backupService: DemoBackupService(),
     updateService: updateService,
     externalLinkService: externalLinkService,
+    feedbackSubmissionService: feedbackSubmissionService,
+    feedbackDiagnosticsLoader: () => logRecorder.exportRecentBundle(),
   );
 }
 
@@ -215,6 +225,8 @@ Future<void> _runDemoApp() async {
       backupService: demo.backupService,
       updateService: demo.updateService,
       externalLinkService: demo.externalLinkService,
+      feedbackSubmissionService: demo.feedbackSubmissionService,
+      feedbackDiagnosticsLoader: demo.feedbackDiagnosticsLoader,
     ),
   );
 }
