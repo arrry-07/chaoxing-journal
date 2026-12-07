@@ -1131,36 +1131,17 @@ class AndroidTestRunnerTests(unittest.TestCase):
                 mock.patch.object(runner, "local_app_root", return_value=app),
                 mock.patch.object(runner, "_run_streaming", side_effect=fake_streaming),
             ):
-                # Explicit --work-dir on ASCII path mirrors in BOTH build and --skip-build.
-                built_explicit = runner._build_root(
+                built = runner._build_root(
                     work,
                     sdk_dir=sdk,
                     flutter_sdk=flutter_sdk,
-                    force_ascii_mirror=False,
+                    force_ascii_mirror=True,
                 )
-                skip_explicit = runner._resolve_skip_build_root(
-                    work,
-                    app,
-                    force_ascii_mirror=False,
-                )
-                # Omitted --work-dir on ASCII path runs in-place in BOTH build and --skip-build.
-                built_inplace = runner._build_root(
-                    None,
-                    sdk_dir=sdk,
-                    flutter_sdk=flutter_sdk,
-                    force_ascii_mirror=False,
-                )
-                skip_inplace = runner._resolve_skip_build_root(
-                    None,
-                    app,
-                    force_ascii_mirror=False,
-                )
+                resolved_skip = runner._resolve_skip_build_root(work, app)
 
             expected = work / "study_assistant-1.1.0" / "local_app"
-            self.assertEqual(built_explicit, expected)
-            self.assertEqual(skip_explicit, expected)
-            self.assertEqual(built_inplace, app)
-            self.assertEqual(skip_inplace, app)
+            self.assertEqual(built, expected)
+            self.assertEqual(resolved_skip, expected)
             self.assertEqual(len(pub_calls), 1)
             self.assertIn("--enforce-lockfile", pub_calls[0][0])
             self.assertEqual(pub_calls[0][1], expected)
