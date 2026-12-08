@@ -93,10 +93,7 @@ class VerificationOriginCookiesDto {
 }
 
 class VerificationSessionResultDto {
-  const VerificationSessionResultDto({
-    required this.origins,
-    this.userAgent,
-  });
+  const VerificationSessionResultDto({required this.origins, this.userAgent});
 
   final List<VerificationOriginCookiesDto> origins;
   final String? userAgent;
