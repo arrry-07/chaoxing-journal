@@ -3,11 +3,11 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
-## 2026-12-08 · Route A 治理迭代阶段 P3 状态层去上帝类（C3.1–C3.5 代码与跨厂商复审全过，待 C3 设备验收后合入 dev）
+## 2026-12-08 · Route A 治理迭代阶段 P3 状态层去上帝类（C3.1–C3.5 复审与三端设备验收全过，合入 dev）
 
 - 已完成改动。按 `C3.1`–`C3.5` 五个子检查点依次抽离 `SessionController`（共享 `SerialOperationQueue`）、`SyncController` / `ReturnCheckTracker`（锁定 Ruling P3-3 提交时序夹具）、`ReminderController`（不可变视图与乐观并发版本校验）、`PersonalController` / `DisplayPreferencesController` / `CloudSyncController`（`_cloudPauseRequested` 不阻断新 `revision` 禁用态落盘）并归位 `CampusController`（收口 `CapturedCampusPayload` 零闭包边界）与 `AppUpdateController`；`C3.5` 建立轻量 `JournalScope` 与 8 组窄只读/动作接口，迁移全部 `lib/src/features/**`、入口与测试，物理删除 `assignment_store.dart` 及 5 个 part，加严 `features/ -> domain/` 与 Tarjan SCC==1 无环架构守卫；棘轮收紧至 `assignment_store_fields_max=0`、`assignment_store_lib_importers_max=0`、`local_repository_lines_max=2989`、`silent_catch_underscore_max=78`，26 张页面金样树哈希 `8c6988d6` 零变化。
-- 当前提交与状态。执行分支 `refactor/p3-domain-controllers`（基于 `origin/dev @ d3319ba2`，未推送），代码终审基点 `a2c5b34b`（`C3.1` `95ef59c1`、`C3.2` `95708705`、`C3.3` `539c06ea`、`C3.4` `18abd2d5`、`C3.5` `a2c5b34b` 五个子检查点全部通过 `codex/gpt-6.2-astra (xhigh)` 跨厂商独立只读复审 `PASS`，其中 `C3.5` 由总控按 `model-routing-and-review.md:107` 介入限定重验闭环 R3 遗留 P1 跨账号菜单写入与 2 项 P2）；`a2c5b34b` 串行三项门禁全绿（UTC 全量 `+2544 ~1`、Dual-TZ `+205`、Android `--local-fast` 29s，`EXIT_CODE=0`、`OOM=0`）。**C3 设备证据尚未执行、分支尚未推送 `origin/dev`**（当前华为真机未连接、`.xxtbackup` 跨账号导入缺隔离测试样本）。[P3 交接单](handoffs/2026-12-08-v2.5.1-P3状态层重构收口与续接交接单.md)
-- 下一步。按维护者硬停点指示暂止于此交接给下一 AI；续接后先按维护者确认完成 C3 设备验收，再将本分支合入推送 `origin/dev` 并清理 worktree，未经新指令不开启 P4/P5/下一轮正式发版。
+- 当前提交与状态。执行分支 `refactor/p3-domain-controllers`（基于 `origin/dev @ d3319ba2`），代码终审基点 `a2c5b34b`（`C3.1`–`C3.5` 全部通过 `codex/gpt-6.2-astra (xhigh)` 跨厂商独立只读复审 `PASS`）；`a2c5b34b` 串行三项门禁全绿（UTC 全量 `+2544 ~1`、Dual-TZ `+205`、Android `--local-fast` 29s，`EXIT_CODE=0`、`OOM=0`）。C3 原签双 ABI 自测包（SHA-256 `c4aa0ab5…`，`verify_apk_and_report.py` 全过）已完成华为真机（`MKB4C20605047402`，`firstInstallTime=2026-11-11 22:53:16` 保留）、MuMu「学习通」（`127.0.0.1:16448`，`firstInstallTime=2026-11-04 19:05:10` 与 CE/DE inode 保留）保数据覆装、FB-005 双向排序、浅深主题、多页巡检及 0 崩溃日志与原图复核，并互斥完成隔离 AVD `cx-journal-iso35` `v2.4.0+175 -> C3` 直升与 C3 `AppUpdateController.install()` 拉起系统安装器实测；缺隔离测试账号/样本的旧版 `.xxtbackup` 实导、跨账号 A/B 备份拒绝与 AVD 多账号旧数据直升按确认口径顺延记账（自动化单测/契约测试已覆盖）。[P3 交接单](handoffs/2026-12-08-v2.5.1-P3状态层重构收口与续接交接单.md)
+- 下一步。快进推送 `origin/dev` 并清理 `refactor/p3-domain-controllers` worktree 与本地分支，按维护者全量发布授权继续进入 P4（Pigeon 通道化 + `ReminderDatabase.kt` 按表拆分）→ P5 → 正式发布。
 
 ## 2026-12-08 · Route A 治理迭代阶段 P2 存储收口（第一、二部分与 C2 设备证据收口完成）
 
