@@ -1,13 +1,12 @@
-/// 课业多源同步、外部对账与返回检查领域控制器。
-///
-/// 调用方必须遵守的不变量：
-/// 1. 同步提交顺序与租约护栏：写盘前必须先经 `SessionReadPort` 核对代次与跨引擎同步/写租约，
-///    再落盘课业快照并按读取时的 `mutationVersion` 提交原生提醒计划，禁止跳过提交时序。
-/// 2. 外部同步状态对账：`reconcileExternalSyncState` 用于在后台引擎或外部写入发生后重新对齐
-///    本机快照与内存投影，避免前台视图与持久化状态分叉。
-/// 3. 不可变快照与密封错误：仅通过 `ValueListenable<SyncStateSnapshot>` 暴露同步状态，
-///    错误统一归口 `SyncError` 密封层级，失败时严禁以空结果覆盖既有课业快照。
-library;
+// 课业多源同步、外部对账与返回检查领域控制器。
+//
+// 调用方必须遵守的不变量：
+// 1. 同步提交顺序与租约护栏：写盘前必须先经 `SessionReadPort` 核对代次与跨引擎同步/写租约，
+//    再落盘课业快照并按读取时的 `mutationVersion` 提交原生提醒计划，禁止跳过提交时序。
+// 2. 外部同步状态对账：`reconcileExternalSyncState` 用于在后台引擎或外部写入发生后重新对齐
+//    本机快照与内存投影，避免前台视图与持久化状态分叉。
+// 3. 不可变快照与密封错误：仅通过 `ValueListenable<SyncStateSnapshot>` 暴露同步状态，
+//    错误统一归口 `SyncError` 密封层级，失败时严禁以空结果覆盖既有课业快照。
 
 import 'dart:async';
 import 'dart:convert';

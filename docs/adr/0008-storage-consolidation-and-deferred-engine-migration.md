@@ -11,7 +11,7 @@
 
 1. **采用路线甲：先收口接口与行为契约，本轮保留 `SharedPreferences` 单一后端**：
    - 原样保留 `SharedPreferences` 底层介质及 30 处 `.reload()` 跨引擎同步位置与动态触发时序（棘轮锁死 `prefs_reload_calls_min = 30`、`prefs_reload_calls_max = 30`），不引入双存储并存过渡态。
-2. **全部生产持久化 I/O 收口至 `packages/journal_data` 端口与 `local_app/lib/src/local/` 实现层**：
+2. **全部生产 Dart 业务偏好持久化 I/O 收口至 `packages/journal_data` 端口与 `local_app/lib/src/local/` 实现层**（原生 SQLite 提醒库、硬件 Keystore 校园凭据与云同步主密钥另有独立原生存储实现）：
    - 在零 Flutter 包 `packages/journal_data` 中定义 5 个主仓储接口（`AccountSessionRepository`、`CourseworkRepository`、`PersonalStateRepository`、`CloudSyncRepository`、`ReminderSettingsRepository`）、6 个窄/直写仓储接口（`CampusCacheRepository`、`DeviceSettingsAndFenceRepository`、`NotificationLedgerRepository`、`PersonalStateDirectWritesRepository`、`ReminderSettingsDirectWritesRepository`、`SyncMetadataRepository`）与 2 个跨界端口（`NativeSharedPrefsPort`、`WriteLeasePort`），覆盖 8 组持久化子域；
    - 全部生产 `package:shared_preferences` 导入收口到 `local_app/lib/src/local/` 的 9 个实现文件（棘轮 `shared_preferences_lib_files_max = 9`），仅对离线演示模式保留精确单文件白名单 `local_app/lib/src/demo/demo_memory_storage.dart`。
 3. **单一声明式 `StorageKeyRegistry` 派生全部五张键清单**：

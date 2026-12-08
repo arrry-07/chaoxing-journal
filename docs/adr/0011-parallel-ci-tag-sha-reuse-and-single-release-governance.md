@@ -15,7 +15,7 @@
 2. **Tag 同 SHA 重型矩阵 fail-closed 复用**：
    - Tag 触发时，`gate-scope-and-metadata` 查询 `flutter-checks.yml` 在 `main` 分支 `push` 事件下同 `head_sha` 的成功运行，精确校验同一 `(run_id, run_attempt)` 内 5 个必需任务（`Pure Dart packages`、`Flutter app tests`、`Android native checks`、`Android APK ABI packaging`、`Analyze, test and build Android`）全部 `completed + success` 后，才输出 `skip_heavy_matrix=true`；任一查询异常或任一任务缺失立即 fail-closed 回退全量执行。
 3. **固定两步制 Gitee 国内分发流程**：
-   - **Step A（自动）**：GitHub Release `published` 触发 `.github/workflows/gitee-release-sync.yml` 运行 `python3 scripts/gitee_release_sync.py --mode index --promote-stable --retention 3`，秒级推进公开 `update-stable.json` 与 `update-manual.json` 至新版本（暂指 GitHub 保底链）；
+   - **Step A（自动）**：GitHub Release `published` 触发 `.github/workflows/gitee-release-sync.yml` 运行 `python3 scripts/gitee_release_sync.py --mode index --promote-stable --retention 3`；在 Step A 成功执行的前提下，自动将公开 `update-stable.json` 与 `update-manual.json` 推进至新版本（暂指 GitHub 保底链）；
    - **Step B（本机必跑）**：在本机执行 `python scripts/gitee_release_sync.py --mode latest --local-apk "<已验原签正式包>" --upload-missing --promote-stable`，将本地已验原签 APK 上传 Gitee 并匿名回读核验 SHA-256，随后把两份清单切换为 Gitee 国内主链 + GitHub 备用链，避开 Actions 跨境上传卡顿。
 4. **路线甲单正式版治理收口模型**：
    - 阶段性内部重构在 `dev` 分支按检查点串行/隔离推进，每个阶段完成跨厂商独立复审、本地 UTC/Android 门禁与原签保数据设备验收，再在终态收口后统一走 Stage 1 → Stage 2 正式冻结与单次正式发版（已授权的里程碑基线如 `v2.5.0+176` 除外），不发布半成品重构正式包。
@@ -28,4 +28,4 @@
 ## 后果
 
 - 常规 PR/main 校验并行提速，Tag 推送在命中同 SHA `main` 绿灯尝试时避免重复耗时重跑且不降级任何安全门禁。
-- 国内更新主链切换具备确定性回退：即便 Step B 尚未执行，Step A 已保证两份清单与 GitHub Release 版本号一致可用。
+- 国内更新主链切换具备确定性回退：当自动 Step A 成功后，即便 Step B 尚未执行，两份公开清单也已指向与 GitHub Release 一致的新版本号可用。

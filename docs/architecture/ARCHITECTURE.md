@@ -1,6 +1,6 @@
 # 学习通课业手记 · 架构导航（人机共用）
 
-- **基线 Commit**　架构总图、同步数据流、SQLite v11 物理表图与架构漫游统一锚定 `0c31379fb45f65e8424c81cdec2b21e95b500a59`（Route A P0–P4 治理终态）。
+- **基线 Commit**　架构总图、同步数据流、SQLite v11 物理表图与架构漫游统一锚定 `47176facb90a640977ecffb205d5676b4d525219`（与代码提交 `0c31379f` 等价树并合入 `v2.5.0` 祖先，Route A P0–P5 治理终态）。
 - **更新日期** 2026-12-08
 - **图件与发布身份**。候选和已公开版本分别见[当前工程状态](../ai-workflow/PROJECT_STATE.md)。
 - **适用范围**：`study_assistant-1.1.0/packages/`（4 个零 Flutter 纯 Dart 包）、`study_assistant-1.1.0/local_app/`（Flutter 界面/领域控制器/仓储实现与 Android 原生宿主/Pigeon 桥/后台提醒层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考。
@@ -58,7 +58,7 @@
 | 本机领域仓储与安全凭据 | `local_app/lib/src/local/`（9 个 `SharedPreferences` 实现文件）、`services/secure_session_store.dart`、`platform/campus_credential_store.dart` | 全部生产 `SharedPreferences` 读写收口至 `local/` 9 文件（含 30 处 `.reload()` 协议与单文件演示白名单 `demo_memory_storage.dart`）；`StorageKeyRegistry` 单点派生 57/2/4/6/10 五张清单；Keystore 按账号哈希隔离凭据与主密钥 |
 | Supabase 云同步后端 | `supabase/migrations/202612010001_cloud_sync_manual_entries.sql`、`202612040002_cloud_sync_settings_history_coursework.sql` | 待办与设置分别保存密文，RPC 共用鉴权、限流与 vault 锁；置顶 39 片整组校验，课程与课业（`w-`）分别计容量，每条设置保留最近 16 次密文哈希历史 |
 | Flutter 本地通知事务 | `services/local_notification_service.dart`、`local_notification_channels.dart`、`local_notification_transactions.dart`、`local_notification_schedulers.dart` | 管理 Android v3 有声渠道兼容迁移、校园独立通道 `campus_schedule_v1` 与 `staging`/`committed` 两阶段补偿账本 |
-| Pigeon 平台通道与原生宿主 | `local_app/pigeons/`（6 份 schema）、`lib/src/platform/generated/`、`android/.../pigeon/`、`MainActivity.kt`、`.../java/com/example/studyassistant/` | `pigeon: 27.3.0`（`useJni: false`）覆盖全仓 11 条通道 / 88 个方法（12 份生成文件，手写 `MethodChannel` 归零），由 `verify_pigeon_freshness.py` 逐字节校验；`CampusCredentialsHostApi` 仅前台挂载，`LegacyAssignmentNotificationMigrator` 跑在专用 `"legacy-migrator"` 线程 |
+| Pigeon 平台通道与原生宿主 | `local_app/pigeons/`（6 份 schema）、`lib/src/platform/generated/`、`android/.../pigeon/`、`MainActivity.kt`、`.../java/com/example/studyassistant/` | `pigeon: 27.3.0`（标准 `BinaryMessenger` 模式，无 JNI）覆盖全仓 11 条通道 / 88 个方法（12 份生成文件，手写 `MethodChannel` 归零），由 `verify_pigeon_freshness.py` 逐字节校验；`CampusCredentialsHostApi` 仅前台挂载，`LegacyAssignmentNotificationMigrator` 跑在专用 `"legacy-migrator"` 线程 |
 | 后台检查与原生提醒引擎 | `android/.../FlutterCheckWorker.kt`、`HeadlessWorkerShutdownCoordinator.kt`、`BackgroundReminderBridge.kt`、`AssignmentAlarmScheduler.kt`、`AssignmentNotificationPublisher.kt`、`ChaoxingNotificationListener.kt` | WorkManager 在拉起无界面引擎前先认领通知信号（仅 `outsideWindow` 回滚）；停止/超时经 `HeadlessWorkerShutdownCoordinator` 先通知 Dart `cancel` 再有界销毁引擎；闹钟到期复核资格与夜间静音窗后经 v3 渠道投递 |
 | 原生提醒库（7 文件单锁）与小组件 | `android/.../ReminderDatabase.kt`（543 行）、`ReminderDatabaseSchema.kt`（389 行）、`ReminderDbModelsAndMappers.kt`（426 行）、4 个分表文件（`ReminderAccountsTable.kt`、`ReminderSnapshotsAndEventsTable.kt`、`ReminderSignalsAndAttemptsTable.kt`、`ReminderHistoryAndEvidenceTable.kt`，均 `<=550` 行）与 `AssignmentWidgetProvider.kt` | 7 个同包文件共享 `ReminderDatabase` 单一 `@Synchronized` 监视器锁，SQLite v11 7 张表与 v1→v11 迁移零漂移；桌面小组件使用北京时间自然日差渲染 |
 | 应用更新、加密备份与脱敏日志 | `domain/update/app_update_controller.dart`、`services/app_update_service.dart`、`backup_service.dart`、`app_log_recorder.dart`、`feedback_submission_service.dart` | 管理双源（Gitee + GitHub）更新、Pigeon `ExternalLinksHostApi` 原生验签安装、SAF 口令加密备份（`BackupHostApi` + `BackupCrypto`）及前后台脱敏滚动日志 |
@@ -81,10 +81,10 @@
    - 写盘前经 Pigeon `BackgroundRemindersHostApi` 获取跨引擎租约、校验 `sessionEpoch` 并在单锁 7 文件 `ReminderDatabase` 标记 `pending_update`，再写领域仓储，随后凭读取期 `mutationVersion` 提交提醒计划并调度 `AssignmentAlarmScheduler`；WorkManager 取消/超时由 `HeadlessWorkerShutdownCoordinator` 先发 `BackgroundWorkerFlutterApi.cancel` 再单次销毁引擎，且仅 `outsideWindow` 允许回滚认领信号。
    - `DeadlineUrgencyPolicy` 与 SQLite v11 `events.slot_kind` 协同保证跨时区重排与夜间静音窗二次校验。
 4. **待办与设置端到端加密云同步链路**
-   - `CloudSyncController` 管理 256-bit 恢复码、经 HKDF-SHA256 绑定账号哈希派生的 `vaultAuthKey`/`dataEncKey`（存于 Keystore）与前后台定时同步，暂停或重置时先自增 `++_cloudRevision` 作废旧在途任务并放行新 `revision` 禁用态落盘。
+   - `CloudSyncController` 管理 256-bit 恢复码，通过 `SecureSessionStore` / `CloudSyncKeyStore.kt` 将云同步主密钥密文持久化于 Android Keystore，并在内存中结合账号哈希经 HKDF-SHA256 派生 `vaultAuthKey`/`dataEncKey`；暂停或重置时先自增 `++_cloudRevision` 作废旧在途任务并放行新 `revision` 禁用态落盘。
    - `ManualCloudSyncEngine` 与 `SettingsCloudSyncEngine` 经 `SupabaseCloudSyncTransport` 调用独立 RPC；设置同步按片整组对账置顶、按字段三方合并课程与 `w-` 课业状态，持久化精确信封并依赖服务端最近 16 次密文哈希窗口返回 `applied_earlier`，CAS 冲突零写入、检查点损坏时保留恢复副本并暂停推送与备份导出。
 5. **双源应用更新与口令加密备份链路**
-   - `AppUpdateController` 经 `IgnoredUpdateVersionStore` 窄端口与 `AppUpdateService` 执行启动稳定清单和手动双源（Gitee + GitHub）合并检查，下载后经 Pigeon `ExternalLinksHostApi` 原生校验包名、签名一致、递增版本码、最低 SDK 与双 ABI 再拉起系统安装器；备份经 Pigeon `BackupHostApi` + `BackupCrypto` 与系统文件选择器导入导出，排除云同步主密钥与元数据。
+   - `AppUpdateController` 经 `IgnoredUpdateVersionStore` 窄端口与 `AppUpdateService` 执行启动稳定清单和手动双源（Gitee + GitHub）合并检查，下载后经 Pigeon `ExternalLinksHostApi` 原生校验包名、签名一致、递增版本码、最低 SDK 与当前设备支持的 Flutter ABI 后拉起系统安装器（正式发布产物另在发版门禁校验 `arm64-v8a` + `x86_64` 双 ABI）；备份经 Pigeon `BackupHostApi` + `BackupCrypto` 与系统文件选择器导入导出，排除云同步主密钥与元数据。
    - GitHub Release 自动触发 Gitee Step A 推进双清单，本机 `--mode latest --local-apk --upload-missing --promote-stable` 核验传包后将双清单切换为 Gitee 国内主链 + GitHub 备用链。
 
 ---

@@ -1,13 +1,12 @@
-/// 应用双源更新领域控制器（Gitee + GitHub 检查、分片下载校验、忽略版本与系统安装拉起）。
-///
-/// 调用方必须遵守的不变量：
-/// 1. 窄持久化端口：仅通过 `IgnoredUpdateVersionStore` 读写用户忽略的版本号，
-///    严禁直接操作底层 `SharedPreferences` 或设备级其他围栏键。
-/// 2. 原生验签后再安装：下载包必须经 Pigeon `ExternalLinksHostApi` 原生预检（包名、既有签名一致、
-///    版本码递增、最低 SDK 与双 ABI 约束）后方可拉起系统安装器。
-/// 3. 不可变视图与密封错误：通过 `AppUpdateViewSnapshot` 与 `AppUpdateError` 暴露状态，
-///    冷启动仅查稳定清单，手动检查合并双源清单。
-library;
+// 应用双源更新领域控制器（Gitee + GitHub 检查、分片下载校验、忽略版本与系统安装拉起）。
+//
+// 调用方必须遵守的不变量：
+// 1. 窄持久化端口：仅通过 `IgnoredUpdateVersionStore` 读写用户忽略的版本号，
+//    严禁直接操作底层 `SharedPreferences` 或设备级其他围栏键。
+// 2. 原生验签后再安装：下载包必须经 Pigeon `ExternalLinksHostApi` 原生预检（包名、既有签名一致、
+//    版本码递增、最低 SDK 与当前设备支持的 Flutter ABI 校验）后方可拉起系统安装器。
+// 3. 不可变视图与密封错误：通过 `AppUpdateViewSnapshot` 与 `AppUpdateError` 暴露状态，
+//    冷启动仅查稳定清单，手动检查合并双源清单。
 
 import 'dart:io';
 

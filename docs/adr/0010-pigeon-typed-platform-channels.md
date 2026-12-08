@@ -9,9 +9,9 @@
 
 ## 决策
 
-1. **全量迁移至 `pigeon: 27.3.0` 标准 `BinaryMessenger` 模式（显式禁用 JNI）**：
+1. **全量迁移至 `pigeon: 27.3.0` 标准 `BinaryMessenger` 模式（无 JNI 耦合）**：
    - 在 `study_assistant-1.1.0/local_app/pigeons/` 定义 6 份 schema（`background_reminders.dart`、`background_worker.dart`、`credentials_and_keys.dart`、`files_and_backup.dart`、`interaction_and_migration.dart`、`permissions_and_links.dart`），覆盖 11 条通道、12 个 API（11 个 `@HostApi` + 1 个 `@FlutterApi`）、88 个方法，生成 12 份 Dart/Kotlin 文件（`lib/src/platform/generated/*.g.dart` 与 `android/.../pigeon/*Pigeon.g.kt`）；
-   - 全部 schema 固定配置 `useJni: false` 以避开 JNI 额外运行时耦合，保留原有结构化回执与错误码语义；物理退役 `PlatformChannels`，棘轮锁死 `method_channel_ctors_max = 0`、`method_channel_invokes_max = 0`；
+   - `pigeon: 27.3.0` 仅生成标准 `BinaryMessenger` 编解码（不引入 `package:jni` 运行时依赖，由 `architecture_guard_test.dart` 守卫），保留原有结构化回执与错误码语义；物理退役 `PlatformChannels`，棘轮锁死 `method_channel_ctors_max = 0`、`method_channel_invokes_max = 0`；
    - 接入 `scripts/verify_pigeon_freshness.py` 至本地门禁与 CI，逐字节校验生成产物与 schema 零漂移。
 2. **严格隔离前台宿主与后台无界面引擎暴露面**：
    - `CampusCredentialsHostApi` 及需要 `Activity` 上下文的桥接仅在前台 `MainActivity` 挂载；后台无界面 `FlutterCheckWorker` 引擎仅挂载 `BackgroundRemindersHostApi`、`BackgroundWorkerHostApi`/`FlutterApi` 与 `CloudSyncKeysHostApi`，由 `HeadlessFlutterEngineTest` 负向断言锁定；
@@ -26,7 +26,7 @@
 
 ## 被否决的方案
 
-- **启用 Pigeon `useJni: true`**：在当前 `pigeon: 27.3.0` + Android 后台无界面引擎下引入额外 JNI 绑定风险，收益低于标准 `BinaryMessenger` 编解码。
+- **升级至支持 JNI 模式的 Pigeon 高版本并启用 JNI**：在当前 `pub workspace` 下更高版本 `pigeon` 与 `flutter_test` 锁定的 `analyzer <13.0.0` 冲突，且在 Android 后台无界面引擎下引入额外 JNI 绑定风险，收益低于标准 `BinaryMessenger` 编解码。
 - **为 `ReminderDatabase` 拆分独立多锁或重写为 Room**：多锁易破坏跨表事务原子性与原 `@Synchronized` 互斥语义，重写 ORM 会引入与本轮目标无关的 SQLite 迁移回归面。
 
 ## 后果

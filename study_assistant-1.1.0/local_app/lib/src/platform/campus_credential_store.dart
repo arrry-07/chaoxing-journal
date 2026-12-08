@@ -1,16 +1,15 @@
-/// 校园凭据 Android 原生安全桥适配器（Pigeon 27.3.0，`useJni: false`）。
-///
-/// 调用方与原生宿主必须遵守的平台通道边界不变量：
-/// 1. Pigeon 零手写通道：`CampusCredentialsHostApi` 走标准 `BinaryMessenger`
-///    （`useJni: false`），所有生成文件受 `verify_pigeon_freshness.py` 逐字节门禁锁定。
-/// 2. 前台独占暴露面：`CampusCredentialsHostApi` 仅在前台 `MainActivity` 挂载，
-///    后台无界面 `FlutterEngine` 严禁注册该接口（由 `HeadlessFlutterEngineTest` 负向断言锁定）。
-/// 3. 后台迁移与无界面 Worker 隔离契约（同属 P4 平台层红线）：
-///    - `LegacyAssignmentNotificationMigrator` 必须在专用后台单线程 `"legacy-migrator"` 上执行；
-///    - `FlutterCheckWorker` 必须在拉起引擎前完成 `claimNotificationAttempt` 认领，
-///      取消/超时经 `HeadlessWorkerShutdownCoordinator` 先通知 Dart `cancel` 再有界销毁引擎，
-///      且仅 `outsideWindow` 允许回滚已认领信号。
-library;
+// 校园凭据 Android 原生安全桥适配器（Pigeon 27.3.0 标准 `BinaryMessenger` 模式）。
+//
+// 调用方与原生宿主必须遵守的平台通道边界不变量：
+// 1. Pigeon 零手写通道：`CampusCredentialsHostApi` 走标准 `BinaryMessenger`
+//    （无 JNI 依赖），所有生成文件受 `verify_pigeon_freshness.py` 逐字节门禁锁定。
+// 2. 前台独占暴露面：`CampusCredentialsHostApi` 仅在前台 `MainActivity` 挂载，
+//    后台无界面 `FlutterEngine` 严禁注册该接口（由 `HeadlessFlutterEngineTest` 负向断言锁定）。
+// 3. 后台迁移与无界面 Worker 隔离契约（同属 P4 平台层红线）：
+//    - `LegacyAssignmentNotificationMigrator` 必须在专用后台单线程 `"legacy-migrator"` 上执行；
+//    - `FlutterCheckWorker` 必须在拉起引擎前完成 `claimNotificationAttempt` 认领，
+//      取消/超时经 `HeadlessWorkerShutdownCoordinator` 先通知 Dart `cancel` 再有界销毁引擎，
+//      且仅 `outsideWindow` 允许回滚已认领信号。
 
 import 'dart:convert';
 

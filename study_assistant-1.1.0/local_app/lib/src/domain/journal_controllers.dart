@@ -1,12 +1,11 @@
-/// 应用级领域控制器装配与 8 组窄 `JournalScopeData` 契约聚合入口。
-///
-/// 调用方必须遵守的不变量：
-/// 1. 共享串行写队列：所有涉及当前账号读-改-写与快照发布的状态变更必须经共享 `SerialOperationQueue`
-///    串行化，仅轻量设备级偏好（`_displayWrites`）与筛选写入保持独立队列。
-/// 2. 非上帝类门面：本类不继承 `ChangeNotifier`，仅向页面暴露按领域隔离的不可变 `ValueListenable<T>`
-///    投影；持久化实现由 `src/bootstrap/` 注入，本模块零导入 `src/local/`。
-/// 3. 跨域错误隔离：各子域独立持有密封错误类型（`DomainError`），禁止跨子域覆盖彼此错误态。
-library;
+// 应用级领域控制器装配与 8 组窄 `JournalScopeData` 契约聚合入口。
+//
+// 调用方必须遵守的不变量：
+// 1. 共享串行写队列：所有涉及当前账号读-改-写与快照发布的状态变更必须经共享 `SerialOperationQueue`
+//    串行化，仅轻量设备级偏好（`_displayWrites`）与筛选写入保持独立队列。
+// 2. 非上帝类门面：本类不继承 `ChangeNotifier`，仅向页面暴露按领域隔离的不可变 `ValueListenable<T>`
+//    投影；持久化实现由 `src/bootstrap/` 注入，本模块零导入 `src/local/`。
+// 3. 跨域错误隔离：各子域独立持有密封错误类型（`DomainError`），禁止跨子域覆盖彼此错误态。
 
 import 'dart:async';
 

@@ -347,7 +347,7 @@
           "label": "前台宿主注册 11 通道与安全校验"
         }
       ],
-      "explanation": "pigeon 27.3.0（useJni: false）生成 12 份强类型桥接，彻底归零手写 MethodChannel 并受 verify_pigeon_freshness.py 逐字节门禁；CampusCredentialsHostApi 仅前台挂载，LegacyAssignmentNotificationMigrator 跑在专用 legacy-migrator 线程。"
+      "explanation": "pigeon 27.3.0（标准 BinaryMessenger，无 JNI）生成 12 份强类型桥接，彻底归零手写 MethodChannel 并受 verify_pigeon_freshness.py 逐字节门禁；CampusCredentialsHostApi 仅前台挂载，LegacyAssignmentNotificationMigrator 跑在专用 legacy-migrator 线程。"
     },
     {
       "id": "native_reminder_worker",
@@ -636,7 +636,7 @@
       "dot": "rose",
       "title": "Pigeon 强类型平台通道与后台隔离",
       "items": [
-        "6 份 schema（pigeon 27.3.0，useJni: false）覆盖 11 通道 88 方法，手写 MethodChannel 归零",
+        "6 份 schema（pigeon 27.3.0 标准 BinaryMessenger，无 JNI）覆盖 11 通道 88 方法，手写 MethodChannel 归零",
         "CampusCredentialsHostApi 仅前台挂载，LegacyAssignmentNotificationMigrator 走专用后台线程",
         "FlutterCheckWorker 引擎前认领信号（仅 outsideWindow 回滚），HeadlessWorkerShutdownCoordinator 先取消后销毁"
       ]

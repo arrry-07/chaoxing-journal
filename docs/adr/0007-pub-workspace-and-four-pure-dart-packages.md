@@ -15,7 +15,8 @@
 
 1. **在 `study_assistant-1.1.0/pubspec.yaml` 启用原生单锁文件 `pub workspace`**：
    - 工作区根保持在 `study_assistant-1.1.0/`，纳管 `local_app`（保持原路径与 `resolution: workspace`，确保发版脚本 `freeze_release.py`、`gitee_release_sync.py`、`check_docs_freshness.py` 与 `check_release_metadata.py` 零路径漂移兼容）及 4 个纯 Dart 子包，共享唯一 `study_assistant-1.1.0/pubspec.lock`。
-2. **拆分四个零 Flutter 依赖的纯 Dart 子包并由编译器强制 DAG**：
+2. **拆分四个零 Flutter 依赖的纯 Dart 子包，由 `pub` 依赖边界与架构守卫共同强制 DAG**：
+   - 各包 `pubspec.yaml` 仅声明允许的上游纯包依赖（由 `pub` 依赖解析与分析器阻断未声明导入），并由仓内 `local_app/test/guards/architecture_guard_test.dart`（`:483–533`）自动校验包间依赖白名单与零 `flutter` 依赖；
    - `packages/journal_core`：领域模型、`BuildEnvConfig`、北京时间/考试壁钟换算、时间信任与 `FB-005` 排序、提醒策略、云同步加密、脱敏与 HTML/UTF-16 安全文本处理（零上游仓内包依赖）。
    - `packages/chaoxing_client`：学习通多源解析器、会话/传输/9010 断路器策略与诊断累加器（仅依赖 `journal_core`）。
    - `packages/campus_client`：长理统一认证与校园只读查询客户端、周日首列动态表头课表解析（仅依赖 `journal_core`）。

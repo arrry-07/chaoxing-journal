@@ -36,7 +36,7 @@
       "duration": 8,
       "view": "arch",
       "title": "前后台双 Flutter 入口共享领域控制器",
-      "body": "前台 main 先完成本机会话与快照恢复再挂载界面，防止通知深链读到空白状态；WorkManager 经 Pigeon BackgroundWorkerHostApi 拉起无界面 backgroundMain 复用同一套 JournalControllers 与四纯包。",
+      "body": "前台 main 先完成本机会话与快照恢复再挂载界面，防止通知深链读到空白状态；原生 FlutterCheckWorker 创建无界面 FlutterEngine 并执行 backgroundMain 复用同一套 JournalControllers 与四纯包，Pigeon 负责双端握手与任务消息。",
       "focus": {
         "nodes": ["ui_shell", "domain_controllers", "native_reminder_worker"],
         "area": "left"
