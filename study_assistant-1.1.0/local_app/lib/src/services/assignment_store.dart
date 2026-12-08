@@ -5,12 +5,12 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart'
-    show MissingPluginException, PlatformException;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:crypto/crypto.dart' show sha256;
 
 import '../app/app_version.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
+import '../domain/reminders/reminder_controller.dart';
 import '../domain/serial_operation_queue.dart';
 import '../domain/session/session_controller.dart';
 import '../domain/sync/sync_controller.dart';
@@ -84,9 +84,9 @@ class AssignmentStore extends ChangeNotifier {
 
   AssignmentStore({
     required SecureSessionStore sessionStore,
-    required this.notificationService,
+    required LocalNotificationService notificationService,
     Future<void> Function()? cancelCampusDetails,
-    required this.widgetSnapshotService,
+    required WidgetSnapshotService widgetSnapshotService,
     PersonalFileService personalFileService = const PersonalFileService(),
     ManualAttachmentService? manualAttachmentService,
     LocalAssignmentRepository? repository,
@@ -101,8 +101,8 @@ class AssignmentStore extends ChangeNotifier {
     bool manageBackgroundSchedule = true,
     this.nativeLeaseOwner,
     NotificationRemoteStartContext? notificationRemoteStart,
-    this.backgroundSignalVersion,
-    this.reminderHistoryEnabled = false,
+    int? backgroundSignalVersion,
+    bool reminderHistoryEnabled = false,
     bool nativeReminderDeliveryEnabled = false,
     AppLogRecorder? logRecorder,
     DateTime Function()? clock,
@@ -118,9 +118,7 @@ class AssignmentStore extends ChangeNotifier {
              writeLeaseOwner: nativeLeaseOwner,
              clock: clock,
            ),
-       backgroundReminderGateway = backgroundReminderGateway,
        _manageBackgroundSchedule = manageBackgroundSchedule,
-       _cancelCampusDetails = cancelCampusDetails,
        _logRecorder = logRecorder ?? AppLogRecorder.foreground,
        _clock = clock ?? DateTime.now,
        _manualCloudSync = ManualCloudSyncEngine(
@@ -143,7 +141,7 @@ class AssignmentStore extends ChangeNotifier {
         SharedPrefsPersonalStateDirectWritesRepository(
           repository: this.repository,
         );
-    _reminderSettingsDirectWrites =
+    final resolvedReminderSettingsDirectWrites =
         reminderSettingsDirectWrites ??
         SharedPrefsReminderSettingsDirectWritesRepository(
           repository: this.repository,
@@ -158,7 +156,7 @@ class AssignmentStore extends ChangeNotifier {
     _sessionController = SessionController(
       sessionStore: sessionStore,
       accountSessionRepository: this.repository,
-      reminderSettingsDirectWrites: _reminderSettingsDirectWrites,
+      reminderSettingsDirectWrites: resolvedReminderSettingsDirectWrites,
       chaoxingClient: resolvedClient,
       widgetSnapshotService: widgetSnapshotService,
       nativeSharedPrefs: nativeSharedPrefs,
@@ -191,8 +189,27 @@ class AssignmentStore extends ChangeNotifier {
       warningLogger: (tag, code, message, stack) =>
           assignmentStoreLogWarning?.call(tag, code, message, stack),
     );
+    _reminderController = ReminderController(
+      session: _sessionController,
+      reminderSettingsRepository: this.repository,
+      reminderSettingsDirectWrites: resolvedReminderSettingsDirectWrites,
+      deviceSettings: _deviceSettings,
+      notificationService: notificationService,
+      widgetSnapshotService: widgetSnapshotService,
+      backgroundReminderGateway: backgroundReminderGateway,
+      cancelCampusDetails: cancelCampusDetails,
+      manageBackgroundSchedule: manageBackgroundSchedule,
+      nativeLeaseOwner: nativeLeaseOwner,
+      notificationRemoteStart: notificationRemoteStart,
+      backgroundSignalVersion: backgroundSignalVersion,
+      reminderHistoryEnabled: reminderHistoryEnabled,
+      logRecorder: _logRecorder,
+      clock: _clock,
+      operationQueue: _operationQueue,
+    );
     _sessionController.bindHooks(_buildSessionHooks());
     _syncController.bindHooks(_buildSyncHooks());
+    _reminderController.bindHooks(_buildReminderHooks());
   }
 
   final DateTime Function() _clock;
@@ -200,32 +217,35 @@ class AssignmentStore extends ChangeNotifier {
   late final SerialOperationQueue _operationQueue;
   late final SessionController _sessionController;
   late final SyncController _syncController;
+  late final ReminderController _reminderController;
 
   SessionController get sessionController => _sessionController;
   SessionReadPort get session => _sessionController;
   SyncController get syncController => _syncController;
+  ReminderController get reminderController => _reminderController;
   SerialOperationQueue get operationQueue => _operationQueue;
 
   SecureSessionStore get sessionStore => _sessionController.sessionStore;
-  final LocalNotificationService notificationService;
-  final Future<void> Function()? _cancelCampusDetails;
-  final WidgetSnapshotService widgetSnapshotService;
+  LocalNotificationService get notificationService =>
+      _reminderController.notificationService;
+  WidgetSnapshotService get widgetSnapshotService =>
+      _reminderController.widgetSnapshotService;
   PersonalFileService get personalFileService =>
       _sessionController.personalFileService;
   final ManualAttachmentService manualAttachmentService;
   final LocalAssignmentRepository repository;
   ChaoxingLocalClient get chaoxingClient => _syncController.chaoxingClient;
-  final BackgroundReminderGateway backgroundReminderGateway;
+  BackgroundReminderGateway get backgroundReminderGateway =>
+      _reminderController.backgroundReminderGateway;
   late final PersonalStateDirectWritesRepository _personalStateDirectWrites;
-  late final ReminderSettingsDirectWritesRepository
-  _reminderSettingsDirectWrites;
   late final DeviceSettingsAndFenceRepository _deviceSettings;
   final bool _manageBackgroundSchedule;
   final String? nativeLeaseOwner;
   NotificationRemoteStartContext? get notificationRemoteStart =>
       _syncController.notificationRemoteStart;
-  final int? backgroundSignalVersion;
-  final bool reminderHistoryEnabled;
+  int? get backgroundSignalVersion =>
+      _reminderController.backgroundSignalVersion;
+  bool get reminderHistoryEnabled => _reminderController.reminderHistoryEnabled;
   bool get nativeReminderDeliveryEnabled =>
       _sessionController.nativeReminderDeliveryEnabled;
   PersonalWorkspace personal = PersonalWorkspace();
@@ -393,7 +413,8 @@ class AssignmentStore extends ChangeNotifier {
   ) => _saveNotebook(update, expectedEpoch);
 
   int get accountEpoch => _generation;
-  int get reminderHistoryGeneration => _reminderHistoryGeneration;
+  int get reminderHistoryGeneration =>
+      _reminderController.reminderHistoryGeneration;
 
   Future<bool> savePersonal(
     PersonalWorkspace Function(PersonalWorkspace) update,
@@ -476,14 +497,14 @@ class AssignmentStore extends ChangeNotifier {
   bool get _loginRunning => _sessionController.isLoginRunning;
   String get syncSummary => _syncController.syncSummary;
 
-  bool get hasWidgetWarningOnly => _warningBuckets.hasWidgetWarningOnly(
+  bool get hasWidgetWarningOnly => _reminderController.hasWidgetWarningOnly(
     hasRecoveryWarnings: _recoveryWarnings.isNotEmpty,
     hasOperationError: _error != null,
     hasRepositoryRecoveryWarning: repository.recoveryWarning != null,
   );
 
   bool get hasNonQuietServiceWarning =>
-      _warningBuckets.isNotEmpty && !hasWidgetWarningOnly;
+      _reminderController.hasAnyWarningBuckets && !hasWidgetWarningOnly;
   bool get _authenticated => _sessionController.isAuthenticated;
   bool get _loading => _operationQueue.isBusy;
   bool get _agreementAccepted => _sessionController.agreementAccepted;
@@ -497,6 +518,7 @@ class AssignmentStore extends ChangeNotifier {
     return switch (_facadeError.source) {
       1 => _sessionController.errorMessage,
       2 => _syncController.errorMessage,
+      3 => _reminderController.errorMessage,
       _ => _facadeError.message,
     };
   }
@@ -517,34 +539,18 @@ class AssignmentStore extends ChangeNotifier {
   String? get _chaoxingDisplayName => _sessionController.displayName;
   String? get _chaoxingAvatarUrl => _sessionController.avatarUrl;
   DateTime? get _lastSyncAt => _syncController.rawLastSyncAt;
-  List<int> _reminderOffsetsMinutes = ReminderRulePolicy.defaultOffsetsMinutes;
-  bool _allowUrgentDeadlineNightBreakthrough = false;
-  String _deadlineChannelId = LocalNotificationService.assignmentV3Channel;
-  bool _migratedDeadlineChannelToV3ThisRestore = false;
-  BackgroundCheckSettings _backgroundCheckSettings =
-      const BackgroundCheckSettings(
-        enabled: true,
-        intervalMinutes: defaultAutoSyncIntervalMinutes,
-        notificationListenerEnabled: false,
-        newAssignmentReminderEnabled: true,
-        migratedFromLegacy: false,
-      );
   List<Assignment> get _assignments => _syncController.rawAssignments;
   bool get _nativeReminderAvailable =>
       _sessionController.nativeReminderAvailable;
-  bool _reminderHistoryReady = false;
-  int _reminderHistoryGeneration = 0;
   String? get _accountHash => _sessionController.accountHash;
   int get _nativeSessionEpoch => _sessionController.nativeSessionEpoch;
-  String? _backgroundWarning;
 
   bool get isAuthenticated => _authenticated;
   bool get isLoading => _loading;
   bool get agreementAccepted => _agreementAccepted;
-  final ReminderWarningBuckets _warningBuckets = ReminderWarningBuckets();
   List<String> get _recoveryWarnings => _sessionController.recoveryWarnings;
-  List<String> get serviceWarnings => _warningBuckets.serviceWarnings;
-  List<String> get manualSaveWarnings => _warningBuckets.manualSaveWarnings;
+  List<String> get serviceWarnings => _reminderController.serviceWarnings;
+  List<String> get manualSaveWarnings => _reminderController.manualSaveWarnings;
   String? get recoveryWarning => repository.recoveryWarning;
   String? get operationError => _error;
   String? get error => _combinedError;
@@ -572,31 +578,32 @@ class AssignmentStore extends ChangeNotifier {
   String get profileDisplayName => _profileDisplayName;
 
   DateTime? get lastSyncAt => _syncController.lastSyncAt;
-  int get autoSyncIntervalMinutes => _backgroundCheckSettings.enabled
-      ? _backgroundCheckSettings.intervalMinutes
-      : 0;
+  int get autoSyncIntervalMinutes =>
+      _reminderController.autoSyncIntervalMinutes;
   int get backgroundCheckIntervalMinutes =>
-      _backgroundCheckSettings.intervalMinutes;
-  bool get backgroundCheckEnabled => _backgroundCheckSettings.enabled;
+      _reminderController.backgroundCheckIntervalMinutes;
+  bool get backgroundCheckEnabled => _reminderController.backgroundCheckEnabled;
   bool get notificationListenerEnabled =>
-      _backgroundCheckSettings.notificationListenerEnabled;
+      _reminderController.notificationListenerEnabled;
   bool get newAssignmentReminderEnabled =>
-      _backgroundCheckSettings.newAssignmentReminderEnabled;
+      _reminderController.newAssignmentReminderEnabled;
   bool get allowUrgentDeadlineNightBreakthrough =>
-      _allowUrgentDeadlineNightBreakthrough;
-  String get activeDeadlineChannelId => _deadlineChannelId;
+      _reminderController.allowUrgentDeadlineNightBreakthrough;
+  String get activeDeadlineChannelId =>
+      _reminderController.activeDeadlineChannelId;
   bool get isUsingV3DeadlineChannel =>
-      _deadlineChannelId == LocalNotificationService.assignmentV3Channel;
+      _reminderController.isUsingV3DeadlineChannel;
   bool get isUsingV2DeadlineChannel =>
-      _deadlineChannelId == LocalNotificationService.assignmentV2Channel;
-  String? get backgroundWarning => _backgroundWarning;
-  DateTime? get nextBackgroundCheckAt => _nextBackgroundCheckAt;
+      _reminderController.isUsingV2DeadlineChannel;
+  String? get backgroundWarning => _reminderController.backgroundWarning;
+  DateTime? get nextBackgroundCheckAt =>
+      _reminderController.nextBackgroundCheckAt;
 
   Future<BackgroundReminderHealth?> inspectBackgroundReminderHealth() =>
-      _inspectBackgroundReminderHealth();
+      _reminderController.inspectBackgroundReminderHealth();
 
   List<int> get reminderOffsetsMinutes =>
-      List.unmodifiable(_reminderOffsetsMinutes);
+      _reminderController.reminderOffsetsMinutes;
   List<Assignment> get assignments => _syncController.assignments;
   final Set<String> _unfollowed = {};
   PinnedAssignments _pinned = const PinnedAssignments.empty();
@@ -665,6 +672,7 @@ class AssignmentStore extends ChangeNotifier {
     if (_disposed) return;
     _sessionController.syncContextNotifierOnly();
     _syncController.syncStateNotifierOnly();
+    _reminderController.syncNotifiersOnly();
     super.notifyListeners();
     _sessionController.notifyAuthIfChanged();
   }
@@ -757,18 +765,16 @@ class AssignmentStore extends ChangeNotifier {
 
   CourseworkGroup? courseworkGroupFor(String assignmentId) =>
       _courseworkGroupFor(assignmentId);
-  bool _privacyCleanupPending = false;
-  int _campusPrivacyCleanupRevision = 0;
-  final Set<String> _pendingNativeCleanupAccounts = <String>{};
-  bool get notificationPrivacyPending => _privacyCleanupPending;
-  int get campusPrivacyCleanupRevision => _campusPrivacyCleanupRevision;
-  bool get notificationDetails => notificationService.showDetails;
+  bool get notificationPrivacyPending =>
+      _reminderController.notificationPrivacyPending;
+  int get campusPrivacyCleanupRevision =>
+      _reminderController.campusPrivacyCleanupRevision;
+  bool get notificationDetails => _reminderController.notificationDetails;
   Future<void> saveNotificationDetails(bool value) =>
-      _saveNotificationDetails(value);
+      _reminderController.saveNotificationDetails(value);
 
   DisplayPreferences display = const DisplayPreferences();
   Future<void>? _displayWrites;
-  bool _widgetThemeSyncPending = false;
 
   Future<String?> saveDisplay(DisplayPreferences next) => _saveDisplay(next);
 
@@ -913,29 +919,31 @@ class AssignmentStore extends ChangeNotifier {
       );
 
   Future<bool> saveReminderRule(List<int> offsetsMinutes) =>
-      _saveReminderRule(offsetsMinutes);
+      _reminderController.saveReminderRule(offsetsMinutes);
 
   Future<bool> saveBackgroundCheckEnabled(bool enabled) =>
-      _saveBackgroundCheckEnabled(enabled);
+      _reminderController.saveBackgroundCheckEnabled(enabled);
 
   Future<bool> saveBackgroundCheckIntervalMinutes(int minutes) =>
-      _saveBackgroundCheckIntervalMinutes(minutes);
+      _reminderController.saveBackgroundCheckIntervalMinutes(minutes);
 
   Future<bool> saveNotificationListenerEnabled(bool enabled) =>
-      _saveNotificationListenerEnabled(enabled);
+      _reminderController.saveNotificationListenerEnabled(enabled);
 
   Future<bool> saveNewAssignmentReminderEnabled(bool enabled) =>
-      _saveNewAssignmentReminderEnabled(enabled);
+      _reminderController.saveNewAssignmentReminderEnabled(enabled);
 
   Future<bool> saveAllowUrgentDeadlineNightBreakthrough(bool enabled) =>
-      _saveAllowUrgentDeadlineNightBreakthrough(enabled);
+      _reminderController.saveAllowUrgentDeadlineNightBreakthrough(enabled);
 
   Future<bool> saveDeadlineChannelId(String channelId) =>
-      _saveDeadlineChannelId(channelId);
+      _reminderController.saveDeadlineChannelId(channelId);
 
   Future<TestDeadlineNotificationOutcome> sendTestDeadlineNotification({
     int delayMillis = 3000,
-  }) => _sendTestDeadlineNotification(delayMillis: delayMillis);
+  }) => _reminderController.sendTestDeadlineNotification(
+    delayMillis: delayMillis,
+  );
 
   /// Reloads durable sync timestamps and journal records if a headless
   /// background check persisted newer state while this foreground store was idle.
@@ -960,7 +968,7 @@ class AssignmentStore extends ChangeNotifier {
     int? beforeId,
     String? category,
     List<ReminderSubjectRef> subjectRefs = const [],
-  }) => _loadReminderHistory(
+  }) => _reminderController.loadReminderHistory(
     snapshotMaxId: snapshotMaxId,
     beforeId: beforeId,
     category: category,
@@ -969,14 +977,15 @@ class AssignmentStore extends ChangeNotifier {
 
   Future<ReminderSubjectEvidence> inspectReminderSubjects(
     List<ReminderSubjectRef> refs,
-  ) => _inspectReminderSubjects(refs);
+  ) => _reminderController.inspectReminderSubjects(refs);
 
   Future<ReminderExplanation> explainReminder({
     required String kind,
     required String id,
-  }) => _explainReminder(kind: kind, id: id);
+  }) => _reminderController.explainReminder(kind: kind, id: id);
 
-  Future<void> retryReminderRecovery() => _retryReminderRecovery();
+  Future<void> retryReminderRecovery() =>
+      _reminderController.retryReminderRecovery();
 
   Future<void> _run(Future<void> Function() action) => _operationQueue.run(
     action,
@@ -1078,8 +1087,10 @@ class AssignmentStore extends ChangeNotifier {
     readAccountEpoch: () => accountEpoch,
     invokeReconcileExternalSyncState: reconcileExternalSyncState,
     onDerivedCachesInvalidated: _clearPersonalDerivedCaches,
-    readBackgroundCheckSettings: () => _backgroundCheckSettings,
-    markReminderMutationPending: _markReminderMutationPending,
+    readBackgroundCheckSettings: () =>
+        _reminderController.backgroundCheckSettings,
+    markReminderMutationPending:
+        _reminderController.markReminderMutationPending,
     afterAssignmentsChanged:
         ({
           completeSync = false,
@@ -1088,7 +1099,7 @@ class AssignmentStore extends ChangeNotifier {
           allowSourceBaselineUpdate = true,
           syncFailure,
           completedAt,
-        }) => _afterAssignmentsChanged(
+        }) => _reminderController.afterAssignmentsChanged(
           completeSync: completeSync,
           detectNewAssignments: detectNewAssignments,
           syncCompleted: syncCompleted,
@@ -1097,15 +1108,11 @@ class AssignmentStore extends ChangeNotifier {
           completedAt: completedAt,
         ),
     reconcileBackgroundControls: ({now}) =>
-        _reconcileBackgroundControls(now: now),
-    recordBackgroundCheckObservation: _recordBackgroundCheckObservation,
-    setBackgroundWarning: (warning, {addToServiceBucket = false}) {
-      _backgroundWarning = warning;
-      if (addToServiceBucket && warning != null) {
-        _warningBuckets.addServiceWarning(warning);
-      }
-    },
-    hasAnyWarningBuckets: () => _warningBuckets.isNotEmpty,
+        _reminderController.reconcileBackgroundControls(now: now),
+    recordBackgroundCheckObservation:
+        _reminderController.recordBackgroundCheckObservation,
+    setBackgroundWarning: _reminderController.setBackgroundWarning,
+    hasAnyWarningBuckets: () => _reminderController.hasAnyWarningBuckets,
     hasWidgetWarningOnly: () => hasWidgetWarningOnly,
     onSyncErrorUpdated: (next) {
       if (next != null) {
@@ -1134,61 +1141,40 @@ class AssignmentStore extends ChangeNotifier {
 
   SessionCollaborationHooks _buildSessionHooks() => SessionCollaborationHooks(
     isSyncOperationActive: _syncController.isSyncOperationActive,
-    clearServiceWarnings: _warningBuckets.clearAll,
-    addServiceWarning: _warningBuckets.addServiceWarning,
-    readServiceWarnings: () => _warningBuckets.serviceWarnings,
-    prepareReminderHistorySession: _prepareReminderHistorySession,
-    clearReminderHistorySessionState: () {
-      _reminderHistoryReady = false;
-      _reminderHistoryGeneration = 0;
-    },
-    retireReminderHistoryBeforeLogout: _retireReminderHistoryBeforeLogout,
+    clearServiceWarnings: _reminderController.clearServiceWarnings,
+    addServiceWarning: _reminderController.addServiceWarning,
+    readServiceWarnings: () => _reminderController.serviceWarnings,
+    prepareReminderHistorySession:
+        _reminderController.prepareReminderHistorySession,
+    clearReminderHistorySessionState:
+        _reminderController.clearReminderHistorySessionState,
+    retireReminderHistoryBeforeLogout:
+        _reminderController.retireReminderHistoryBeforeLogout,
     restoreAccountData: ({afterBackupImport = false}) =>
         _restoreAccountData(afterBackupImport: afterBackupImport),
     resetAccountMemoryState: _resetAccountMemoryState,
     onAccountRestoreFailed: () async {
       _syncController.clearAssignmentsOnRestoreFailure();
-      widgetSnapshotService.clock = _clock;
-      widgetSnapshotService.courseworkState =
-          const LocalCourseworkState.empty();
-      widgetSnapshotService.termCatalog = null;
-      if (_manageBackgroundSchedule) {
-        try {
-          await widgetSnapshotService.saveAssignmentsForContext(
-            const [],
-            authenticated: false,
-            range: display.widgetRange,
-          );
-        } catch (widgetError) {
-          debugPrint(
-            '[WidgetSnapshot] restore_clear: ${widgetError.runtimeType}',
-          );
-        }
-      }
+      await _reminderController.clearWidgetOnAccountRestoreFailed();
     },
     afterSessionRestored: () async {
-      await _reconcileBackgroundControls();
+      await _reminderController.reconcileBackgroundControls();
       await _syncController.syncLaunchVersionMarker();
-      final legacyAssignmentVerified =
-          await _maybeMigrateLegacyAssignmentSchedules();
-      await _maybeMigrateLegacyManualSchedules(
+      final legacyAssignmentVerified = await _reminderController
+          .maybeMigrateLegacyAssignmentSchedules();
+      await _reminderController.maybeMigrateLegacyManualSchedules(
         legacyAssignmentVerified: legacyAssignmentVerified,
       );
     },
-    cancelPrivateNotifications: () => _cancelPrivateNotifications(),
-    clearWidgetForAccountTransition: () async {
-      widgetSnapshotService.clock = _clock;
-      widgetSnapshotService.courseworkState =
-          const LocalCourseworkState.empty();
-      widgetSnapshotService.termCatalog = null;
-      await widgetSnapshotService.saveAssignmentsForContext(
-        const [],
-        authenticated: false,
-        range: display.widgetRange,
-      );
-    },
+    cancelPrivateNotifications: () =>
+        _reminderController.cancelPrivateNotifications(),
+    clearWidgetForAccountTransition:
+        _reminderController.clearWidgetForAccountTransition,
     readWidgetRange: () => display.widgetRange,
-    onLoginStarting: _syncController.handleLoginStarting,
+    onLoginStarting: () {
+      _syncController.handleLoginStarting();
+      _reminderController.handleLoginStarting();
+    },
     deferRestoreToPendingCloudPublication: (newAccountHash) {
       final pending = _cloudPublication;
       if (pending?.accountHash == newAccountHash) {
@@ -1203,8 +1189,8 @@ class AssignmentStore extends ChangeNotifier {
     afterLoginCommitted: () async {
       _syncController.setPendingVersionUpgradeRefresh(false);
       await _syncController.markCurrentAppVersionLaunched();
-      await _reconcileBackgroundControls();
-      await _maybeMigrateLegacyManualSchedules();
+      await _reminderController.reconcileBackgroundControls();
+      await _reminderController.maybeMigrateLegacyManualSchedules();
     },
     startPostLoginSync:
         ({
@@ -1223,8 +1209,9 @@ class AssignmentStore extends ChangeNotifier {
     shouldSkipPostLoginProfileHydration: () =>
         _syncController.shouldSkipPostLoginProfileHydration,
     afterAssignmentsChanged: ({updateWidget = true}) =>
-        _afterAssignmentsChanged(updateWidget: updateWidget),
-    markReminderMutationPending: _markReminderMutationPending,
+        _reminderController.afterAssignmentsChanged(updateWidget: updateWidget),
+    markReminderMutationPending:
+        _reminderController.markReminderMutationPending,
     syncedCourseworkKeys: _syncedCourseworkKeys,
     readCurrentNotebook: () => notebook,
     markCloudPublication:
@@ -1253,18 +1240,16 @@ class AssignmentStore extends ChangeNotifier {
       _lastCloudSettingsStatus = null;
       _setPinSaveError(null);
       _syncController.handleLogoutImmediateReset();
+      _reminderController.handleLogoutImmediateReset();
       _acknowledgedDeadlineChangeIds = <String>{};
     },
-    recordFailedNativeLogoutCleanup: (outgoingAccountHash) async {
-      _pendingNativeCleanupAccounts.add(outgoingAccountHash);
-      await _persistNativeCleanupAccounts();
-    },
-    markPrivacyCleanupPending: () {
-      _privacyCleanupPending = true;
-    },
+    recordFailedNativeLogoutCleanup:
+        _reminderController.recordFailedNativeLogoutCleanup,
+    markPrivacyCleanupPending: _reminderController.markPrivacyCleanupPending,
     hasPendingNativeCleanupAccounts: () =>
-        _pendingNativeCleanupAccounts.isNotEmpty,
-    reconcileBackgroundControls: _reconcileBackgroundControls,
+        _reminderController.hasPendingNativeCleanupAccounts,
+    reconcileBackgroundControls:
+        _reminderController.reconcileBackgroundControls,
     onCloudCheckpointRecoveryCleared: () {
       _lastCloudResult = null;
       _lastCloudSettingsStatus = null;
@@ -1296,13 +1281,67 @@ class AssignmentStore extends ChangeNotifier {
     onPublish: notifyListeners,
   );
 
+  ReminderCollaborationHooks _buildReminderHooks() =>
+      ReminderCollaborationHooks(
+        republishCloudStateIfPending: _republishCloudStateIfPending,
+        prunePins: _prunePins,
+        readCourseAssignments: () => courseAssignments,
+        readAllAccountAssignments: () => <Assignment>[
+          ..._assignments,
+          ..._hiddenAssignments,
+        ],
+        readEffectiveHiddenAssignmentIds: _effectiveHiddenAssignmentIds,
+        readUnfollowedCourseKeys: () => _unfollowed,
+        readCourseworkState: () => _courseworkState,
+        readDailyPlanAssignmentLookup: () => dailyPlanAssignmentLookup,
+        readPersonalWorkspace: () => personal,
+        readNotebook: () => notebook,
+        readDisplayPreferences: () => display,
+        readTermCatalog: () => termCatalog,
+        readLastSyncAt: () => _lastSyncAt,
+        readCompletedSyncSourceResults: () => _lastSyncSourceResults.isNotEmpty
+            ? _lastSyncSourceResults
+            : chaoxingClient.sourceResults,
+        courseworkGroupFor: courseworkGroupFor,
+        findAssignment: findAssignment,
+        inspectReminderSubjects: inspectReminderSubjects,
+        nextBackgroundTarget: _syncController.nextBackgroundTarget,
+        onReminderErrorUpdated: (next) {
+          if (next != null) {
+            _facadeError = (
+              message: null,
+              source: 3,
+              pinError: _facadeError.pinError,
+            );
+          } else if (_facadeError.source == 3) {
+            _facadeError = (
+              message: null,
+              source: 0,
+              pinError: _facadeError.pinError,
+            );
+          }
+        },
+        onQueuedOperationStart: () {
+          _facadeError = (
+            message: null,
+            source: 0,
+            pinError: _facadeError.pinError,
+          );
+        },
+        onQueuedOperationFinally:
+            _syncController.clearActiveSyncAndPreviewOnQueueFinally,
+        onPublish: notifyListeners,
+      );
+
   @override
   void dispose() {
     _sessionController.markDisposing();
     _syncController.markDisposing();
+    _reminderController.markDisposing();
     _cancelForegroundCloudRequest();
     _syncController.cancelForDispose();
     repository.dispose();
+    _reminderController.dispose();
     _syncController.dispose();
     _sessionController.dispose();
     _operationQueue.dispose();

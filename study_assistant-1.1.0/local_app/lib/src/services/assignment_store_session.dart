@@ -814,7 +814,7 @@ extension _AssignmentStoreSession on AssignmentStore {
         stack,
       );
       if (_isSessionCurrent(session)) {
-        _warningBuckets.addServiceWarning('云同步记录已载入，提醒或小组件未能更新');
+        _reminderController.addServiceWarning('云同步记录已载入，提醒或小组件未能更新');
       }
     }
     if (_isSessionCurrent(session) &&
@@ -936,12 +936,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _pinsNeedSave = false;
     _setPinSaveError(null);
     _journalRestoreFailed = false;
-    _reminderOffsetsMinutes = ReminderRulePolicy.defaultOffsetsMinutes;
-    _allowUrgentDeadlineNightBreakthrough = false;
-    _deadlineChannelId = LocalNotificationService.assignmentV3Channel;
-    _migratedDeadlineChannelToV3ThisRestore = false;
-    notificationService.activeDeadlineChannelId =
-        LocalNotificationService.assignmentV3Channel;
+    _reminderController.resetAccountMemoryState();
     _syncController.resetAccountMemoryState();
   }
 
@@ -983,44 +978,15 @@ extension _AssignmentStoreSession on AssignmentStore {
     Future<void> requiredStage(String name, Future<void> Function() action) =>
         stage(name, action, critical: true);
 
-    await stage('通知隐私', () async {
-      final privacy = await _deviceSettings.loadPrivacyState();
-      final details = privacy.showDetails;
-      final cleanupPending = privacy.privacyCleanupPending;
-      final verifiedHidden = privacy.verifiedHidden;
-      _pendingNativeCleanupAccounts
-        ..clear()
-        ..addAll(privacy.pendingNativeCleanupAccounts);
-      notificationService.showDetails = details;
-      _privacyCleanupPending =
-          (_manageBackgroundSchedule && !details && !verifiedHidden) ||
-          cleanupPending ||
-          _pendingNativeCleanupAccounts.isNotEmpty;
-      if (_privacyCleanupPending) {
-        try {
-          await _cancelPrivateNotifications(
-            hideCampusDetails: !details && !verifiedHidden,
-          );
-        } catch (error) {
-          _sessionController.addRecoveryWarning(_privacyCleanupMessage(error));
-        }
-      }
-    });
+    await stage(
+      '通知隐私',
+      () => _reminderController.restorePrivacyStage(
+        onPrivacyCleanupWarning: _sessionController.addRecoveryWarning,
+      ),
+    );
     await stage('显示设置', () async {
       display = await _deviceSettings.loadDisplayPreferences();
-      if (_manageBackgroundSchedule) {
-        try {
-          await widgetSnapshotService.syncThemeMode(display.themeMode);
-          _widgetThemeSyncPending = false;
-        } on MissingPluginException {
-          _widgetThemeSyncPending = false;
-        } catch (widgetError) {
-          _widgetThemeSyncPending = true;
-          debugPrint(
-            '[WidgetSnapshot] restore_theme: ${widgetError.runtimeType}',
-          );
-        }
-      }
+      await _reminderController.syncWidgetThemeOnRestore(display.themeMode);
     });
     await stage('首页筛选', () async {
       if (_authenticated) homeFilters = await repository.loadHomeFilters();
@@ -1045,77 +1011,9 @@ extension _AssignmentStoreSession on AssignmentStore {
         );
       }
     });
-    await stage('提醒设置', () async {
-      _reminderOffsetsMinutes = await _reminderSettingsDirectWrites
-          .loadOffsetsMinutes();
-      final account = _account;
-      _allowUrgentDeadlineNightBreakthrough =
-          (_authenticated && account != null)
-          ? await repository.loadAllowUrgentNightBreakthrough(account)
-          : false;
-      final savedDeadlineChannel = (_authenticated && account != null)
-          ? await repository.loadDeadlineChannelId(account)
-          : null;
-      if (_authenticated && account != null) {
-        final alreadyAutoMigrated = await _reminderSettingsDirectWrites
-            .loadDeadlineChannelV3AutoMigrated(account);
-        final isLegacyChannel =
-            savedDeadlineChannel ==
-                LocalNotificationService.assignmentChannel ||
-            savedDeadlineChannel ==
-                LocalNotificationService.assignmentV2Channel;
-        if (isLegacyChannel && !alreadyAutoMigrated) {
-          final snap = _captureSession();
-          try {
-            await _reminderSettingsDirectWrites.saveDeadlineChannelSelection(
-              LocalNotificationService.assignmentV3Channel,
-              snap.authenticated ? snap.account : null,
-              markV3AutoMigrated: true,
-              canCommit: _scopedWriteGateFor(snap),
-            );
-            _migratedDeadlineChannelToV3ThisRestore = true;
-          } on StaleSessionWriteException {
-            // Session changed mid-restore; leave persisted state untouched.
-          } catch (_) {
-            // Keep running restore using the upgraded in-memory default below.
-          }
-          _deadlineChannelId = LocalNotificationService.assignmentV3Channel;
-        } else {
-          _deadlineChannelId = await notificationService
-              .resolveDefaultDeadlineChannel(
-                storedChannelId: savedDeadlineChannel,
-              );
-          if (_deadlineChannelId ==
-                  LocalNotificationService.assignmentV3Channel &&
-              !alreadyAutoMigrated) {
-            final snap = _captureSession();
-            try {
-              await _reminderSettingsDirectWrites
-                  .markDeadlineChannelV3AutoMigrated(
-                    snap.authenticated ? snap.account : null,
-                    canCommit: _scopedWriteGateFor(snap),
-                  );
-            } on StaleSessionWriteException {
-              // Session changed mid-restore; leave persisted state untouched.
-            } catch (_) {
-              // Keep running restore using the upgraded in-memory default.
-            }
-          }
-        }
-      } else {
-        _deadlineChannelId = LocalNotificationService.assignmentV3Channel;
-      }
-      notificationService.activeDeadlineChannelId = _authenticated
-          ? _deadlineChannelId
-          : LocalNotificationService.assignmentV3Channel;
-    });
+    await stage('提醒设置', _reminderController.restoreReminderSettingsStage);
     await stage('自动同步设置', () async {
-      final snap = _captureSession();
-      _backgroundCheckSettings = await _reminderSettingsDirectWrites
-          .loadAndMigrateBackgroundCheck(
-            account: snap.authenticated ? snap.account : null,
-            canCommit: _scopedWriteGateFor(snap),
-          );
+      await _reminderController.restoreBackgroundCheckSettingsStage();
       await _syncController.reloadServerBackoffDuringRestore();
     });
     await stage('同步记录', _syncController.restoreSyncMetadataStage);

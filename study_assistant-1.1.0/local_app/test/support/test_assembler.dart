@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_assistant_mobile/src/domain/reminders/reminder_controller.dart';
 import 'package:study_assistant_mobile/src/domain/serial_operation_queue.dart';
 import 'package:study_assistant_mobile/src/domain/session/session_controller.dart';
 import 'package:study_assistant_mobile/src/domain/sync/sync_controller.dart';
@@ -534,6 +535,67 @@ class JournalTestHarness {
       warningLogger: warningLogger,
       hooks: hooks,
       bindClientVerificationProbe: bindClientVerificationProbe,
+    );
+  }
+
+  /// Factory for constructing a standalone [ReminderController] paired with a
+  /// [SessionReadPort] in domain unit tests without instantiating
+  /// `AssignmentStore` or unrelated domains.
+  static ReminderController createReminderController({
+    required SessionReadPort session,
+    ReminderSettingsRepository? reminderSettingsRepository,
+    ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
+    DeviceSettingsAndFenceRepository? deviceSettings,
+    LocalNotificationService? notificationService,
+    WidgetSnapshotService? widgetSnapshotService,
+    BackgroundReminderGateway backgroundReminderGateway =
+        const BackgroundReminderGateway(),
+    Future<void> Function()? cancelCampusDetails,
+    bool manageBackgroundSchedule = true,
+    String? nativeLeaseOwner,
+    NotificationRemoteStartContext? notificationRemoteStart,
+    int? backgroundSignalVersion,
+    bool reminderHistoryEnabled = false,
+    AppLogRecorder? logRecorder,
+    DateTime Function()? clock,
+    SerialOperationQueue? operationQueue,
+    ReminderCollaborationHooks hooks = const ReminderCollaborationHooks(),
+  }) {
+    final fallbackRepo =
+        reminderSettingsRepository == null ||
+            reminderSettingsDirectWrites == null ||
+            deviceSettings == null
+        ? LocalAssignmentRepository(
+            backgroundReminderGateway: backgroundReminderGateway,
+            writeLeaseOwner: nativeLeaseOwner,
+            clock: clock,
+          )
+        : null;
+    return ReminderController(
+      session: session,
+      reminderSettingsRepository: reminderSettingsRepository ?? fallbackRepo!,
+      reminderSettingsDirectWrites:
+          reminderSettingsDirectWrites ??
+          SharedPrefsReminderSettingsDirectWritesRepository(
+            repository: fallbackRepo!,
+          ),
+      deviceSettings:
+          deviceSettings ??
+          SharedPrefsDeviceSettingsRepository(repository: fallbackRepo!),
+      notificationService: notificationService ?? FakeNotificationService(),
+      widgetSnapshotService:
+          widgetSnapshotService ?? FakeWidgetSnapshotService(),
+      backgroundReminderGateway: backgroundReminderGateway,
+      cancelCampusDetails: cancelCampusDetails,
+      manageBackgroundSchedule: manageBackgroundSchedule,
+      nativeLeaseOwner: nativeLeaseOwner,
+      notificationRemoteStart: notificationRemoteStart,
+      backgroundSignalVersion: backgroundSignalVersion,
+      reminderHistoryEnabled: reminderHistoryEnabled,
+      logRecorder: logRecorder,
+      clock: clock,
+      operationQueue: operationQueue,
+      hooks: hooks,
     );
   }
 }

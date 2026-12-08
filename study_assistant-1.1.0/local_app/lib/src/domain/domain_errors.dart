@@ -408,6 +408,151 @@ final class SyncOperationFailedError extends SyncError {
       Object.hash(SyncOperationFailedError, message, reportPersistFailed);
 }
 
+/// Sealed error hierarchy for reminder rules, deadline notification channels,
+/// background check controls, and notification privacy operations owned by
+/// `ReminderController`.
+@immutable
+sealed class ReminderError extends DomainError {
+  const ReminderError();
+
+  /// Maps an arbitrary reminder operational exception into a typed
+  /// [ReminderError] using the exact baseline classification rules.
+  factory ReminderError.fromException(Object error) {
+    if (error is ReminderError) {
+      return error;
+    }
+    if (error is LocalStorageWriteException) {
+      return ReminderStorageWriteError(error.message);
+    }
+    final raw = error.toString().replaceFirst('Bad state: ', '');
+    if (raw == '未知的截止提醒通知渠道') {
+      return const ReminderUnknownDeadlineChannelError();
+    }
+    if (raw == '旧提醒未能清理，通知详情尚未关闭，请在提醒体检重试') {
+      return const ReminderPrivacyCleanupIncompleteError();
+    }
+    if (raw == '隐私设置已保存，部分旧提醒未更新，请在提醒体检重试') {
+      return const ReminderPrivacySavedPartialUpdateError();
+    }
+    if (raw == '设置已保存，但后台提醒设置未确认，请重试') {
+      return const ReminderBackgroundControlsUnconfirmedError();
+    }
+    if (raw.contains('SocketException') ||
+        raw.contains('Failed host lookup') ||
+        raw.contains('Connection') ||
+        raw.contains('timeout')) {
+      return const ReminderNetworkError();
+    }
+    if (raw.contains('没有获取到作业')) {
+      return const ReminderEmptyFetchError();
+    }
+    if (raw.contains('同步失败')) {
+      return const ReminderSyncFailedError();
+    }
+    return ReminderOperationFailedError(raw);
+  }
+}
+
+final class ReminderUnknownDeadlineChannelError extends ReminderError {
+  const ReminderUnknownDeadlineChannelError();
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReminderUnknownDeadlineChannelError;
+
+  @override
+  int get hashCode => (ReminderUnknownDeadlineChannelError).hashCode;
+}
+
+final class ReminderPrivacyCleanupIncompleteError extends ReminderError {
+  const ReminderPrivacyCleanupIncompleteError();
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReminderPrivacyCleanupIncompleteError;
+
+  @override
+  int get hashCode => (ReminderPrivacyCleanupIncompleteError).hashCode;
+}
+
+final class ReminderPrivacySavedPartialUpdateError extends ReminderError {
+  const ReminderPrivacySavedPartialUpdateError();
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReminderPrivacySavedPartialUpdateError;
+
+  @override
+  int get hashCode => (ReminderPrivacySavedPartialUpdateError).hashCode;
+}
+
+final class ReminderBackgroundControlsUnconfirmedError extends ReminderError {
+  const ReminderBackgroundControlsUnconfirmedError();
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReminderBackgroundControlsUnconfirmedError;
+
+  @override
+  int get hashCode => (ReminderBackgroundControlsUnconfirmedError).hashCode;
+}
+
+final class ReminderStorageWriteError extends ReminderError {
+  const ReminderStorageWriteError(this.message);
+
+  final String message;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReminderStorageWriteError && other.message == message;
+
+  @override
+  int get hashCode => Object.hash(ReminderStorageWriteError, message);
+}
+
+final class ReminderNetworkError extends ReminderError {
+  const ReminderNetworkError();
+
+  @override
+  bool operator ==(Object other) => other is ReminderNetworkError;
+
+  @override
+  int get hashCode => (ReminderNetworkError).hashCode;
+}
+
+final class ReminderEmptyFetchError extends ReminderError {
+  const ReminderEmptyFetchError();
+
+  @override
+  bool operator ==(Object other) => other is ReminderEmptyFetchError;
+
+  @override
+  int get hashCode => (ReminderEmptyFetchError).hashCode;
+}
+
+final class ReminderSyncFailedError extends ReminderError {
+  const ReminderSyncFailedError();
+
+  @override
+  bool operator ==(Object other) => other is ReminderSyncFailedError;
+
+  @override
+  int get hashCode => (ReminderSyncFailedError).hashCode;
+}
+
+final class ReminderOperationFailedError extends ReminderError {
+  const ReminderOperationFailedError(this.message);
+
+  final String message;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReminderOperationFailedError && other.message == message;
+
+  @override
+  int get hashCode => Object.hash(ReminderOperationFailedError, message);
+}
+
 /// Pure formatter mapping typed [DomainError] values to user-facing Chinese
 /// messages identical to the pre-refactor baseline.
 abstract final class DomainErrorMessages {
@@ -460,6 +605,16 @@ abstract final class DomainErrorMessages {
         message.isEmpty ? '操作没有完成，请稍后再试。' : message,
         reportPersistFailed,
       ),
+    ReminderUnknownDeadlineChannelError() => '未知的截止提醒通知渠道',
+    ReminderPrivacyCleanupIncompleteError() => '旧提醒未能清理，通知详情尚未关闭，请在提醒体检重试',
+    ReminderPrivacySavedPartialUpdateError() => '隐私设置已保存，部分旧提醒未更新，请在提醒体检重试',
+    ReminderBackgroundControlsUnconfirmedError() => '设置已保存，但后台提醒设置未确认，请重试',
+    ReminderStorageWriteError(:final message) => message,
+    ReminderNetworkError() => '作业刷新失败，请检查网络后再试。',
+    ReminderEmptyFetchError() => '暂时没有刷新到作业。如果你确认学习通里有未完成作业，请稍后再试。',
+    ReminderSyncFailedError() => '学习通作业同步失败，请稍后再试。',
+    ReminderOperationFailedError(:final message) =>
+      message.isEmpty ? '操作没有完成，请稍后再试。' : message,
   };
 
   /// Maps an arbitrary exception to its baseline user-facing Chinese message.

@@ -48,7 +48,7 @@ void main() {
         expect(entry['level'], 'error');
         expect(
           entry['frames'],
-          contains(contains('assignment_store_reminders.dart:')),
+          contains(contains('reminder_controller.dart:')),
         );
       }
       expect(raw, isNot(contains('Synthetic course title')));

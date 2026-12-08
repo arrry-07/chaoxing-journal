@@ -8,7 +8,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
     final messages = [
       _error,
       repository.recoveryWarning,
-      ..._warningBuckets.serviceWarnings,
+      ...this.serviceWarnings,
       ..._recoveryWarnings,
     ].whereType<String>().where((s) => s.isNotEmpty).toSet();
     return messages.isEmpty ? null : messages.join('；');
@@ -22,7 +22,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
   }) {
     final mergedWarnings = {
       if (repository.recoveryWarning != null) repository.recoveryWarning!,
-      ...(warnings ?? _warningBuckets.serviceWarnings),
+      ...(warnings ?? this.serviceWarnings),
     };
     return [
       saved ? successMessage : failureMessage,
@@ -1372,19 +1372,13 @@ extension _AssignmentStorePersonal on AssignmentStore {
         widgetError = '显示设置已保存，小组件更新失败，请稍后刷新';
       }
     }
-    if (changes.themeChanged &&
-        _manageBackgroundSchedule &&
-        !_disposed &&
-        display.themeMode == next.themeMode) {
-      try {
-        await widgetSnapshotService.syncThemeMode(next.themeMode);
-        _widgetThemeSyncPending = false;
-      } on MissingPluginException {
-        _widgetThemeSyncPending = false;
-      } catch (_) {
-        _widgetThemeSyncPending = true;
-        widgetError ??= '显示设置已保存，小组件更新失败，请稍后刷新';
-      }
+    if (changes.themeChanged && display.themeMode == next.themeMode) {
+      final themeWarning = await _reminderController
+          .syncWidgetThemeOnDisplayChange(
+            next.themeMode,
+            isCurrentTheme: () => display.themeMode == next.themeMode,
+          );
+      widgetError ??= themeWarning;
     }
     return widgetError;
   }
