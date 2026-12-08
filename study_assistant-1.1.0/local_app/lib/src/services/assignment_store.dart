@@ -532,12 +532,15 @@ class AssignmentStore extends ChangeNotifier {
   bool get _authenticated => _sessionController.isAuthenticated;
   bool get _loading => _operationQueue.isBusy;
   bool get _agreementAccepted => _sessionController.agreementAccepted;
-  String? _legacyOperationError;
-  String? get _error =>
-      _legacyOperationError ?? _sessionController.errorMessage;
+  ({String? message, bool showSessionError}) _facadeError = (
+    message: null,
+    showSessionError: false,
+  );
+  String? get _error => _facadeError.showSessionError
+      ? _sessionController.errorMessage
+      : _facadeError.message;
   set _error(String? value) {
-    _legacyOperationError = value;
-    _sessionController.clearError();
+    _facadeError = (message: value, showSessionError: false);
   }
 
   String? get _account => _sessionController.account;
@@ -1386,12 +1389,10 @@ class AssignmentStore extends ChangeNotifier {
       _lastCloudSettingsStatus = null;
     },
     onSessionErrorUpdated: (next) {
-      if (next != null) {
-        _legacyOperationError = null;
-      }
+      _facadeError = (message: null, showSessionError: next != null);
     },
     onQueuedOperationStart: () {
-      _legacyOperationError = null;
+      _facadeError = (message: null, showSessionError: false);
     },
     onQueuedOperationFinally: () {
       _activeSyncSession = null;

@@ -294,6 +294,203 @@ void main() {
   });
 
   test(
+    'concurrent markNoticeLocalRead paused mid-save and syncAssignments preserves both read state and new notice (P3-1)',
+    () async {
+      TestStorageSeeder.empty();
+      final repository = _GatedNoticeSaveRepository();
+      await repository.activateAccount('student');
+      final oldNotice = CourseNotice(
+        id: 'cx:notice:${'a' * 64}',
+        courseName: '高等数学',
+        title: '旧通知',
+        platformUnread: true,
+        localRead: false,
+        lastSyncedAt: DateTime.utc(2030, 5, 19),
+      );
+      final incomingOldUnread = CourseNotice(
+        id: oldNotice.id,
+        courseName: '高等数学',
+        title: '旧通知',
+        platformUnread: true,
+        localRead: false,
+        lastSyncedAt: DateTime.utc(2030, 5, 20),
+      );
+      final newNotice = CourseNotice(
+        id: 'cx:notice:${'b' * 64}',
+        courseName: '高等数学',
+        title: '新通知',
+        platformUnread: true,
+        lastSyncedAt: DateTime.utc(2030, 5, 20),
+      );
+      await repository.saveCourseNotices(
+        CourseNoticeCollection(items: [oldNotice]),
+        'student',
+      );
+      final store = JournalTestHarness.createStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        repository: repository,
+        chaoxingClient: _NoticeSourceClient(
+          SyncSourcePhase.success,
+          notices: [incomingOldUnread, newNotice],
+        ),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      expect(
+        store.courseNotices.items
+            .singleWhere((notice) => notice.id == oldNotice.id)
+            .localRead,
+        isFalse,
+      );
+
+      repository.gateNextSave = true;
+      final readFuture = store.markNoticeLocalRead(oldNotice.id);
+      await repository.firstGatedSaveStarted.future;
+      final syncFuture = store.syncAssignments();
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.gatedSaveCount, 1);
+
+      repository.releaseFirstGatedSave.complete();
+      expect(await readFuture, isTrue);
+      await syncFuture;
+
+      for (final collection in [
+        store.courseNotices,
+        await repository.loadCourseNotices(),
+      ]) {
+        expect(
+          collection.items.map((notice) => notice.id),
+          containsAll([oldNotice.id, newNotice.id]),
+        );
+        expect(
+          collection.items
+              .singleWhere((notice) => notice.id == oldNotice.id)
+              .localRead,
+          isTrue,
+        );
+        expect(
+          collection.items
+              .singleWhere((notice) => notice.id == newNotice.id)
+              .localRead,
+          isFalse,
+        );
+      }
+    },
+  );
+
+  test(
+    'concurrent syncAssignments paused mid-fetch and markNoticeLocalRead preserves both new notice and read state (P3-1)',
+    () async {
+      TestStorageSeeder.empty();
+      final repository = LocalAssignmentRepository();
+      await repository.activateAccount('student');
+      final oldNotice = CourseNotice(
+        id: 'cx:notice:${'a' * 64}',
+        courseName: '高等数学',
+        title: '旧通知',
+        platformUnread: true,
+        localRead: false,
+        lastSyncedAt: DateTime.utc(2030, 5, 19),
+      );
+      final incomingOldUnread = CourseNotice(
+        id: oldNotice.id,
+        courseName: '高等数学',
+        title: '旧通知',
+        platformUnread: true,
+        localRead: false,
+        lastSyncedAt: DateTime.utc(2030, 5, 20),
+      );
+      final newNotice = CourseNotice(
+        id: 'cx:notice:${'b' * 64}',
+        courseName: '高等数学',
+        title: '新通知',
+        platformUnread: true,
+        lastSyncedAt: DateTime.utc(2030, 5, 20),
+      );
+      await repository.saveCourseNotices(
+        CourseNoticeCollection(items: [oldNotice]),
+        'student',
+      );
+      final client = _GatedNoticeFetchClient(
+        SyncSourcePhase.success,
+        notices: [incomingOldUnread, newNotice],
+      );
+      final store = JournalTestHarness.createStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        repository: repository,
+        chaoxingClient: client,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      final syncFuture = store.syncAssignments();
+      await client.fetchStarted.future;
+      final readFuture = store.markNoticeLocalRead(oldNotice.id);
+      await Future<void>.delayed(Duration.zero);
+
+      client.releaseFetch.complete();
+      await syncFuture;
+      expect(await readFuture, isTrue);
+
+      for (final collection in [
+        store.courseNotices,
+        await repository.loadCourseNotices(),
+      ]) {
+        expect(
+          collection.items.map((notice) => notice.id),
+          containsAll([oldNotice.id, newNotice.id]),
+        );
+        expect(
+          collection.items
+              .singleWhere((notice) => notice.id == oldNotice.id)
+              .localRead,
+          isTrue,
+        );
+      }
+    },
+  );
+
+  test(
+    'non-session operation clears legacy facade error without wiping SessionReadPort typed error',
+    () async {
+      TestStorageSeeder.empty();
+      final repository = LocalAssignmentRepository();
+      await repository.activateAccount('student');
+      final store = JournalTestHarness.createStore(
+        sessionStore: _MemorySessionStore(account: 'student'),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        repository: repository,
+        chaoxingClient: _NoticeSourceClient(SyncSourcePhase.success),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      await store.loginChaoxing(
+        account: 'student',
+        password: 'pw',
+        agreementAccepted: false,
+      );
+      expect(store.operationError, '请先阅读并同意服务协议和隐私协议');
+      expect(
+        store.session.contextListenable.value.errorMessage,
+        '请先阅读并同意服务协议和隐私协议',
+      );
+
+      await store.syncAssignments();
+      expect(store.operationError, isNull);
+      expect(
+        store.session.contextListenable.value.errorMessage,
+        '请先阅读并同意服务协议和隐私协议',
+      );
+    },
+  );
+
+  test(
     'course notice cache save failure is partial after homework save',
     () async {
       TestStorageSeeder.empty();
@@ -1536,6 +1733,54 @@ class _FailingNoticeSaveRepository extends LocalAssignmentRepository {
   ) async {
     noticeSaveAttempts++;
     throw StateError('通知缓存写入失败');
+  }
+}
+
+class _GatedNoticeSaveRepository extends LocalAssignmentRepository {
+  bool gateNextSave = false;
+  int gatedSaveCount = 0;
+  final Completer<void> firstGatedSaveStarted = Completer<void>();
+  final Completer<void> releaseFirstGatedSave = Completer<void>();
+
+  @override
+  Future<void> saveCourseNotices(
+    CourseNoticeCollection value,
+    String account,
+  ) async {
+    if (gateNextSave) {
+      gatedSaveCount++;
+      if (!firstGatedSaveStarted.isCompleted) {
+        firstGatedSaveStarted.complete();
+        await releaseFirstGatedSave.future;
+      }
+    }
+    await super.saveCourseNotices(value, account);
+  }
+}
+
+class _GatedNoticeFetchClient extends _NoticeSourceClient {
+  _GatedNoticeFetchClient(super.courseNoticePhase, {super.notices});
+
+  final Completer<void> fetchStarted = Completer<void>();
+  final Completer<void> releaseFetch = Completer<void>();
+
+  @override
+  Future<List<Assignment>> fetchAssignmentsWithOptions({
+    bool collectCourseNotices = false,
+    bool enableTaskEngineProbe = false,
+    bool preferIncrementalDetails = false,
+    SyncWatermarkState watermarks = const SyncWatermarkState.empty(),
+  }) async {
+    if (!fetchStarted.isCompleted) {
+      fetchStarted.complete();
+    }
+    await releaseFetch.future;
+    return super.fetchAssignmentsWithOptions(
+      collectCourseNotices: collectCourseNotices,
+      enableTaskEngineProbe: enableTaskEngineProbe,
+      preferIncrementalDetails: preferIncrementalDetails,
+      watermarks: watermarks,
+    );
   }
 }
 

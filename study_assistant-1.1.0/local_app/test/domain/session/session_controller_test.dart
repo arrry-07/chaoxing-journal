@@ -253,6 +253,14 @@ void main() {
 
         expect(await controller.scopedWriteGateFor(firstASnap)(), isFalse);
         expect(await controller.scopedWriteGateFor(secondASnap)(), isTrue);
+
+        // Standalone controller without isSyncOperationActive fails closed on non-null syncOperation.
+        final unverifiedSyncSnap = controller.captureSnapshot(syncOperation: 7);
+        expect(controller.isSessionCurrent(unverifiedSyncSnap), isFalse);
+        expect(
+          await controller.scopedWriteGateFor(unverifiedSyncSnap)(),
+          isFalse,
+        );
       },
     );
   });
@@ -313,6 +321,31 @@ void main() {
         await controller.logout();
         expect(controller.isAuthenticated, isFalse);
         expect(authTicks, greaterThan(ticksAfterLogin));
+
+        // Rejected login resets contextListenable.value.isLoginRunning to false on completion.
+        client.onLogin = (account, password) async =>
+            const ChaoxingLoginResult(success: false, message: '密码错误');
+        final runningObserved = <bool>[];
+        void recordLoginRunning() {
+          runningObserved.add(
+            controller.contextListenable.value.isLoginRunning,
+          );
+        }
+
+        controller.contextListenable.addListener(recordLoginRunning);
+        await controller.loginChaoxing(
+          account: 'student-1',
+          password: 'wrong',
+          agreementAccepted: true,
+        );
+        controller.contextListenable.removeListener(recordLoginRunning);
+        expect(runningObserved, contains(true));
+        expect(controller.isLoginRunning, isFalse);
+        expect(controller.contextListenable.value.isLoginRunning, isFalse);
+        expect(
+          controller.contextListenable.value.error,
+          const SessionOperationFailedError('密码错误'),
+        );
       },
     );
 

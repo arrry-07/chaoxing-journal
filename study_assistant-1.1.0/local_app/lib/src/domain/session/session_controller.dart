@@ -348,11 +348,14 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
 
   void setError(SessionError? next) {
     _error = next;
+    syncContextNotifierOnly();
     _hooks.onSessionErrorUpdated?.call(next);
   }
 
   void clearError() {
     _error = null;
+    syncContextNotifierOnly();
+    _hooks.onSessionErrorUpdated?.call(null);
   }
 
   Set<String> courseworkAliasConflictsForSession() {
@@ -394,7 +397,7 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
     if (checkAccountHash && accountHash != _accountHash) return false;
     if (syncOperation != null) {
       final syncCheck = _hooks.isSyncOperationActive;
-      if (syncCheck != null && !syncCheck(syncOperation)) {
+      if (syncCheck == null || !syncCheck(syncOperation)) {
         return false;
       }
     }
@@ -652,6 +655,7 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
     final loginTiming = SyncTimingRecorder(SyncTimingMode.postLoginAll);
     _loginRunning = true;
     final generation = ++_epoch;
+    syncContextNotifierOnly();
     _hooks.onLoginStarting?.call();
     ({AssignmentSyncScope scope, bool preferIncrementalDetails})? syncPlan;
     _chaoxingClient.deferProfile = true;
@@ -939,6 +943,7 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
       });
     } finally {
       _loginRunning = false;
+      syncContextNotifierOnly();
       if (_hooks.hasPendingCloudPublication?.call() == true &&
           _hooks.republishCloudStateIfPending != null) {
         await _operationQueue.enqueue(_hooks.republishCloudStateIfPending!);
