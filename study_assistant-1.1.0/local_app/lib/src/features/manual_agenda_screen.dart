@@ -206,7 +206,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
     if (!ok || widget.store.isManualPinned(e) != pinned) {
       showJournalMessage(
         context,
-        widget.store.operationError ?? '置顶状态保存失败，请稍后重试',
+        widget.store.pinSaveError ?? '置顶状态保存失败，请稍后重试',
       );
       return;
     }
@@ -229,7 +229,7 @@ class _AgendaState extends State<ManualAgendaScreen> {
               if (!undone) {
                 showJournalMessage(
                   context,
-                  widget.store.operationError ?? '撤销失败，请稍后重试',
+                  widget.store.pinSaveError ?? '撤销失败，请稍后重试',
                 );
                 return;
               }

@@ -35,6 +35,7 @@ class _ControllableSyncClient extends ChaoxingLocalClient {
   Completer<void>? fetchStarted;
   Completer<List<Assignment>>? fetchCompleter;
   List<Assignment> cannedAssignments = const <Assignment>[];
+  List<SyncSourceResult>? cannedSourceResults;
   List<SyncIssue> cannedIssues = const <SyncIssue>[];
   String? cannedWarning;
   Assignment? returnedWork;
@@ -65,13 +66,15 @@ class _ControllableSyncClient extends ChaoxingLocalClient {
     if (fetchCompleter != null) {
       return fetchCompleter!.future;
     }
-    sourceResults = <SyncSourceResult>[
-      const SyncSourceResult(
-        source: 'courseWork',
-        phase: SyncSourcePhase.success,
-        succeededCourses: 1,
-      ),
-    ];
+    sourceResults =
+        cannedSourceResults ??
+        <SyncSourceResult>[
+          const SyncSourceResult(
+            source: 'courseWork',
+            phase: SyncSourcePhase.success,
+            succeededCourses: 1,
+          ),
+        ];
     issues = List<SyncIssue>.of(cannedIssues);
     lastSyncWarning = cannedWarning;
     return cannedAssignments;
@@ -451,13 +454,29 @@ void main() {
         await h.repo.activateAccount('student-1');
         await h.session.restoreSession();
 
+        final rawReasonCodes = <String>['examPcSupplementUnavailable'];
+        final rawSources = <SyncSourceResult>[
+          SyncSourceResult(
+            source: 'exam',
+            phase: SyncSourcePhase.partial,
+            succeededCourses: 2,
+            failedCourses: 0,
+            recordCount: 3,
+            unconfirmedCount: 1,
+            detailUnconfirmedCount: 0,
+            reasonCodes: rawReasonCodes,
+          ),
+        ];
         h.client.cannedAssignments = <Assignment>[_homework('801')];
+        h.client.cannedSourceResults = rawSources;
         h.client.cannedIssues = <SyncIssue>[
           const SyncIssue(SyncIssueKind.partial, '单门课程超时'),
         ];
         h.client.cannedWarning = '单门课程超时';
         SyncStateSnapshot? observedSnapshot;
         var sourceMutationBlocked = false;
+        var reasonClearBlocked = false;
+        var reasonAddBlocked = false;
         var issueClearBlocked = false;
         var issueAddBlocked = false;
         h.sync.stateListenable.addListener(() {
@@ -465,6 +484,22 @@ void main() {
           if (snap.syncReport.sourceResults.isNotEmpty &&
               snap.syncReport.issues.isNotEmpty) {
             observedSnapshot = snap;
+            // Mutate caller's original input list before final disk persistence.
+            rawReasonCodes
+              ..clear()
+              ..add('callerTampered');
+            try {
+              snap.syncReport.sourceResults.first.reasonCodes.clear();
+            } on UnsupportedError {
+              reasonClearBlocked = true;
+            }
+            try {
+              snap.syncReport.sourceResults.first.reasonCodes.add(
+                'subscriberTampered',
+              );
+            } on UnsupportedError {
+              reasonAddBlocked = true;
+            }
             try {
               snap.syncReport.sourceResults.clear();
             } on UnsupportedError {
@@ -488,19 +523,46 @@ void main() {
         await h.sync.syncAssignments();
         expect(observedSnapshot, isNotNull);
         expect(sourceMutationBlocked, isTrue);
+        expect(reasonClearBlocked, isTrue);
+        expect(reasonAddBlocked, isTrue);
         expect(issueClearBlocked, isTrue);
         expect(issueAddBlocked, isTrue);
-        expect(observedSnapshot!.syncReport.sourceResults, hasLength(1));
+        for (final src in <SyncSourceResult>[
+          observedSnapshot!.syncReport.sourceResults.single,
+          h.sync.syncReport.sourceResults.single,
+          h.sync.lastSyncSourceResults.single,
+        ]) {
+          expect(src.source, 'exam');
+          expect(src.phase, SyncSourcePhase.partial);
+          expect(src.succeededCourses, 2);
+          expect(src.failedCourses, 0);
+          expect(src.recordCount, 3);
+          expect(src.unconfirmedCount, 1);
+          expect(src.detailUnconfirmedCount, 0);
+          expect(src.reasonCodes, <String>['examPcSupplementUnavailable']);
+          expect(src.isNormalDegradation, isTrue);
+        }
         expect(observedSnapshot!.syncReport.issues, hasLength(1));
-        expect(h.sync.syncReport.sourceResults, hasLength(1));
         expect(h.sync.syncReport.issues, hasLength(1));
         final diskReport = (await h.syncMeta.loadSyncMetadata(
           'student-1',
         )).report!;
         expect(diskReport.sourceResults, hasLength(1));
+        final diskSource = diskReport.sourceResults.single;
+        expect(diskSource.source, 'exam');
+        // SyncSourceResult.fromJson normalizes partial + nonDegradingReasonCodes to success,
+        // proving the persisted JSON kept the exact non-empty reasonCodes intact.
+        expect(diskSource.phase, SyncSourcePhase.success);
+        expect(diskSource.succeededCourses, 2);
+        expect(diskSource.failedCourses, 0);
+        expect(diskSource.recordCount, 3);
+        expect(diskSource.unconfirmedCount, 1);
+        expect(diskSource.detailUnconfirmedCount, 0);
+        expect(diskSource.reasonCodes, <String>['examPcSupplementUnavailable']);
         expect(diskReport.issues, hasLength(1));
 
         // Typed SyncReportPersistFailedError on final report write failure.
+        h.client.cannedSourceResults = null;
         h.client.cannedIssues = const <SyncIssue>[];
         h.client.cannedWarning = null;
         h.syncMeta.failNonRunningReportSaves = true;
@@ -681,6 +743,30 @@ void main() {
           );
           expect(h.sync.lastSyncAttemptAt, isNull);
           expect(h.sync.serverBackoffUntil, isNull);
+          expect(h.sync.syncReport.phase, SyncPhase.idle);
+
+          // Branch 6c: session rotates during loadCourseworkState after report reload succeeds -> aborts before reloadJournal.
+          h.syncMeta.reloadPersistedReportOverride = null;
+          await h.repo.activateAccount('student-1');
+          await h.session.loginChaoxing(
+            account: 'student-1',
+            password: 'pw',
+            agreementAccepted: true,
+          );
+          final workerTime3 = DateTime.utc(2026, 12, 8, 11, 30);
+          await h.syncMeta.saveSyncAttemptAt(workerTime3, account: 'student-1');
+          await h.syncMeta.saveSyncDataAt(workerTime3, account: 'student-1');
+          final journalCallsBefore6c = h.repo.loadJournalCalls;
+          Future<void>? logoutDuringCourseworkRead;
+          h.repo.onBeforeLoadCourseworkState = () async {
+            h.repo.onBeforeLoadCourseworkState = null;
+            logoutDuringCourseworkRead = h.session.logout();
+          };
+          expect(await h.sync.reconcileExternalSyncState(), isFalse);
+          expect(h.repo.loadJournalCalls, journalCallsBefore6c);
+          await logoutDuringCourseworkRead;
+          expect(h.sync.assignments, isEmpty);
+          expect(h.sync.lastSyncAttemptAt, isNull);
           expect(h.sync.syncReport.phase, SyncPhase.idle);
         },
       );

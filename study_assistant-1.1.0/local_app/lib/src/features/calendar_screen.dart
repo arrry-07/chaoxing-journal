@@ -763,7 +763,7 @@ class _CalendarScreenState extends State<CalendarScreen>
           final undone = await widget.store.togglePin(assignment);
           if (!mounted || widget.store.accountEpoch != epoch) return;
           if (!undone) {
-            _showFeedback(widget.store.operationError ?? '撤销失败，请稍后重试');
+            _showFeedback(widget.store.pinSaveError ?? '撤销失败，请稍后重试');
             return;
           }
           JournalMotion.pin(widget.store.display, pinned: !pinned);
@@ -781,7 +781,7 @@ class _CalendarScreenState extends State<CalendarScreen>
     if (!mounted) return;
     setState(() => _manualBusy = false);
     if (!ok || widget.store.isManualPinned(entry) != pinned) {
-      _showFeedback(widget.store.operationError ?? '置顶状态保存失败，请稍后重试');
+      _showFeedback(widget.store.pinSaveError ?? '置顶状态保存失败，请稍后重试');
       return;
     }
     JournalMotion.pin(widget.store.display, pinned: pinned);
@@ -798,7 +798,7 @@ class _CalendarScreenState extends State<CalendarScreen>
           final undone = await widget.store.toggleManualPin(entry);
           if (!mounted || widget.store.accountEpoch != epoch) return;
           if (!undone) {
-            _showFeedback(widget.store.operationError ?? '撤销失败，请稍后重试');
+            _showFeedback(widget.store.pinSaveError ?? '撤销失败，请稍后重试');
             return;
           }
           JournalMotion.pin(widget.store.display, pinned: !pinned);

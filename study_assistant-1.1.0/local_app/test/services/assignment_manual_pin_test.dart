@@ -240,7 +240,8 @@ void main() {
       expect(store.isManualPinned(a), isTrue);
       expect(store.isManualPinned(d), isTrue);
       expect((await repo.loadPinnedAssignments('A')).keys, store.pinnedKeys);
-      expect(store.operationError, contains('置顶'));
+      expect(store.pinSaveError, contains('置顶'));
+      expect(store.operationError, isNull);
       expect(loading, isNotEmpty);
       expect(loading, everyElement(isFalse));
     },

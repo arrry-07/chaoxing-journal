@@ -1,11 +1,19 @@
 // Formal-source fixtures intentionally isolate the existing formal request flow.
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
+import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
+import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
+import 'package:study_assistant_mobile/src/features/course_list_screen.dart';
+import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/local/native_shared_prefs_adapter.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -518,7 +526,7 @@ void main() {
       repository.failPinSaves = true;
       expect(await store.togglePin(targetWork), isFalse);
       expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
-      expect(store.operationError, '置顶更改未保存，请稍后重试');
+      expect(store.operationError, isNull);
 
       // 1. Failing sync shows sync failure while keeping pinSaveError intact.
       client.shouldFail = true;
@@ -527,18 +535,167 @@ void main() {
       expect(store.operationError, '模拟读取失败');
       expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
 
-      // 2. Subsequent successful sync clears sync error; pin save failure resurfaces!
+      // 2. Subsequent successful sync clears sync error without leaking pinSaveError into operationError.
       client.shouldFail = false;
       await store.syncAssignments();
       expect(store.syncController.error, isNull);
       expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
-      expect(store.operationError, '置顶更改未保存，请稍后重试');
+      expect(store.operationError, isNull);
 
       // 3. Only a pin-domain operation clears the pin save error.
       repository.failPinSaves = false;
       expect(await store.togglePin(targetWork), isTrue);
       expect(store.pinSaveError, isNull);
       expect(store.operationError, isNull);
+    },
+  );
+
+  testWidgets(
+    'decoupled pinSaveError does not poison calendar refresh or course follow undo, and active sync error does not mask new pin failure copy',
+    (tester) async {
+      await initializeDateFormatting('zh_CN');
+      TestStorageSeeder.autoSyncDisabled();
+      final now = DateTime(2026, 5, 26, 12, 0, 5);
+      final repository = _FailingPinSaveRepository();
+      await repository.activateAccount('student');
+      const course = CourseRef(courseId: '1', clazzId: '2', name: '高等数学');
+      await repository.saveCourses(const <CourseRef>[
+        course,
+      ], account: 'student');
+      final targetWork = _assignment(id: 'cx:work:1:2:3', title: '高数作业');
+      await repository.mergeAndSave(<Assignment>[targetWork]);
+      final client = _MutableSyncClient(<Assignment>[targetWork]);
+      final store = JournalTestHarness.createStore(
+        sessionStore: FakeSecureSessionStore(
+          account: 'student',
+          password: 'pw',
+        ),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        repository: repository,
+        chaoxingClient: client,
+        manageBackgroundSchedule: true,
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final todo = ManualEntry(
+        id: 'todo-pin-1',
+        title: '带考证入场',
+        kind: 'todo',
+        at: now.add(const Duration(hours: 2)),
+      );
+      expect(
+        await store.saveNotebook(
+          (_) => StudyNotebook(entries: <ManualEntry>[todo]),
+          store.accountEpoch,
+        ),
+        isTrue,
+      );
+
+      // Trigger a pin save failure first so store.pinSaveError is populated.
+      repository.failPinSaves = true;
+      expect(await store.togglePin(targetWork), isFalse);
+      expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+      expect(store.operationError, isNull);
+
+      // (1a) Calendar refresh succeeds and shows "本次刷新已完成", while pinSaveError stays readable.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: CalendarScreen(store: store, clock: () => now),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('刷新'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('本次刷新已完成（12:00:05）'), findsOneWidget);
+      expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+
+      // (1b) Course follow toggle succeeds and keeps "撤销" action while pinSaveError stays readable.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: CourseListScreen(store: store, clock: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(store.follows(course.key), isFalse);
+      expect(find.text('撤销'), findsOneWidget);
+      expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+
+      // (2) With an active sync failure on store.operationError, a new pin failure shows pin copy rather than stale sync error.
+      client.shouldFail = true;
+      await store.syncAssignments();
+      expect(store.operationError, '模拟读取失败');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: ManualAgendaScreen(store: store, clock: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('带考证入场'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('置顶'));
+      await tester.pumpAndSettle();
+      expect(find.text('置顶更改未保存，请稍后重试'), findsOneWidget);
+      expect(find.text('模拟读取失败'), findsNothing);
+      expect(store.operationError, '模拟读取失败');
+      expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+    },
+  );
+
+  test(
+    'cold-start restoreSession consumes notificationClickMissingV1 once and preserves message on facade across account sync-memory reset until user sync',
+    () async {
+      const missingCopy = '该提醒对应的课业已不存在';
+      TestStorageSeeder.seed(
+        autoSyncIntervalMinutes: 0,
+        extra: const <String, Object>{
+          StorageKeyRegistry.notificationClickMissingV1: missingCopy,
+        },
+      );
+      final repository = LocalAssignmentRepository();
+      await repository.activateAccount('student');
+      final targetWork = _assignment(id: 'cx:work:1:2:9', title: '既有作业');
+      await repository.mergeAndSave(<Assignment>[targetWork]);
+      final client = _MutableSyncClient(<Assignment>[targetWork]);
+      final store = JournalTestHarness.createStore(
+        sessionStore: FakeSecureSessionStore(
+          account: 'student',
+          password: 'pw',
+        ),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        repository: repository,
+        chaoxingClient: client,
+        manageBackgroundSchedule: false,
+        clock: () => DateTime(2026, 5, 26, 12),
+      );
+      addTearDown(store.dispose);
+
+      await store.restoreSession();
+
+      // Preference key was consumed once and removed from SharedPreferences.
+      expect(
+        await const NativeSharedPrefsAdapter()
+            .consumeNotificationClickMissingMessage(),
+        isNull,
+      );
+      // Facade still exposes the exact session notice after _restoreAccountData's sync reset.
+      expect(store.operationError, missingCopy);
+      expect(store.error, missingCopy);
+
+      // Subsequent user-initiated sync clears the old facade notice via onQueuedOperationStart.
+      await store.syncAssignments();
+      expect(store.operationError, isNull);
+      expect(store.error, isNull);
     },
   );
 

@@ -227,7 +227,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
                 if (!undone) {
                   showJournalMessage(
                     context,
-                    widget.store.operationError ?? '撤销失败，请稍后重试',
+                    widget.store.pinSaveError ?? '撤销失败，请稍后重试',
                   );
                 }
               }());
@@ -237,7 +237,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
       } else {
         showJournalMessage(
           context,
-          widget.store.operationError ?? '置顶状态保存失败，请稍后重试',
+          widget.store.pinSaveError ?? '置顶状态保存失败，请稍后重试',
         );
       }
     } finally {

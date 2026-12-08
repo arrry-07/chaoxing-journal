@@ -494,12 +494,11 @@ class AssignmentStore extends ChangeNotifier {
   );
   String? get pinSaveError => _facadeError.pinError;
   String? get _error {
-    final primary = switch (_facadeError.source) {
+    return switch (_facadeError.source) {
       1 => _sessionController.errorMessage,
       2 => _syncController.errorMessage,
       _ => _facadeError.message,
     };
-    return primary ?? _facadeError.pinError;
   }
 
   set _error(String? value) {
@@ -1109,11 +1108,19 @@ class AssignmentStore extends ChangeNotifier {
     hasAnyWarningBuckets: () => _warningBuckets.isNotEmpty,
     hasWidgetWarningOnly: () => hasWidgetWarningOnly,
     onSyncErrorUpdated: (next) {
-      _facadeError = (
-        message: null,
-        source: next != null ? 2 : 0,
-        pinError: _facadeError.pinError,
-      );
+      if (next != null) {
+        _facadeError = (
+          message: null,
+          source: 2,
+          pinError: _facadeError.pinError,
+        );
+      } else if (_facadeError.source == 2) {
+        _facadeError = (
+          message: null,
+          source: 0,
+          pinError: _facadeError.pinError,
+        );
+      }
     },
     onQueuedOperationStart: () {
       _facadeError = (
@@ -1263,11 +1270,19 @@ class AssignmentStore extends ChangeNotifier {
       _lastCloudSettingsStatus = null;
     },
     onSessionErrorUpdated: (next) {
-      _facadeError = (
-        message: null,
-        source: next != null ? 1 : 0,
-        pinError: _facadeError.pinError,
-      );
+      if (next != null) {
+        _facadeError = (
+          message: null,
+          source: 1,
+          pinError: _facadeError.pinError,
+        );
+      } else if (_facadeError.source == 1) {
+        _facadeError = (
+          message: null,
+          source: 0,
+          pinError: _facadeError.pinError,
+        );
+      }
     },
     onQueuedOperationStart: () {
       _facadeError = (

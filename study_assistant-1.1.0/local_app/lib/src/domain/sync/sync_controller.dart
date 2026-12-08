@@ -366,9 +366,25 @@ class SyncController extends ChangeNotifier {
     syncStateNotifierOnly();
   }
 
+  static SyncSourceResult _freezeSourceResult(SyncSourceResult s) =>
+      SyncSourceResult(
+        source: s.source,
+        phase: s.phase,
+        succeededCourses: s.succeededCourses,
+        failedCourses: s.failedCourses,
+        recordCount: s.recordCount,
+        unconfirmedCount: s.unconfirmedCount,
+        detailUnconfirmedCount: s.detailUnconfirmedCount,
+        reasonCodes: List<String>.unmodifiable(s.reasonCodes),
+      );
+
+  static List<SyncSourceResult> _freezeSourceResults(
+    Iterable<SyncSourceResult> results,
+  ) => List<SyncSourceResult>.unmodifiable(results.map(_freezeSourceResult));
+
   static SyncReport _freezeReport(SyncReport report) => report.copyWith(
     issues: List<SyncIssue>.unmodifiable(report.issues),
-    sourceResults: List<SyncSourceResult>.unmodifiable(report.sourceResults),
+    sourceResults: _freezeSourceResults(report.sourceResults),
   );
 
   void _assignSyncReport(SyncReport next) {
@@ -2325,7 +2341,7 @@ class SyncController extends ChangeNotifier {
     final reusedWorkDetails = _syncReport.reusedWorkDetails;
     final reusedWorkLists = _syncReport.reusedWorkLists;
     final capturedIssues = List<SyncIssue>.of(chaoxingClient.issues);
-    var capturedSourceResults = List<SyncSourceResult>.of(
+    var capturedSourceResults = _freezeSourceResults(
       chaoxingClient.sourceResults,
     );
     _lastSyncSourceResults = capturedSourceResults;
@@ -2373,12 +2389,12 @@ class SyncController extends ChangeNotifier {
     if (courseworkRepository.identityConflictCount > 0) {
       warning ??= '部分旧记录存在重复关联，已暂停其提醒，请查看本地记录';
       final sources = courseworkRepository.identityConflictSources;
-      capturedSourceResults = [
+      capturedSourceResults = _freezeSourceResults([
         for (final source in capturedSourceResults)
           sources.contains(source.source)
               ? source.withIdentityConflict()
               : source,
-      ];
+      ]);
       _lastSyncSourceResults = capturedSourceResults;
       chaoxingClient.sourceResults = capturedSourceResults;
     }

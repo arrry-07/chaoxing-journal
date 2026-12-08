@@ -837,7 +837,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           final undone = await store.togglePin(assignment);
           if (!mounted || store.accountEpoch != epoch) return;
           if (!undone) {
-            feedback(store.operationError ?? '撤销失败，请稍后重试');
+            feedback(store.pinSaveError ?? '撤销失败，请稍后重试');
             return;
           }
           JournalMotion.pin(store.display, pinned: !pinned);
