@@ -198,6 +198,14 @@ if ($LASTEXITCODE -ne 0) { throw 'L9 预检未通过' }
 
 [离线对比入口](../../../../scripts/compare_l9_catalog.mjs)同时校验 CHECK 约束、扩展位置、迁移账本与 `recent_hashes` 列。合成回归在独立回环 PG16 建空库 `l9_catalog_test`，设 `L9_TEST_PGPORT` 后运行 `node --test supabase/tests/l9_catalog_test.mjs`。
 
+## Lessons from v2.5.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md).
+
+- When a scheduler test exercises the real notification plugin with fixed dates, bind the service clock and the plugin's validation clock to the same instant. Keep the production plugin assertion and verify the scheduled UTC instant.
+- On Windows, confirm the test process UTC offset before claiming cross-time-zone coverage. Use Linux CI runs to verify Shanghai and Los Angeles when the Windows Dart process reports the same offset for both.
+- When a Windows Git archive contains non-ASCII paths, use UTF-8 extraction, disable line-ending conversion for that archive command, and compare exported bytes with the Git blobs before adding signing configuration.
+
 ## Lessons from v2.4.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.4.0-发布复盘与防再犯清单.md).
@@ -209,7 +217,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.4.0-发�
 
 ## Lessons from v2.3.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.3.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-06-v2.3.0-发布复盘与防再犯清单.md).
 
 - When integrating portals behind WebVPN/CAS, verify proxy-CAS login routes, `401` auth error mapping, and frontend AES-CBC padding/IV/salt rules against independent OpenSSL golden vectors, and reject body-preserving `307/308` redirects.
 - When parsing composite `<id>&<name>` select values, single-page pager labels, or omitted list arrays on empty pages, strictly validate declared totals/page counts before accepting an empty list so error payloads never overwrite good cache or truncate multi-page data.

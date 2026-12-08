@@ -3,6 +3,12 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-08 · v2.5.0+176 工程治理正式发布
+
+- 已完成改动。交付构建与 CI 拆分、测试装配、界面基础件、P2 第一部分存储接口与契约测试。冻结 PR 的固定日期通知测试由 4c861559 修复，经 Gemini 4 Neon 跨厂商复审通过。
+- 当前提交与状态。PR #106 合并 8988fdef，Tag v2.5.0 绑定该提交。PR、main、Tag CI 全绿，MuMu 与华为原签保数据覆盖通过，GitHub 与 Gitee 镜像均经匿名完整回下载，官网清单一致。[验收](../reviews/2026-12-08-v2.5.0-工程治理正式发布验收记录.md) · [复盘](../reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md)
+- 下一步。按维护者安排推进 P2 第二部分与应用内更新补测，问题 b 按本版豁免继续保留在待处理台账。
+
 ## 2026-12-07 · Route A 治理迭代阶段 P2 存储收口（第一部分收口完成）
 
 - 已完成改动。新建零 Flutter 纯 Dart 包 `packages/journal_data`（登记工作区、架构守卫、门禁单测与三时区 CI，`pubspec.lock` 零改动），下沉 4 个存储异常类与 `CloudSyncSettings` 原位 `export ... show`；新增 `storageKeyListsForTest` 与五张清单金样测试（57/2/4/6/10）；落盘 5 个甲类主接口（`LocalAssignmentRepository` `implements` + 云写 `covariant` + `runSerializedSideEffect`）、8 个乙类窄接口/跨界端口与零 `package:test` 依赖的 `StorageContractHarness`（`local_repository_lines_max=3054` 起只降不升）；对齐本地门禁 `local_app` 为 `dart analyze --fatal-infos lib test tool`（修 3 处测试 `if` 花括号；纯包分析不拦 info，`chaoxing_client/test/signed_deadline_anchor_test.dart:706` 有 1 条既有 `curly_braces_in_flow_control_structures`）；交付 P2.3 行为契约层（23 条零裸键用例 + 裸键通道架构守卫）与旧格式层（14 条用例 + 既有问题 b 判定测试），完成 46 项变异全红（44 项绑 `468127e0` + 2 项 P1-3 绑 `f60874a0`）；`540f8b8a..HEAD` 生产路径 `local_app/lib` 零改动，26 张页面金样树哈希 `8c6988d6` 未变。
@@ -27,18 +33,13 @@
 - 当前提交与状态。执行分支 `governance/p0-foundation`（基于 `dev @ 2dfa633a`），已按 C0 订正裁决撤回 `93f7a75e` 使两脚本逐字节回到 `5ea46e04` 并补记上述顺延条目；待在最终 HEAD 完成全量 `TZ=UTC` 门禁、Android `--local-fast` 与 `gpt-6.2-sol` 限定确认 `PASS` 后推入 `origin/dev`（MuMu 保数据覆装证据绑定 `7a6fa79a`）。[治理执行方案摘要](../plans/2026-12-07-v2.4.1-工程治理与架构重构执行方案.md)
 - 下一步。停在 C0 向规划总控汇报（P0.0 英文路径迁移待维护者到场配合），不擅自进入 P1 或 Stage 2。
 
-## 2026-12-06 · v2.4.0+175 正式发布（多页视觉与 16 节周课表、升级自动快刷与全版本直达更新）
-
-- 已完成改动。交付登录/校园服务/同步状态/16 节防遮挡周课表视觉升级（首页与底栏完整保留 `v2.3.0` 视觉与跨 Tab 一致高度）、升级后自动前台快刷与纯网络冷却重试、更新通道全历史版本直达最新版（手动重查、冷启动/手动双源并查、`UPDATE_MANIFEST_URL` 共存优先权、自动双清单同步），并经实机质检拦截根治长理周日首列课表/校历错位 1 天与旧缓存一次性幂等迁移。
-- 当前提交与状态。正式包与注解 Tag `v2.4.0`（`cbe442ee`）绑定 PR #102/#103 合入 `main` 的 `a77bf3a6f663a18bdfa75e5b546cb00bcc6457d2`，APK `chaoxing-journal-2.4.0.apk`（`71,461,809` B，SHA-256 `302be76d06e78ff2568f3100052e8d19a5a417b3fa6e0e8b78301349f3f864d0`）；GPT-6.2-Sol 跨厂商复审通过，PR/main/Tag CI、双端保数据覆装与全部原图质检 `PASS`，Gitee 稳定+手动双清单国内主链补传与官网部署全绿。详见[正式验收记录](../reviews/2026-12-06-v2.4.0-多页视觉周课表升级与更新通道全版本直达正式发布验收记录.md)与[发布复盘](../reviews/2026-12-06-v2.4.0-发布复盘与防再犯清单.md)。
-- 下一步。后续按维护者安排推进长理功能入口便捷化与[反馈台账](../待处理体验反馈.md)既有待补证项。
-
 <a id="工作流成效观察"></a>
 
 ## 工作流成效观察
 
 各取典型小修、常规 UI、数据/同步任务记录总时长、维护者投入、返工轮数与发布后补修次数（缺失项标「未测」，历史更早样本见 Git 历史与归档验收）：
 
+- **2026-12-08 · 2.5.0+176（工程治理与 Stage 2 发布）**。冻结 PR 因固定日期通知用例失败返工一次，修复经 Gemini 4 Neon 跨厂商复审通过。Tag 复用最终 main CI 的重型任务，双端覆盖与三渠道验收通过。总活动耗时与维护者投入未测。[发布复盘](../reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md)
 - **2026-12-06 · 2.4.0+175（多页视觉/16 节周课表/升级快刷/更新通道全版本直达 + Stage 2 发布，L2）**：Neon 执行 + GPT-6.2-Sol 跨厂商复审（首审拦截 1 P1 + 1 P2 → 增量 `PASS`）；推 Tag 前实机原图质检拦截长理周日首列课表错位 1 天并经 PR #103 重打最终包一次 `PASS`；Gitee Step B 低速熔断后经凭据卡 1 次人工投喂 `GITEE_TOKEN`、本机 `2m51s` 完成双清单国内主链切换，发布后回退 **0 次**。[Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.4.0)
 - **2026-12-06 · 2.3.0+173（长理 7 项校方真实在线协议修复 + Stage 2 发布，L2）**：冻结到三渠道公开核验全绿约 **68 分钟**（三条完整 CI 占 37 分钟，Gitee Step B 低速熔断后经凭据卡 1 次人工投喂 `GITEE_TOKEN`、本机 `4m17s` 补传全绿）；Stage 1 经 Astra 三轮跨厂商复审 `PASS` 且 7/7 真实在线接口实测通过，双端 8 图首轮 `PASS`，发布后回退 **0 次**。[Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.3.0)
 - **2026-12-06 · 2.2.0+171（长理 7 项校园服务 + 云同步无感化 + Stage 2 发布，L2）**：冻结到三渠道公开核验全绿约 **65 分钟**（三条完整 CI 占 48 分钟，Gitee Step B 低速熔断后经凭据卡 1 次人工投喂 `GITEE_TOKEN`、本机 `1m54s` 补传全绿）；Stage 1 经 Astra + Carbon 双跨厂商复审拦截 3 P0 + 7 P1 并清零后双 `PASS`，双端 10 图首轮 `PASS`，发布后回退 **0 次**。[Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.2.0)
