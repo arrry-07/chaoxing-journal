@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1146 1498" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-quality-profile="showcase" data-erd-ui="cards" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" xmlns="http://www.w3.org/2000/svg" width="1146" height="1498" data-theme="light" data-archify-bake="static">
-        <title id="archify-diagram-title">原生提醒状态库物理表结构 (SQLite v11)</title>
+        <title id="archify-diagram-title">原生提醒状态库物理表结构 (SQLite v11 · 7 文件单锁拆分)</title>
         <desc id="archify-diagram-description">由 Archify 生成的实体关系图。</desc>
         <style><![CDATA[
 /*
@@ -453,29 +453,29 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Domain bands (behind the routes so a channel is never washed out) -->
-        <g data-domain-band="信号与认领" class="er-hue-database">
+        <g data-domain-band="SignalsAndAttemptsTable" class="er-hue-database">
           <rect x="20" y="22" width="322" height="654" rx="12" class="c-lane er-band" stroke-width="1"/>
-          <rect x="28" y="15" width="76" height="15" rx="7.5" class="c-mask"/>
-          <rect x="28" y="15" width="76" height="15" rx="7.5" class="er-band-pill"/>
-          <text data-domain-label="" x="35" y="25.6" class="t-muted er-band-label" font-size="9" font-weight="700">信号与认领</text>
+          <rect x="28" y="15" width="157" height="15" rx="7.5" class="c-mask"/>
+          <rect x="28" y="15" width="157" height="15" rx="7.5" class="er-band-pill"/>
+          <text data-domain-label="" x="35" y="25.6" class="t-muted er-band-label" font-size="9" font-weight="700">SignalsAndAttemptsTable</text>
         </g>
-        <g data-domain-band="账号代次中枢" class="er-hue-frontend">
+        <g data-domain-band="ReminderAccountsTable" class="er-hue-frontend">
           <rect x="429" y="414" width="335" height="642" rx="12" class="c-lane er-band" stroke-width="1"/>
-          <rect x="437" y="407" width="89" height="15" rx="7.5" class="c-mask"/>
-          <rect x="437" y="407" width="89" height="15" rx="7.5" class="er-band-pill"/>
-          <text data-domain-label="" x="444" y="417.6" class="t-muted er-band-label" font-size="9" font-weight="700">账号代次中枢</text>
+          <rect x="437" y="407" width="145" height="15" rx="7.5" class="c-mask"/>
+          <rect x="437" y="407" width="145" height="15" rx="7.5" class="er-band-pill"/>
+          <text data-domain-label="" x="444" y="417.6" class="t-muted er-band-label" font-size="9" font-weight="700">ReminderAccountsTable</text>
         </g>
-        <g data-domain-band="课业快照与闹钟" class="er-hue-backend">
+        <g data-domain-band="SnapshotsAndEventsTable" class="er-hue-backend">
           <rect x="851" y="22" width="283" height="814" rx="12" class="c-lane er-band" stroke-width="1"/>
-          <rect x="859" y="15" width="101" height="15" rx="7.5" class="c-mask"/>
-          <rect x="859" y="15" width="101" height="15" rx="7.5" class="er-band-pill"/>
-          <text data-domain-label="" x="866" y="25.6" class="t-muted er-band-label" font-size="9" font-weight="700">课业快照与闹钟</text>
+          <rect x="859" y="15" width="157" height="15" rx="7.5" class="c-mask"/>
+          <rect x="859" y="15" width="157" height="15" rx="7.5" class="er-band-pill"/>
+          <text data-domain-label="" x="866" y="25.6" class="t-muted er-band-label" font-size="9" font-weight="700">SnapshotsAndEventsTable</text>
         </g>
-        <g data-domain-band="观测历史与证据" class="er-hue-cloud">
+        <g data-domain-band="HistoryAndEvidenceTable" class="er-hue-cloud">
           <rect x="462" y="1066" width="665" height="382" rx="12" class="c-lane er-band" stroke-width="1"/>
-          <rect x="470" y="1059" width="101" height="15" rx="7.5" class="c-mask"/>
-          <rect x="470" y="1059" width="101" height="15" rx="7.5" class="er-band-pill"/>
-          <text data-domain-label="" x="477" y="1069.6" class="t-muted er-band-label" font-size="9" font-weight="700">观测历史与证据</text>
+          <rect x="470" y="1059" width="157" height="15" rx="7.5" class="c-mask"/>
+          <rect x="470" y="1059" width="157" height="15" rx="7.5" class="er-band-pill"/>
+          <text data-domain-label="" x="477" y="1069.6" class="t-muted er-band-label" font-size="9" font-weight="700">HistoryAndEvidenceTable</text>
         </g>
 
         <!-- Bundled relationship trunks (under the branches: a bus runs close
@@ -495,8 +495,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
         <path data-edge-from="reminder_schedule_evidence" data-edge-to="accounts" data-edge-label="调度证据" data-edge-key="6" data-edge-id="evidence_account" data-er-ends="many one" data-composition-points="870,1232;768,1232;768,764;752,764" d="M 870 1232 L 768 1232 M 768 764 L 752 764" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
 
         <!-- Entities -->
-        <g id="node-notification_signals" data-node-id="notification_signals" data-node-label="notification_signals" tabindex="0" role="button" aria-label="聚焦notification_signals，学习通通知监听增量信号, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="学习通通知监听增量信号" data-node-tag="信号与认领" data-node-context="实体" class="er-hue-database">
-          <title>notification_signals · 学习通通知监听增量信号 · 实体 · 信号与认领</title>
+        <g id="node-notification_signals" data-node-id="notification_signals" data-node-label="notification_signals" tabindex="0" role="button" aria-label="聚焦notification_signals，学习通通知监听增量信号, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="学习通通知监听增量信号" data-node-tag="SignalsAndAttemptsTable" data-node-context="实体" class="er-hue-database">
+          <title>notification_signals · 学习通通知监听增量信号 · 实体 · SignalsAndAttemptsTable</title>
           <rect x="61" y="40" width="240" height="156" rx="8" class="c-mask"/>
           <rect x="61" y="40" width="240" height="156" rx="8" class="c-database er-table" data-animate="node" style="--step:0" stroke-width="1.2"/>
           <path class="er-table-header" d="M 69 40 H 293 A 8 8 0 0 1 301 48 V 70 H 61 V 48 A 8 8 0 0 1 69 40 Z"/>
@@ -551,8 +551,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
           </g>
         </g>
 
-        <g id="node-notification_attempts" data-node-id="notification_attempts" data-node-label="notification_attempts" tabindex="0" role="button" aria-label="聚焦notification_attempts，信号检查认领与回滚租约, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="信号检查认领与回滚租约" data-node-tag="信号与认领" data-node-context="实体" class="er-hue-database">
-          <title>notification_attempts · 信号检查认领与回滚租约 · 实体 · 信号与认领</title>
+        <g id="node-notification_attempts" data-node-id="notification_attempts" data-node-label="notification_attempts" tabindex="0" role="button" aria-label="聚焦notification_attempts，信号检查认领与回滚租约, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="信号检查认领与回滚租约" data-node-tag="SignalsAndAttemptsTable" data-node-context="实体" class="er-hue-database">
+          <title>notification_attempts · 信号检查认领与回滚租约 · 实体 · SignalsAndAttemptsTable</title>
           <rect x="32" y="432" width="298" height="236" rx="8" class="c-mask"/>
           <rect x="32" y="432" width="298" height="236" rx="8" class="c-database er-table" data-animate="node" style="--step:1" stroke-width="1.2"/>
           <path class="er-table-header" d="M 40 432 H 322 A 8 8 0 0 1 330 440 V 462 H 32 V 440 A 8 8 0 0 1 40 432 Z"/>
@@ -635,8 +635,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
           </g>
         </g>
 
-        <g id="node-accounts" data-node-id="accounts" data-node-label="accounts" tabindex="0" role="button" aria-label="聚焦accounts，账号代次 · 策略 · 双版本门禁, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="账号代次 · 策略 · 双版本门禁" data-node-tag="账号代次中枢" data-node-context="实体" class="er-hue-frontend">
-          <title>accounts · 账号代次 · 策略 · 双版本门禁 · 实体 · 账号代次中枢</title>
+        <g id="node-accounts" data-node-id="accounts" data-node-label="accounts" tabindex="0" role="button" aria-label="聚焦accounts，账号代次 · 策略 · 双版本门禁, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="账号代次 · 策略 · 双版本门禁" data-node-tag="ReminderAccountsTable" data-node-context="实体" class="er-hue-frontend">
+          <title>accounts · 账号代次 · 策略 · 双版本门禁 · 实体 · ReminderAccountsTable</title>
           <rect x="441" y="432" width="311" height="616" rx="8" class="c-mask"/>
           <rect x="441" y="432" width="311" height="616" rx="8" class="c-database er-table" data-animate="node" style="--step:1" stroke-width="1.2"/>
           <path class="er-table-header" d="M 449 432 H 744 A 8 8 0 0 1 752 440 V 462 H 441 V 440 A 8 8 0 0 1 449 432 Z"/>
@@ -852,8 +852,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
           </g>
         </g>
 
-        <g id="node-snapshots" data-node-id="snapshots" data-node-label="snapshots" tabindex="0" role="button" aria-label="聚焦snapshots，课业信任与资格快照, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="课业信任与资格快照" data-node-tag="课业快照与闹钟" data-node-context="实体" class="er-hue-backend">
-          <title>snapshots · 课业信任与资格快照 · 实体 · 课业快照与闹钟</title>
+        <g id="node-snapshots" data-node-id="snapshots" data-node-label="snapshots" tabindex="0" role="button" aria-label="聚焦snapshots，课业信任与资格快照, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="课业信任与资格快照" data-node-tag="SnapshotsAndEventsTable" data-node-context="实体" class="er-hue-backend">
+          <title>snapshots · 课业信任与资格快照 · 实体 · SnapshotsAndEventsTable</title>
           <rect x="863" y="40" width="259" height="356" rx="8" class="c-mask"/>
           <rect x="863" y="40" width="259" height="356" rx="8" class="c-database er-table" data-animate="node" style="--step:2" stroke-width="1.2"/>
           <path class="er-table-header" d="M 871 40 H 1114 A 8 8 0 0 1 1122 48 V 70 H 863 V 48 A 8 8 0 0 1 871 40 Z"/>
@@ -978,8 +978,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
           </g>
         </g>
 
-        <g id="node-events" data-node-id="events" data-node-label="events" tabindex="0" role="button" aria-label="聚焦events，已规划闹钟提醒事件, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="已规划闹钟提醒事件" data-node-tag="课业快照与闹钟" data-node-context="实体" class="er-hue-backend">
-          <title>events · 已规划闹钟提醒事件 · 实体 · 课业快照与闹钟</title>
+        <g id="node-events" data-node-id="events" data-node-label="events" tabindex="0" role="button" aria-label="聚焦events，已规划闹钟提醒事件, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="已规划闹钟提醒事件" data-node-tag="SnapshotsAndEventsTable" data-node-context="实体" class="er-hue-backend">
+          <title>events · 已规划闹钟提醒事件 · 实体 · SnapshotsAndEventsTable</title>
           <rect x="872.5" y="432" width="240" height="396" rx="8" class="c-mask"/>
           <rect x="872.5" y="432" width="240" height="396" rx="8" class="c-database er-table" data-animate="node" style="--step:3" stroke-width="1.2"/>
           <path class="er-table-header" d="M 880.5 432 H 1104.5 A 8 8 0 0 1 1112.5 440 V 462 H 872.5 V 440 A 8 8 0 0 1 880.5 432 Z"/>
@@ -1118,8 +1118,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
           </g>
         </g>
 
-        <g id="node-reminder_history" data-node-id="reminder_history" data-node-label="reminder_history" tabindex="0" role="button" aria-label="聚焦reminder_history，提醒全链路观测流水, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="提醒全链路观测流水" data-node-tag="观测历史与证据" data-node-context="实体" class="er-hue-cloud">
-          <title>reminder_history · 提醒全链路观测流水 · 实体 · 观测历史与证据</title>
+        <g id="node-reminder_history" data-node-id="reminder_history" data-node-label="reminder_history" tabindex="0" role="button" aria-label="聚焦reminder_history，提醒全链路观测流水, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="提醒全链路观测流水" data-node-tag="HistoryAndEvidenceTable" data-node-context="实体" class="er-hue-cloud">
+          <title>reminder_history · 提醒全链路观测流水 · 实体 · HistoryAndEvidenceTable</title>
           <rect x="474" y="1084" width="245" height="356" rx="8" class="c-mask"/>
           <rect x="474" y="1084" width="245" height="356" rx="8" class="c-database er-table" data-animate="node" style="--step:5" stroke-width="1.2"/>
           <path class="er-table-header" d="M 482 1084 H 711 A 8 8 0 0 1 719 1092 V 1114 H 474 V 1092 A 8 8 0 0 1 482 1084 Z"/>
@@ -1244,8 +1244,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
           </g>
         </g>
 
-        <g id="node-reminder_schedule_evidence" data-node-id="reminder_schedule_evidence" data-node-label="reminder_schedule_evidence" tabindex="0" role="button" aria-label="聚焦reminder_schedule_evidence，提醒调度确认证据快照, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="提醒调度确认证据快照" data-node-tag="观测历史与证据" data-node-context="实体" class="er-hue-cloud">
-          <title>reminder_schedule_evidence · 提醒调度确认证据快照 · 实体 · 观测历史与证据</title>
+        <g id="node-reminder_schedule_evidence" data-node-id="reminder_schedule_evidence" data-node-label="reminder_schedule_evidence" tabindex="0" role="button" aria-label="聚焦reminder_schedule_evidence，提醒调度确认证据快照, 实体" aria-pressed="false" data-node-kind="database" data-node-sublabel="提醒调度确认证据快照" data-node-tag="HistoryAndEvidenceTable" data-node-context="实体" class="er-hue-cloud">
+          <title>reminder_schedule_evidence · 提醒调度确认证据快照 · 实体 · HistoryAndEvidenceTable</title>
           <rect x="870" y="1084" width="245" height="296" rx="8" class="c-mask"/>
           <rect x="870" y="1084" width="245" height="296" rx="8" class="c-database er-table" data-animate="node" style="--step:6" stroke-width="1.2"/>
           <path class="er-table-header" d="M 878 1084 H 1107 A 8 8 0 0 1 1115 1092 V 1114 H 870 V 1092 A 8 8 0 0 1 878 1084 Z"/>
@@ -1371,8 +1371,8 @@ svg[data-erd-ui="cards"]:has([data-legend-semantic-kind="optional"]:is(:hover, :
           <text x="951.18" y="417" class="t-messagebus" font-size="9" text-anchor="middle">对应课业</text>
         </g>
         <g data-detail="context" data-edge-from="reminder_history" data-edge-to="accounts" data-edge-label="观测流水" data-edge-key="5" data-edge-id="history_account" data-er-ends="many one">
-          <rect x="610.5" y="1059" width="54.64" height="14" rx="3" class="c-mask"/>
-          <text x="637.82" y="1069" class="t-muted" font-size="9" text-anchor="middle">观测流水</text>
+          <rect x="527.8599999999999" y="1050" width="54.64" height="14" rx="3" class="c-mask"/>
+          <text x="555.18" y="1060" class="t-muted" font-size="9" text-anchor="middle">观测流水</text>
         </g>
         <g data-detail="context" data-edge-from="reminder_schedule_evidence" data-edge-to="accounts" data-edge-label="调度证据" data-edge-key="6" data-edge-id="evidence_account" data-er-ends="many one">
           <rect x="791.68" y="1212" width="54.64" height="14" rx="3" class="c-mask"/>

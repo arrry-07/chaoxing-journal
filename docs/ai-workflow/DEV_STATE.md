@@ -3,6 +3,12 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-08 · Route A 治理迭代阶段 P5 文档、ADR、棘轮终值与架构图收口（待跨厂商复审与正式冻结）
+
+- 已完成改动。P5.1 在 4 个纯 Dart 包入口及 `local_app/lib/src/{domain,platform}/` 共 16 个公共入口文件顶部固化 `///` 模块级不变量文档注释（零业务逻辑改动）；P5.2 定稿入库 5 份新 ADR（`0007`–`0011`），在 `ADR-0001` 标注备选方案 A/B 演进替代并更新 [文档索引](../README.md)；P5.3 将 `scripts/governance_ratchets.json` 阶段封顶为 `P5-final` 并登记 `pigeon_version: 27.3.0`（全项实测阈值零放松）；P5.4 刷新 4 份 Archify JSON、11 份渲染 `.html`/`.svg` 与 [架构导航](../architecture/ARCHITECTURE.md)（基线锚定 `0c31379f`，0 断链）。
+- 当前提交与状态。执行分支 `docs/p5-governance-closeout`（基于 `origin/dev @ 0c31379f`），纯文档/注释/配置/架构图变更待提交后串行跑完文档与棘轮、UTC 全量门禁及 Android `--local-fast`（留痕于 `D:/campus-tools/release-evidence/p5-work/`）；`docs/plans/` 归档与 `freeze_release.py` 冻结按分工留待跨厂商复审后进入 Stage 2 执行。
+- 下一步。交由 `codex/gpt-6.2-sol (high)` 执行 P5 独立跨厂商复审，通过后合入 `dev` 并按正式发版授权推进 `v2.6.0+177` 冻结、三端升级验收与发布。
+
 ## 2026-12-08 · Route A 治理迭代阶段 P4 平台通道 Pigeon 化与原生提醒库拆表（C4 复审与三端+仪器验收全过，合入 dev）
 
 - 已完成改动。P4A 以 `pigeon: 27.3.0`（`useJni: false`）将全仓 11 条平台通道 / 88 个方法收口至 6 份 schema 与 12 份生成文件，退役 `PlatformChannels`，将 `method_channel_ctors` / `method_channel_invokes` 棘轮归零并接入 `verify_pigeon_freshness.py` 本地/CI 零漂移门禁；补强 `HeadlessWorkerShutdownCoordinator` 消除停止取消与引擎销毁竞态并修复 `BackgroundReminderBridge` 热重启解绑。P4B 新增覆盖 Ruling P4-1 全 5 状态与真实 `RUNNING` 前驱链的 `FlutterCheckWorkerClaimLifecycleTest.kt` 并登记 23 类 Android 测试清单，将 2,430 行 `ReminderDatabase.kt` 按表拆为 7 个 ≤550 行共享单一 `@Synchronized` 监视器锁的同包文件（SQLite v11 DDL 与 v1→v11 迁移零漂移），26 张页面金样树哈希 `8c6988d6` 零变化。
@@ -26,12 +32,6 @@
 - 已完成改动。交付构建与 CI 拆分、测试装配、界面基础件、P2 第一部分存储接口与契约测试。冻结 PR 的固定日期通知测试由 4c861559 修复，经 Gemini 4 Neon 跨厂商复审通过。
 - 当前提交与状态。PR #106 合并 8988fdef，Tag v2.5.0 绑定该提交。PR、main、Tag CI 全绿，MuMu 与华为原签保数据覆盖通过，GitHub 与 Gitee 镜像均经匿名完整回下载，官网清单一致。[验收](../reviews/2026-12-08-v2.5.0-工程治理正式发布验收记录.md) · [复盘](../reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md)
 - 下一步。按维护者安排推进 P2 第二部分与应用内更新补测，问题 b 按本版豁免继续保留在待处理台账。
-
-## 2026-12-07 · Route A 治理迭代阶段 P1 界面线（演示模式、截图基线、三套刻度与组件画廊）
-
-- 已完成改动。交付离线演示模式（`BuildEnvConfig.demoMode`、`DemoDataCatalog`、含 `DemoFeedbackSubmissionService` 的全链路离线替身、`demo_memory_storage.dart` 精确单文件例外、Gradle fail-closed 切演示包后缀 `.journal.demo`，`DEMO_MODE=false` 零差异；含总控批准的 `campus_screen.dart:470` 时钟注入与 4 页可选服务透传）；交付 13 页 × 浅/深 26 张确定性页面截图基线（基准 `e4f0808f`，CI 排除 `golden` 标签且纯守卫单测不随画廊排除，`ensureGoldenUtcTimezone()` 拦截非 UTC 及未设 `TZ` 夏令时宿主）；定义 `JournalSpacing`/`JournalRadii`/`JournalDurations` 三套刻度并在 62 文件完成 841 处严格等值保留 `const` 替换（26 张基线零重生成逐像素通过且目录树哈希 `8c6988d6` 未变），双端平衡括号 + `EdgeInsetsDirectional` 棘轮收紧至 `ui_spacing_literals_max=528`、`ui_radius_literals_max=57`、`ui_duration_literals_max=57`；新增调试/演示门控组件画廊 `/debug/gallery`（2 张基线）与[界面设计规范](../guides/界面设计规范.md)（「要 / 不要」待维护者在界面改版迭代开始时补充）。
-- 当前提交与状态。执行分支 `refactor/p1-ui-foundation`（起跑基线 `origin/dev @ 074ebfc9`，代码冻结提交 `e4933ebf`）；`codex/gpt-6.2-sol (xhigh)` 第二轮跨厂商只读增量复审已 `PASS`（首轮 4 P1 + 1 P2 全关，0 P0/0 P1，记录 3 项非阻断 P2 顺延：冲突 `DEMO_MODE` 重复传参、Windows 显式 `TZ=UTC` 夹具偏移 `+01:00`、棘轮不识别 `1e2`/`Radius.elliptical`）；已从 `e4933ebf` 重打双包：普通双 ABI 原签包 SHA-256 `3cd26a42198cbcbcdd9281850666526989f8144d7b9cc8fae5c9fcd4ed1cee1b`（验签全过且两 ABI `libapp.so` 无画廊/演示标识），演示 x64 包 SHA-256 `a289c5f19b7bb7958acec3aba49f05491706c4fd9a4a6d7012128b33a6a0d071`（包名 `.journal.demo`，已被正式校验脚本拒绝）；隔离 AVD `cx-journal-iso35` 演示包断网启动与 3 图复核通过并已关闭；重启后保数据 MuMu「学习通」（`127.0.0.1:16448`，起点 `versionCode=175`，`/data rw`）已通过体检并完成普通包 `adb install -r` 覆装前后 6 对 12 图比对（`firstInstallTime=2026-11-04 19:05:10` 未变、账号/课业/周课表完整：6 对图中 5 对正文零像素差异，首页深色一对有一处夜间问候气泡采样时刻差异、气泡框外零差异，起始主题 `深色` 已恢复且已释锁）。
-- 下一步。P2 存储收口（待本分支完成最终门禁并按总控通知推进）。
 
 <a id="工作流成效观察"></a>
 

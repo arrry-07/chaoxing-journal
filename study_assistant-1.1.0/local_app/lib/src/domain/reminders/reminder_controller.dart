@@ -1,3 +1,14 @@
+/// 提醒规则、后台检查配置、渠道健康度与小组件联动领域控制器。
+///
+/// 调用方必须遵守的不变量：
+/// 1. 不可变投影与版本化提交：提醒设置与健康度仅以不可变视图（`ReminderSettingsView` /
+///    `ReminderHealthView`）暴露；原生计划提交必须携带读取期 `sessionEpoch` 与 `mutationVersion`，
+///    防止跨引擎覆写。
+/// 2. 逐路径写守卫：规则、静音穿透、渠道迁移与后台开关写入必须通过 `SessionReadPort`
+///    校验当前账号归属与代次，并在共享 `SerialOperationQueue` 上串行执行。
+/// 3. 密封错误边界：失败归口 `ReminderError`，渠道迁移严禁覆写破坏 Android 8.0+ 既有用户通道配置。
+library;
+
 import 'dart:async';
 
 import 'package:chaoxing_client/chaoxing_client.dart' show SyncTimingRecorder;

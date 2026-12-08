@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline_stage": "P1-ui",
+  "baseline_stage": "P5-final",
   "assignment_store_fields_max": 0,
   "assignment_store_lib_importers_max": 0,
   "local_repository_lines_max": 2989,
@@ -46,6 +46,7 @@
     "strict_casts_enabled": true,
     "strict_inference_issues_max": 96,
     "pure_packages_strict_all": true,
-    "p0_experiment_pigeon_version": "30.0.0"
+    "p0_experiment_pigeon_version": "30.0.0",
+    "pigeon_version": "27.3.0"
   }
 }

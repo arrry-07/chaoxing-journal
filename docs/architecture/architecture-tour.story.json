@@ -3,7 +3,7 @@
   "kind": "story-choreography",
   "id": "architecture_tour",
   "title": "学习通课业手记 · 核心架构与防脏写提醒漫游",
-  "caption": "从前后台同源入口、多源采集与 FB-005 时间信任隔离，到双存储两阶段版本提交、SQLite v10 物理表与原生夜间静音窗二次校验投递。",
+  "caption": "从四纯包与领域控制器入口、多源采集与 FB-005 时间信任隔离，到 Pigeon 两阶段版本提交、SQLite v11 7 文件单锁表结构与原生夜间静音窗二次校验投递。",
   "locale": "zh-CN",
   "preset": "classic",
   "theme": "both",
@@ -25,7 +25,7 @@
     },
     {
       "id": "erd",
-      "title": "原生提醒状态库 SQLite v10",
+      "title": "原生提醒状态库 SQLite v11",
       "type": "erd",
       "input": "reminder-db.erd.json"
     }
@@ -35,24 +35,24 @@
       "at": 0,
       "duration": 8,
       "view": "arch",
-      "title": "前后台双 Flutter 入口共享同源业务核",
-      "body": "前台 main 先完成本机会话与快照恢复再挂载界面，防止通知深链读到空白状态；WorkManager 拉起无界面 backgroundMain 复用同一套 AssignmentStore 与解析链路。",
+      "title": "前后台双 Flutter 入口共享领域控制器",
+      "body": "前台 main 先完成本机会话与快照恢复再挂载界面，防止通知深链读到空白状态；WorkManager 经 Pigeon BackgroundWorkerHostApi 拉起无界面 backgroundMain 复用同一套 JournalControllers 与四纯包。",
       "focus": {
-        "nodes": ["ui_shell", "assignment_store", "native_reminder_worker"],
+        "nodes": ["ui_shell", "domain_controllers", "native_reminder_worker"],
         "area": "left"
       },
       "trace": {
-        "edges": ["ui_to_store", "worker_to_store", "store_to_local"],
+        "edges": ["ui_to_domain", "worker_to_domain", "domain_to_local"],
         "action": "parallel"
       },
       "detail": {
-        "nodes": ["ui_shell", "assignment_store", "native_reminder_worker"],
-        "title": "main.dart · 会话恢复挂载与 backgroundMain",
-        "note": "前台先 restoreSession() 再 runApp；后台无界面入口复用 AssignmentStore",
+        "nodes": ["ui_shell", "domain_controllers", "native_reminder_worker"],
+        "title": "main.dart · 会话恢复挂载与无界面入口",
+        "note": "前台先 controllers.restoreSession() 再 runApp；后台经 Pigeon 复用 JournalControllers",
         "path": "study_assistant-1.1.0/local_app/lib/main.dart",
-        "revision": "13d2a94f92a0633ac346c35867c93e3611cb2421",
-        "lines": [86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104],
-        "highlight": [86, 98, 99, 102, 103]
+        "revision": "0c31379fb45f65e8424c81cdec2b21e95b500a59",
+        "lines": [308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325],
+        "highlight": [311, 317, 321, 324]
       }
     },
     {
@@ -68,13 +68,13 @@
             "targetId": "chaoxing_api"
           },
           {
-            "id": "assignment_store",
+            "id": "domain_controllers",
             "targetId": "time_trust_query"
           }
         ]
       },
-      "title": "超星多源采集与时间信任 / FB-005 隔离",
-      "body": "多源响应经归一化后进入 CourseworkDeadline 与 AssignmentQuery：展示类考试范围严禁写回可信截止，官方时间一旦到达自动接管，确认逾期在双向时间排序中始终置底。",
+      "title": "纯包多源采集与时间信任 / FB-005 隔离",
+      "body": "chaoxing_client 归一化响应后进入 journal_core 的 CourseworkDeadline 与 AssignmentQuery：展示类考试范围严禁写回可信截止，官方时间到达自动接管，确认逾期在双向时间排序中始终置底。",
       "focus": {
         "nodes": ["parsers_merge", "time_trust_query"],
         "area": "left"
@@ -85,20 +85,20 @@
       },
       "detail": {
         "nodes": ["time_trust_query"],
-        "title": "coursework_deadline.dart · 考试范围隔离与官方优先",
-        "note": "仅展示的时间范围归入 unconfirmed，官方可信截止自动接管",
-        "path": "study_assistant-1.1.0/local_app/lib/src/services/coursework_deadline.dart",
-        "revision": "13d2a94f92a0633ac346c35867c93e3611cb2421",
-        "lines": [145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161],
-        "highlight": [145, 146, 154, 159, 160]
+        "title": "journal_core · coursework_deadline.dart 官方优先投影",
+        "note": "考试未确认时间与已被官方接管的旧手动截止不晋升为可信截止",
+        "path": "study_assistant-1.1.0/packages/journal_core/lib/src/services/coursework_deadline.dart",
+        "revision": "0c31379fb45f65e8424c81cdec2b21e95b500a59",
+        "lines": [86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104],
+        "highlight": [86, 93, 101, 104]
       }
     },
     {
       "at": 16,
       "duration": 8,
       "view": "flow",
-      "title": "双存储跨引擎租约与 mutationVersion 两阶段防脏写",
-      "body": "写盘前先由原生 Bridge 校对 sessionEpoch 与读写租约并在 SQLite 标挂起，再写 SharedPreferences；提交提醒计划时复核 mutationVersion，失配立即拒绝重排。",
+      "title": "Pigeon 跨引擎租约与 mutationVersion 两阶段防脏写",
+      "body": "写盘前先经 Pigeon BackgroundRemindersHostApi 校对 sessionEpoch 与租约并在 SQLite 标挂起，再写领域仓储；提交提醒计划复核 mutationVersion，失配立即拒绝重排。",
       "focus": {
         "nodes": ["session_lease_gate", "prefs_snapshot", "sqlite_reminder_db"],
         "area": "left"
@@ -109,12 +109,12 @@
       },
       "detail": {
         "nodes": ["session_lease_gate", "sqlite_reminder_db"],
-        "title": "background_reminder_gateway.dart · 代次与版本契约",
-        "note": "sessionEpoch、pendingUpdate 与 mutationVersion 杜绝前后台互相覆盖",
+        "title": "background_reminder_gateway.dart · Pigeon 挂起与远程授权",
+        "note": "经强类型 _hostApi 标记 pendingUpdate 并校验引擎前认领授权",
         "path": "study_assistant-1.1.0/local_app/lib/src/services/background_reminder_gateway.dart",
-        "revision": "13d2a94f92a0633ac346c35867c93e3611cb2421",
-        "lines": [90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104],
-        "highlight": [93, 99, 100]
+        "revision": "0c31379fb45f65e8424c81cdec2b21e95b500a59",
+        "lines": [464, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483],
+        "highlight": [464, 470, 474, 479]
       }
     },
     {
@@ -131,20 +131,20 @@
           }
         ]
       },
-      "title": "SQLite v10 物理表锁定账号代次与 v3 渠道",
-      "body": "accounts 以 account_hash 为主键并持久化 pending_update、mutation_version、夜间紧急穿透开关与 assignment_deadlines_v3 有声渠道，串联快照与事件表。",
+      "title": "SQLite v11 7 文件单锁表结构锁定账号代次",
+      "body": "ReminderDatabase 按表拆为 7 个 <=550 行同包单锁文件，accounts 持久化 pending_update、mutation_version、夜间紧急穿透与 v3 有声渠道，events 持久化 slot_kind 供跨时区重排。",
       "focus": {
         "nodes": ["accounts", "snapshots", "events"],
         "area": "left"
       },
       "detail": {
         "nodes": ["accounts"],
-        "title": "ReminderDatabase.kt · accounts 表核心门禁列 (SQLite v10)",
+        "title": "ReminderDatabaseSchema.kt · accounts 核心门禁列 (SQLite v11)",
         "note": "pending_update / mutation_version / allow_urgent_night_breakthrough / deadline_channel_id",
-        "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-        "revision": "13d2a94f92a0633ac346c35867c93e3611cb2421",
-        "lines": [212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229],
-        "highlight": [212, 213, 226, 227]
+        "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+        "revision": "0c31379fb45f65e8424c81cdec2b21e95b500a59",
+        "lines": [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
+        "highlight": [28, 29, 42, 43]
       }
     },
     {
@@ -176,9 +176,9 @@
         "title": "AssignmentNotificationPublisher.kt · 到期复核与静音策略",
         "note": "先校验 deadlineSource 与夜间静音窗，再决定投递、拦截或顺延",
         "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/AssignmentNotificationPublisher.kt",
-        "revision": "13d2a94f92a0633ac346c35867c93e3611cb2421",
-        "lines": [211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228],
-        "highlight": [211, 215, 216, 220, 221]
+        "revision": "0c31379fb45f65e8424c81cdec2b21e95b500a59",
+        "lines": [212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229],
+        "highlight": [212, 216, 217, 220, 222]
       }
     }
   ]

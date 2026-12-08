@@ -1,3 +1,13 @@
+/// 个人待办、置顶排序、课程设置与本机课业偏好领域控制器。
+///
+/// 调用方必须遵守的不变量：
+/// 1. 串行队列与独立筛选队列：涉及待办、置顶、手动截止、课程通知/章节与本机课业状态的写入
+///    须走共享 `SerialOperationQueue` 并逐路径校验 `SessionReadPort.isSessionCurrent`；
+///    首页筛选持久化保留独立轻量队列，避免阻塞主操作队列。
+/// 2. 不可变视图投影：页面仅消费 `PersonalStateView` 不可变快照，不得直接持有可变集合引用。
+/// 3. 密封错误与损坏检查点保护：错误统一归口 `PersonalError`；检查点损坏时保留恢复副本并禁止静默覆盖。
+library;
+
 import 'dart:async';
 import 'dart:math';
 

@@ -1,3 +1,15 @@
+/// 账号会话生命周期领域控制器（恢复、登录、切换、备份恢复与退出清理）。
+///
+/// 调用方必须遵守的不变量：
+/// 1. 串行写队列与单点代次真相：会话切换、恢复与清理必须经共享 `SerialOperationQueue` 串行化，
+///    并通过 `SessionReadPort` 向其他控制器暴露只读会话快照。
+/// 2. 四前置条件原生会话校验：`scopedWriteGateFor` 在内存代次仍有效的前提下，
+///    当且仅当原生提醒桥可用、已认证、`accountHash != null` 且 `sessionEpoch > 0` 四条件同时成立时，
+///    调用原生 `isSessionCurrent` 二次核验，拒绝跨代或跨号脏写。
+/// 3. 密封错误与登录中断回滚：会话错误归口 `SessionError` 密封层级；并发代次切换触发
+///    `LoginInterruptedException` 静默回滚，不得覆盖为误导性错误提示。
+library;
+
 import 'dart:async';
 
 import 'package:chaoxing_client/chaoxing_client.dart';

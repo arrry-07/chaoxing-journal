@@ -2,14 +2,14 @@
   "schema_version": 1,
   "diagram_type": "erd",
   "meta": {
-    "title": "原生提醒状态库物理表结构 (SQLite v11)",
+    "title": "原生提醒状态库物理表结构 (SQLite v11 · 7 文件单锁拆分)",
     "locale": "zh-CN",
     "output": "docs/architecture/reminder-db.erd.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "48ebea426871889d6f10d6e128f5a2e30365ee01"
+      "revision": "0c31379fb45f65e8424c81cdec2b21e95b500a59"
     },
     "views": [
       {
@@ -20,7 +20,7 @@
           "notification_signals",
           "notification_attempts"
         ],
-        "note": "notification_signals 记录监听增量并由 notification_attempts 凭 claim_token 认领，accounts 维护 session_epoch 与双版本门禁。"
+        "note": "ReminderSignalsAndAttemptsTable 与 ReminderAccountsTable 在 ReminderDatabase 单锁下协同维护 session_epoch、claim_token 与引擎前认领回滚。"
       },
       {
         "id": "alarm_delivery",
@@ -30,7 +30,7 @@
           "snapshots",
           "events"
         ],
-        "note": "snapshots 存按账号隔离的课业状态与时间来源，events 绑定 notification_id 与精确闹钟调度状态。"
+        "note": "ReminderSnapshotsAndEventsTable 维护按账号隔离的课业快照与带 slot_kind 的精确闹钟事件。"
       },
       {
         "id": "audit_evidence",
@@ -40,7 +40,7 @@
           "reminder_history",
           "reminder_schedule_evidence"
         ],
-        "note": "reminder_history 按 history_generation 追加全链路观测，reminder_schedule_evidence 锁定调度状态证据。"
+        "note": "ReminderHistoryAndEvidenceTable 按 history_generation 追加全链路观测并锁定调度确认证据。"
       }
     ]
   },
@@ -54,7 +54,7 @@
       "id": "notification_signals",
       "label": "notification_signals",
       "sublabel": "学习通通知监听增量信号",
-      "tag": "信号与认领",
+      "tag": "SignalsAndAttemptsTable",
       "row": 0,
       "col": 0,
       "attributes": [
@@ -93,16 +93,16 @@
       ],
       "sources": [
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 283,
-          "end_line": 292,
-          "label": "notification_signals 建表"
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 98,
+          "end_line": 110,
+          "label": "notification_signals 建表 DDL"
         },
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 388,
-          "end_line": 390,
-          "label": "signal 接收时间索引"
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderSignalsAndAttemptsTable.kt",
+          "line": 14,
+          "end_line": 35,
+          "label": "ReminderSignalsAndAttemptsTable 信号写入"
         }
       ]
     },
@@ -110,7 +110,7 @@
       "id": "notification_attempts",
       "label": "notification_attempts",
       "sublabel": "信号检查认领与回滚租约",
-      "tag": "信号与认领",
+      "tag": "SignalsAndAttemptsTable",
       "row": 1,
       "col": 0,
       "attributes": [
@@ -162,10 +162,16 @@
       ],
       "sources": [
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 398,
-          "end_line": 415,
-          "label": "notification_attempts 建表"
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 312,
+          "end_line": 329,
+          "label": "notification_attempts 建表 DDL"
+        },
+        {
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderSignalsAndAttemptsTable.kt",
+          "line": 108,
+          "end_line": 145,
+          "label": "claimNotificationAttempt 认领与回滚"
         }
       ]
     },
@@ -173,7 +179,7 @@
       "id": "accounts",
       "label": "accounts",
       "sublabel": "账号代次 · 策略 · 双版本门禁",
-      "tag": "账号代次中枢",
+      "tag": "ReminderAccountsTable",
       "row": 1,
       "col": 1,
       "attributes": [
@@ -297,16 +303,22 @@
       ],
       "sources": [
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 199,
-          "end_line": 230,
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 15,
+          "end_line": 47,
           "label": "accounts 主表定义 (29列)"
         },
         {
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderAccountsTable.kt",
+          "line": 9,
+          "end_line": 35,
+          "label": "ReminderAccountsTable 代次与切换操作"
+        },
+        {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 340,
-          "end_line": 369,
-          "label": "v8-v10 渠道与夜间穿透升级"
+          "line": 13,
+          "end_line": 75,
+          "label": "ReminderDatabase 单锁公开外观"
         }
       ]
     },
@@ -314,7 +326,7 @@
       "id": "snapshots",
       "label": "snapshots",
       "sublabel": "课业信任与资格快照",
-      "tag": "课业快照与闹钟",
+      "tag": "SnapshotsAndEventsTable",
       "row": 0,
       "col": 2,
       "attributes": [
@@ -391,10 +403,16 @@
       ],
       "sources": [
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 234,
-          "end_line": 253,
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 49,
+          "end_line": 70,
           "label": "snapshots 物理表定义"
+        },
+        {
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderSnapshotsAndEventsTable.kt",
+          "line": 10,
+          "end_line": 35,
+          "label": "ReminderSnapshotsAndEventsTable 事务提交"
         }
       ]
     },
@@ -402,7 +420,7 @@
       "id": "events",
       "label": "events",
       "sublabel": "已规划闹钟提醒事件",
-      "tag": "课业快照与闹钟",
+      "tag": "SnapshotsAndEventsTable",
       "row": 1,
       "col": 2,
       "attributes": [
@@ -486,16 +504,22 @@
       ],
       "sources": [
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 263,
-          "end_line": 286,
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 72,
+          "end_line": 97,
           "label": "events 闹钟事件表与状态索引"
         },
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 377,
-          "end_line": 452,
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 189,
+          "end_line": 268,
           "label": "v10 到 v11 档位回填"
+        },
+        {
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDbModelsAndMappers.kt",
+          "line": 11,
+          "end_line": 40,
+          "label": "表记录模型与 Cursor 映射器"
         }
       ]
     },
@@ -503,7 +527,7 @@
       "id": "reminder_history",
       "label": "reminder_history",
       "sublabel": "提醒全链路观测流水",
-      "tag": "观测历史与证据",
+      "tag": "HistoryAndEvidenceTable",
       "row": 2,
       "col": 1,
       "attributes": [
@@ -582,10 +606,16 @@
       ],
       "sources": [
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 417,
-          "end_line": 452,
-          "label": "reminder_history 观测日志与索引"
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 331,
+          "end_line": 366,
+          "label": "reminder_history 观测日志 DDL 与索引"
+        },
+        {
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderHistoryAndEvidenceTable.kt",
+          "line": 11,
+          "end_line": 35,
+          "label": "ReminderHistoryAndEvidenceTable 流水写入"
         }
       ]
     },
@@ -593,7 +623,7 @@
       "id": "reminder_schedule_evidence",
       "label": "reminder_schedule_evidence",
       "sublabel": "提醒调度确认证据快照",
-      "tag": "观测历史与证据",
+      "tag": "HistoryAndEvidenceTable",
       "row": 2,
       "col": 2,
       "attributes": [
@@ -659,16 +689,22 @@
       ],
       "sources": [
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 454,
-          "end_line": 475,
-          "label": "reminder_schedule_evidence 建表"
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 368,
+          "end_line": 389,
+          "label": "reminder_schedule_evidence 建表 DDL"
         },
         {
-          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
-          "line": 392,
-          "end_line": 395,
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 305,
+          "end_line": 309,
           "label": "v7 调度证据主体索引"
+        },
+        {
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderHistoryAndEvidenceTable.kt",
+          "line": 11,
+          "end_line": 35,
+          "label": "调度确认证据读写"
         }
       ]
     }
@@ -738,20 +774,20 @@
   "cards": [
     {
       "dot": "cyan",
-      "title": "SQLite v11 与提醒档位迁移",
+      "title": "SQLite v11 与 7 文件同包拆表（P4B）",
       "items": [
-        "库文件 assignment_reminders_v1.db 当前 DATABASE_VERSION = 11，含 7 张物理表与 108 列",
-        "v8 引入 allow_urgent_night_breakthrough、deadline_channel_id 与快照/事件 deadline_source",
-        "v9→v10 接管 v3 有声渠道，v10→v11 为待触发事件回填 slot_kind，供时区重排使用"
+        "assignment_reminders_v1.db 维持 DATABASE_VERSION = 11、7 张物理表与 108 列 DDL 零漂移",
+        "拆分为 ReminderDatabase(543) / Schema(389) / ModelsAndMappers(426) 及 4 个分表类(均 <=550 行)",
+        "v9→v10 接管 v3 有声渠道，v10→v11 为待触发事件回填 slot_kind 供跨时区重排"
       ]
     },
     {
       "dot": "emerald",
-      "title": "事务级账号代次隔离与防脏写",
+      "title": "单一 @Synchronized 监视器与防脏写",
       "items": [
-        "SQLite 建表未启用外键级联，而是通过 @Synchronized transaction 按 (account_hash, session_epoch) 清理隔离",
+        "四个分表委托类全部在 ReminderDatabase 单一 @Synchronized 监视器锁内按 (account_hash, session_epoch) 隔离执行",
         "accounts 的 pending_update、mutation_version 与 claim_token 串联两阶段提醒计划提交与并发互斥",
-        "notification_attempts 备份 prior_* 版本以便后台信号检查取消或失败时完整回滚"
+        "notification_attempts 备份 prior_* 版本，仅 outsideWindow 授权回滚（5 状态仪器测试锁定）"
       ]
     },
     {

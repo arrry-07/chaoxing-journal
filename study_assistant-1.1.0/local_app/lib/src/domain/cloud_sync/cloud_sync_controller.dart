@@ -1,3 +1,14 @@
+/// 待办与设置端到端加密云同步领域控制器。
+///
+/// 调用方必须遵守的不变量：
+/// 1. 按 `_cloudRevision` 独立修订号守卫：暂停或重置云同步时先自增 `_cloudRevision` 作废更早的
+///    在途同步，同时放行本次新 `revision` 的禁用/暂停态落盘，避免自我阻塞。
+/// 2. 账号代次与延迟发布：所有密文拉取、恢复与推送提交前必须校验 `SessionReadPort.isSessionCurrent`；
+///    若在账号切换/恢复窗口内落盘，通过 `PendingCloudPublication` 延后内存投影刷新。
+/// 3. 不可变快照与密封错误：仅通过 `CloudSyncViewSnapshot` 暴露状态，错误统一归口 `CloudSyncError`，
+///    恢复码与主密钥严禁写入日志或普通备份。
+library;
+
 import 'dart:async';
 import 'dart:convert';
 

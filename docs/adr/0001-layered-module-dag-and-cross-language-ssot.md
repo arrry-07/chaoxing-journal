@@ -1,7 +1,10 @@
 # ADR-0001: 单向分层依赖图（DAG）、纯领域模型与跨语言契约自动化门禁
 
-- **状态**：Accepted
+- **状态**：Accepted（部分备选方案条款已由 [ADR-0007](0007-pub-workspace-and-four-pure-dart-packages.md) 与 [ADR-0010](0010-pigeon-typed-platform-channels.md) 演进替代）
 - **日期**：2026-12-03
+
+> [!NOTE]
+> **演进说明（2026-12-08）**：本 ADR 确立的单向分层 DAG、跨语言常量对齐与测试接缝卫生继续生效；备选方案 A（多包工作区）已由 [ADR-0007](0007-pub-workspace-and-four-pure-dart-packages.md) 以原生 `pub workspace` 四纯包形式演进替代，备选方案 B（Pigeon 强类型平台通道）已由 [ADR-0010](0010-pigeon-typed-platform-channels.md) 以 `pigeon: 27.3.0`（`useJni: false`）全量演进替代。
 
 ## 背景（Context）
 

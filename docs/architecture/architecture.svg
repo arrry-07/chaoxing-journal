@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1938 1250" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14" xmlns="http://www.w3.org/2000/svg" width="1938" height="1250" data-theme="light" data-archify-bake="static">
+<svg viewBox="0 0 1965 1250" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14" xmlns="http://www.w3.org/2000/svg" width="1965" height="1250" data-theme="light" data-archify-bake="static">
         <title id="archify-diagram-title">学习通课业手记 · 系统架构与模块边界</title>
-        <desc id="archify-diagram-description">v2.1.1 dev · 2026-12-05</desc>
+        <desc id="archify-diagram-description">Route A P0-P5 终态 · 2026-12-08</desc>
         <style><![CDATA[
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
@@ -323,7 +323,7 @@ svg[data-preset="blueprint"][data-relationship-preview-active] [data-relationshi
 .c-region { fill: rgba(251, 191, 36, 0.05); stroke: #d97706; stroke-dasharray: 8,4; }
 .c-lane { fill: rgba(248, 250, 252, 0.65); stroke: #cbd5e1; stroke-dasharray: 6,6; }
 svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; }
-]]></style><rect class="archify-bake-background" x="0" y="0" width="1938" height="1250" fill="#f4f5f7"/><!-- Definitions -->
+]]></style><rect class="archify-bake-background" x="0" y="0" width="1965" height="1250" fill="#f4f5f7"/><!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
             <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
@@ -365,357 +365,357 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Flutter 业务与状态层 (Dart)" x="969.3999999999999" y="48" width="928.3999999999999" height="914" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Flutter 应用与四纯 Dart 包 (Dart Workspace)" x="1021.2" y="48" width="903.6000000000001" height="914" rx="12" class="c-region" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="1" data-composition-frame-label="Android 原生宿主与后台层 (Kotlin / Java)" x="48" y="1060" width="938.6" height="122" rx="8" class="c-security-group" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="1" data-composition-frame-label="Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)" x="48" y="1060" width="934" height="122" rx="8" class="c-security-group" stroke-width="1"/>
 
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1209.3999999999999 758 L 1314.6 758" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ui_shell" data-edge-to="home_interactions" data-edge-label="首页入口" data-edge-key="0" data-edge-id="shell_to_home_interactions" data-composition-points="1209.3999999999999,758;1314.6,758" data-composition-crossover="halo" data-composition-independent="true" d="M 1209.3999999999999 758 L 1314.6 758" class="a-dashed" data-animate="edge" style="--step:0" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1261.2 739.05 L 1353.2 739.05" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ui_shell" data-edge-to="home_interactions" data-edge-label="首页入口" data-edge-key="0" data-edge-id="shell_to_home_interactions" data-composition-points="1261.2,739.05;1353.2,739.05" data-composition-crossover="halo" data-composition-independent="true" d="M 1261.2 739.05 L 1353.2 739.05" class="a-dashed" data-animate="edge" style="--step:0" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1410.6 534 L 1410.6 130 Q 1410.6 122 1418.6 122 L 1666.2999999999997 122" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="assignment_personal" data-edge-label="个人状态" data-edge-key="1" data-edge-id="store_to_personal_part" data-composition-points="1410.6,534;1410.6,122;1666.2999999999997,122" data-composition-crossover="halo" data-composition-independent="true" d="M 1410.6 534 L 1410.6 130 Q 1410.6 122 1418.6 122 L 1666.2999999999997 122" class="a-dashed" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1449.2 534 L 1449.2 130 Q 1449.2 122 1457.2 122 L 1672.3000000000002 122" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="domain_controllers" data-edge-to="personal_domain" data-edge-label="个人与显示" data-edge-key="1" data-edge-id="domain_to_personal" data-composition-points="1449.2,534;1449.2,122;1672.3000000000002,122" data-composition-crossover="halo" data-composition-independent="true" d="M 1449.2 534 L 1449.2 130 Q 1449.2 122 1457.2 122 L 1672.3000000000002 122" class="a-dashed" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1432.6 534 L 1432.6 272 Q 1432.6 264 1440.6 264 L 1669.2999999999997 264" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="assignment_reminders" data-edge-label="提醒" data-edge-key="2" data-edge-id="store_to_reminders_part" data-composition-points="1432.6,534;1432.6,264;1669.2999999999997,264" data-composition-crossover="halo" data-composition-independent="true" d="M 1432.6 534 L 1432.6 272 Q 1432.6 264 1440.6 264 L 1669.2999999999997 264" class="a-dashed" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1471.2 534 L 1471.2 272 Q 1471.2 264 1479.2 264 L 1672.3000000000002 264" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="domain_controllers" data-edge-to="reminder_domain" data-edge-label="提醒" data-edge-key="2" data-edge-id="domain_to_reminders" data-composition-points="1471.2,534;1471.2,264;1672.3000000000002,264" data-composition-crossover="halo" data-composition-independent="true" d="M 1471.2 534 L 1471.2 272 Q 1471.2 264 1479.2 264 L 1672.3000000000002 264" class="a-dashed" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1483.6 534 L 1483.6 442 Q 1483.6 434 1491.6 434 L 1659.7999999999997 434" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="assignment_sync" data-edge-label="同步" data-edge-key="3" data-edge-id="store_to_sync_part" data-composition-points="1483.6,534;1483.6,434;1659.7999999999997,434" data-composition-crossover="halo" data-composition-independent="true" d="M 1483.6 534 L 1483.6 442 Q 1483.6 434 1491.6 434 L 1659.7999999999997 434" class="a-dashed" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1525.7 534 L 1525.7 442 Q 1525.7 434 1533.7 434 L 1675.3000000000002 434" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="domain_controllers" data-edge-to="sync_domain" data-edge-label="同步" data-edge-key="3" data-edge-id="domain_to_sync" data-composition-points="1525.7,534;1525.7,434;1675.3000000000002,434" data-composition-crossover="halo" data-composition-independent="true" d="M 1525.7 534 L 1525.7 442 Q 1525.7 434 1533.7 434 L 1675.3000000000002 434" class="a-dashed" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1499.6 562 L 1678.7999999999997 562" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="assignment_session" data-edge-label="会话" data-edge-key="4" data-edge-id="store_to_session_part" data-composition-points="1499.6,562;1678.7999999999997,562" data-composition-crossover="halo" data-composition-independent="true" d="M 1499.6 562 L 1678.7999999999997 562" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1541.7 562 L 1672.3000000000002 562" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="domain_controllers" data-edge-to="session_domain" data-edge-label="会话与云同步" data-edge-key="4" data-edge-id="domain_to_session" data-composition-points="1541.7,562;1672.3000000000002,562" data-composition-crossover="halo" data-composition-independent="true" d="M 1541.7 562 L 1672.3000000000002 562" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1193.3999999999999 702 L 1193.3999999999999 662 Q 1193.3999999999999 654 1201.3999999999999 654 L 1329.6 654 Q 1337.6 654 1337.6 646 L 1337.6 606" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ui_shell" data-edge-to="assignment_store" data-edge-label="状态订阅与交互" data-edge-key="5" data-edge-id="ui_to_store" data-composition-points="1193.3999999999999,702;1193.3999999999999,654;1337.6,654;1337.6,606" data-composition-crossover="halo" data-composition-independent="true" d="M 1193.3999999999999 702 L 1193.3999999999999 662 Q 1193.3999999999999 654 1201.3999999999999 654 L 1329.6 654 Q 1337.6 654 1337.6 646 L 1337.6 606" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1245.2 702 L 1245.2 662 Q 1245.2 654 1253.2 654 L 1364.7 654 Q 1372.7 654 1372.7 646 L 1372.7 606" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ui_shell" data-edge-to="domain_controllers" data-edge-label="窄契约" data-edge-key="5" data-edge-id="ui_to_domain" data-composition-points="1245.2,702;1245.2,654;1372.7,654;1372.7,606" data-composition-crossover="halo" data-composition-independent="true" d="M 1245.2 702 L 1245.2 662 Q 1245.2 654 1253.2 654 L 1364.7 654 Q 1372.7 654 1372.7 646 L 1372.7 606" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1015.3999999999999 774 L 1015.3999999999999 878 Q 1015.3999999999999 886 1023.3999999999999 886 L 1321.6 886" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ui_shell" data-edge-to="update_backup" data-edge-label="更新检查与备份" data-edge-key="6" data-edge-id="ui_to_update" data-composition-points="1015.3999999999999,774;1015.3999999999999,886;1321.6,886" data-composition-crossover="halo" data-composition-independent="true" d="M 1015.3999999999999 774 L 1015.3999999999999 878 Q 1015.3999999999999 886 1023.3999999999999 886 L 1321.6 886" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1067.2 774 L 1067.2 878 Q 1067.2 886 1075.2 886 L 1356.7 886" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ui_shell" data-edge-to="update_backup" data-edge-label="更新与备份" data-edge-key="6" data-edge-id="ui_to_update" data-composition-points="1067.2,774;1067.2,886;1356.7,886" data-composition-crossover="halo" data-composition-independent="true" d="M 1067.2 774 L 1067.2 878 Q 1067.2 886 1075.2 886 L 1356.7 886" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1499.6 590 L 1639.7999999999997 590 Q 1647.7999999999997 590 1647.7999999999997 598 L 1647.7999999999997 702" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="chaoxing_client" data-edge-label="拉取与取消同步" data-edge-key="7" data-edge-id="store_to_client" data-composition-points="1499.6,590;1647.7999999999997,590;1647.7999999999997,702" data-composition-crossover="halo" data-composition-independent="true" d="M 1499.6 590 L 1639.7999999999997 590 Q 1647.7999999999997 590 1647.7999999999997 598 L 1647.7999999999997 702" class="a-emphasis" data-animate="edge" style="--step:7" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1541.7 590 L 1648.8000000000002 590 Q 1656.8000000000002 590 1656.8000000000002 598 L 1656.8000000000002 702" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="domain_controllers" data-edge-to="pure_packages" data-edge-label="纯包采集" data-edge-key="7" data-edge-id="domain_to_packages" data-composition-points="1541.7,590;1656.8000000000002,590;1656.8000000000002,702" data-composition-crossover="halo" data-composition-independent="true" d="M 1541.7 590 L 1648.8000000000002 590 Q 1656.8000000000002 590 1656.8000000000002 598 L 1656.8000000000002 702" class="a-emphasis" data-animate="edge" style="--step:7" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1847.7999999999997 758 L 1862.7999999999997 758 Q 1870.7999999999997 758 1870.7999999999997 766 L 1870.7999999999997 1148 Q 1870.7999999999997 1156 1862.7999999999997 1156 L 1835.2999999999997 1156" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="chaoxing_client" data-edge-to="chaoxing_remote" data-edge-label="HTTPS 会话采集" data-edge-key="8" data-edge-id="client_to_chaoxing" data-composition-points="1847.7999999999997,758;1870.7999999999997,758;1870.7999999999997,1156;1835.2999999999997,1156" data-composition-crossover="halo" data-composition-independent="true" d="M 1847.7999999999997 758 L 1862.7999999999997 758 Q 1870.7999999999997 758 1870.7999999999997 766 L 1870.7999999999997 1148 Q 1870.7999999999997 1156 1862.7999999999997 1156 L 1835.2999999999997 1156" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1894.8000000000002 758 L 1902.8000000000002 758 Q 1910.8000000000002 758 1910.8000000000002 766 L 1910.8000000000002 1148 Q 1910.8000000000002 1156 1902.8000000000002 1156 L 1885.3000000000002 1156" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="pure_packages" data-edge-to="chaoxing_remote" data-edge-label="HTTPS 采集" data-edge-key="8" data-edge-id="packages_to_remote" data-composition-points="1894.8000000000002,758;1910.8000000000002,758;1910.8000000000002,1156;1885.3000000000002,1156" data-composition-crossover="halo" data-composition-independent="true" d="M 1894.8000000000002 758 L 1902.8000000000002 758 Q 1910.8000000000002 758 1910.8000000000002 766 L 1910.8000000000002 1148 Q 1910.8000000000002 1156 1902.8000000000002 1156 L 1885.3000000000002 1156" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1483.6 606 L 1483.6 614 Q 1483.6 622 1491.6 622 L 1619.7999999999997 622 Q 1627.7999999999997 622 1627.7999999999997 630 L 1627.7999999999997 870" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="local_storage" data-edge-label="读写快照与凭据" data-edge-key="9" data-edge-id="store_to_local" data-composition-points="1483.6,606;1483.6,622;1627.7999999999997,622;1627.7999999999997,870" data-composition-crossover="halo" data-composition-independent="true" d="M 1483.6 606 L 1483.6 614 Q 1483.6 622 1491.6 622 L 1619.7999999999997 622 Q 1627.7999999999997 622 1627.7999999999997 630 L 1627.7999999999997 870" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1449.2 606 L 1449.2 681 Q 1449.2 689 1457.2 689 L 1624.3000000000002 689 Q 1632.3000000000002 689 1632.3000000000002 697 L 1632.3000000000002 882.95 Q 1632.3000000000002 890.95 1640.3000000000002 890.95 L 1656.3000000000002 890.95" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="domain_controllers" data-edge-to="local_storage" data-edge-label="仓储读写" data-edge-key="9" data-edge-id="domain_to_local" data-composition-points="1449.2,606;1449.2,689;1632.3000000000002,689;1632.3000000000002,890.95;1656.3000000000002,890.95" data-composition-crossover="halo" data-composition-independent="true" d="M 1449.2 606 L 1449.2 681 Q 1449.2 689 1457.2 689 L 1624.3000000000002 689 Q 1632.3000000000002 689 1632.3000000000002 697 L 1632.3000000000002 882.95 Q 1632.3000000000002 890.95 1640.3000000000002 890.95 L 1656.3000000000002 890.95" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1321.6 584.6666666666666 L 948.6 584.6666666666666 Q 940.6 584.6666666666666 940.6 592.6666666666666 L 940.6 1090" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="native_host" data-edge-label="提醒桥接与租约" data-edge-key="10" data-edge-id="store_to_host" data-composition-points="1321.6,584.6666666666666;940.6,584.6666666666666;940.6,1090" data-composition-crossover="halo" data-composition-independent="true" d="M 1321.6 584.6666666666666 L 948.6 584.6666666666666 Q 940.6 584.6666666666666 940.6 592.6666666666666 L 940.6 1090" class="a-security" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1356.7 584.6666666666666 L 944 584.6666666666666 Q 936 584.6666666666666 936 592.6666666666666 L 936 1090" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="domain_controllers" data-edge-to="native_host" data-edge-label="Pigeon 桥" data-edge-key="10" data-edge-id="domain_to_host" data-composition-points="1356.7,584.6666666666666;936,584.6666666666666;936,1090" data-composition-crossover="halo" data-composition-independent="true" d="M 1356.7 584.6666666666666 L 944 584.6666666666666 Q 936 584.6666666666666 936 592.6666666666666 L 936 1090" class="a-security" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1321.6 913 L 1147.1 913 Q 1139.1 913 1139.1 921 L 1139.1 1125 Q 1139.1 1133 1131.1 1133 L 956.6 1133" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="update_backup" data-edge-to="native_host" data-edge-label="APK 校验与加解密" data-edge-key="11" data-edge-id="update_to_host" data-composition-points="1321.6,913;1139.1,913;1139.1,1133;956.6,1133" data-composition-crossover="halo" data-composition-independent="true" d="M 1321.6 913 L 1147.1 913 Q 1139.1 913 1139.1 921 L 1139.1 1125 Q 1139.1 1133 1131.1 1133 L 956.6 1133" class="a-security" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1356.7 913 L 1162.35 913 Q 1154.35 913 1154.35 921 L 1154.35 1125 Q 1154.35 1133 1146.35 1133 L 952 1133" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="update_backup" data-edge-to="native_host" data-edge-label="验签加密" data-edge-key="11" data-edge-id="update_to_host" data-composition-points="1356.7,913;1154.35,913;1154.35,1133;952,1133" data-composition-crossover="halo" data-composition-independent="true" d="M 1356.7 913 L 1162.35 913 Q 1154.35 913 1154.35 921 L 1154.35 1125 Q 1154.35 1133 1146.35 1133 L 952 1133" class="a-security" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:12">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1410.6 942 L 1410.6 1100" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="update_backup" data-edge-to="release_channels" data-edge-label="拉取清单与安装包" data-edge-key="12" data-edge-id="update_to_channels" data-composition-points="1410.6,942;1410.6,1100" data-composition-crossover="halo" data-composition-independent="true" d="M 1410.6 942 L 1410.6 1100" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1449.2 942 L 1449.2 1100" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="update_backup" data-edge-to="release_channels" data-edge-label="清单与包" data-edge-key="12" data-edge-id="update_to_channels" data-composition-points="1449.2,942;1449.2,1100" data-composition-crossover="halo" data-composition-independent="true" d="M 1449.2 942 L 1449.2 1100" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:13">
-          <path data-graph-role="automatic-crossover-underlay" d="M 733.6 1133 L 609.2 1133" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="native_host" data-edge-to="native_reminder_worker" data-edge-label="调度 Worker 与闹钟" data-edge-key="13" data-edge-id="host_to_worker" data-composition-points="733.6,1133;609.2,1133" data-composition-crossover="halo" data-composition-independent="true" d="M 733.6 1133 L 609.2 1133" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 702 1133 L 610 1133" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="native_host" data-edge-to="native_reminder_worker" data-edge-label="调度闹钟" data-edge-key="13" data-edge-id="host_to_worker" data-composition-points="702,1133;610,1133" data-composition-crossover="halo" data-composition-independent="true" d="M 702 1133 L 610 1133" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:14">
-          <path data-graph-role="automatic-crossover-underlay" d="M 593.2 1090 L 593.2 578.6666666666666 Q 593.2 570.6666666666666 601.2 570.6666666666666 L 1321.6 570.6666666666666" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="native_reminder_worker" data-edge-to="assignment_store" data-edge-label="拉起后台" data-edge-key="14" data-edge-id="worker_to_store" data-composition-points="593.2,1090;593.2,570.6666666666666;1321.6,570.6666666666666" data-composition-crossover="halo" data-composition-independent="true" d="M 593.2 1090 L 593.2 578.6666666666666 Q 593.2 570.6666666666666 601.2 570.6666666666666 L 1321.6 570.6666666666666" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 594 1090 L 594 526 Q 594 518 602 518 L 1364.7 518 Q 1372.7 518 1372.7 526 L 1372.7 534" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="native_reminder_worker" data-edge-to="domain_controllers" data-edge-label="拉起后台" data-edge-key="14" data-edge-id="worker_to_domain" data-composition-points="594,1090;594,518;1372.7,518;1372.7,534" data-composition-crossover="halo" data-composition-independent="true" d="M 594 1090 L 594 526 Q 594 518 602 518 L 1364.7 518 Q 1372.7 518 1372.7 526 L 1372.7 534" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:15">
-          <path data-graph-role="automatic-crossover-underlay" d="M 399.20000000000005 1133 L 294 1133" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="native_reminder_worker" data-edge-to="reminder_sqlite_widget" data-edge-label="二次校验与记录" data-edge-key="15" data-edge-id="worker_to_sqlite" data-composition-points="399.20000000000005,1133;294,1133" data-composition-crossover="halo" data-composition-independent="true" d="M 399.20000000000005 1133 L 294 1133" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 403 1133 L 311 1133" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="native_reminder_worker" data-edge-to="reminder_sqlite_widget" data-edge-label="校验记录" data-edge-key="15" data-edge-id="worker_to_sqlite" data-composition-points="403,1133;311,1133" data-composition-crossover="halo" data-composition-independent="true" d="M 403 1133 L 311 1133" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:16">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1321.6 550.6666666666666 L 194 550.6666666666666 Q 186 550.6666666666666 186 558.6666666666666 L 186 1090" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="assignment_store" data-edge-to="reminder_sqlite_widget" data-edge-label="刷新小组件快照" data-edge-key="16" data-edge-id="store_to_widget" data-composition-points="1321.6,550.6666666666666;186,550.6666666666666;186,1090" data-composition-crossover="halo" data-composition-independent="true" d="M 1321.6 550.6666666666666 L 194 550.6666666666666 Q 186 550.6666666666666 186 558.6666666666666 L 186 1090" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1356.7 562.6666666666666 L 202.5 562.6666666666666 Q 194.5 562.6666666666666 194.5 570.6666666666666 L 194.5 1090" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="domain_controllers" data-edge-to="reminder_sqlite_widget" data-edge-label="刷小组件" data-edge-key="16" data-edge-id="domain_to_widget" data-composition-points="1356.7,562.6666666666666;194.5,562.6666666666666;194.5,1090" data-composition-crossover="halo" data-composition-independent="true" d="M 1356.7 562.6666666666666 L 202.5 562.6666666666666 Q 194.5 562.6666666666666 194.5 570.6666666666666 L 194.5 1090" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:17">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1611.7999999999997 926 L 1596.2999999999997 926 Q 1588.2999999999997 926 1588.2999999999997 934 L 1588.2999999999997 1100" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="待办与设置加密 RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend" data-composition-points="1611.7999999999997,926;1588.2999999999997,926;1588.2999999999997,1100" data-composition-crossover="halo" data-composition-independent="true" d="M 1611.7999999999997 926 L 1596.2999999999997 926 Q 1588.2999999999997 926 1588.2999999999997 934 L 1588.2999999999997 1100" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1656.3000000000002 926 L 1593 926 Q 1585 926 1585 934 L 1585 1100" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="加密 RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend" data-composition-points="1656.3000000000002,926;1585,926;1585,1100" data-composition-crossover="halo" data-composition-independent="true" d="M 1656.3000000000002 926 L 1593 926 Q 1585 926 1585 934 L 1585 1100" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
 
         <!-- Components -->
-        <g id="node-ui_shell" data-node-id="ui_shell" data-node-label="Flutter 界面与路由壳" tabindex="0" role="button" aria-label="聚焦Flutter 界面与路由壳，lib/main.dart · app/ · features/, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="lib/main.dart · app/ · features/" data-node-tag="GoRouter + 4 Tab" data-node-context="Flutter 业务与状态层 (Dart)" data-emphasis="">
-          <title>Flutter 界面与路由壳 · lib/main.dart · app/ · features/ · Flutter 业务与状态层 (Dart) · GoRouter + 4 Tab</title>
-          <rect x="999.3999999999999" y="702" width="210" height="72" rx="8" class="c-mask"/>
-          <rect x="999.3999999999999" y="702" width="210" height="72" rx="8" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1005.3999999999999 708) scale(0.6875)">
+        <g id="node-ui_shell" data-node-id="ui_shell" data-node-label="Flutter 界面与路由壳" tabindex="0" role="button" aria-label="聚焦Flutter 界面与路由壳，lib/main.dart · app/ · features/, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="lib/main.dart · app/ · features/" data-node-tag="GoRouter + JournalScope" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)" data-emphasis="">
+          <title>Flutter 界面与路由壳 · lib/main.dart · app/ · features/ · Flutter 应用与四纯 Dart 包 (Dart Workspace) · GoRouter + JournalScope</title>
+          <rect x="1051.2" y="702" width="210" height="72" rx="8" class="c-mask"/>
+          <rect x="1051.2" y="702" width="210" height="72" rx="8" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1057.2 708) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1104.3999999999999" y="736" class="t-primary" font-size="13.5" font-weight="600" text-anchor="middle">Flutter 界面与路由壳</text>
-        <text data-detail="context" x="1104.3999999999999" y="752" class="t-muted" font-size="10.5" text-anchor="middle">lib/main.dart · app/ · features/</text>
-        <text data-detail="fine" x="1104.3999999999999" y="766" class="t-frontend" font-size="7" text-anchor="middle">GoRouter + 4 Tab</text>
+          <text data-node-label="" data-detail-anchor="" x="1156.2" y="736" class="t-primary" font-size="13.5" font-weight="600" text-anchor="middle">Flutter 界面与路由壳</text>
+        <text data-detail="context" x="1156.2" y="752" class="t-muted" font-size="10.5" text-anchor="middle">lib/main.dart · app/ · features/</text>
+        <text data-detail="fine" x="1156.2" y="766" class="t-frontend" font-size="7" text-anchor="middle">GoRouter + JournalScope</text>
         </g>
 
-        <g id="node-home_interactions" data-node-id="home_interactions" data-node-label="首页交互、列表与弹窗" tabindex="0" role="button" aria-label="聚焦首页交互、列表与弹窗，AssignmentListScreen · Sheet, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="AssignmentListScreen · Sheet" data-node-tag="搜索筛选 + 置顶" data-node-context="Flutter 业务与状态层 (Dart)">
-          <title>首页交互、列表与弹窗 · AssignmentListScreen · Sheet · Flutter 业务与状态层 (Dart) · 搜索筛选 + 置顶</title>
-          <rect x="1314.6" y="702" width="192" height="72" rx="8" class="c-mask"/>
-          <rect x="1314.6" y="702" width="192" height="72" rx="8" class="c-frontend" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1320.6 708) scale(0.6875)">
+        <g id="node-home_interactions" data-node-id="home_interactions" data-node-label="首页交互、列表与弹窗" tabindex="0" role="button" aria-label="聚焦首页交互、列表与弹窗，AssignmentListScreen · Sheet, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="AssignmentListScreen · Sheet" data-node-tag="搜索筛选 + 置顶" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <title>首页交互、列表与弹窗 · AssignmentListScreen · Sheet · Flutter 应用与四纯 Dart 包 (Dart Workspace) · 搜索筛选 + 置顶</title>
+          <rect x="1353.2" y="702" width="192" height="72" rx="8" class="c-mask"/>
+          <rect x="1353.2" y="702" width="192" height="72" rx="8" class="c-frontend" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1359.2 708) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1410.6" y="736" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">首页交互、列表与弹窗</text>
-        <text data-detail="context" x="1410.6" y="752" class="t-muted" font-size="10.5" text-anchor="middle">AssignmentListScreen · Sheet</text>
-        <text data-detail="fine" x="1410.6" y="766" class="t-frontend" font-size="7" text-anchor="middle">搜索筛选 + 置顶</text>
+          <text data-node-label="" data-detail-anchor="" x="1449.2" y="736" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">首页交互、列表与弹窗</text>
+        <text data-detail="context" x="1449.2" y="752" class="t-muted" font-size="10.5" text-anchor="middle">AssignmentListScreen · Sheet</text>
+        <text data-detail="fine" x="1449.2" y="766" class="t-frontend" font-size="7" text-anchor="middle">搜索筛选 + 置顶</text>
         </g>
 
-        <g id="node-assignment_store" data-node-id="assignment_store" data-node-label="课业与校园状态协调" tabindex="0" role="button" aria-label="聚焦课业与校园状态协调，业务入口与独立会话, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="业务入口与独立会话" data-node-tag="AssignmentStore · CampusStore" data-node-context="Flutter 业务与状态层 (Dart)" data-emphasis="">
-          <title>课业与校园状态协调 · 业务入口与独立会话 · Flutter 业务与状态层 (Dart) · AssignmentStore · CampusStore</title>
-          <rect x="1321.6" y="534" width="178" height="72" rx="8" class="c-mask"/>
-          <rect x="1321.6" y="534" width="178" height="72" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1327.6 540) scale(0.6875)">
+        <g id="node-domain_controllers" data-node-id="domain_controllers" data-node-label="领域控制器与作用域" tabindex="0" role="button" aria-label="聚焦领域控制器与作用域，domain/ · JournalControllers, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="domain/ · JournalControllers" data-node-tag="8 组窄契约 + ValueListenable" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)" data-emphasis="">
+          <title>领域控制器与作用域 · domain/ · JournalControllers · Flutter 应用与四纯 Dart 包 (Dart Workspace) · 8 组窄契约 + ValueListenable</title>
+          <rect x="1356.7" y="534" width="185" height="72" rx="8" class="c-mask"/>
+          <rect x="1356.7" y="534" width="185" height="72" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1362.7 540) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1410.6" y="568" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">课业与校园状态协调</text>
-        <text data-detail="context" x="1410.6" y="584" class="t-muted" font-size="10.5" text-anchor="middle">业务入口与独立会话</text>
-        <text data-detail="fine" x="1410.6" y="598" class="t-backend" font-size="7" text-anchor="middle">AssignmentStore · CampusStore</text>
+          <text data-node-label="" data-detail-anchor="" x="1449.2" y="568" class="t-primary" font-size="12.6" font-weight="600" text-anchor="middle">领域控制器与作用域</text>
+        <text data-detail="context" x="1449.2" y="584" class="t-muted" font-size="10.5" text-anchor="middle">domain/ · JournalControllers</text>
+        <text data-detail="fine" x="1449.2" y="598" class="t-backend" font-size="7" text-anchor="middle">8 组窄契约 + ValueListenable</text>
         </g>
 
-        <g id="node-assignment_personal" data-node-id="assignment_personal" data-node-label="个人状态" tabindex="0" role="button" aria-label="聚焦个人状态，待办 · 置顶 · 课程设置, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="待办 · 置顶 · 课程设置" data-node-context="Flutter 业务与状态层 (Dart)">
-          <title>个人状态 · 待办 · 置顶 · 课程设置 · Flutter 业务与状态层 (Dart)</title>
-          <rect x="1666.2999999999997" y="78" width="147" height="60" rx="8" class="c-mask"/>
-          <rect x="1666.2999999999997" y="78" width="147" height="60" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1672.2999999999997 84) scale(0.6875)">
+        <g id="node-personal_domain" data-node-id="personal_domain" data-node-label="个人状态与显示偏好" tabindex="0" role="button" aria-label="聚焦个人状态与显示偏好，Personal · DisplayPreferences, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Personal · DisplayPreferences" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <title>个人状态与显示偏好 · Personal · DisplayPreferences · Flutter 应用与四纯 Dart 包 (Dart Workspace)</title>
+          <rect x="1672.3000000000002" y="78" width="191" height="60" rx="8" class="c-mask"/>
+          <rect x="1672.3000000000002" y="78" width="191" height="60" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1678.3000000000002 84) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1739.7999999999997" y="106" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">个人状态</text>
-        <text data-detail="context" x="1739.7999999999997" y="122" class="t-muted" font-size="10.5" text-anchor="middle">待办 · 置顶 · 课程设置</text>
+          <text data-node-label="" data-detail-anchor="" x="1767.8000000000002" y="106" class="t-primary" font-size="13.2" font-weight="600" text-anchor="middle">个人状态与显示偏好</text>
+        <text data-detail="context" x="1767.8000000000002" y="122" class="t-muted" font-size="10.5" text-anchor="middle">Personal · DisplayPreferences</text>
         </g>
 
-        <g id="node-assignment_reminders" data-node-id="assignment_reminders" data-node-label="提醒与小组件" tabindex="0" role="button" aria-label="聚焦提醒与小组件，提醒投递 · 历史与补偿, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="提醒投递 · 历史与补偿" data-node-context="Flutter 业务与状态层 (Dart)">
-          <title>提醒与小组件 · 提醒投递 · 历史与补偿 · Flutter 业务与状态层 (Dart)</title>
-          <rect x="1669.2999999999997" y="234" width="141" height="60" rx="8" class="c-mask"/>
-          <rect x="1669.2999999999997" y="234" width="141" height="60" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1675.2999999999997 240) scale(0.6875)">
+        <g id="node-reminder_domain" data-node-id="reminder_domain" data-node-label="提醒与小组件" tabindex="0" role="button" aria-label="聚焦提醒与小组件，ReminderController · 补偿事务, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="ReminderController · 补偿事务" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <title>提醒与小组件 · ReminderController · 补偿事务 · Flutter 应用与四纯 Dart 包 (Dart Workspace)</title>
+          <rect x="1672.3000000000002" y="234" width="191" height="60" rx="8" class="c-mask"/>
+          <rect x="1672.3000000000002" y="234" width="191" height="60" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1678.3000000000002 240) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1739.7999999999997" y="262" class="t-primary" font-size="12.9" font-weight="600" text-anchor="middle">提醒与小组件</text>
-        <text data-detail="context" x="1739.7999999999997" y="278" class="t-muted" font-size="10.5" text-anchor="middle">提醒投递 · 历史与补偿</text>
+          <text data-node-label="" data-detail-anchor="" x="1767.8000000000002" y="262" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">提醒与小组件</text>
+        <text data-detail="context" x="1767.8000000000002" y="278" class="t-muted" font-size="10.5" text-anchor="middle">ReminderController · 补偿事务</text>
         </g>
 
-        <g id="node-assignment_sync" data-node-id="assignment_sync" data-node-label="课业同步" tabindex="0" role="button" aria-label="聚焦课业同步，本学期增量 · 租约 · 退避, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="本学期增量 · 租约 · 退避" data-node-context="Flutter 业务与状态层 (Dart)">
-          <title>课业同步 · 本学期增量 · 租约 · 退避 · Flutter 业务与状态层 (Dart)</title>
-          <rect x="1659.7999999999997" y="390" width="160" height="60" rx="8" class="c-mask"/>
-          <rect x="1659.7999999999997" y="390" width="160" height="60" rx="8" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1665.7999999999997 396) scale(0.6875)">
+        <g id="node-sync_domain" data-node-id="sync_domain" data-node-label="课业同步与外部对账" tabindex="0" role="button" aria-label="聚焦课业同步与外部对账，SyncController · ReturnCheck, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="SyncController · ReturnCheck" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <title>课业同步与外部对账 · SyncController · ReturnCheck · Flutter 应用与四纯 Dart 包 (Dart Workspace)</title>
+          <rect x="1675.3000000000002" y="390" width="185" height="60" rx="8" class="c-mask"/>
+          <rect x="1675.3000000000002" y="390" width="185" height="60" rx="8" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1681.3000000000002 396) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1739.7999999999997" y="418" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">课业同步</text>
-        <text data-detail="context" x="1739.7999999999997" y="434" class="t-muted" font-size="10.5" text-anchor="middle">本学期增量 · 租约 · 退避</text>
+          <text data-node-label="" data-detail-anchor="" x="1767.8000000000002" y="418" class="t-primary" font-size="12.6" font-weight="600" text-anchor="middle">课业同步与外部对账</text>
+        <text data-detail="context" x="1767.8000000000002" y="434" class="t-muted" font-size="10.5" text-anchor="middle">SyncController · ReturnCheck</text>
         </g>
 
-        <g id="node-assignment_session" data-node-id="assignment_session" data-node-label="账号与会话" tabindex="0" role="button" aria-label="聚焦账号与会话，恢复 · 登录 · 退出, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="恢复 · 登录 · 退出" data-node-context="Flutter 业务与状态层 (Dart)">
-          <title>账号与会话 · 恢复 · 登录 · 退出 · Flutter 业务与状态层 (Dart)</title>
-          <rect x="1678.7999999999997" y="546" width="122" height="60" rx="8" class="c-mask"/>
-          <rect x="1678.7999999999997" y="546" width="122" height="60" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1684.7999999999997 552) scale(0.6875)">
+        <g id="node-session_domain" data-node-id="session_domain" data-node-label="账号会话与云同步" tabindex="0" role="button" aria-label="聚焦账号会话与云同步，Session · CloudSyncController, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Session · CloudSyncController" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <title>账号会话与云同步 · Session · CloudSyncController · Flutter 应用与四纯 Dart 包 (Dart Workspace)</title>
+          <rect x="1672.3000000000002" y="546" width="191" height="60" rx="8" class="c-mask"/>
+          <rect x="1672.3000000000002" y="546" width="191" height="60" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1678.3000000000002 552) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1739.7999999999997" y="574" class="t-primary" font-size="12.3" font-weight="600" text-anchor="middle">账号与会话</text>
-        <text data-detail="context" x="1739.7999999999997" y="590" class="t-muted" font-size="10.5" text-anchor="middle">恢复 · 登录 · 退出</text>
+          <text data-node-label="" data-detail-anchor="" x="1767.8000000000002" y="574" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">账号会话与云同步</text>
+        <text data-detail="context" x="1767.8000000000002" y="590" class="t-muted" font-size="10.5" text-anchor="middle">Session · CloudSyncController</text>
         </g>
 
-        <g id="node-chaoxing_client" data-node-id="chaoxing_client" data-node-label="学习通采集与解析层" tabindex="0" role="button" aria-label="聚焦学习通采集与解析层，lib/src/local/ (Client + Parsers), Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="lib/src/local/ (Client + Parsers)" data-node-tag="多源归一化" data-node-context="Flutter 业务与状态层 (Dart)">
-          <title>学习通采集与解析层 · lib/src/local/ (Client + Parsers) · Flutter 业务与状态层 (Dart) · 多源归一化</title>
-          <rect x="1631.7999999999997" y="702" width="216" height="72" rx="8" class="c-mask"/>
-          <rect x="1631.7999999999997" y="702" width="216" height="72" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1637.7999999999997 708) scale(0.6875)">
+        <g id="node-pure_packages" data-node-id="pure_packages" data-node-label="四个零 Flutter 纯 Dart 包" tabindex="0" role="button" aria-label="聚焦四个零 Flutter 纯 Dart 包，journal_core · chaoxing · campus · data, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="journal_core · chaoxing · campus · data" data-node-tag="pub workspace 单锁文件" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <title>四个零 Flutter 纯 Dart 包 · journal_core · chaoxing · campus · data · Flutter 应用与四纯 Dart 包 (Dart Workspace) · pub workspace 单锁文件</title>
+          <rect x="1640.8000000000002" y="702" width="254" height="72" rx="8" class="c-mask"/>
+          <rect x="1640.8000000000002" y="702" width="254" height="72" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1646.8000000000002 708) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1739.7999999999997" y="736" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">学习通采集与解析层</text>
-        <text data-detail="context" x="1739.7999999999997" y="752" class="t-muted" font-size="10.5" text-anchor="middle">lib/src/local/ (Client + Parsers)</text>
-        <text data-detail="fine" x="1739.7999999999997" y="766" class="t-backend" font-size="7" text-anchor="middle">多源归一化</text>
+          <text data-node-label="" data-detail-anchor="" x="1767.8000000000002" y="736" class="t-primary" font-size="13.7" font-weight="600" text-anchor="middle">四个零 Flutter 纯 Dart 包</text>
+        <text data-detail="context" x="1767.8000000000002" y="752" class="t-muted" font-size="10.5" text-anchor="middle">journal_core · chaoxing · campus · data</text>
+        <text data-detail="fine" x="1767.8000000000002" y="766" class="t-backend" font-size="7" text-anchor="middle">pub workspace 单锁文件</text>
         </g>
 
-        <g id="node-local_storage" data-node-id="local_storage" data-node-label="本机课业与安全凭据仓" tabindex="0" role="button" aria-label="聚焦本机课业与安全凭据仓，LocalAssignmentRepository · SecureSession, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="database" data-node-sublabel="LocalAssignmentRepository · SecureSession" data-node-tag="账号隔离 + 恢复副本" data-node-context="Flutter 业务与状态层 (Dart)">
-          <title>本机课业与安全凭据仓 · LocalAssignmentRepository · SecureSession · Flutter 业务与状态层 (Dart) · 账号隔离 + 恢复副本</title>
-          <rect x="1611.7999999999997" y="870" width="256" height="72" rx="8" class="c-mask"/>
-          <rect x="1611.7999999999997" y="870" width="256" height="72" rx="8" class="c-database" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1617.7999999999997 876) scale(0.6875)">
+        <g id="node-local_storage" data-node-id="local_storage" data-node-label="领域仓储与键注册表" tabindex="0" role="button" aria-label="聚焦领域仓储与键注册表，lib/src/local/ (9 文件) · Keystore, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="database" data-node-sublabel="lib/src/local/ (9 文件) · Keystore" data-node-tag="SharedPrefs + 契约套件" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <title>领域仓储与键注册表 · lib/src/local/ (9 文件) · Keystore · Flutter 应用与四纯 Dart 包 (Dart Workspace) · SharedPrefs + 契约套件</title>
+          <rect x="1656.3000000000002" y="870" width="223" height="72" rx="8" class="c-mask"/>
+          <rect x="1656.3000000000002" y="870" width="223" height="72" rx="8" class="c-database" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1662.3000000000002 876) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1739.7999999999997" y="904" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">本机课业与安全凭据仓</text>
-        <text data-detail="context" x="1739.7999999999997" y="920" class="t-muted" font-size="10" text-anchor="middle">LocalAssignmentRepository · SecureSession</text>
-        <text data-detail="fine" x="1739.7999999999997" y="934" class="t-database" font-size="7" text-anchor="middle">账号隔离 + 恢复副本</text>
+          <text data-node-label="" data-detail-anchor="" x="1767.8000000000002" y="904" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">领域仓储与键注册表</text>
+        <text data-detail="context" x="1767.8000000000002" y="920" class="t-muted" font-size="10.5" text-anchor="middle">lib/src/local/ (9 文件) · Keystore</text>
+        <text data-detail="fine" x="1767.8000000000002" y="934" class="t-database" font-size="7" text-anchor="middle">SharedPrefs + 契约套件</text>
         </g>
 
-        <g id="node-update_backup" data-node-id="update_backup" data-node-label="应用更新与加密备份" tabindex="0" role="button" aria-label="聚焦应用更新与加密备份，AppUpdate · Backup, Flutter 业务与状态层 (Dart)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="AppUpdate · Backup" data-node-tag="双源清单 + 口令备份" data-node-context="Flutter 业务与状态层 (Dart)">
-          <title>应用更新与加密备份 · AppUpdate · Backup · Flutter 业务与状态层 (Dart) · 双源清单 + 口令备份</title>
-          <rect x="1321.6" y="870" width="178" height="72" rx="8" class="c-mask"/>
-          <rect x="1321.6" y="870" width="178" height="72" rx="8" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1327.6 876) scale(0.6875)">
+        <g id="node-update_backup" data-node-id="update_backup" data-node-label="应用更新与加密备份" tabindex="0" role="button" aria-label="聚焦应用更新与加密备份，AppUpdateController · Backup, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="AppUpdateController · Backup" data-node-tag="双源清单 + 口令备份" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <title>应用更新与加密备份 · AppUpdateController · Backup · Flutter 应用与四纯 Dart 包 (Dart Workspace) · 双源清单 + 口令备份</title>
+          <rect x="1356.7" y="870" width="185" height="72" rx="8" class="c-mask"/>
+          <rect x="1356.7" y="870" width="185" height="72" rx="8" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1362.7 876) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1410.6" y="904" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">应用更新与加密备份</text>
-        <text data-detail="context" x="1410.6" y="920" class="t-muted" font-size="10.5" text-anchor="middle">AppUpdate · Backup</text>
-        <text data-detail="fine" x="1410.6" y="934" class="t-backend" font-size="7" text-anchor="middle">双源清单 + 口令备份</text>
+          <text data-node-label="" data-detail-anchor="" x="1449.2" y="904" class="t-primary" font-size="12.6" font-weight="600" text-anchor="middle">应用更新与加密备份</text>
+        <text data-detail="context" x="1449.2" y="920" class="t-muted" font-size="10.5" text-anchor="middle">AppUpdateController · Backup</text>
+        <text data-detail="fine" x="1449.2" y="934" class="t-backend" font-size="7" text-anchor="middle">双源清单 + 口令备份</text>
         </g>
 
-        <g id="node-native_host" data-node-id="native_host" data-node-label="Android 原生宿主与通道桥" tabindex="0" role="button" aria-label="聚焦Android 原生宿主与通道桥，MainActivity · VerificationBrowser, Android 原生宿主与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="security" data-node-sublabel="MainActivity · VerificationBrowser" data-node-tag="MethodChannel 网关" data-node-context="Android 原生宿主与后台层 (Kotlin / Java)">
-          <title>Android 原生宿主与通道桥 · MainActivity · VerificationBrowser · Android 原生宿主与后台层 (Kotlin / Java) · MethodChannel 网关</title>
-          <rect x="733.6" y="1090" width="223" height="72" rx="8" class="c-mask"/>
-          <rect x="733.6" y="1090" width="223" height="72" rx="8" class="c-security" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(739.6 1096) scale(0.6875)">
+        <g id="node-native_host" data-node-id="native_host" data-node-label="Android 原生宿主与 Pigeon 桥" tabindex="0" role="button" aria-label="聚焦Android 原生宿主与 Pigeon 桥，pigeons/ (6 份) · MainActivity, Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="security" data-node-sublabel="pigeons/ (6 份) · MainActivity" data-node-tag="Pigeon 11 通道 / 88 方法" data-node-context="Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)">
+          <title>Android 原生宿主与 Pigeon 桥 · pigeons/ (6 份) · MainActivity · Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java) · Pigeon 11 通道 / 88 方法</title>
+          <rect x="702" y="1090" width="250" height="72" rx="8" class="c-mask"/>
+          <rect x="702" y="1090" width="250" height="72" rx="8" class="c-security" data-animate="node" style="--step:11" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(708 1096) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="845.1" y="1124" class="t-primary" font-size="12.1" font-weight="600" text-anchor="middle">Android 原生宿主与通道桥</text>
-        <text data-detail="context" x="845.1" y="1140" class="t-muted" font-size="10.5" text-anchor="middle">MainActivity · VerificationBrowser</text>
-        <text data-detail="fine" x="845.1" y="1154" class="t-security" font-size="7" text-anchor="middle">MethodChannel 网关</text>
+          <text data-node-label="" data-detail-anchor="" x="827" y="1124" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Android 原生宿主与 Pigeon 桥</text>
+        <text data-detail="context" x="827" y="1140" class="t-muted" font-size="10.5" text-anchor="middle">pigeons/ (6 份) · MainActivity</text>
+        <text data-detail="fine" x="827" y="1154" class="t-security" font-size="7" text-anchor="middle">Pigeon 11 通道 / 88 方法</text>
         </g>
 
-        <g id="node-native_reminder_worker" data-node-id="native_reminder_worker" data-node-label="后台检查与原生提醒引擎" tabindex="0" role="button" aria-label="聚焦后台检查与原生提醒引擎，Worker · AlarmManager · Listener, Android 原生宿主与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="Worker · AlarmManager · Listener" data-node-tag="backgroundMain + v3 渠道" data-node-context="Android 原生宿主与后台层 (Kotlin / Java)">
-          <title>后台检查与原生提醒引擎 · Worker · AlarmManager · Listener · Android 原生宿主与后台层 (Kotlin / Java) · backgroundMain + v3 渠道</title>
-          <rect x="399.20000000000005" y="1090" width="210" height="72" rx="8" class="c-mask"/>
-          <rect x="399.20000000000005" y="1090" width="210" height="72" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(405.20000000000005 1096) scale(0.6875)">
+        <g id="node-native_reminder_worker" data-node-id="native_reminder_worker" data-node-label="后台检查与原生提醒引擎" tabindex="0" role="button" aria-label="聚焦后台检查与原生提醒引擎，Worker · ShutdownCoordinator, Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="Worker · ShutdownCoordinator" data-node-tag="引擎前认领 + v3 渠道" data-node-context="Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)">
+          <title>后台检查与原生提醒引擎 · Worker · ShutdownCoordinator · Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java) · 引擎前认领 + v3 渠道</title>
+          <rect x="403" y="1090" width="207" height="72" rx="8" class="c-mask"/>
+          <rect x="403" y="1090" width="207" height="72" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(409 1096) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="504.20000000000005" y="1124" class="t-primary" font-size="12.2" font-weight="600" text-anchor="middle">后台检查与原生提醒引擎</text>
-        <text data-detail="context" x="504.20000000000005" y="1140" class="t-muted" font-size="10.5" text-anchor="middle">Worker · AlarmManager · Listener</text>
-        <text data-detail="fine" x="504.20000000000005" y="1154" class="t-messagebus" font-size="7" text-anchor="middle">backgroundMain + v3 渠道</text>
+          <text data-node-label="" data-detail-anchor="" x="506.5" y="1124" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">后台检查与原生提醒引擎</text>
+        <text data-detail="context" x="506.5" y="1140" class="t-muted" font-size="10.5" text-anchor="middle">Worker · ShutdownCoordinator</text>
+        <text data-detail="fine" x="506.5" y="1154" class="t-messagebus" font-size="7" text-anchor="middle">引擎前认领 + v3 渠道</text>
         </g>
 
-        <g id="node-reminder_sqlite_widget" data-node-id="reminder_sqlite_widget" data-node-label="原生提醒库与桌面小组件" tabindex="0" role="button" aria-label="聚焦原生提醒库与桌面小组件，ReminderDatabase · WidgetProvider, Android 原生宿主与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="database" data-node-sublabel="ReminderDatabase · WidgetProvider" data-node-tag="SQLite v11 + AppWidget" data-node-context="Android 原生宿主与后台层 (Kotlin / Java)">
-          <title>原生提醒库与桌面小组件 · ReminderDatabase · WidgetProvider · Android 原生宿主与后台层 (Kotlin / Java) · SQLite v11 + AppWidget</title>
-          <rect x="78" y="1090" width="216" height="72" rx="8" class="c-mask"/>
-          <rect x="78" y="1090" width="216" height="72" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+        <g id="node-reminder_sqlite_widget" data-node-id="reminder_sqlite_widget" data-node-label="原生提醒库（7 文件）与小组件" tabindex="0" role="button" aria-label="聚焦原生提醒库（7 文件）与小组件，ReminderDatabase* · Widget, Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="database" data-node-sublabel="ReminderDatabase* · Widget" data-node-tag="SQLite v11 单锁拆表" data-node-context="Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)">
+          <title>原生提醒库（7 文件）与小组件 · ReminderDatabase* · Widget · Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java) · SQLite v11 单锁拆表</title>
+          <rect x="78" y="1090" width="233" height="72" rx="8" class="c-mask"/>
+          <rect x="78" y="1090" width="233" height="72" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(84 1096) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="186" y="1124" class="t-primary" font-size="12.7" font-weight="600" text-anchor="middle">原生提醒库与桌面小组件</text>
-        <text data-detail="context" x="186" y="1140" class="t-muted" font-size="10.5" text-anchor="middle">ReminderDatabase · WidgetProvider</text>
-        <text data-detail="fine" x="186" y="1154" class="t-database" font-size="7" text-anchor="middle">SQLite v11 + AppWidget</text>
+          <text data-node-label="" data-detail-anchor="" x="194.5" y="1124" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">原生提醒库（7 文件）与小组件</text>
+        <text data-detail="context" x="194.5" y="1140" class="t-muted" font-size="10.5" text-anchor="middle">ReminderDatabase* · Widget</text>
+        <text data-detail="fine" x="194.5" y="1154" class="t-database" font-size="7" text-anchor="middle">SQLite v11 单锁拆表</text>
         </g>
 
-        <g id="node-chaoxing_remote" data-node-id="chaoxing_remote" data-node-label="超星学习通线上服务" tabindex="0" role="button" aria-label="聚焦超星学习通线上服务，登录 · 课程 · 作业 · 考试接口, 架构组件" aria-pressed="false" data-node-kind="external" data-node-sublabel="登录 · 课程 · 作业 · 考试接口" data-node-tag="外部上游" data-node-context="架构组件">
-          <title>超星学习通线上服务 · 登录 · 课程 · 作业 · 考试接口 · 架构组件 · 外部上游</title>
-          <rect x="1644.2999999999997" y="1100" width="191" height="72" rx="8" class="c-mask"/>
-          <rect x="1644.2999999999997" y="1100" width="191" height="72" rx="8" class="c-external" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1650.2999999999997 1106) scale(0.6875)">
+        <g id="node-chaoxing_remote" data-node-id="chaoxing_remote" data-node-label="超星学习通与长理校方服务" tabindex="0" role="button" aria-label="聚焦超星学习通与长理校方服务，登录 · 课程 · 作业 · 考试 · 校园接口, 架构组件" aria-pressed="false" data-node-kind="external" data-node-sublabel="登录 · 课程 · 作业 · 考试 · 校园接口" data-node-tag="外部上游" data-node-context="架构组件">
+          <title>超星学习通与长理校方服务 · 登录 · 课程 · 作业 · 考试 · 校园接口 · 架构组件 · 外部上游</title>
+          <rect x="1650.3000000000002" y="1100" width="235" height="72" rx="8" class="c-mask"/>
+          <rect x="1650.3000000000002" y="1100" width="235" height="72" rx="8" class="c-external" data-animate="node" style="--step:9" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1656.3000000000002 1106) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1739.7999999999997" y="1134" class="t-primary" font-size="13.2" font-weight="600" text-anchor="middle">超星学习通线上服务</text>
-        <text data-detail="context" x="1739.7999999999997" y="1150" class="t-muted" font-size="10.5" text-anchor="middle">登录 · 课程 · 作业 · 考试接口</text>
-        <text data-detail="fine" x="1739.7999999999997" y="1164" class="t-external" font-size="7" text-anchor="middle">外部上游</text>
+          <text data-node-label="" data-detail-anchor="" x="1767.8000000000002" y="1134" class="t-primary" font-size="12.9" font-weight="600" text-anchor="middle">超星学习通与长理校方服务</text>
+        <text data-detail="context" x="1767.8000000000002" y="1150" class="t-muted" font-size="10.5" text-anchor="middle">登录 · 课程 · 作业 · 考试 · 校园接口</text>
+        <text data-detail="fine" x="1767.8000000000002" y="1164" class="t-external" font-size="7" text-anchor="middle">外部上游</text>
         </g>
 
-        <g id="node-release_channels" data-node-id="release_channels" data-node-label="CI 门禁、分发渠道与云同步后端" tabindex="0" role="button" aria-label="聚焦CI 门禁、分发渠道与云同步后端，scripts/ · workflows/, 架构组件" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="scripts/ · workflows/" data-node-tag="GitHub + Gitee + RPC" data-node-context="架构组件">
-          <title>CI 门禁、分发渠道与云同步后端 · scripts/ · workflows/ · 架构组件 · GitHub + Gitee + RPC</title>
-          <rect x="1348.2999999999997" y="1100" width="256" height="72" rx="8" class="c-mask"/>
-          <rect x="1348.2999999999997" y="1100" width="256" height="72" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(1354.2999999999997 1106) scale(0.6875)">
+        <g id="node-release_channels" data-node-id="release_channels" data-node-label="并行 CI、分发渠道与云同步后端" tabindex="0" role="button" aria-label="聚焦并行 CI、分发渠道与云同步后端，workflows/ · scripts/ · supabase/, 架构组件" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="workflows/ · scripts/ · supabase/" data-node-tag="GitHub + Gitee + RPC" data-node-context="架构组件">
+          <title>并行 CI、分发渠道与云同步后端 · workflows/ · scripts/ · supabase/ · 架构组件 · GitHub + Gitee + RPC</title>
+          <rect x="1345" y="1100" width="256" height="72" rx="8" class="c-mask"/>
+          <rect x="1345" y="1100" width="256" height="72" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(1351 1106) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1476.2999999999997" y="1134" class="t-primary" font-size="11.9" font-weight="600" text-anchor="middle">CI 门禁、分发渠道与云同步后端</text>
-        <text data-detail="context" x="1476.2999999999997" y="1150" class="t-muted" font-size="10.5" text-anchor="middle">scripts/ · workflows/</text>
-        <text data-detail="fine" x="1476.2999999999997" y="1164" class="t-cloud" font-size="7" text-anchor="middle">GitHub + Gitee + RPC</text>
+          <text data-node-label="" data-detail-anchor="" x="1473" y="1134" class="t-primary" font-size="11.9" font-weight="600" text-anchor="middle">并行 CI、分发渠道与云同步后端</text>
+        <text data-detail="context" x="1473" y="1150" class="t-muted" font-size="10.5" text-anchor="middle">workflows/ · scripts/ · supabase/</text>
+        <text data-detail="fine" x="1473" y="1164" class="t-cloud" font-size="7" text-anchor="middle">GitHub + Gitee + RPC</text>
         </g>
 
         <!-- Connection labels -->
         <g data-detail="context" data-edge-from="ui_shell" data-edge-to="home_interactions" data-edge-label="首页入口" data-edge-key="0" data-edge-id="shell_to_home_interactions">
-          <rect x="1237.8" y="738" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="1262" y="748" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">首页入口</text>
+          <rect x="1283" y="749.05" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="1307.2" y="759.05" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">首页入口</text>
         </g>
-        <g data-detail="context" data-edge-from="assignment_store" data-edge-to="assignment_personal" data-edge-label="个人状态" data-edge-key="1" data-edge-id="store_to_personal_part">
-          <rect x="1514.2499999999998" y="102" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="1538.4499999999998" y="112" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">个人状态</text>
+        <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="personal_domain" data-edge-label="个人与显示" data-edge-key="1" data-edge-id="domain_to_personal">
+          <rect x="1531.75" y="102" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="1560.75" y="112" class="t-edge-dashed" font-size="9.8" font-weight="500" text-anchor="middle">个人与显示</text>
         </g>
-        <g data-detail="context" data-edge-from="assignment_store" data-edge-to="assignment_reminders" data-edge-label="提醒" data-edge-key="2" data-edge-id="store_to_reminders_part">
-          <rect x="1535.9499999999998" y="244" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="1550.9499999999998" y="254" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">提醒</text>
+        <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="reminder_domain" data-edge-label="提醒" data-edge-key="2" data-edge-id="domain_to_reminders">
+          <rect x="1556.75" y="244" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="1571.75" y="254" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">提醒</text>
         </g>
-        <g data-detail="context" data-edge-from="assignment_store" data-edge-to="assignment_sync" data-edge-label="同步" data-edge-key="3" data-edge-id="store_to_sync_part">
-          <rect x="1556.6999999999998" y="414" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="1571.6999999999998" y="424" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">同步</text>
+        <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="sync_domain" data-edge-label="同步" data-edge-key="3" data-edge-id="domain_to_sync">
+          <rect x="1585.5" y="414" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="1600.5" y="424" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">同步</text>
         </g>
-        <g data-detail="context" data-edge-from="assignment_store" data-edge-to="assignment_session" data-edge-label="会话" data-edge-key="4" data-edge-id="store_to_session_part">
-          <rect x="1574.1999999999998" y="542" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="1589.1999999999998" y="552" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">会话</text>
+        <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="session_domain" data-edge-label="会话与云同步" data-edge-key="4" data-edge-id="domain_to_session">
+          <rect x="1573.2" y="542" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="1607" y="552" class="t-edge-dashed" font-size="9.6" font-weight="500" text-anchor="middle">会话与云同步</text>
         </g>
-        <g data-detail="context" data-edge-from="ui_shell" data-edge-to="assignment_store" data-edge-label="状态订阅与交互" data-edge-key="5" data-edge-id="ui_to_store">
-          <rect x="1226.9" y="634" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="1265.5" y="644" class="t-edge-emphasis" font-size="9.5" font-weight="500" text-anchor="middle">状态订阅与交互</text>
+        <g data-detail="context" data-edge-from="ui_shell" data-edge-to="domain_controllers" data-edge-label="窄契约" data-edge-key="5" data-edge-id="ui_to_domain">
+          <rect x="1289.55" y="634" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="1308.95" y="644" class="t-edge-emphasis" font-size="10" font-weight="500" text-anchor="middle">窄契约</text>
         </g>
-        <g data-detail="context" data-edge-from="ui_shell" data-edge-to="update_backup" data-edge-label="更新检查与备份" data-edge-key="6" data-edge-id="ui_to_update">
-          <rect x="1129.9" y="866" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="1168.5" y="876" class="t-edge-default" font-size="9.5" font-weight="500" text-anchor="middle">更新检查与备份</text>
+        <g data-detail="context" data-edge-from="ui_shell" data-edge-to="update_backup" data-edge-label="更新与备份" data-edge-key="6" data-edge-id="ui_to_update">
+          <rect x="1182.95" y="866" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="1211.95" y="876" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">更新与备份</text>
         </g>
-        <g data-detail="context" data-edge-from="assignment_store" data-edge-to="chaoxing_client" data-edge-label="拉取与取消同步" data-edge-key="7" data-edge-id="store_to_client">
-          <rect x="1535.1" y="583" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="1573.6999999999998" y="593" class="t-edge-emphasis" font-size="9.5" font-weight="500" text-anchor="middle">拉取与取消同步</text>
+        <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="pure_packages" data-edge-label="纯包采集" data-edge-key="7" data-edge-id="domain_to_packages">
+          <rect x="1632.6000000000001" y="626" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="1656.8000000000002" y="636" class="t-edge-emphasis" font-size="10" font-weight="500" text-anchor="middle">纯包采集</text>
         </g>
-        <g data-detail="context" data-edge-from="chaoxing_client" data-edge-to="chaoxing_remote" data-edge-label="HTTPS 会话采集" data-edge-key="8" data-edge-id="client_to_chaoxing">
-          <rect x="1787.6" y="850.5" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="1826.1999999999998" y="860.5" class="t-edge-emphasis" font-size="9.1" font-weight="500" text-anchor="middle">HTTPS 会话采集</text>
+        <g data-detail="context" data-edge-from="pure_packages" data-edge-to="chaoxing_remote" data-edge-label="HTTPS 采集" data-edge-key="8" data-edge-id="packages_to_remote">
+          <rect x="1846.8000000000002" y="850.5" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="1875.8000000000002" y="860.5" class="t-edge-emphasis" font-size="9.3" font-weight="500" text-anchor="middle">HTTPS 采集</text>
         </g>
-        <g data-detail="context" data-edge-from="assignment_store" data-edge-to="local_storage" data-edge-label="读写快照与凭据" data-edge-key="9" data-edge-id="store_to_local">
-          <rect x="1517.1" y="602" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="1555.6999999999998" y="612" class="t-edge-default" font-size="9.5" font-weight="500" text-anchor="middle">读写快照与凭据</text>
+        <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="local_storage" data-edge-label="仓储读写" data-edge-key="9" data-edge-id="domain_to_local">
+          <rect x="1516.55" y="669" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="1540.75" y="679" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">仓储读写</text>
         </g>
-        <g data-detail="context" data-edge-from="assignment_store" data-edge-to="native_host" data-edge-label="提醒桥接与租约" data-edge-key="10" data-edge-id="store_to_host">
-          <rect x="1092.5" y="594.6666666666666" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="1131.1" y="604.6666666666666" class="t-edge-security" font-size="9.5" font-weight="500" text-anchor="middle">提醒桥接与租约</text>
+        <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="native_host" data-edge-label="Pigeon 桥" data-edge-key="10" data-edge-id="domain_to_host">
+          <rect x="1119.75" y="594.6666666666666" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="1146.35" y="604.6666666666666" class="t-edge-security" font-size="9.2" font-weight="500" text-anchor="middle">Pigeon 桥</text>
         </g>
-        <g data-detail="context" data-edge-from="update_backup" data-edge-to="native_host" data-edge-label="APK 校验与加解密" data-edge-key="11" data-edge-id="update_to_host">
-          <rect x="1095.6999999999998" y="1003" width="86.8" height="14" rx="3" class="c-mask"/>
-          <text x="1139.1" y="1013" class="t-edge-security" font-size="9.2" font-weight="500" text-anchor="middle">APK 校验与加解密</text>
+        <g data-detail="context" data-edge-from="update_backup" data-edge-to="native_host" data-edge-label="验签加密" data-edge-key="11" data-edge-id="update_to_host">
+          <rect x="1130.1499999999999" y="1003" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="1154.35" y="1013" class="t-edge-security" font-size="10" font-weight="500" text-anchor="middle">验签加密</text>
         </g>
-        <g data-detail="context" data-edge-from="update_backup" data-edge-to="release_channels" data-edge-label="拉取清单与安装包" data-edge-key="12" data-edge-id="update_to_channels">
-          <rect x="1317.7999999999997" y="1014" width="86.8" height="14" rx="3" class="c-mask"/>
-          <text x="1361.1999999999998" y="1024" class="t-edge-dashed" font-size="9.4" font-weight="500" text-anchor="middle">拉取清单与安装包</text>
+        <g data-detail="context" data-edge-from="update_backup" data-edge-to="release_channels" data-edge-label="清单与包" data-edge-key="12" data-edge-id="update_to_channels">
+          <rect x="1394.8" y="1014" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="1419" y="1024" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">清单与包</text>
         </g>
-        <g data-detail="context" data-edge-from="native_host" data-edge-to="native_reminder_worker" data-edge-label="调度 Worker 与闹钟" data-edge-key="13" data-edge-id="host_to_worker">
-          <rect x="623.2" y="1113" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="671.4000000000001" y="1123" class="t-edge-default" font-size="8.9" font-weight="500" text-anchor="middle">调度 Worker 与闹钟</text>
+        <g data-detail="context" data-edge-from="native_host" data-edge-to="native_reminder_worker" data-edge-label="调度闹钟" data-edge-key="13" data-edge-id="host_to_worker">
+          <rect x="631.8" y="1113" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="656" y="1123" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">调度闹钟</text>
         </g>
-        <g data-detail="context" data-edge-from="native_reminder_worker" data-edge-to="assignment_store" data-edge-label="拉起后台" data-edge-key="14" data-edge-id="worker_to_store">
-          <rect x="673.5333333333332" y="555.6666666666666" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="697.7333333333332" y="565.6666666666666" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">拉起后台</text>
+        <g data-detail="context" data-edge-from="native_reminder_worker" data-edge-to="domain_controllers" data-edge-label="拉起后台" data-edge-key="14" data-edge-id="worker_to_domain">
+          <rect x="959.15" y="498" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="983.35" y="508" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">拉起后台</text>
         </g>
-        <g data-detail="context" data-edge-from="native_reminder_worker" data-edge-to="reminder_sqlite_widget" data-edge-label="二次校验与记录" data-edge-key="15" data-edge-id="worker_to_sqlite">
-          <rect x="308" y="1113" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="346.6" y="1123" class="t-edge-default" font-size="9.5" font-weight="500" text-anchor="middle">二次校验与记录</text>
+        <g data-detail="context" data-edge-from="native_reminder_worker" data-edge-to="reminder_sqlite_widget" data-edge-label="校验记录" data-edge-key="15" data-edge-id="worker_to_sqlite">
+          <rect x="332.8" y="1113" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="357" y="1123" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">校验记录</text>
         </g>
-        <g data-detail="context" data-edge-from="assignment_store" data-edge-to="reminder_sqlite_widget" data-edge-label="刷新小组件快照" data-edge-key="16" data-edge-id="store_to_widget">
-          <rect x="445.5333333333332" y="535.6666666666666" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="484.1333333333332" y="545.6666666666666" class="t-edge-dashed" font-size="9.5" font-weight="500" text-anchor="middle">刷新小组件快照</text>
+        <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="reminder_sqlite_widget" data-edge-label="刷小组件" data-edge-key="16" data-edge-id="domain_to_widget">
+          <rect x="170.3" y="806.3333333333333" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="194.5" y="816.3333333333333" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">刷小组件</text>
         </g>
-        <g data-detail="context" data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="待办与设置加密 RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend">
-          <rect x="1540.0999999999997" y="993" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="1588.2999999999997" y="1003" class="t-edge-emphasis" font-size="9.1" font-weight="500" text-anchor="middle">待办与设置加密 RPC</text>
+        <g data-detail="context" data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="加密 RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend">
+          <rect x="1560.8" y="993" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="1585" y="1003" class="t-edge-emphasis" font-size="9.6" font-weight="500" text-anchor="middle">加密 RPC</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
-        <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="Flutter 业务与状态层 (Dart)">
-          <rect data-graph-role="structural-frame-label-mask" x="973.3999999999999" y="54" width="212.55227426451614" height="20" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="977.3999999999999" y="70.50322680645161" class="t-cloud" font-size="12.503226806451613" font-weight="600">Flutter 业务与状态层 (Dart)</text>
+        <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <rect data-graph-role="structural-frame-label-mask" x="1025.2" y="54" width="337.0774451548387" height="20" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="1029.2" y="70.67742035483872" class="t-cloud" font-size="12.67742035483871" font-weight="600">Flutter 应用与四纯 Dart 包 (Dart Workspace)</text>
         </g>
 
-        <g data-graph-role="structural-frame-label" data-composition-frame-id="1" data-composition-frame-kind="security-group" data-composition-frame-label="Android 原生宿主与后台层 (Kotlin / Java)">
-          <rect data-graph-role="structural-frame-label-mask" x="194" y="1066" width="310.0774433548387" height="20" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="198" y="1082.5032268064517" class="t-security" font-size="12.503226806451613" font-weight="600">Android 原生宿主与后台层 (Kotlin / Java)</text>
+        <g data-graph-role="structural-frame-label" data-composition-frame-id="1" data-composition-frame-kind="security-group" data-composition-frame-label="Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)">
+          <rect data-graph-role="structural-frame-label-mask" x="52" y="1066" width="397.92906285806447" height="20" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="56" y="1082.6774203548387" class="t-security" font-size="12.67742035483871" font-weight="600">Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)</text>
         </g>
 
         <!-- Legend -->
