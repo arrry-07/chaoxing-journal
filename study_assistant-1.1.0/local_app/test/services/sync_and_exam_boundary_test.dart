@@ -571,6 +571,7 @@ void main() {
     final pending = <Completer<VerificationSessionResultDto?>>[];
     var hold = false;
     PigeonMockRegistry.mockExternalLinks((method, args) {
+      if (method == 'clearWebSession') return null;
       expect(method, 'verifySession');
       if (!hold) return Future.value(null);
       final completer = Completer<VerificationSessionResultDto?>();
