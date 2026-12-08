@@ -1184,41 +1184,8 @@ extension _AssignmentStoreReminders on AssignmentStore {
     }
   }
 
-  DateTime? get _latestAttemptAt {
-    final attempt = _lastSyncAttemptAt;
-    final success = _lastSyncAt;
-    if (attempt == null) return success;
-    if (success == null || attempt.isAfter(success)) return attempt;
-    return success;
-  }
-
-  DateTime? _nextBackgroundTarget(DateTime now) {
-    if (!_backgroundCheckSettings.enabled) return null;
-    var target = DaytimeCheckPolicy.nextTarget(
-      localNow: now,
-      lastAttemptAt: _latestAttemptAt,
-      intervalMinutes: _backgroundCheckSettings.intervalMinutes,
-    );
-    final backoff = _serverBackoffUntil;
-    if (backoff != null && backoff.isAfter(target)) {
-      target = backoff;
-    }
-    return DaytimeCheckPolicy.isInWindow(target)
-        ? target
-        : DaytimeCheckPolicy.nextWindowStart(target);
-  }
-
-  DateTime? _nextNotificationWindowTarget(DateTime now) {
-    if (!_backgroundCheckSettings.notificationListenerEnabled) return null;
-    var target = DaytimeCheckPolicy.isInWindow(now)
-        ? now
-        : DaytimeCheckPolicy.nextWindowStart(now);
-    final backoff = _serverBackoffUntil;
-    if (backoff != null && backoff.isAfter(target)) {
-      target = backoff;
-    }
-    return target;
-  }
+  DateTime? _nextBackgroundTarget(DateTime now) =>
+      _syncController.nextBackgroundTarget(now);
 
   Set<String> _archivedReminderCourseKeys() {
     return {

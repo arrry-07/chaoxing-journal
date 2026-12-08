@@ -281,13 +281,6 @@ extension _AssignmentStorePersonal on AssignmentStore {
     });
   }
 
-  void _replaceAssignmentsForTest(List<Assignment> assignments) {
-    _assignments
-      ..clear()
-      ..addAll(assignments);
-    _invalidateHomeDisplayIndex();
-  }
-
   Future<bool> _saveHomeFilters(HomeFilters next, int expectedEpoch) {
     final account = _account;
     if (account == null || !_isSessionStateCurrent(epoch: expectedEpoch)) {

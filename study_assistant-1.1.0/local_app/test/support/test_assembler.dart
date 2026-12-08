@@ -5,6 +5,7 @@ import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/domain/serial_operation_queue.dart';
 import 'package:study_assistant_mobile/src/domain/session/session_controller.dart';
+import 'package:study_assistant_mobile/src/domain/sync/sync_controller.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/local/native_shared_prefs_adapter.dart';
 import 'package:study_assistant_mobile/src/local/shared_prefs_campus_cache_repository.dart';
@@ -471,6 +472,68 @@ class JournalTestHarness {
       nativeReminderDeliveryEnabled: nativeReminderDeliveryEnabled,
       warningLogger: warningLogger,
       hooks: hooks,
+    );
+  }
+
+  /// Factory for constructing a standalone [SyncController] paired with a
+  /// [SessionReadPort] in domain unit tests without instantiating
+  /// `AssignmentStore` or unrelated domains.
+  static SyncController createSyncController({
+    required SessionReadPort session,
+    CourseworkRepository? courseworkRepository,
+    PersonalStateRepository? personalStateRepository,
+    SyncMetadataRepository? syncMetadata,
+    DeviceSettingsAndFenceRepository? deviceSettings,
+    ChaoxingLocalClient? chaoxingClient,
+    BackgroundReminderGateway backgroundReminderGateway =
+        const BackgroundReminderGateway(),
+    String? nativeLeaseOwner,
+    NotificationRemoteStartContext? notificationRemoteStart,
+    AppLogRecorder? logRecorder,
+    DateTime Function()? clock,
+    int? appVersionCode,
+    SerialOperationQueue? operationQueue,
+    ReturnCheckTracker? returnCheckTracker,
+    PreviewAssignmentsMerger? mergePreviewAssignments,
+    SyncWarningLogger? warningLogger,
+    SyncCollaborationHooks hooks = const SyncCollaborationHooks(),
+    bool bindClientVerificationProbe = true,
+  }) {
+    final fallbackRepo =
+        courseworkRepository == null ||
+            personalStateRepository == null ||
+            syncMetadata == null ||
+            deviceSettings == null
+        ? LocalAssignmentRepository(
+            backgroundReminderGateway: backgroundReminderGateway,
+            writeLeaseOwner: nativeLeaseOwner,
+            clock: clock,
+          )
+        : null;
+    return SyncController(
+      session: session,
+      courseworkRepository: courseworkRepository ?? fallbackRepo!,
+      personalStateRepository: personalStateRepository ?? fallbackRepo!,
+      syncMetadata:
+          syncMetadata ??
+          SharedPrefsSyncMetadataRepository(repository: fallbackRepo!),
+      deviceSettings:
+          deviceSettings ??
+          SharedPrefsDeviceSettingsRepository(repository: fallbackRepo!),
+      chaoxingClient: chaoxingClient ?? FakeChaoxingClient(clock: clock),
+      backgroundReminderGateway: backgroundReminderGateway,
+      nativeLeaseOwner: nativeLeaseOwner,
+      notificationRemoteStart: notificationRemoteStart,
+      logRecorder: logRecorder,
+      clock: clock,
+      appVersionCode: appVersionCode,
+      operationQueue: operationQueue,
+      returnCheckTracker: returnCheckTracker,
+      mergePreviewAssignments:
+          mergePreviewAssignments ?? LocalAssignmentRepository.mergeAssignments,
+      warningLogger: warningLogger,
+      hooks: hooks,
+      bindClientVerificationProbe: bindClientVerificationProbe,
     );
   }
 }

@@ -148,9 +148,272 @@ final class SessionOperationFailedError extends SessionError {
   int get hashCode => Object.hash(SessionOperationFailedError, message);
 }
 
+/// Sealed error hierarchy for coursework sync, chapter sync, external sync
+/// reconciliation, and return-check operations owned by `SyncController`.
+@immutable
+sealed class SyncError extends DomainError {
+  const SyncError();
+
+  /// Maps an arbitrary sync operational exception into a typed [SyncError]
+  /// preserving exact baseline classification and report-save suffix rules.
+  factory SyncError.fromException(
+    Object error, {
+    bool reportPersistFailed = false,
+  }) {
+    if (error is LocalStorageWriteException) {
+      return SyncStorageWriteError(
+        error.message,
+        reportPersistFailed: reportPersistFailed,
+      );
+    }
+    final raw = error.toString().replaceFirst('Bad state: ', '');
+    if (raw.contains('SocketException') ||
+        raw.contains('Failed host lookup') ||
+        raw.contains('Connection') ||
+        raw.contains('timeout')) {
+      return SyncNetworkError(reportPersistFailed: reportPersistFailed);
+    }
+    if (raw.contains('没有获取到作业')) {
+      return SyncEmptyFetchError(reportPersistFailed: reportPersistFailed);
+    }
+    if (raw.contains('同步失败')) {
+      return SyncRemoteFailedError(reportPersistFailed: reportPersistFailed);
+    }
+    return SyncOperationFailedError(
+      raw,
+      reportPersistFailed: reportPersistFailed,
+    );
+  }
+
+  /// Returns a copy of this error appending the baseline failure-report
+  /// persistence suffix (`；同步结果未能保存，请重试`).
+  SyncError withReportPersistFailure() => switch (this) {
+    SyncStorageWriteError(:final message) => SyncStorageWriteError(
+      message,
+      reportPersistFailed: true,
+    ),
+    SyncNetworkError() => const SyncNetworkError(reportPersistFailed: true),
+    SyncEmptyFetchError() => const SyncEmptyFetchError(
+      reportPersistFailed: true,
+    ),
+    SyncRemoteFailedError() => const SyncRemoteFailedError(
+      reportPersistFailed: true,
+    ),
+    SyncOperationFailedError(:final message) => SyncOperationFailedError(
+      message,
+      reportPersistFailed: true,
+    ),
+    final other => SyncOperationFailedError(
+      DomainErrorMessages.describe(other),
+      reportPersistFailed: true,
+    ),
+  };
+}
+
+final class SyncCancelledError extends SyncError {
+  const SyncCancelledError();
+
+  @override
+  bool operator ==(Object other) => other is SyncCancelledError;
+
+  @override
+  int get hashCode => (SyncCancelledError).hashCode;
+}
+
+final class SyncChapterTargetNotFoundError extends SyncError {
+  const SyncChapterTargetNotFoundError({required this.hasCourseKey});
+
+  final bool hasCourseKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncChapterTargetNotFoundError &&
+      other.hasCourseKey == hasCourseKey;
+
+  @override
+  int get hashCode => Object.hash(SyncChapterTargetNotFoundError, hasCourseKey);
+}
+
+final class SyncChapterCancelledError extends SyncError {
+  const SyncChapterCancelledError({this.updatedCount = 0});
+
+  final int updatedCount;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncChapterCancelledError && other.updatedCount == updatedCount;
+
+  @override
+  int get hashCode => Object.hash(SyncChapterCancelledError, updatedCount);
+}
+
+final class SyncChapterPartialOrFailedError extends SyncError {
+  const SyncChapterPartialOrFailedError(this.message);
+
+  final String message;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncChapterPartialOrFailedError && other.message == message;
+
+  @override
+  int get hashCode => Object.hash(SyncChapterPartialOrFailedError, message);
+}
+
+final class SyncPeerCheckFailedCoalescedError extends SyncError {
+  const SyncPeerCheckFailedCoalescedError();
+
+  @override
+  bool operator ==(Object other) => other is SyncPeerCheckFailedCoalescedError;
+
+  @override
+  int get hashCode => (SyncPeerCheckFailedCoalescedError).hashCode;
+}
+
+final class SyncCloudPublicationPendingError extends SyncError {
+  const SyncCloudPublicationPendingError();
+
+  @override
+  bool operator ==(Object other) => other is SyncCloudPublicationPendingError;
+
+  @override
+  int get hashCode => (SyncCloudPublicationPendingError).hashCode;
+}
+
+final class SyncRemoteAuthorizationChangedError extends SyncError {
+  const SyncRemoteAuthorizationChangedError();
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncRemoteAuthorizationChangedError;
+
+  @override
+  int get hashCode => (SyncRemoteAuthorizationChangedError).hashCode;
+}
+
+final class SyncReportPersistFailedError extends SyncError {
+  const SyncReportPersistFailedError();
+
+  @override
+  bool operator ==(Object other) => other is SyncReportPersistFailedError;
+
+  @override
+  int get hashCode => (SyncReportPersistFailedError).hashCode;
+}
+
+final class SyncLocalRefreshFailedError extends SyncError {
+  const SyncLocalRefreshFailedError({this.reportPersistAlsoFailed = false});
+
+  final bool reportPersistAlsoFailed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncLocalRefreshFailedError &&
+      other.reportPersistAlsoFailed == reportPersistAlsoFailed;
+
+  @override
+  int get hashCode =>
+      Object.hash(SyncLocalRefreshFailedError, reportPersistAlsoFailed);
+}
+
+final class SyncPartialWarningsError extends SyncError {
+  const SyncPartialWarningsError(this.message);
+
+  final String message;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncPartialWarningsError && other.message == message;
+
+  @override
+  int get hashCode => Object.hash(SyncPartialWarningsError, message);
+}
+
+final class SyncStorageWriteError extends SyncError {
+  const SyncStorageWriteError(this.message, {this.reportPersistFailed = false});
+
+  final String message;
+  final bool reportPersistFailed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncStorageWriteError &&
+      other.message == message &&
+      other.reportPersistFailed == reportPersistFailed;
+
+  @override
+  int get hashCode =>
+      Object.hash(SyncStorageWriteError, message, reportPersistFailed);
+}
+
+final class SyncNetworkError extends SyncError {
+  const SyncNetworkError({this.reportPersistFailed = false});
+
+  final bool reportPersistFailed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncNetworkError &&
+      other.reportPersistFailed == reportPersistFailed;
+
+  @override
+  int get hashCode => Object.hash(SyncNetworkError, reportPersistFailed);
+}
+
+final class SyncEmptyFetchError extends SyncError {
+  const SyncEmptyFetchError({this.reportPersistFailed = false});
+
+  final bool reportPersistFailed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncEmptyFetchError &&
+      other.reportPersistFailed == reportPersistFailed;
+
+  @override
+  int get hashCode => Object.hash(SyncEmptyFetchError, reportPersistFailed);
+}
+
+final class SyncRemoteFailedError extends SyncError {
+  const SyncRemoteFailedError({this.reportPersistFailed = false});
+
+  final bool reportPersistFailed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncRemoteFailedError &&
+      other.reportPersistFailed == reportPersistFailed;
+
+  @override
+  int get hashCode => Object.hash(SyncRemoteFailedError, reportPersistFailed);
+}
+
+final class SyncOperationFailedError extends SyncError {
+  const SyncOperationFailedError(
+    this.message, {
+    this.reportPersistFailed = false,
+  });
+
+  final String message;
+  final bool reportPersistFailed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncOperationFailedError &&
+      other.message == message &&
+      other.reportPersistFailed == reportPersistFailed;
+
+  @override
+  int get hashCode =>
+      Object.hash(SyncOperationFailedError, message, reportPersistFailed);
+}
+
 /// Pure formatter mapping typed [DomainError] values to user-facing Chinese
 /// messages identical to the pre-refactor baseline.
 abstract final class DomainErrorMessages {
+  static String _appendReportSuffix(String base, bool reportPersistFailed) =>
+      reportPersistFailed ? '$base；同步结果未能保存，请重试' : base;
+
   static String describe(DomainError error) => switch (error) {
     SessionAgreementRequiredError() => '请先阅读并同意服务协议和隐私协议',
     SessionNotificationClickMissingError(:final message) => message,
@@ -163,6 +426,40 @@ abstract final class DomainErrorMessages {
     SessionSyncFailedError() => '学习通作业同步失败，请稍后再试。',
     SessionOperationFailedError(:final message) =>
       message.isEmpty ? '操作没有完成，请稍后再试。' : message,
+    SyncCancelledError() => '本次同步已取消',
+    SyncChapterTargetNotFoundError(:final hasCourseKey) =>
+      hasCourseKey ? '未找到目标课程，请先同步课程列表' : '当前没有已关注的课程',
+    SyncChapterCancelledError(:final updatedCount) =>
+      updatedCount > 0 ? '已取消读取，已保存前 $updatedCount 门课的章节进度' : '已取消读取章节进度',
+    SyncChapterPartialOrFailedError(:final message) => message,
+    SyncPeerCheckFailedCoalescedError() => '另一轮作业检查未成功，本次合并到现有节奏，不立即重试',
+    SyncCloudPublicationPendingError() => '云同步已保存的数据暂未载入，请重试',
+    SyncRemoteAuthorizationChangedError() => '提醒任务的会话已变化，已跳过本次后台读取',
+    SyncReportPersistFailedError() => '作业数据已保存，但同步结果记录未能保存；请重新同步核对',
+    SyncLocalRefreshFailedError(:final reportPersistAlsoFailed) =>
+      reportPersistAlsoFailed
+          ? '作业数据已保存，但同步后的本机状态刷新未完成；请重新打开或重新同步核对；同步状态记录也未能保存'
+          : '作业数据已保存，但同步后的本机状态刷新未完成；请重新打开或重新同步核对',
+    SyncPartialWarningsError(:final message) => message,
+    SyncStorageWriteError(:final message, :final reportPersistFailed) =>
+      _appendReportSuffix(message, reportPersistFailed),
+    SyncNetworkError(:final reportPersistFailed) => _appendReportSuffix(
+      '作业刷新失败，请检查网络后再试。',
+      reportPersistFailed,
+    ),
+    SyncEmptyFetchError(:final reportPersistFailed) => _appendReportSuffix(
+      '暂时没有刷新到作业。如果你确认学习通里有未完成作业，请稍后再试。',
+      reportPersistFailed,
+    ),
+    SyncRemoteFailedError(:final reportPersistFailed) => _appendReportSuffix(
+      '学习通作业同步失败，请稍后再试。',
+      reportPersistFailed,
+    ),
+    SyncOperationFailedError(:final message, :final reportPersistFailed) =>
+      _appendReportSuffix(
+        message.isEmpty ? '操作没有完成，请稍后再试。' : message,
+        reportPersistFailed,
+      ),
   };
 
   /// Maps an arbitrary exception to its baseline user-facing Chinese message.

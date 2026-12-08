@@ -1,8 +1,8 @@
 import 'dart:math';
 
 import 'package:chaoxing_client/chaoxing_client.dart';
-import '../local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 
 // AssignmentStore's scheduling part shares the store library's imports.
 export 'app_log_recorder.dart' show AppLogRecorder;

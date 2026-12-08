@@ -1,0 +1,115 @@
+import 'package:flutter/foundation.dart';
+import 'package:journal_core/journal_core.dart';
+
+import 'return_check_tracker.dart';
+import 'sync_error.dart';
+
+/// Quick-refresh new-work / new-notice discovery marker.
+typedef QuickRefreshDiscovery = ({
+  int accountEpoch,
+  DateTime observedAt,
+  String? assignmentId,
+});
+
+/// Immutable read-only projection of `SyncController` state consumed by
+/// `ValueListenable<SyncStateSnapshot>` subscribers.
+@immutable
+class SyncStateSnapshot {
+  const SyncStateSnapshot({
+    this.isSyncing = false,
+    this.isAutoSyncRunning = false,
+    this.isChapterSyncing = false,
+    this.chapterSyncProgressText,
+    this.syncReport = const SyncReport(),
+    this.syncSummary = '',
+    this.lastSyncAt,
+    this.effectiveLastSyncAt,
+    this.lastSyncAttemptAt,
+    this.serverBackoffUntil,
+    this.pendingVersionUpgradeRefresh = false,
+    this.hadCacheBeforeLastSync = false,
+    this.homeSyncProgress,
+    this.homePreviewAssignments = const <Assignment>[],
+    this.homePendingDeadlineIds = const <String>{},
+    this.changes = const <AssignmentChange>[],
+    this.lastQuickRefreshDiscovery,
+    this.returnCheck = ReturnCheckState.empty,
+    this.error,
+  });
+
+  static const SyncStateSnapshot empty = SyncStateSnapshot();
+
+  final bool isSyncing;
+  final bool isAutoSyncRunning;
+  final bool isChapterSyncing;
+  final String? chapterSyncProgressText;
+  final SyncReport syncReport;
+  final String syncSummary;
+  final DateTime? lastSyncAt;
+  final DateTime? effectiveLastSyncAt;
+  final DateTime? lastSyncAttemptAt;
+  final DateTime? serverBackoffUntil;
+  final bool pendingVersionUpgradeRefresh;
+  final bool hadCacheBeforeLastSync;
+  final AssignmentSyncProgress? homeSyncProgress;
+  final List<Assignment> homePreviewAssignments;
+  final Set<String> homePendingDeadlineIds;
+  final List<AssignmentChange> changes;
+  final QuickRefreshDiscovery? lastQuickRefreshDiscovery;
+  final ReturnCheckState returnCheck;
+  final SyncError? error;
+
+  String? get returnCheckMessage => returnCheck.message;
+
+  ReturnCheckConfirmation? get pendingReturnConfirmation =>
+      returnCheck.pendingConfirmation;
+
+  String? get errorMessage =>
+      error == null ? null : DomainErrorMessages.describe(error!);
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncStateSnapshot &&
+      other.isSyncing == isSyncing &&
+      other.isAutoSyncRunning == isAutoSyncRunning &&
+      other.isChapterSyncing == isChapterSyncing &&
+      other.chapterSyncProgressText == chapterSyncProgressText &&
+      identical(other.syncReport, syncReport) &&
+      other.syncSummary == syncSummary &&
+      other.lastSyncAt == lastSyncAt &&
+      other.effectiveLastSyncAt == effectiveLastSyncAt &&
+      other.lastSyncAttemptAt == lastSyncAttemptAt &&
+      other.serverBackoffUntil == serverBackoffUntil &&
+      other.pendingVersionUpgradeRefresh == pendingVersionUpgradeRefresh &&
+      other.hadCacheBeforeLastSync == hadCacheBeforeLastSync &&
+      identical(other.homeSyncProgress, homeSyncProgress) &&
+      listEquals(other.homePreviewAssignments, homePreviewAssignments) &&
+      setEquals(other.homePendingDeadlineIds, homePendingDeadlineIds) &&
+      listEquals(other.changes, changes) &&
+      other.lastQuickRefreshDiscovery == lastQuickRefreshDiscovery &&
+      other.returnCheck == returnCheck &&
+      other.error == error;
+
+  @override
+  int get hashCode => Object.hashAll(<Object?>[
+    isSyncing,
+    isAutoSyncRunning,
+    isChapterSyncing,
+    chapterSyncProgressText,
+    syncReport,
+    syncSummary,
+    lastSyncAt,
+    effectiveLastSyncAt,
+    lastSyncAttemptAt,
+    serverBackoffUntil,
+    pendingVersionUpgradeRefresh,
+    hadCacheBeforeLastSync,
+    homeSyncProgress,
+    Object.hashAll(homePreviewAssignments),
+    Object.hashAll(homePendingDeadlineIds),
+    Object.hashAll(changes),
+    lastQuickRefreshDiscovery,
+    returnCheck,
+    error,
+  ]);
+}

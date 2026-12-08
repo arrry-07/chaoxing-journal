@@ -919,37 +919,20 @@ extension _AssignmentStoreSession on AssignmentStore {
     if (_reminderReplanAccountHash != _accountHash) {
       _reminderReplanAccountHash = null;
     }
-    _clearHomePreview();
     homeFilters = const HomeFilters();
     notebook = StudyNotebook();
     personal = PersonalWorkspace();
     _courseNotices = CourseNoticeCollection();
     _courseChapters = CourseChapterCatalog();
-    _isChapterSyncing = false;
-    _chapterSyncProgressText = null;
-    changes = const [];
     _acknowledgedDeadlineChangeIds = <String>{};
-    _assignments.clear();
-    _hiddenAssignments = [];
-    _courses = const [];
     _unfollowed.clear();
     if (!preserveQueuedPins) _pendingPinChanges.clear();
     _pinned = const PinnedAssignments.empty();
     _courseworkState = const LocalCourseworkState.empty();
     _courseTermPreferences = const CourseTermPreferences.empty();
-    _verificationRetry = null;
-    _lastQuickRefreshDiscovery = null;
-    _lastSyncSourceResults = const [];
-    _lastSyncEvidence = const SyncEvidenceProbes.empty();
     _cloudPublication = null;
     _courseworkCloudSyncDropped = 0;
     _courseworkCloudSyncUnabsorbed = 0;
-    _termCatalogCache = null;
-    _visitedAssignment = null;
-    _activeVisitTicket = null;
-    _visitLeftApp = false;
-    _pendingReturnConfirmation = null;
-    returnCheckMessage = null;
     _pinsNeedSave = false;
     _journalRestoreFailed = false;
     _reminderOffsetsMinutes = ReminderRulePolicy.defaultOffsetsMinutes;
@@ -958,12 +941,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _migratedDeadlineChannelToV3ThisRestore = false;
     notificationService.activeDeadlineChannelId =
         LocalNotificationService.assignmentV3Channel;
-    _lastSyncAt = null;
-    _lastSyncAttemptAt = null;
-    _serverBackoffUntil = null;
-    _pendingVersionUpgradeRefresh = false;
-    syncReport = const SyncReport();
-    _invalidateHomeDisplayIndex();
+    _syncController.resetAccountMemoryState();
   }
 
   Future<bool> _restoreAccountData({
@@ -1137,92 +1115,15 @@ extension _AssignmentStoreSession on AssignmentStore {
             account: snap.authenticated ? snap.account : null,
             canCommit: _scopedWriteGateFor(snap),
           );
-      _serverBackoffUntil = await _syncMetadata.reloadServerBackoff();
+      await _syncController.reloadServerBackoffDuringRestore();
     });
-    await stage('同步记录', () async {
-      final snapshot = await _syncMetadata.loadSyncMetadata(_account);
-      _lastSyncAttemptAt = snapshot.lastSyncAttemptAt;
-      final dataAt = snapshot.rawSyncDataAt;
-      final reportDamaged = snapshot.reportDamaged;
-      if (reportDamaged) {
-        _sessionController.addRecoveryWarning(
-          '同步记录恢复未完成：原同步报告损坏，已依据可验证的本机时间重建部分状态',
-        );
-      }
-      var reportNeedsRepair = reportDamaged;
-      if (snapshot.report != null) {
-        final rawPhase = snapshot.rawReportPhase;
-        syncReport = snapshot.report!;
-        final reportAttempt = syncReport.attemptedAt;
-        if (reportAttempt != null &&
-            (_lastSyncAttemptAt == null ||
-                reportAttempt.isAfter(_lastSyncAttemptAt!))) {
-          // The v1 report is the canonical attempt timestamp. The legacy
-          // mirror may be missing if its SharedPreferences write failed.
-          _lastSyncAttemptAt = reportAttempt;
-        }
-        if (dataAt != null &&
-            (syncReport.lastDataSuccessAt == null ||
-                dataAt.isAfter(syncReport.lastDataSuccessAt!))) {
-          // sync_data_at is written only after mergeAndSave has completed.
-          // If it is newer than the report, the report is stale even when its
-          // old phase says success/failed; do not present that attempt as a
-          // fully successful sync whose final status was never persisted.
-          final interruptedAfterDataSave =
-              rawPhase == 'running' ||
-              syncReport.attemptedAt == null ||
-              dataAt.isAfter(syncReport.attemptedAt!);
-          syncReport = syncReport.copyWith(
-            phase: interruptedAfterDataSave ? SyncPhase.partial : null,
-            lastDataSuccessAt: dataAt.toLocal(),
-            issues: interruptedAfterDataSave
-                ? [
-                    ...syncReport.issues,
-                    const SyncIssue(
-                      SyncIssueKind.storage,
-                      '上次同步已写入作业数据，但在保存最终同步报告前中断；请重新同步核对',
-                      stage: 'persistence',
-                    ),
-                  ]
-                : null,
-          );
-          // Persist the mirror reconciliation even when the existing phase
-          // remains failed (for example, a newer failed attempt after older
-          // durable data). The timestamps are still independently useful.
-          reportNeedsRepair = true;
-        }
-      } else {
-        DateTime? durableFullAt;
-        try {
-          durableFullAt = await repository.lastSyncAt();
-        } catch (error) {
-          // The independent data timestamp is still useful if the journal
-          // cannot currently be read. Do not let a damaged repository hide
-          // evidence that a partial sync had already saved records.
-          _sessionController.addRecoveryWarning('完整同步时间暂时无法从作业仓库读取：$error');
-        }
-        syncReport = AssignmentSessionCoordinator.recoverMissingSyncReport(
-          attemptedAt: _lastSyncAttemptAt,
-          dataAt: dataAt,
-          durableFullAt: durableFullAt,
-          reportDamaged: reportDamaged,
-        );
-        reportNeedsRepair = syncReport.phase != SyncPhase.idle;
-      }
-      if (reportNeedsRepair) {
-        await _persistSyncReport();
-      }
-    });
+    await stage('同步记录', _syncController.restoreSyncMetadataStage);
     await stage('课程关注', () async {
       _unfollowed.addAll(
         await _personalStateDirectWrites.loadUnfollowedCourses(_account),
       );
     });
-    await requiredStage('课程资料', () async {
-      _courses = List.unmodifiable(
-        await repository.loadCourses(account: _account),
-      );
-    });
+    await requiredStage('课程资料', _syncController.restoreCoursesStage);
     await requiredStage('个人计划与记录', () async {
       personal = await repository.loadPersonalWorkspace();
     });
@@ -1299,20 +1200,11 @@ extension _AssignmentStoreSession on AssignmentStore {
       _courseChapters = await repository.loadCourseChapters();
     });
     await requiredStage('作业记录', () async {
-      try {
-        await _reloadJournal(updateDependents: pendingPublication == null);
-        _journalRestoreFailed = false;
-      } catch (_) {
-        _journalRestoreFailed = true;
-        rethrow;
-      }
-      _hadCacheBeforeLastSync =
-          _assignments.isNotEmpty || _hiddenAssignments.isNotEmpty;
+      await _syncController.restoreJournalStage(
+        updateDependents: pendingPublication == null,
+      );
     });
-    await stage('作业变化', () async {
-      changes = await _syncMetadata.loadAssignmentChanges(_account);
-      _termCatalogCache = null;
-    });
+    await stage('作业变化', _syncController.restoreAssignmentChangesStage);
     await stage('时间变更确认状态', () async {
       final account = _account;
       if (_authenticated && account != null) {
