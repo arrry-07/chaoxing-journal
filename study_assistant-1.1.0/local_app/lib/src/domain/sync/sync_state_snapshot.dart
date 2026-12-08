@@ -64,14 +64,32 @@ class SyncStateSnapshot {
     Iterable<SyncSourceResult> results,
   ) => List<SyncSourceResult>.unmodifiable(results.map(freezeSourceResult));
 
-  static SyncReport freezeReport(SyncReport report) => report.copyWith(
-    issues: report.issues.isEmpty
-        ? const <SyncIssue>[]
-        : List<SyncIssue>.unmodifiable(report.issues),
-    sourceResults: report.sourceResults.isEmpty
-        ? const <SyncSourceResult>[]
-        : freezeSourceResults(report.sourceResults),
-  );
+  static final Expando<bool> _frozenReports = Expando<bool>('frozenSyncReport');
+
+  static SyncReport freezeReport(SyncReport report) {
+    if (identical(report, const SyncReport())) {
+      return report;
+    }
+    var alreadyFrozen = false;
+    try {
+      alreadyFrozen = _frozenReports[report] == true;
+    } on ArgumentError {
+      alreadyFrozen = false;
+    }
+    if (alreadyFrozen) {
+      return report;
+    }
+    final frozen = report.copyWith(
+      issues: report.issues.isEmpty
+          ? const <SyncIssue>[]
+          : List<SyncIssue>.unmodifiable(report.issues),
+      sourceResults: report.sourceResults.isEmpty
+          ? const <SyncSourceResult>[]
+          : freezeSourceResults(report.sourceResults),
+    );
+    _frozenReports[frozen] = true;
+    return frozen;
+  }
 
   const SyncStateSnapshot._()
     : isSyncing = false,

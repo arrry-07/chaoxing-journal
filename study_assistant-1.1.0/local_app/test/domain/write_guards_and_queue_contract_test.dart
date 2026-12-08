@@ -1387,5 +1387,91 @@ void main() {
         expect(recallStore.home.courseworkState.entries, entriesBeforeForeign);
       },
     );
+
+    test('8. SyncStateSnapshot.freezeReport is idempotent for already-frozen '
+        'and const SyncReport instances while still deep-freezing mutable '
+        'issues, sourceResults, and reasonCodes', () {
+      // Default const report returns identical instance without throwing.
+      const defaultReport = SyncReport();
+      expect(
+        identical(SyncStateSnapshot.freezeReport(defaultReport), defaultReport),
+        isTrue,
+      );
+      expect(
+        identical(
+          SyncStateSnapshot(syncReport: defaultReport).syncReport,
+          defaultReport,
+        ),
+        isTrue,
+      );
+
+      // Non-default const report does not throw (even if Expando rejects
+      // const objects) and re-freezing its returned instance preserves
+      // reference identity.
+      const partialConstReport = SyncReport(phase: SyncPhase.partial);
+      final frozenConst = SyncStateSnapshot.freezeReport(partialConstReport);
+      expect(frozenConst.phase, SyncPhase.partial);
+      expect(
+        identical(SyncStateSnapshot.freezeReport(frozenConst), frozenConst),
+        isTrue,
+      );
+      expect(
+        identical(
+          SyncStateSnapshot(syncReport: frozenConst).syncReport,
+          frozenConst,
+        ),
+        isTrue,
+      );
+
+      // Mutable issues / sourceResults / reasonCodes are still deep-frozen,
+      // and re-freezing the frozen report preserves reference identity.
+      final mutableIssues = <SyncIssue>[
+        const SyncIssue(
+          SyncIssueKind.partial,
+          '部分课程同步超时',
+          courseKey: '101:202',
+        ),
+      ];
+      final mutableReasonCodes = <String>['work_timeout'];
+      final mutableSourceResults = <SyncSourceResult>[
+        SyncSourceResult(
+          source: 'courseWork',
+          phase: SyncSourcePhase.partial,
+          succeededCourses: 1,
+          failedCourses: 1,
+          recordCount: 2,
+          unconfirmedCount: 1,
+          detailUnconfirmedCount: 1,
+          reasonCodes: mutableReasonCodes,
+        ),
+      ];
+      final mutableReport = SyncReport(
+        phase: SyncPhase.partial,
+        issues: mutableIssues,
+        sourceResults: mutableSourceResults,
+      );
+
+      final frozen = SyncStateSnapshot.freezeReport(mutableReport);
+      mutableIssues.clear();
+      mutableReasonCodes
+        ..clear()
+        ..add('tampered_code');
+      mutableSourceResults.clear();
+
+      expect(frozen.issues, hasLength(1));
+      expect(frozen.sourceResults, hasLength(1));
+      expect(frozen.sourceResults.single.reasonCodes, <String>['work_timeout']);
+      expect(() => frozen.issues.clear(), throwsUnsupportedError);
+      expect(() => frozen.sourceResults.clear(), throwsUnsupportedError);
+      expect(
+        () => frozen.sourceResults.single.reasonCodes.clear(),
+        throwsUnsupportedError,
+      );
+      expect(identical(SyncStateSnapshot.freezeReport(frozen), frozen), isTrue);
+      final snapA = SyncStateSnapshot(syncReport: frozen);
+      final snapB = SyncStateSnapshot(syncReport: frozen);
+      expect(identical(snapA.syncReport, frozen), isTrue);
+      expect(snapA, equals(snapB));
+    });
   });
 }
