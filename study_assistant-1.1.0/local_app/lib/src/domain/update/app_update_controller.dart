@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 
 import '../../app/app_version.dart';
@@ -14,82 +13,6 @@ import 'app_update_view_snapshot.dart';
 export 'app_update_error.dart';
 export 'app_update_view_snapshot.dart';
 
-/// Process-local fallback used only when a standalone UI preview or layout
-/// widget constructs [AppUpdateController] without injecting a durable
-/// [DeviceSettingsAndFenceRepository].
-class _EphemeralDeviceSettingsFallback
-    implements DeviceSettingsAndFenceRepository {
-  String? _ignoredVersion;
-
-  @override
-  Future<String?> loadIgnoredUpdateVersion() async => _ignoredVersion;
-
-  @override
-  Future<bool> saveIgnoredUpdateVersion(String version) async {
-    _ignoredVersion = version;
-    return true;
-  }
-
-  @override
-  Future<DisplayPreferences> loadDisplayPreferences() async =>
-      const DisplayPreferences();
-
-  @override
-  Future<DisplayPreferencesSaveResult> saveDisplayPreferences(
-    DisplayPreferences preferences,
-  ) async => (rangeChanged: false, themeChanged: false);
-
-  @override
-  Future<LaunchVersionState> loadLaunchVersionState() async =>
-      (versionCode: null, hasPersistedSyncReport: false);
-
-  @override
-  Future<void> saveLastLaunchedVersionCode(int versionCode) async {}
-
-  @override
-  Future<NotificationPrivacyFenceState> loadPrivacyState() async => (
-    showDetails: true,
-    verifiedHidden: false,
-    privacyCleanupPending: false,
-    pendingNativeCleanupAccounts: const <String>{},
-  );
-
-  @override
-  Future<void> saveNotificationDetailsSetting({
-    required bool showDetails,
-    required bool verifiedHidden,
-    String? account,
-    Future<bool> Function()? canCommit,
-  }) async {}
-
-  @override
-  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled() async {}
-
-  @override
-  Future<void> setPrivacyCleanupPending(bool pending) async {}
-
-  @override
-  Future<void> savePendingNativeCleanupAccounts(
-    Set<String> accountHashes,
-  ) async {}
-
-  @override
-  Future<bool> markLegacyScheduleCleanupDone() async => true;
-
-  @override
-  Future<({String? requestId, int? generation})>
-  loadHistoryPurgeIntent() async => (requestId: null, generation: null);
-
-  @override
-  Future<void> saveHistoryPurgeIntent({
-    required String requestId,
-    required int generation,
-  }) async {}
-
-  @override
-  Future<void> clearHistoryPurgeIntent() async {}
-}
-
 /// Domain controller owning dual-source release discovery, APK download &
 /// verification, ignored-release persistence, and system installer handoff
 /// (`C3.4`).
@@ -97,11 +20,10 @@ class AppUpdateController extends ChangeNotifier {
   AppUpdateController({
     AppUpdateService? service,
     ExternalLinkService? links,
-    DeviceSettingsAndFenceRepository? deviceSettingsRepository,
+    required DeviceSettingsAndFenceRepository deviceSettingsRepository,
   }) : service = service ?? AppUpdateService.withGiteeDefaults(),
        links = links ?? ExternalLinkService(),
-       _deviceSettingsRepository =
-           deviceSettingsRepository ?? _EphemeralDeviceSettingsFallback() {
+       _deviceSettingsRepository = deviceSettingsRepository {
     syncNotifierOnly();
   }
 
@@ -116,9 +38,23 @@ class AppUpdateController extends ChangeNotifier {
   int receivedBytes = 0;
   int totalBytes = -1;
   double bytesPerSecond = 0;
-  bool dialogIsOpen = false;
-  bool hasShownDialog = false;
+  bool _dialogIsOpen = false;
+  bool _hasShownDialog = false;
   AppUpdateError? _lastError;
+
+  bool get dialogIsOpen => _dialogIsOpen;
+  set dialogIsOpen(bool value) {
+    if (_dialogIsOpen == value) return;
+    _dialogIsOpen = value;
+    syncNotifierOnly();
+  }
+
+  bool get hasShownDialog => _hasShownDialog;
+  set hasShownDialog(bool value) {
+    if (_hasShownDialog == value) return;
+    _hasShownDialog = value;
+    syncNotifierOnly();
+  }
 
   late final ValueNotifier<AppUpdateViewSnapshot> _stateNotifier =
       ValueNotifier<AppUpdateViewSnapshot>(_buildSnapshot());

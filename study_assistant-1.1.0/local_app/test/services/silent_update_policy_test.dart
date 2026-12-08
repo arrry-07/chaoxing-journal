@@ -230,15 +230,11 @@ void main() {
           ),
         );
       final service = AppUpdateService(dio: dio);
-      final first = JournalTestHarness.createAppUpdateController(
-        service: service,
-      );
+      final first = AppUpdateController(service: service);
       addTearDown(first.dispose);
       await first.check();
       expect(await first.ignoreCurrentVersion(), true);
-      final second = JournalTestHarness.createAppUpdateController(
-        service: service,
-      );
+      final second = AppUpdateController(service: service);
       addTearDown(second.dispose);
       expect(await second.checkOnStartup(), false);
       await second.check();

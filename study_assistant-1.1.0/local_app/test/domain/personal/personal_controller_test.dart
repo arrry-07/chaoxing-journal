@@ -555,4 +555,92 @@ void main() {
       },
     );
   });
+
+  group('DisplayPreferencesController reentrant save ordering (C3.4 R2)', () {
+    test(
+      'synchronous displayListenable listener calling saveDisplay(dark) during saveDisplay(light) persists dark on disk and in memory',
+      () async {
+        TestStorageSeeder.empty();
+        final repo = LocalAssignmentRepository(
+          clock: () => DateTime(2026, 12, 8, 12),
+        );
+        addTearDown(repo.dispose);
+        final deviceRepo = SharedPrefsDeviceSettingsRepository(
+          repository: repo,
+        );
+        final session = JournalTestHarness.createSessionController(
+          sessionStore: FakeSecureSessionStore(),
+          accountSessionRepository: repo,
+        );
+        addTearDown(session.dispose);
+        final controller =
+            JournalTestHarness.createDisplayPreferencesController(
+              session: session,
+              deviceSettings: deviceRepo,
+            );
+        addTearDown(controller.dispose);
+
+        Future<String?>? innerSave;
+        controller.displayListenable.addListener(() {
+          if (innerSave == null &&
+              controller.displayListenable.value.themeMode ==
+                  JournalThemeMode.light) {
+            innerSave = controller.saveDisplay(
+              const DisplayPreferences(themeMode: JournalThemeMode.dark),
+            );
+          }
+        });
+
+        final outerError = await controller.saveDisplay(
+          const DisplayPreferences(themeMode: JournalThemeMode.light),
+        );
+        expect(innerSave, isNotNull);
+        final innerError = await innerSave!;
+
+        expect(outerError, isNull);
+        expect(innerError, isNull);
+        expect(controller.display.themeMode, JournalThemeMode.dark);
+        expect(
+          controller.displayListenable.value.themeMode,
+          JournalThemeMode.dark,
+        );
+        final reloaded = await deviceRepo.loadDisplayPreferences();
+        expect(reloaded.themeMode, JournalThemeMode.dark);
+      },
+    );
+
+    test(
+      'synchronous AssignmentStore ChangeNotifier listener calling saveDisplay(dark) during saveDisplay(light) persists dark on disk and in memory',
+      () async {
+        TestStorageSeeder.empty();
+        final store = JournalTestHarness.createStore(
+          sessionStore: FakeSecureSessionStore(),
+          clock: () => DateTime(2026, 12, 8, 12),
+        );
+        addTearDown(store.dispose);
+
+        Future<String?>? innerSave;
+        store.addListener(() {
+          if (innerSave == null &&
+              store.display.themeMode == JournalThemeMode.light) {
+            innerSave = store.saveDisplay(
+              const DisplayPreferences(themeMode: JournalThemeMode.dark),
+            );
+          }
+        });
+
+        final outerError = await store.saveDisplay(
+          const DisplayPreferences(themeMode: JournalThemeMode.light),
+        );
+        expect(innerSave, isNotNull);
+        final innerError = await innerSave!;
+
+        expect(outerError, isNull);
+        expect(innerError, isNull);
+        expect(store.display.themeMode, JournalThemeMode.dark);
+        final reloaded = await store.deviceSettings.loadDisplayPreferences();
+        expect(reloaded.themeMode, JournalThemeMode.dark);
+      },
+    );
+  });
 }

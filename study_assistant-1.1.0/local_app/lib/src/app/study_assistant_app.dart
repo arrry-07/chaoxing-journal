@@ -6,10 +6,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:journal_core/journal_core.dart';
 
+import '../domain/update/app_update_controller.dart';
 import '../features/widgets/update_dialog.dart';
 import '../features/widgets/update_scope.dart';
 import '../services/app_log_recorder.dart';
-import '../services/app_update_controller.dart';
 import '../services/app_update_service.dart';
 import '../services/assignment_store.dart';
 import '../services/backup_service.dart';

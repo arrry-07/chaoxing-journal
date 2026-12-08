@@ -62,6 +62,7 @@ class DisplayPreferencesController extends ChangeNotifier {
       ValueNotifier<DisplayPreferences>(const DisplayPreferences());
 
   Future<void>? _displayWrites;
+  int _displayRevision = 0;
   bool _disposed = false;
 
   void bindHooks(DisplayPreferencesCollaborationHooks hooks) {
@@ -74,12 +75,14 @@ class DisplayPreferencesController extends ChangeNotifier {
 
   set display(DisplayPreferences next) {
     if (_disposed) return;
+    _displayRevision++;
     _displayNotifier.value = next;
   }
 
   Future<void> restoreDisplayPreferencesStage() async {
     final loaded = await deviceSettings.loadDisplayPreferences();
     if (!_disposed) {
+      _displayRevision++;
       _displayNotifier.value = loaded;
     }
     await _hooks.syncWidgetThemeOnRestore?.call(loaded.themeMode);
@@ -87,15 +90,20 @@ class DisplayPreferencesController extends ChangeNotifier {
 
   Future<String?> saveDisplay(DisplayPreferences next) {
     final snap = _session.captureSnapshot();
-    if (!_disposed) {
-      _displayNotifier.value = next;
-    }
-    // Serialize preference writes independently of coursework operations.
+    final revision = ++_displayRevision;
+    // Append onto the independent preference queue BEFORE updating
+    // ValueNotifier / ChangeNotifier listeners so synchronous reentrant saves
+    // triggered inside listener callbacks persist strictly after this write.
     final write = (_displayWrites ?? Future<void>.value()).then(
       (_) => deviceSettings.saveDisplayPreferences(next),
     );
     _displayWrites = write.then<void>((_) {}, onError: (Object _) {});
-    _publish();
+    if (!_disposed) {
+      _displayNotifier.value = next;
+    }
+    if (_displayRevision == revision) {
+      _publish();
+    }
     return _finishDisplaySave(next, write, snap);
   }
 

@@ -3,7 +3,8 @@ import 'package:journal_data/journal_data.dart';
 import '../../app/app_version.dart';
 import '../../app/journal.dart';
 import '../../app/transient_feedback.dart';
-import '../../services/app_update_controller.dart';
+import '../../domain/update/app_update_controller.dart';
+import '../../services/app_update_controller.dart' as legacy;
 import '../../services/app_update_service.dart';
 import '../../services/external_link_service.dart';
 import 'journal_buttons.dart';
@@ -69,7 +70,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
     super.initState();
     task =
         widget.controller ??
-        AppUpdateController(
+        legacy.AppUpdateController(
           service: widget.service,
           links: widget.links,
           deviceSettingsRepository: widget.deviceSettingsRepository,
