@@ -1,0 +1,21 @@
+name: campus_client
+description: Pure Dart CSUST campus protocol client.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  crypto: ^3.0.7
+  cryptography: ^2.7.0
+  dio: ^5.7.0
+  fast_gbk: 1.0.0
+  html: 0.15.6
+  journal_core:
+    path: ../journal_core
+  meta: ^1.16.0
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0

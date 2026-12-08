@@ -3,13 +3,16 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import '../../app/transient_feedback.dart';
-import '../../models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/assignment_store.dart';
 import '../../services/interaction_feedback_service.dart';
 import 'journal_grouped_card.dart';
 
-Future<void> saveDisplaySetting(BuildContext context, AssignmentStore store,
-    DisplayPreferences next) async {
+Future<void> saveDisplaySetting(
+  BuildContext context,
+  AssignmentStore store,
+  DisplayPreferences next,
+) async {
   final error = await store.saveDisplay(next);
   if (error != null && context.mounted && identical(store.display, next)) {
     showJournalMessage(context, error);
@@ -37,7 +40,12 @@ class AppearanceControls extends StatelessWidget {
       dividerIndent: 52,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          padding: const EdgeInsets.fromLTRB(
+            JournalSpacing.lg,
+            JournalSpacing.md,
+            JournalSpacing.lg,
+            14,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -49,14 +57,18 @@ class AppearanceControls extends StatelessWidget {
                     ? Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          for (var i = 0;
-                              i < JournalThemeMode.values.length;
-                              i++) ...[
-                            if (i > 0) const SizedBox(height: 8),
+                          for (
+                            var i = 0;
+                            i < JournalThemeMode.values.length;
+                            i++
+                          ) ...[
+                            if (i > 0)
+                              const SizedBox(height: JournalSpacing.sm),
                             _ThemeSwatch(
                               mode: JournalThemeMode.values[i],
                               systemDark: systemDark,
-                              selected: display.themeMode ==
+                              selected:
+                                  display.themeMode ==
                                   JournalThemeMode.values[i],
                               largeText: true,
                               journal: journal,
@@ -76,15 +88,18 @@ class AppearanceControls extends StatelessWidget {
                       )
                     : Row(
                         children: [
-                          for (var i = 0;
-                              i < JournalThemeMode.values.length;
-                              i++) ...[
+                          for (
+                            var i = 0;
+                            i < JournalThemeMode.values.length;
+                            i++
+                          ) ...[
                             if (i > 0) const SizedBox(width: 10),
                             Expanded(
                               child: _ThemeSwatch(
                                 mode: JournalThemeMode.values[i],
                                 systemDark: systemDark,
-                                selected: display.themeMode ==
+                                selected:
+                                    display.themeMode ==
                                     JournalThemeMode.values[i],
                                 largeText: false,
                                 journal: journal,
@@ -184,19 +199,20 @@ class _ThemeSwatch extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = mode == JournalThemeMode.system
         ? (largeText
-            ? '跟随系统 · 当前${systemDark ? '深色' : '浅色'}'
-            : '跟随系统·${systemDark ? '深' : '浅'}')
+              ? '跟随系统 · 当前${systemDark ? '深色' : '浅色'}'
+              : '跟随系统·${systemDark ? '深' : '浅'}')
         : mode.label;
     final semanticLabel = mode == JournalThemeMode.system
         ? '跟随系统，当前${systemDark ? '深色' : '浅色'}'
         : mode.label;
-    final labelStyle = (largeText
-            ? (selected ? journal.entryTitle : journal.metadata)
-            : journal.dayHeading)
-        .copyWith(
-      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-      color: selected ? journal.ink : journal.muted,
-    );
+    final labelStyle =
+        (largeText
+                ? (selected ? journal.entryTitle : journal.metadata)
+                : journal.dayHeading)
+            .copyWith(
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? journal.ink : journal.muted,
+            );
 
     final preview = _SwatchPreview(
       mode: mode,
@@ -222,15 +238,17 @@ class _ThemeSwatch extends StatelessWidget {
               ? ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 48),
                   child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 6,
+                    ),
                     child: Row(
                       children: [
                         SizedBox(width: 56, height: 40, child: preview),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: JournalSpacing.md),
                         Expanded(child: Text(label, style: labelStyle)),
                         if (selected) ...[
-                          const SizedBox(width: 8),
+                          const SizedBox(width: JournalSpacing.sm),
                           _SelectedBadge(journal: journal),
                         ],
                       ],
@@ -286,15 +304,15 @@ class _SwatchPreview extends StatelessWidget {
       JournalThemeMode.light => _miniPage(JournalPalette.light),
       JournalThemeMode.dark => _miniPage(JournalPalette.dark),
       JournalThemeMode.system => Stack(
-          fit: StackFit.expand,
-          children: [
-            _miniPage(JournalPalette.dark),
-            ClipPath(
-              clipper: const _TopLeftDiagonalClipper(),
-              child: _miniPage(JournalPalette.light),
-            ),
-          ],
-        ),
+        fit: StackFit.expand,
+        children: [
+          _miniPage(JournalPalette.dark),
+          ClipPath(
+            clipper: const _TopLeftDiagonalClipper(),
+            child: _miniPage(JournalPalette.light),
+          ),
+        ],
+      ),
     };
 
     return Container(

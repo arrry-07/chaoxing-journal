@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
-import '../../models/campus/campus_data.dart';
-import '../../services/deadline_urgency_policy.dart';
+import 'package:journal_core/journal_core.dart';
 import 'home_card_bar.dart';
 import 'journal_bookmark_ribbon.dart';
 import 'journal_grouped_card.dart';
@@ -47,15 +46,15 @@ class CampusAgendaTile extends StatelessWidget {
     final isExam = event.isExam;
     final color =
         isMooc && !isExam && tier == DeadlineUrgencyTier.withinTwoWeeks
-            ? journal.ochre
-            : homeCardBarColor(
-                journal,
-                tier: tier,
-                active: !event.completed,
-                overdue: overdue,
-                isExam: isExam,
-                isTodo: event.eventKind == CampusEventKind.phy,
-              );
+        ? journal.ochre
+        : homeCardBarColor(
+            journal,
+            tier: tier,
+            active: !event.completed,
+            overdue: overdue,
+            isExam: isExam,
+            isTodo: event.eventKind == CampusEventKind.phy,
+          );
 
     return Stack(
       children: [
@@ -83,12 +82,16 @@ class CampusAgendaTile extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    child: Text('进行中',
-                        style: journal.metadata.copyWith(
-                          color: journal.examOrange,
-                        )),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: JournalSpacing.sm,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      '进行中',
+                      style: journal.metadata.copyWith(
+                        color: journal.examOrange,
+                      ),
+                    ),
                   ),
                 )
               : null,

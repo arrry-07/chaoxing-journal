@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
 import '../../app/transient_feedback.dart';
-import '../../models/manual_attachment.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/manual_attachment_service.dart';
 import 'journal_grouped_card.dart';
 import 'manual_attachment_gallery.dart';
@@ -112,8 +112,8 @@ class _ManualAttachmentPickerSectionState
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                      horizontal: JournalSpacing.md,
+                      vertical: JournalSpacing.sm,
                     ),
                   ),
                   onPressed: canAddImage ? onCapturePhoto : null,
@@ -125,8 +125,8 @@ class _ManualAttachmentPickerSectionState
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                      horizontal: JournalSpacing.md,
+                      vertical: JournalSpacing.sm,
                     ),
                   ),
                   onPressed: canAddImage ? onPickImages : null,
@@ -138,8 +138,8 @@ class _ManualAttachmentPickerSectionState
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                      horizontal: JournalSpacing.md,
+                      vertical: JournalSpacing.sm,
                     ),
                   ),
                   onPressed: canAddFile ? onPickFile : null,
@@ -149,20 +149,20 @@ class _ManualAttachmentPickerSectionState
               ],
             ),
             if (totalFull) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: JournalSpacing.sm),
               Text(
                 '已达单条 20 个附件上限，删除部分附件后可继续添加。',
                 style: journal.metadata.copyWith(color: journal.ochre),
               ),
             ] else if (imageFull) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: JournalSpacing.sm),
               Text(
                 '图片已达 9 张上限，仍可继续添加文档或压缩包文件。',
                 style: journal.metadata.copyWith(color: journal.ochre),
               ),
             ],
             if (statusHint != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: JournalSpacing.sm),
               Semantics(
                 key: const ValueKey('attachment-picker-feedback'),
                 liveRegion: true,
@@ -173,7 +173,7 @@ class _ManualAttachmentPickerSectionState
               ),
             ],
             if (images.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: JournalSpacing.md),
               GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -202,7 +202,7 @@ class _ManualAttachmentPickerSectionState
                         ),
                         child: InkWell(
                           key: ValueKey('editor-attachment-image-${item.id}'),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: JournalRadii.smBorder,
                           onTap: () => showAttachmentImageGallery(
                             context,
                             images: images,
@@ -240,7 +240,9 @@ class _ManualAttachmentPickerSectionState
                                   child: Align(
                                     alignment: Alignment.topRight,
                                     child: Padding(
-                                      padding: const EdgeInsets.all(4),
+                                      padding: const EdgeInsets.all(
+                                        JournalSpacing.xs,
+                                      ),
                                       child: Container(
                                         width: 28,
                                         height: 28,
@@ -271,12 +273,12 @@ class _ManualAttachmentPickerSectionState
             if (files.isNotEmpty) ...[
               const SizedBox(height: 10),
               for (var i = 0; i < files.length; i++) ...[
-                if (i > 0) const SizedBox(height: 8),
+                if (i > 0) const SizedBox(height: JournalSpacing.sm),
                 Container(
                   key: ValueKey('editor-attachment-file-${files[i].id}'),
                   decoration: BoxDecoration(
                     color: journal.parchment,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: JournalRadii.smBorder,
                     border: Border.all(color: journal.cardBorder, width: 0.7),
                   ),
                   clipBehavior: Clip.antiAlias,
@@ -298,14 +300,15 @@ class _ManualAttachmentPickerSectionState
                                   ? null
                                   : () => unawaited(_openFile(files[i])),
                               child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(minHeight: 48),
+                                constraints: const BoxConstraints(
+                                  minHeight: 48,
+                                ),
                                 child: Padding(
                                   padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    8,
-                                    8,
-                                    8,
+                                    JournalSpacing.md,
+                                    JournalSpacing.sm,
+                                    JournalSpacing.sm,
+                                    JournalSpacing.sm,
                                   ),
                                   child: Row(
                                     children: [

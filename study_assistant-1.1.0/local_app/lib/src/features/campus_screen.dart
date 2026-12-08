@@ -4,8 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
-import '../models/beijing_time.dart';
-import '../models/campus/campus_data.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/campus_store.dart';
 import 'widgets/campus_week_grid.dart';
 import 'widgets/journal_buttons.dart';
@@ -97,11 +96,13 @@ class _CampusScreenState extends State<CampusScreen> {
           content: const Text('将清理本机保存的校园账号、校园记录和校园提醒。'),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(dialog, false),
-                child: const Text('取消')),
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('取消'),
+            ),
             FilledButton(
-                onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('解除绑定')),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('解除绑定'),
+            ),
           ],
         ),
       );
@@ -121,16 +122,18 @@ class _CampusScreenState extends State<CampusScreen> {
       showJournalMessage(context, '结束节次不能早于开始节次');
       return;
     }
-    await store.refresh(source,
-        classroom: source == CampusSource.classrooms
-            ? (
-                week: _week,
-                weekday: _day,
-                firstPeriod: _period,
-                lastPeriod: _lastPeriod,
-                campus: _campus
-              )
-            : null);
+    await store.refresh(
+      source,
+      classroom: source == CampusSource.classrooms
+          ? (
+              week: _week,
+              weekday: _day,
+              firstPeriod: _period,
+              lastPeriod: _lastPeriod,
+              campus: _campus,
+            )
+          : null,
+    );
     if (mounted && source == CampusSource.schedule) {
       setState(() {
         _selectedSchedule = null;
@@ -147,17 +150,21 @@ class _CampusScreenState extends State<CampusScreen> {
       builder: (dialog) => AlertDialog(
         title: const Text('大物实验平台密码'),
         content: TextField(
-            obscureText: true,
-            onChanged: (text) => value = text,
-            decoration: const InputDecoration(labelText: '独立密码')),
+          obscureText: true,
+          onChanged: (text) => value = text,
+          decoration: const InputDecoration(labelText: '独立密码'),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(dialog), child: const Text('取消')),
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('取消'),
+          ),
           FilledButton(
-              onPressed: () {
-                if (value.isNotEmpty) Navigator.pop(dialog, value);
-              },
-              child: const Text('验证并刷新')),
+            onPressed: () {
+              if (value.isNotEmpty) Navigator.pop(dialog, value);
+            },
+            child: const Text('验证并刷新'),
+          ),
         ],
       ),
     );
@@ -180,7 +187,12 @@ class _CampusScreenState extends State<CampusScreen> {
         return SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+            padding: const EdgeInsets.fromLTRB(
+              JournalSpacing.xl,
+              JournalSpacing.md,
+              JournalSpacing.xl,
+              18,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -192,7 +204,9 @@ class _CampusScreenState extends State<CampusScreen> {
                 const SizedBox(height: 10),
                 if (choices.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: JournalSpacing.xl,
+                    ),
                     child: Text(
                       '学校暂未返回可选项',
                       textAlign: TextAlign.center,
@@ -236,8 +250,11 @@ class _CampusScreenState extends State<CampusScreen> {
     setState(() => _choosingDorm = true);
     final epoch = store.campusBindingEpoch;
     try {
-      final site =
-          await _choose('选择校区', CampusCardSite.values, (site) => site.label);
+      final site = await _choose(
+        '选择校区',
+        CampusCardSite.values,
+        (site) => site.label,
+      );
       if (site == null || !mounted || store.campusBindingEpoch != epoch) return;
       final buildings = await store.buildings(site);
       if (!mounted || store.campusBindingEpoch != epoch) return;
@@ -249,8 +266,10 @@ class _CampusScreenState extends State<CampusScreen> {
       if (!mounted || store.campusBindingEpoch != epoch) return;
       final room = await _choose('选择房间', rooms, (item) => item.label);
       if (room == null || !mounted || store.campusBindingEpoch != epoch) return;
-      await store.refresh(CampusSource.electricity,
-          dorm: (site: site, building: building, room: room));
+      await store.refresh(
+        CampusSource.electricity,
+        dorm: (site: site, building: building, room: room),
+      );
     } on Object {
       if (mounted && store.campusBindingEpoch == epoch) {
         showJournalMessage(context, '宿舍资料暂时无法查询');
@@ -273,7 +292,12 @@ class _CampusScreenState extends State<CampusScreen> {
         return SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            padding: const EdgeInsets.fromLTRB(
+              JournalSpacing.xl,
+              JournalSpacing.md,
+              JournalSpacing.xl,
+              JournalSpacing.xl,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -286,7 +310,7 @@ class _CampusScreenState extends State<CampusScreen> {
                   const SizedBox(height: 6),
                   Text(subtitle, style: journal.metadata),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: JournalSpacing.md),
                 ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: maxHeight),
                   child: SingleChildScrollView(
@@ -370,14 +394,14 @@ class _CampusScreenState extends State<CampusScreen> {
     final startIdx = meeting.firstPeriod - 1;
     final startClock =
         startIdx >= 0 && startIdx < CampusWeekGrid.periodStarts.length
-            ? '（${CampusWeekGrid.periodStarts[startIdx]} 起）'
-            : '';
+        ? '（${CampusWeekGrid.periodStarts[startIdx]} 起）'
+        : '';
     final weekList = meeting.weeks.toList()..sort();
     final weekSummary = weekList.isEmpty
         ? ''
         : weekList.length == 1
-            ? '第 ${weekList.first} 周'
-            : '第 ${weekList.first}–${weekList.last} 周（共 ${weekList.length} 周）';
+        ? '第 ${weekList.first} 周'
+        : '第 ${weekList.first}–${weekList.last} 周（共 ${weekList.length} 周）';
     return _showKeyValueSheet(
       title: meeting.title,
       rows: [
@@ -394,89 +418,96 @@ class _CampusScreenState extends State<CampusScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: store,
-        builder: (context, _) {
-          final source = widget.source;
-          return JournalSubpageScaffold(
-            title: source?.label ?? '长沙理工校园服务',
-            actions: [
-              if (source != null && store.isBound)
-                IconButton(
-                    tooltip: '刷新',
-                    icon: const Icon(Icons.refresh_rounded),
-                    onPressed: store.isRefreshing(source) ? null : _refresh),
-            ],
-            body: ListView(
-              padding: JournalLayout.subpagePadding(context),
-              children: [
-                if (store.storageIssue case final issue?) ...[
-                  JournalCalloutBanner(
-                    icon: Icons.warning_amber_rounded,
-                    message: issue,
-                    toneColor: Journal.of(context).examOrange,
-                    backgroundColor: Journal.of(context).examOrangeBg,
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (store.unbindingPending)
-                  JournalGroupedCard(children: [
-                    JournalGroupTile(
-                      title: '继续清理校园记录',
-                      icon: Icons.cleaning_services_rounded,
-                      onTap: _unbind,
-                    ),
-                  ])
-                else if (!store.isBound) ...[
-                  JournalFeatureCard(
-                      icon: Icons.account_balance_rounded,
-                      title: '绑定校园账号',
-                      subtitle: '绑定长沙理工统一认证账号后即可查看课表、成绩与电量',
-                      onTap: _signIn),
-                  const SizedBox(height: 12),
-                  const JournalCalloutBanner(
-                    icon: Icons.lock_rounded,
-                    message: _gatewayDisclosure,
-                  ),
-                ] else if (source == null)
-                  ..._overview(context)
-                else
-                  ..._sourceView(context, source),
-              ],
+    listenable: store,
+    builder: (context, _) {
+      final source = widget.source;
+      return JournalSubpageScaffold(
+        title: source?.label ?? '长沙理工校园服务',
+        actions: [
+          if (source != null && store.isBound)
+            IconButton(
+              tooltip: '刷新',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: store.isRefreshing(source) ? null : _refresh,
             ),
-          );
-        },
+        ],
+        body: ListView(
+          padding: JournalLayout.subpagePadding(context),
+          children: [
+            if (store.storageIssue case final issue?) ...[
+              JournalCalloutBanner(
+                icon: Icons.warning_amber_rounded,
+                message: issue,
+                toneColor: Journal.of(context).examOrange,
+                backgroundColor: Journal.of(context).examOrangeBg,
+              ),
+              const SizedBox(height: JournalSpacing.md),
+            ],
+            if (store.unbindingPending)
+              JournalGroupedCard(
+                children: [
+                  JournalGroupTile(
+                    title: '继续清理校园记录',
+                    icon: Icons.cleaning_services_rounded,
+                    onTap: _unbind,
+                  ),
+                ],
+              )
+            else if (!store.isBound) ...[
+              JournalFeatureCard(
+                icon: Icons.account_balance_rounded,
+                title: '绑定校园账号',
+                subtitle: '绑定长沙理工统一认证账号后即可查看课表、成绩与电量',
+                onTap: _signIn,
+              ),
+              const SizedBox(height: JournalSpacing.md),
+              const JournalCalloutBanner(
+                icon: Icons.lock_rounded,
+                message: _gatewayDisclosure,
+              ),
+            ] else if (source == null)
+              ..._overview(context)
+            else
+              ..._sourceView(context, source),
+          ],
+        ),
       );
+    },
+  );
 
   String _serviceSummary(CampusSource source) {
     final data = store.data(source);
     return switch (source) {
       CampusSource.schedule => () {
-          final next = store.nextClass(DateTime.now());
-          if (next != null) return '下节 ${next.$1.title}';
-          if (data != null && data.meetings.isNotEmpty) {
-            return '${data.semester ?? '本学期'} · 周视图课表';
-          }
-          return '查看周视图课表';
-        }(),
+        final next = store.nextClass((widget.clock ?? DateTime.now)());
+        if (next != null) return '下节 ${next.$1.title}';
+        if (data != null && data.meetings.isNotEmpty) {
+          return '${data.semester ?? '本学期'} · 周视图课表';
+        }
+        return '查看周视图课表';
+      }(),
       CampusSource.grades => () {
-          final gpa = data?.weightedGradePoint;
-          if (gpa != null) {
-            return 'GPA ${gpa.toStringAsFixed(2)} · ${data!.entries.length} 门';
-          }
-          if (data != null && data.entries.isNotEmpty) {
-            return '已读取 ${data.entries.length} 门成绩';
-          }
-          return '各学期成绩与绩点';
-        }(),
-      CampusSource.exams => data != null && data.entries.isNotEmpty
-          ? '${data.entries.length} 场考试安排'
-          : '教务考表查询',
-      CampusSource.physics => data != null && data.entries.isNotEmpty
-          ? '${data.entries.length} 项实验记录'
-          : '实验排期与选课配额',
-      CampusSource.mooc => data != null && data.entries.isNotEmpty
-          ? '${data.entries.length} 项网课任务'
-          : '校内网课与测验',
+        final gpa = data?.weightedGradePoint;
+        if (gpa != null) {
+          return 'GPA ${gpa.toStringAsFixed(2)} · ${data!.entries.length} 门';
+        }
+        if (data != null && data.entries.isNotEmpty) {
+          return '已读取 ${data.entries.length} 门成绩';
+        }
+        return '各学期成绩与绩点';
+      }(),
+      CampusSource.exams =>
+        data != null && data.entries.isNotEmpty
+            ? '${data.entries.length} 场考试安排'
+            : '教务考表查询',
+      CampusSource.physics =>
+        data != null && data.entries.isNotEmpty
+            ? '${data.entries.length} 项实验记录'
+            : '实验排期与选课配额',
+      CampusSource.mooc =>
+        data != null && data.entries.isNotEmpty
+            ? '${data.entries.length} 项网课任务'
+            : '校内网课与测验',
       CampusSource.classrooms => '按节次查云塘 / 金盆岭',
       CampusSource.electricity => '实时查询宿舍电量',
     };
@@ -485,44 +516,43 @@ class _CampusScreenState extends State<CampusScreen> {
   ({IconData icon, Color bg, Color fg}) _serviceVisual(
     JournalPalette journal,
     CampusSource source,
-  ) =>
-      switch (source) {
-        CampusSource.schedule => (
-            icon: Icons.calendar_view_week_rounded,
-            bg: journal.sage,
-            fg: journal.accent,
-          ),
-        CampusSource.grades => (
-            icon: Icons.school_rounded,
-            bg: journal.todoGreenBg,
-            fg: journal.todoGreen,
-          ),
-        CampusSource.exams => (
-            icon: Icons.assignment_rounded,
-            bg: journal.examOrangeBg,
-            fg: journal.examOrange,
-          ),
-        CampusSource.physics => (
-            icon: Icons.science_rounded,
-            bg: journal.ochreBg,
-            fg: journal.ochre,
-          ),
-        CampusSource.mooc => (
-            icon: Icons.laptop_chromebook_rounded,
-            bg: journal.parchment,
-            fg: journal.ink,
-          ),
-        CampusSource.classrooms => (
-            icon: Icons.meeting_room_rounded,
-            bg: journal.parchment,
-            fg: journal.muted,
-          ),
-        CampusSource.electricity => (
-            icon: Icons.bolt_rounded,
-            bg: journal.todoGreenBg,
-            fg: journal.todoGreen,
-          ),
-      };
+  ) => switch (source) {
+    CampusSource.schedule => (
+      icon: Icons.calendar_view_week_rounded,
+      bg: journal.sage,
+      fg: journal.accent,
+    ),
+    CampusSource.grades => (
+      icon: Icons.school_rounded,
+      bg: journal.todoGreenBg,
+      fg: journal.todoGreen,
+    ),
+    CampusSource.exams => (
+      icon: Icons.assignment_rounded,
+      bg: journal.examOrangeBg,
+      fg: journal.examOrange,
+    ),
+    CampusSource.physics => (
+      icon: Icons.science_rounded,
+      bg: journal.ochreBg,
+      fg: journal.ochre,
+    ),
+    CampusSource.mooc => (
+      icon: Icons.laptop_chromebook_rounded,
+      bg: journal.parchment,
+      fg: journal.ink,
+    ),
+    CampusSource.classrooms => (
+      icon: Icons.meeting_room_rounded,
+      bg: journal.parchment,
+      fg: journal.muted,
+    ),
+    CampusSource.electricity => (
+      icon: Icons.bolt_rounded,
+      bg: journal.todoGreenBg,
+      fg: journal.todoGreen,
+    ),
+  };
 
   Widget _buildElectricityCard(BuildContext context) {
     final journal = Journal.of(context);
@@ -544,7 +574,7 @@ class _CampusScreenState extends State<CampusScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           prompt,
-          const SizedBox(height: 8),
+          const SizedBox(height: JournalSpacing.sm),
           JournalCalloutBanner(
             icon: Icons.info_outline_rounded,
             message: errorMsg,
@@ -557,24 +587,18 @@ class _CampusScreenState extends State<CampusScreen> {
 
     final rawSubtitle = power?.subtitle ?? '';
     final numericMatch = RegExp(r'(-?\d+(?:\.\d+)?)').firstMatch(rawSubtitle);
-    final numericValue =
-        numericMatch == null ? null : double.tryParse(numericMatch.group(1)!);
+    final numericValue = numericMatch == null
+        ? null
+        : double.tryParse(numericMatch.group(1)!);
     final statusTone = numericValue == null
         ? null
         : numericValue < 20
-            ? (label: '请尽快充值', bg: journal.berryBg, fg: journal.berry)
-            : numericValue < 50
-                ? (
-                    label: '电量偏低',
-                    bg: journal.examOrangeBg,
-                    fg: journal.examOrange
-                  )
-                : (
-                    label: '电量充足',
-                    bg: journal.todoGreenBg,
-                    fg: journal.todoGreen
-                  );
-    final roomTitle = power?.title ??
+        ? (label: '请尽快充值', bg: journal.berryBg, fg: journal.berry)
+        : numericValue < 50
+        ? (label: '电量偏低', bg: journal.examOrangeBg, fg: journal.examOrange)
+        : (label: '电量充足', bg: journal.todoGreenBg, fg: journal.todoGreen);
+    final roomTitle =
+        power?.title ??
         (store.dorm == null
             ? '选择宿舍'
             : '${store.dorm!.building.label} ${store.dorm!.room.label}');
@@ -582,7 +606,12 @@ class _CampusScreenState extends State<CampusScreen> {
     return JournalGroupedCard(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          padding: const EdgeInsets.fromLTRB(
+            JournalSpacing.lg,
+            14,
+            JournalSpacing.lg,
+            14,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -600,8 +629,10 @@ class _CampusScreenState extends State<CampusScreen> {
                     tooltip: '刷新电量',
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 32, minHeight: 32),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
                     alignment: Alignment.centerRight,
                     onPressed: refreshing
                         ? null
@@ -632,7 +663,7 @@ class _CampusScreenState extends State<CampusScreen> {
                       numericValue.toStringAsFixed(2),
                       style: journal.statHero,
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: JournalSpacing.xs),
                     Text(
                       '度',
                       style: journal.metadata.copyWith(color: journal.subtle),
@@ -677,7 +708,7 @@ class _CampusScreenState extends State<CampusScreen> {
                     style: TextButton.styleFrom(
                       foregroundColor: journal.ink,
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.only(left: 8),
+                      padding: const EdgeInsets.only(left: JournalSpacing.sm),
                       minimumSize: Size.zero,
                     ),
                     onPressed: _choosingDorm ? null : _selectDorm,
@@ -692,7 +723,7 @@ class _CampusScreenState extends State<CampusScreen> {
                 ],
               ),
               if (errorMsg != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: JournalSpacing.sm),
                 JournalCalloutBanner(
                   icon: Icons.info_outline_rounded,
                   message: errorMsg,
@@ -723,72 +754,74 @@ class _CampusScreenState extends State<CampusScreen> {
             for (final entry in entries)
               SizedBox(
                 width: tileWidth,
-                child: Builder(builder: (context) {
-                  final visual = _serviceVisual(journal, entry.key);
-                  final summary = _serviceSummary(entry.key);
-                  return JournalGroupedCard(
-                    children: [
-                      Material(
-                        type: MaterialType.transparency,
-                        child: InkWell(
-                          onTap: () => context.push(entry.value),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Container(
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color: visual.bg,
-                                        borderRadius: JournalRadius.smBorder,
+                child: Builder(
+                  builder: (context) {
+                    final visual = _serviceVisual(journal, entry.key);
+                    final summary = _serviceSummary(entry.key);
+                    return JournalGroupedCard(
+                      children: [
+                        Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            onTap: () => context.push(entry.value),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Container(
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          color: visual.bg,
+                                          borderRadius: JournalRadius.smBorder,
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Icon(
+                                          visual.icon,
+                                          size: 20,
+                                          color: visual.fg,
+                                        ),
                                       ),
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        visual.icon,
-                                        size: 20,
-                                        color: visual.fg,
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 18,
+                                        color: journal.subtle,
                                       ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: JournalSpacing.md),
+                                  Text(
+                                    entry.key.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: journal.entryTitle.copyWith(
+                                      fontWeight: FontWeight.w600,
                                     ),
-                                    Icon(
-                                      Icons.chevron_right_rounded,
-                                      size: 18,
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    summary,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: journal.caption.copyWith(
                                       color: journal.subtle,
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  entry.key.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: journal.entryTitle.copyWith(
-                                    fontWeight: FontWeight.w600,
                                   ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  summary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: journal.caption.copyWith(
-                                    color: journal.subtle,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  );
-                }),
+                      ],
+                    );
+                  },
+                ),
               ),
           ],
         );
@@ -804,14 +837,12 @@ class _CampusScreenState extends State<CampusScreen> {
       const JournalSectionLabel(title: '校园功能'),
       _buildServiceGrid(context),
       const JournalSectionLabel(title: '首页联动'),
-      JournalGroupedCard(children: [
-        SwitchListTile(
+      JournalGroupedCard(
+        children: [
+          SwitchListTile(
             contentPadding: journalSwitchTilePadding,
             title: Text('首页显示今日下节课', style: journal.entryTitle),
-            subtitle: Text(
-              '有课时在首页顶部显示下节课时间与教室',
-              style: journal.metadata,
-            ),
+            subtitle: Text('有课时在首页顶部显示下节课时间与教室', style: journal.metadata),
             value: store.showScheduleOnHome,
             onChanged: (value) async {
               try {
@@ -819,23 +850,27 @@ class _CampusScreenState extends State<CampusScreen> {
               } on Object {
                 if (context.mounted) showJournalMessage(context, '暂时无法保存显示设置');
               }
-            }),
-      ]),
+            },
+          ),
+        ],
+      ),
       const JournalSectionLabel(title: '校园账号'),
-      JournalGroupedCard(children: [
-        JournalGroupTile(
-          title: '重新验证校园账号',
-          icon: Icons.verified_user_rounded,
-          onTap: _signIn,
-        ),
-        JournalGroupTile(
-          title: '解除校园账号绑定',
-          icon: Icons.link_off_rounded,
-          iconColor: journal.berry,
-          titleColor: journal.berry,
-          onTap: _unbind,
-        ),
-      ]),
+      JournalGroupedCard(
+        children: [
+          JournalGroupTile(
+            title: '重新验证校园账号',
+            icon: Icons.verified_user_rounded,
+            onTap: _signIn,
+          ),
+          JournalGroupTile(
+            title: '解除校园账号绑定',
+            icon: Icons.link_off_rounded,
+            iconColor: journal.berry,
+            titleColor: journal.berry,
+            onTap: _unbind,
+          ),
+        ],
+      ),
     ];
   }
 
@@ -843,60 +878,66 @@ class _CampusScreenState extends State<CampusScreen> {
     final journal = Journal.of(context);
     final data = store.data(source);
     final allEntries = data?.entries ?? const <CampusEntry>[];
-    final terms = allEntries
-        .map((entry) => entry.details['学期'])
-        .whereType<String>()
-        .where((term) => term.isNotEmpty)
-        .toSet()
-        .toList()
-      ..sort((a, b) => b.compareTo(a));
+    final terms =
+        allEntries
+            .map((entry) => entry.details['学期'])
+            .whereType<String>()
+            .where((term) => term.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort((a, b) => b.compareTo(a));
     final entries =
         source == CampusSource.grades && terms.contains(_gradeSemester)
-            ? allEntries
-                .where((entry) => entry.details['学期'] == _gradeSemester)
-                .toList()
-            : allEntries;
-    final focus =
-        entries.where((entry) => entry.id == widget.focusId).firstOrNull;
+        ? allEntries
+              .where((entry) => entry.details['学期'] == _gradeSemester)
+              .toList()
+        : allEntries;
+    final focus = entries
+        .where((entry) => entry.id == widget.focusId)
+        .firstOrNull;
     final notice = store.error(source);
     final updated = store.updatedAt(source);
 
     return [
       if (source == CampusSource.classrooms) ...[
         const JournalSectionLabel(title: '查询时段', topPadding: 4),
-        JournalGroupedCard(children: [
-          JournalGroupTile(
+        JournalGroupedCard(
+          children: [
+            JournalGroupTile(
               title: '校区',
               trailingText: _campus == '1'
                   ? '云塘'
                   : _campus == '2'
-                      ? '金盆岭'
-                      : '全部',
+                  ? '金盆岭'
+                  : '全部',
               onTap: () async {
                 final value = await _choose(
-                    '选择校区',
-                    ['', '1', '2'],
-                    (value) => value == '1'
-                        ? '云塘'
-                        : value == '2'
-                            ? '金盆岭'
-                            : '全部',
-                    selected: _campus);
+                  '选择校区',
+                  ['', '1', '2'],
+                  (value) => value == '1'
+                      ? '云塘'
+                      : value == '2'
+                      ? '金盆岭'
+                      : '全部',
+                  selected: _campus,
+                );
                 if (value != null && mounted) setState(() => _campus = value);
-              }),
-          _number('周次', _week, 30, (value) => _week = value),
-          _number('星期', _day, 7, (value) => _day = value),
-          _number('开始节次', _period, 12, (value) => _period = value),
-          _number('结束节次', _lastPeriod, 12, (value) => _lastPeriod = value),
-        ]),
-        const SizedBox(height: 12),
+              },
+            ),
+            _number('周次', _week, 30, (value) => _week = value),
+            _number('星期', _day, 7, (value) => _day = value),
+            _number('开始节次', _period, 12, (value) => _period = value),
+            _number('结束节次', _lastPeriod, 12, (value) => _lastPeriod = value),
+          ],
+        ),
+        const SizedBox(height: JournalSpacing.md),
         JournalPrimaryButton(
           icon: Icons.search_rounded,
           label: store.isRefreshing(source) ? '正在查询...' : '查询空教室',
           loading: store.isRefreshing(source),
           onPressed: store.isRefreshing(source) ? null : _refresh,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: JournalSpacing.sm),
       ],
       if (store.isRefreshing(source) && source != CampusSource.classrooms) ...[
         const LinearProgressIndicator(),
@@ -910,7 +951,7 @@ class _CampusScreenState extends State<CampusScreen> {
           backgroundColor: journal.berryBg,
         ),
         if (source == CampusSource.physics && notice == '大物实验平台拒绝了密码') ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: JournalSpacing.sm),
           JournalSecondaryButton(
             icon: Icons.key_rounded,
             label: '验证大物实验独立密码',
@@ -918,7 +959,7 @@ class _CampusScreenState extends State<CampusScreen> {
           ),
         ],
         if (notice.contains('重新验证')) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: JournalSpacing.sm),
           JournalSecondaryButton(
             icon: Icons.verified_user_rounded,
             label: '重新验证',
@@ -951,13 +992,20 @@ class _CampusScreenState extends State<CampusScreen> {
                   )
                 : null,
           ),
-          JournalGroupedCard(children: [
-            for (final note in (_selectedSchedule ?? data).notes)
-              JournalGroupTile(title: note, showChevron: false),
-          ]),
+          JournalGroupedCard(
+            children: [
+              for (final note in (_selectedSchedule ?? data).notes)
+                JournalGroupTile(title: note, showChevron: false),
+            ],
+          ),
         ] else if (updated != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+            padding: const EdgeInsets.fromLTRB(
+              JournalSpacing.xs,
+              10,
+              JournalSpacing.xs,
+              0,
+            ),
             child: Text(
               '${_stamp(updated)} 更新',
               style: journal.caption.copyWith(color: journal.subtle),
@@ -978,27 +1026,34 @@ class _CampusScreenState extends State<CampusScreen> {
                   )
                 : null,
           ),
-        JournalGroupedCard(children: [
-          for (final entry in entries)
-            _entry(entry, source == CampusSource.grades)
-        ]),
+        JournalGroupedCard(
+          children: [
+            for (final entry in entries)
+              _entry(entry, source == CampusSource.grades),
+          ],
+        ),
       ],
       if (source == CampusSource.physics &&
           data != null &&
           data.notes.isNotEmpty) ...[
         const JournalSectionLabel(title: '实验选课配额'),
-        JournalGroupedCard(children: [
-          for (final note in data.notes)
-            JournalGroupTile(title: note, showChevron: false),
-        ]),
+        JournalGroupedCard(
+          children: [
+            for (final note in data.notes)
+              JournalGroupTile(title: note, showChevron: false),
+          ],
+        ),
       ],
       if ((data?.meetings.isEmpty ?? true) &&
           entries.isEmpty &&
           !store.isRefreshing(source))
         Padding(
-          padding: const EdgeInsets.only(top: 16),
+          padding: const EdgeInsets.only(top: JournalSpacing.lg),
           child: JournalGroupedCard(
-            padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+            padding: const EdgeInsets.symmetric(
+              vertical: 18,
+              horizontal: JournalSpacing.lg,
+            ),
             children: [
               JournalEmptyState(
                 icon: Icons.inbox_rounded,
@@ -1046,54 +1101,58 @@ class _CampusScreenState extends State<CampusScreen> {
                 )
               : null,
         ),
-        JournalGroupedCard(children: [
-          if (terms.isNotEmpty)
-            JournalGroupTile(
-              title: '学期',
-              trailingText: _gradeSemester ?? '全部学期',
-              onTap: () async {
-                final value = await _choose(
-                  '选择学期',
-                  ['', ...terms],
-                  (term) => term.isEmpty ? '全部学期' : term,
-                  selected: _gradeSemester ?? '',
-                );
-                if (value != null && mounted) {
-                  setState(() => _gradeSemester = value.isEmpty ? null : value);
-                }
-              },
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            child: Row(
-              children: [
-                if (point != null)
+        JournalGroupedCard(
+          children: [
+            if (terms.isNotEmpty)
+              JournalGroupTile(
+                title: '学期',
+                trailingText: _gradeSemester ?? '全部学期',
+                onTap: () async {
+                  final value = await _choose(
+                    '选择学期',
+                    ['', ...terms],
+                    (term) => term.isEmpty ? '全部学期' : term,
+                    selected: _gradeSemester ?? '',
+                  );
+                  if (value != null && mounted) {
+                    setState(
+                      () => _gradeSemester = value.isEmpty ? null : value,
+                    );
+                  }
+                },
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              child: Row(
+                children: [
+                  if (point != null)
+                    Expanded(
+                      child: _metricCell(
+                        journal,
+                        label: '加权绩点',
+                        value: point.toStringAsFixed(2),
+                      ),
+                    ),
+                  if (total > 0)
+                    Expanded(
+                      child: _metricCell(
+                        journal,
+                        label: '加权均分',
+                        value: (weighted / total).toStringAsFixed(2),
+                      ),
+                    ),
                   Expanded(
                     child: _metricCell(
                       journal,
-                      label: '加权绩点',
-                      value: point.toStringAsFixed(2),
+                      label: '已修学分',
+                      value: earned.toStringAsFixed(1),
                     ),
                   ),
-                if (total > 0)
-                  Expanded(
-                    child: _metricCell(
-                      journal,
-                      label: '加权均分',
-                      value: (weighted / total).toStringAsFixed(2),
-                    ),
-                  ),
-                Expanded(
-                  child: _metricCell(
-                    journal,
-                    label: '已修学分',
-                    value: earned.toStringAsFixed(1),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ]),
+          ],
+        ),
       ],
     );
   }
@@ -1102,28 +1161,27 @@ class _CampusScreenState extends State<CampusScreen> {
     JournalPalette journal, {
     required String label,
     required String value,
-  }) =>
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            value,
-            style: journal.pageTitle.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(label, style: journal.caption.copyWith(color: journal.subtle)),
-        ],
-      );
+  }) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        value,
+        style: journal.pageTitle.copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      const SizedBox(height: JournalSpacing.xxs),
+      Text(label, style: journal.caption.copyWith(color: journal.subtle)),
+    ],
+  );
 
   Widget _weekSchedule(CampusDataset current) {
     final schedule = _selectedSchedule ?? current;
     final now = (widget.clock ?? DateTime.now)();
     final experiments = schedule == current
         ? store.events
-            .where((entry) => entry.eventKind == CampusEventKind.phy)
-            .toList()
+              .where((entry) => entry.eventKind == CampusEventKind.phy)
+              .toList()
         : const <CampusEntry>[];
     final maxWeek = [
       1,
@@ -1134,7 +1192,8 @@ class _CampusScreenState extends State<CampusScreen> {
     ].reduce((a, b) => a > b ? a : b);
     final currentWeek = schedule.weekAt(now);
     final week = (_scheduleWeek ?? currentWeek ?? 1).clamp(1, maxWeek);
-    final showWeekend = _showWeekendOverride ??
+    final showWeekend =
+        _showWeekendOverride ??
         CampusWeekGrid.hasWeekendActivity(schedule, week, experiments);
 
     return CampusWeekGrid(
@@ -1208,27 +1267,31 @@ class _CampusScreenState extends State<CampusScreen> {
           trailing: first && updated != null
               ? Text(
                   '${_stamp(updated)} 更新',
-                  style: Journal.of(context)
-                      .caption
-                      .copyWith(color: Journal.of(context).subtle),
+                  style: Journal.of(
+                    context,
+                  ).caption.copyWith(color: Journal.of(context).subtle),
                 )
               : null,
         ),
-        Builder(builder: (_) {
-          first = false;
-          return JournalGroupedCard(children: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final room in group.value) Chip(label: Text(room))
-                ],
-              ),
-            ),
-          ]);
-        }),
+        Builder(
+          builder: (_) {
+            first = false;
+            return JournalGroupedCard(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(JournalSpacing.md),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final room in group.value) Chip(label: Text(room)),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ],
     ];
   }
@@ -1266,7 +1329,7 @@ class _CampusScreenState extends State<CampusScreen> {
         entry.subtitle,
         if (entry.alertAt case final instant?) _stamp(instant),
         if (entry.details['类别'] case final category?) category,
-        if (entry.completed) '已提交'
+        if (entry.completed) '已提交',
       ].where((text) => text.isNotEmpty).join(' · '),
       onTap: () => _details(entry, false),
     );
@@ -1274,17 +1337,18 @@ class _CampusScreenState extends State<CampusScreen> {
 
   Widget _number(String label, int value, int max, void Function(int) update) =>
       JournalGroupTile(
-          title: label,
-          trailingText: '$value',
-          onTap: () async {
-            final next = await _choose(
-              label,
-              List.generate(max, (index) => index + 1),
-              (v) => '$v',
-              selected: value,
-            );
-            if (next != null && mounted) setState(() => update(next));
-          });
+        title: label,
+        trailingText: '$value',
+        onTap: () async {
+          final next = await _choose(
+            label,
+            List.generate(max, (index) => index + 1),
+            (v) => '$v',
+            selected: value,
+          );
+          if (next != null && mounted) setState(() => update(next));
+        },
+      );
 }
 
 class _CampusLoginDialog extends StatefulWidget {
@@ -1312,8 +1376,11 @@ class _CampusLoginDialogState extends State<_CampusLoginDialog> {
   Future<void> _submit() async {
     if (_id.text.trim().isEmpty || _password.text.isEmpty) return;
     setState(() => _working = true);
-    final ok = await widget.store
-        .signIn(_id.text.trim(), _password.text, captchaText: _captcha.text);
+    final ok = await widget.store.signIn(
+      _id.text.trim(),
+      _password.text,
+      captchaText: _captcha.text,
+    );
     if (!mounted) return;
     if (ok) {
       Navigator.pop(context);
@@ -1327,58 +1394,67 @@ class _CampusLoginDialogState extends State<_CampusLoginDialog> {
   Widget build(BuildContext context) {
     final store = widget.store;
     return PopScope(
-        canPop: !_working,
-        child: AlertDialog(
-          title: Text(store.isBound ? '重新验证校园账号' : '绑定校园账号'),
-          scrollable: true,
-          content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const JournalCalloutBanner(
-                  icon: Icons.lock_rounded,
-                  message: _CampusScreenState._gatewayDisclosure,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                    controller: _id,
-                    enabled: !_working,
-                    decoration: const InputDecoration(labelText: '校园学号')),
-                const SizedBox(height: 10),
-                TextField(
-                    controller: _password,
-                    enabled: !_working,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: '统一认证密码')),
-                if (store.captcha case final picture?) ...[
-                  const SizedBox(height: 10),
-                  Image.memory(picture,
-                      height: 52,
-                      errorBuilder: (_, __, ___) => const Text('图形验证码读取失败')),
-                  const SizedBox(height: 8),
-                  TextField(
-                      controller: _captcha,
-                      enabled: !_working,
-                      decoration: const InputDecoration(labelText: '图形验证码')),
-                ],
-                if (store.loginIssue case final message?) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    message,
-                    style: Journal.of(context)
-                        .metadata
-                        .copyWith(color: Journal.of(context).berry),
-                  ),
-                ],
-              ]),
-          actions: [
-            TextButton(
-                onPressed: _working ? null : () => Navigator.pop(context),
-                child: const Text('取消')),
-            FilledButton(
-                onPressed: _working ? null : _submit,
-                child: Text(_working ? '正在验证' : '验证账号')),
+      canPop: !_working,
+      child: AlertDialog(
+        title: Text(store.isBound ? '重新验证校园账号' : '绑定校园账号'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const JournalCalloutBanner(
+              icon: Icons.lock_rounded,
+              message: _CampusScreenState._gatewayDisclosure,
+            ),
+            const SizedBox(height: JournalSpacing.md),
+            TextField(
+              controller: _id,
+              enabled: !_working,
+              decoration: const InputDecoration(labelText: '校园学号'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _password,
+              enabled: !_working,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: '统一认证密码'),
+            ),
+            if (store.captcha case final picture?) ...[
+              const SizedBox(height: 10),
+              Image.memory(
+                picture,
+                height: 52,
+                errorBuilder: (_, __, ___) => const Text('图形验证码读取失败'),
+              ),
+              const SizedBox(height: JournalSpacing.sm),
+              TextField(
+                controller: _captcha,
+                enabled: !_working,
+                decoration: const InputDecoration(labelText: '图形验证码'),
+              ),
+            ],
+            if (store.loginIssue case final message?) ...[
+              const SizedBox(height: 10),
+              Text(
+                message,
+                style: Journal.of(
+                  context,
+                ).metadata.copyWith(color: Journal.of(context).berry),
+              ),
+            ],
           ],
-        ));
+        ),
+        actions: [
+          TextButton(
+            onPressed: _working ? null : () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: _working ? null : _submit,
+            child: Text(_working ? '正在验证' : '验证账号'),
+          ),
+        ],
+      ),
+    );
   }
 }

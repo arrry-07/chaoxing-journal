@@ -1,10 +1,5 @@
-import '../../models/assignment.dart';
-import '../../models/local_coursework_state.dart';
-import '../../models/pinned_assignments.dart';
-import '../../services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/assignment_store.dart';
-import '../../services/exam_schedule_presentation.dart';
-import '../../services/home_manual_timeline.dart';
 
 enum HomeDayHeadingTone { normal, today, undated, overdue }
 
@@ -101,10 +96,7 @@ List<HomeTimelineSection> buildHomeTimelineSections({
         )?.at;
       }
 
-      int compareAutoPinned(
-        HomeTimelineItem left,
-        HomeTimelineItem right,
-      ) {
+      int compareAutoPinned(HomeTimelineItem left, HomeTimelineItem right) {
         final lt = autoPinnedTime(left);
         final rt = autoPinnedTime(right);
         if (lt != null && rt != null) {
@@ -120,15 +112,16 @@ List<HomeTimelineSection> buildHomeTimelineSections({
 
       final effectivePinnedOrdering =
           keepPinnedKeys.isNotEmpty && completingPinnedSnapshot != null
-              ? PinnedAssignments(
-                  keys: [
-                    ...completingPinnedSnapshot.keys,
-                    ...store.pinnedAssignments.keys,
-                  ],
-                  manuallyOrdered: completingPinnedSnapshot.manuallyOrdered ||
-                      store.pinnedAssignments.manuallyOrdered,
-                )
-              : store.pinnedAssignments;
+          ? PinnedAssignments(
+              keys: [
+                ...completingPinnedSnapshot.keys,
+                ...store.pinnedAssignments.keys,
+              ],
+              manuallyOrdered:
+                  completingPinnedSnapshot.manuallyOrdered ||
+                  store.pinnedAssignments.manuallyOrdered,
+            )
+          : store.pinnedAssignments;
       final orderedPinned = effectivePinnedOrdering.orderItems(
         pinned,
         keyOf: (item) => item.pinKey,
@@ -166,7 +159,8 @@ List<HomeTimelineSection> buildHomeTimelineSections({
         badgeDay = day;
         final showYear = recovery || day.year != todayDay.year;
         key = '${showYear ? '' : 'work:'}${day.year}:${day.month}:${day.day}';
-        heading = '${showYear ? '${day.year}年' : ''}${day.month}月${day.day}日 '
+        heading =
+            '${showYear ? '${day.year}年' : ''}${day.month}月${day.day}日 '
             '周${'一二三四五六日'[day.weekday - 1]}';
       } else {
         key = 'noDeadline';
@@ -191,7 +185,8 @@ List<HomeTimelineSection> buildHomeTimelineSections({
         badgeDay = day;
         final showYear = recovery || day.year != todayDay.year;
         key = '${showYear ? '' : 'work:'}${day.year}:${day.month}:${day.day}';
-        heading = '${showYear ? '${day.year}年' : ''}${day.month}月${day.day}日 '
+        heading =
+            '${showYear ? '${day.year}年' : ''}${day.month}月${day.day}日 '
             '周${'一二三四五六日'[day.weekday - 1]}';
       }
     }

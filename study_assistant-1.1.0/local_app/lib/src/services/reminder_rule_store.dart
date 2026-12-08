@@ -1,54 +1,15 @@
 import 'package:shared_preferences/shared_preferences.dart';
-import '../models/reminder_rule_limits.dart';
+import 'package:journal_core/journal_core.dart';
 
-enum ReminderFrequencyPreset {
-  gentle(
-    label: '温和',
-    description: '提前 1 天、3 小时',
-    offsetsMinutes: [1440, 180],
-  ),
-  recommended(
-    label: '推荐冲刺',
-    description: '提前 1 天、12 / 6 / 3 / 1 小时与 30 分钟',
-    offsetsMinutes: [1440, 720, 360, 180, 60, 30],
-  ),
-  intensive(
-    label: '紧急截止',
-    description: '提前 2 天、1 天、12 / 6 / 2 / 1 小时与 30 分钟',
-    offsetsMinutes: [2880, 1440, 720, 360, 120, 60, 30],
-  );
-
-  const ReminderFrequencyPreset({
-    required this.label,
-    required this.description,
-    required this.offsetsMinutes,
-  });
-
-  final String label;
-  final String description;
-  final List<int> offsetsMinutes;
-}
+export 'package:journal_core/journal_core.dart'
+    show ReminderFrequencyPreset, ReminderRulePolicy;
 
 class ReminderRuleStore {
-  static const defaultOffsetsMinutes = [1440, 720, 360, 180, 60, 30];
+  static const defaultOffsetsMinutes = ReminderRulePolicy.defaultOffsetsMinutes;
   static const _key = 'reminder_offsets_minutes';
 
-  static ReminderFrequencyPreset? matchPreset(Iterable<int> offsets) {
-    final normalized = offsets.where((item) => item > 0).toSet();
-    if (normalized.isEmpty ||
-        offsets.any(
-            (item) => item < 1 || item > ReminderRuleLimits.maxOffsetMinutes)) {
-      return null;
-    }
-    for (final preset in ReminderFrequencyPreset.values) {
-      final target = preset.offsetsMinutes.toSet();
-      if (normalized.length == target.length &&
-          normalized.every(target.contains)) {
-        return preset;
-      }
-    }
-    return null;
-  }
+  static ReminderFrequencyPreset? matchPreset(Iterable<int> offsets) =>
+      ReminderRulePolicy.matchPreset(offsets);
 
   Future<List<int>> loadOffsetsMinutes({SharedPreferences? prefs}) async {
     final store = prefs ?? await SharedPreferences.getInstance();
@@ -63,7 +24,8 @@ class ReminderRuleStore {
 
   Future<List<int>> saveOffsetsMinutes(List<int> offsetsMinutes) async {
     if (offsetsMinutes.any(
-        (item) => item < 1 || item > ReminderRuleLimits.maxOffsetMinutes)) {
+      (item) => item < 1 || item > ReminderRuleLimits.maxOffsetMinutes,
+    )) {
       throw ArgumentError.value(
         offsetsMinutes,
         'offsetsMinutes',
@@ -80,10 +42,7 @@ class ReminderRuleStore {
     }
     final prefs = await SharedPreferences.getInstance();
     final expected = normalized.map((item) => item.toString()).toList();
-    final saved = await prefs.setStringList(
-      _key,
-      expected,
-    );
+    final saved = await prefs.setStringList(_key, expected);
     if (!saved) {
       try {
         await prefs.reload();
@@ -93,8 +52,9 @@ class ReminderRuleStore {
       final persisted = prefs.getStringList(_key);
       if (persisted == null ||
           persisted.length != expected.length ||
-          Iterable<int>.generate(expected.length)
-              .any((index) => persisted[index] != expected[index])) {
+          Iterable<int>.generate(
+            expected.length,
+          ).any((index) => persisted[index] != expected[index])) {
         throw StateError('提醒设置未能保存，请重试');
       }
     }
@@ -106,33 +66,14 @@ class ReminderRuleStore {
     await p.remove(_key);
   }
 
-  static List<int> normalizeOffsets(List<int>? offsetsMinutes) {
-    final values = (offsetsMinutes == null || offsetsMinutes.isEmpty
-            ? defaultOffsetsMinutes
-            : offsetsMinutes)
-        .where(
-            (item) => item > 0 && item <= ReminderRuleLimits.maxOffsetMinutes)
-        .toSet()
-        .toList()
-      ..sort((a, b) => b.compareTo(a));
-    return values;
-  }
+  static List<int> normalizeOffsets(List<int>? offsetsMinutes) =>
+      ReminderRulePolicy.normalizeOffsets(offsetsMinutes);
 
   /// Reading old data must not rewrite or discard rules that predate the
   /// current input limits. The user can review them explicitly in settings.
-  static List<int> normalizeStoredOffsets(List<int>? offsetsMinutes) {
-    final values = (offsetsMinutes == null || offsetsMinutes.isEmpty
-            ? defaultOffsetsMinutes
-            : offsetsMinutes)
-        .where((item) => item > 0)
-        .toSet()
-        .toList()
-      ..sort((a, b) => b.compareTo(a));
-    return values;
-  }
+  static List<int> normalizeStoredOffsets(List<int>? offsetsMinutes) =>
+      ReminderRulePolicy.normalizeStoredOffsets(offsetsMinutes);
 
   static bool requiresReview(List<int> offsetsMinutes) =>
-      offsetsMinutes.length > ReminderRuleLimits.maxRuleCount ||
-      offsetsMinutes.any(
-          (item) => item < 1 || item > ReminderRuleLimits.maxOffsetMinutes);
+      ReminderRulePolicy.requiresReview(offsetsMinutes);
 }

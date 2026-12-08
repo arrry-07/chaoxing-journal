@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 import 'journal_grouped_card.dart';
 
 @immutable
@@ -47,16 +47,17 @@ Future<void> showJournalContextMenu({
       barrierDismissible: true,
       barrierColor: Colors.transparent,
       transitionDuration: duration,
-      reverseTransitionDuration:
-          reduced ? Duration.zero : const Duration(milliseconds: 110),
+      reverseTransitionDuration: reduced
+          ? Duration.zero
+          : const Duration(milliseconds: 110),
       pageBuilder: (routeContext, animation, secondaryAnimation) =>
           _JournalContextMenuOverlay(
-        animation: animation,
-        anchorRect: anchorRect,
-        previewCard: previewCard,
-        actions: actions,
-        displayPrefs: displayPrefs,
-      ),
+            animation: animation,
+            anchorRect: anchorRect,
+            previewCard: previewCard,
+            actions: actions,
+            displayPrefs: displayPrefs,
+          ),
     ),
   );
 }
@@ -138,8 +139,9 @@ class _JournalContextMenuOverlayState
           (size.width - horizontalPad * 2).clamp(240.0, 520.0).toDouble(),
       maxCardWidth,
     );
-    final naturalCardHeight =
-        widget.previewCard == null ? 0.0 : (anchorRect?.height ?? 92.0);
+    final naturalCardHeight = widget.previewCard == null
+        ? 0.0
+        : (anchorRect?.height ?? 92.0);
     final hasPreview = widget.previewCard != null;
 
     // One shared vertical budget: with preview keeps up to two rows when space
@@ -179,10 +181,13 @@ class _JournalContextMenuOverlayState
       final fitsBelow = anchorTop + stackHeight <= size.height - bottomSafe;
       placeBelow = fitsBelow || availableBelow >= availableAbove;
     } else {
-      placeBelow = naturalMenuHeight <= availableBelow ||
+      placeBelow =
+          naturalMenuHeight <= availableBelow ||
           availableBelow >= availableAbove;
-      final verticalRoom =
-          math.max(0.0, placeBelow ? availableBelow : availableAbove);
+      final verticalRoom = math.max(
+        0.0,
+        placeBelow ? availableBelow : availableAbove,
+      );
       menuMaxHeight = verticalRoom > 0.0 ? verticalRoom : usableHeight;
       menuHeight = math.min(naturalMenuHeight, menuMaxHeight);
     }
@@ -198,49 +203,61 @@ class _JournalContextMenuOverlayState
       final minTop = topSafe + menuHeight + gap;
       cardTop = anchorTop
           .clamp(
-              minTop, math.max(minTop, size.height - bottomSafe - cardHeight))
+            minTop,
+            math.max(minTop, size.height - bottomSafe - cardHeight),
+          )
           .toDouble();
     }
 
     final cardLeft = (anchorRect?.left ?? ((size.width - cardWidth) / 2))
         .clamp(
-            edgeInset, math.max(edgeInset, size.width - edgeInset - cardWidth))
+          edgeInset,
+          math.max(edgeInset, size.width - edgeInset - cardWidth),
+        )
         .toDouble();
     final double minMenuWidth = math.min(238.0, maxCardWidth);
-    final double desiredMenuWidth =
-        (238.0 * textScale).clamp(minMenuWidth, maxCardWidth).toDouble();
+    final double desiredMenuWidth = (238.0 * textScale)
+        .clamp(minMenuWidth, maxCardWidth)
+        .toDouble();
     final menuWidth = math.min(
       desiredMenuWidth,
       hasPreview ? cardWidth : maxCardWidth,
     );
-    final alignRight = !hasPreview &&
+    final alignRight =
+        !hasPreview &&
         anchorRect != null &&
         anchorRect.center.dx > size.width / 2;
     final rawMenuLeft = hasPreview
         ? cardLeft
         : anchorRect == null
-            ? (size.width - menuWidth) / 2
-            : (alignRight ? anchorRect.right - menuWidth : anchorRect.left);
+        ? (size.width - menuWidth) / 2
+        : (alignRight ? anchorRect.right - menuWidth : anchorRect.left);
     final menuLeft = rawMenuLeft
         .clamp(
-            edgeInset, math.max(edgeInset, size.width - edgeInset - menuWidth))
+          edgeInset,
+          math.max(edgeInset, size.width - edgeInset - menuWidth),
+        )
         .toDouble();
     final double? menuTop = hasPreview
         ? (placeBelow ? cardTop + cardHeight + gap : null)
         : (placeBelow
-            ? (anchorBottom + 6)
-                .clamp(topSafe,
-                    math.max(topSafe, size.height - bottomSafe - menuHeight))
-                .toDouble()
-            : null);
+              ? (anchorBottom + 6)
+                    .clamp(
+                      topSafe,
+                      math.max(topSafe, size.height - bottomSafe - menuHeight),
+                    )
+                    .toDouble()
+              : null);
     final double? menuBottom = hasPreview
         ? (placeBelow ? null : size.height - (cardTop - gap))
         : (placeBelow
-            ? null
-            : (size.height - (anchorTop - 6))
-                .clamp(bottomSafe,
-                    math.max(bottomSafe, size.height - topSafe - menuHeight))
-                .toDouble());
+              ? null
+              : (size.height - (anchorTop - 6))
+                    .clamp(
+                      bottomSafe,
+                      math.max(bottomSafe, size.height - topSafe - menuHeight),
+                    )
+                    .toDouble());
     final Alignment scaleAlignment = switch ((placeBelow, alignRight)) {
       (true, true) => Alignment.topRight,
       (true, false) => Alignment.topLeft,
@@ -255,10 +272,7 @@ class _JournalContextMenuOverlayState
               decoration: BoxDecoration(
                 color: journal.sheetElevated,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: journal.cardBorder,
-                  width: 0.8,
-                ),
+                border: Border.all(color: journal.cardBorder, width: 0.8),
                 boxShadow: [
                   BoxShadow(
                     color: journal.cardShadowAmbient,
@@ -303,9 +317,7 @@ class _JournalContextMenuOverlayState
                   _ContextMenuRow(
                     action: action,
                     journal: journal,
-                    onTap: () => _dismiss(
-                      afterDismiss: action.onSelected,
-                    ),
+                    onTap: () => _dismiss(afterDismiss: action.onSelected),
                   ),
               ],
             ),
@@ -364,10 +376,7 @@ class _JournalContextMenuOverlayState
                 child: Transform.scale(
                   scale: menuScale,
                   alignment: scaleAlignment,
-                  child: Opacity(
-                    opacity: t.clamp(0.0, 1.0),
-                    child: menuChild,
-                  ),
+                  child: Opacity(opacity: t.clamp(0.0, 1.0), child: menuChild),
                 ),
               ),
             ],
@@ -395,8 +404,8 @@ class _ContextMenuRow extends StatelessWidget {
     final color = action.destructive
         ? journal.berry
         : isSelected
-            ? journal.accent
-            : journal.ink;
+        ? journal.accent
+        : journal.ink;
     return Semantics(
       container: true,
       button: true,
@@ -409,18 +418,22 @@ class _ContextMenuRow extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.lg,
+                vertical: 10,
+              ),
               child: Row(
                 children: [
                   Icon(action.icon, size: 20, color: color),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: JournalSpacing.md),
                   Expanded(
                     child: Text(
                       action.label,
                       style: journal.entryTitle.copyWith(
                         color: color,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                       ),
                     ),
                   ),

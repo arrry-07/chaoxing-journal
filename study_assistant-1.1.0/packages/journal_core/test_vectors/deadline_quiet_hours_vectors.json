@@ -1,0 +1,408 @@
+{
+  "schemaVersion": 1,
+  "description": "Shared cross-language policy vectors for DeadlineQuietHoursPolicy (Dart journal_core & Android Kotlin). Quiet hours are [23:30, 07:30) local wall time; pre-night warning is 22:30 for [23:30, 10:00) coursework deadlines; urgent breakthrough requires official/manual source and 0 < remaining <= 60m.",
+  "quietWindowCases": [
+    {
+      "id": "utc_2329_awake",
+      "zone": "UTC",
+      "instantUtc": "2026-11-20T23:29:00Z",
+      "expectedIsQuiet": false,
+      "expectedNextQuietEndUtc": "2026-11-20T23:29:00Z"
+    },
+    {
+      "id": "utc_2330_quiet_start",
+      "zone": "UTC",
+      "instantUtc": "2026-11-20T23:30:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-11-21T07:30:00Z"
+    },
+    {
+      "id": "utc_235959_cross_midnight",
+      "zone": "UTC",
+      "instantUtc": "2026-11-20T23:59:59Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-11-21T07:30:00Z"
+    },
+    {
+      "id": "utc_0000_midnight_quiet",
+      "zone": "UTC",
+      "instantUtc": "2026-11-21T00:00:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-11-21T07:30:00Z"
+    },
+    {
+      "id": "utc_0729_still_quiet",
+      "zone": "UTC",
+      "instantUtc": "2026-11-21T07:29:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-11-21T07:30:00Z"
+    },
+    {
+      "id": "utc_0730_quiet_end_awake",
+      "zone": "UTC",
+      "instantUtc": "2026-11-21T07:30:00Z",
+      "expectedIsQuiet": false,
+      "expectedNextQuietEndUtc": "2026-11-21T07:30:00Z"
+    },
+    {
+      "id": "shanghai_2329_awake",
+      "zone": "Asia/Shanghai",
+      "instantUtc": "2026-11-20T15:29:00Z",
+      "expectedIsQuiet": false,
+      "expectedNextQuietEndUtc": "2026-11-20T15:29:00Z"
+    },
+    {
+      "id": "shanghai_2330_quiet_start",
+      "zone": "Asia/Shanghai",
+      "instantUtc": "2026-11-20T15:30:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-11-20T23:30:00Z"
+    },
+    {
+      "id": "shanghai_0729_quiet",
+      "zone": "Asia/Shanghai",
+      "instantUtc": "2026-11-20T23:29:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-11-20T23:30:00Z"
+    },
+    {
+      "id": "shanghai_0730_awake",
+      "zone": "Asia/Shanghai",
+      "instantUtc": "2026-11-20T23:30:00Z",
+      "expectedIsQuiet": false,
+      "expectedNextQuietEndUtc": "2026-11-20T23:30:00Z"
+    },
+    {
+      "id": "la_dst_spring_forward_prev_2329_awake",
+      "zone": "America/Los_Angeles",
+      "instantUtc": "2026-03-08T07:29:00Z",
+      "expectedIsQuiet": false,
+      "expectedNextQuietEndUtc": "2026-03-08T07:29:00Z"
+    },
+    {
+      "id": "la_dst_spring_forward_prev_2330_to_pdt_0730",
+      "zone": "America/Los_Angeles",
+      "instantUtc": "2026-03-08T07:30:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-03-08T14:30:00Z"
+    },
+    {
+      "id": "la_dst_spring_forward_0130_pst_to_pdt_0730",
+      "zone": "America/Los_Angeles",
+      "instantUtc": "2026-03-08T09:30:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-03-08T14:30:00Z"
+    },
+    {
+      "id": "la_dst_spring_forward_0729_pdt_quiet",
+      "zone": "America/Los_Angeles",
+      "instantUtc": "2026-03-08T14:29:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-03-08T14:30:00Z"
+    },
+    {
+      "id": "la_dst_spring_forward_0730_pdt_awake",
+      "zone": "America/Los_Angeles",
+      "instantUtc": "2026-03-08T14:30:00Z",
+      "expectedIsQuiet": false,
+      "expectedNextQuietEndUtc": "2026-03-08T14:30:00Z"
+    },
+    {
+      "id": "la_dst_fall_back_prev_2330_pdt_to_pst_0730",
+      "zone": "America/Los_Angeles",
+      "instantUtc": "2026-11-01T06:30:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-11-01T15:30:00Z"
+    },
+    {
+      "id": "la_dst_fall_back_first_0130_pdt_to_pst_0730",
+      "zone": "America/Los_Angeles",
+      "instantUtc": "2026-11-01T08:30:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-11-01T15:30:00Z"
+    },
+    {
+      "id": "la_dst_fall_back_second_0130_pst_to_pst_0730",
+      "zone": "America/Los_Angeles",
+      "instantUtc": "2026-11-01T09:30:00Z",
+      "expectedIsQuiet": true,
+      "expectedNextQuietEndUtc": "2026-11-01T15:30:00Z"
+    }
+  ],
+  "breakthroughCases": [
+    {
+      "id": "official_30m_allowed",
+      "notifyAtUtc": "2026-11-20T16:00:00Z",
+      "deadlineAtUtc": "2026-11-20T16:30:00Z",
+      "source": "official",
+      "allowUrgentNightBreakthrough": true,
+      "expectedCanBreakThrough": true
+    },
+    {
+      "id": "manual_60m_exact_allowed",
+      "notifyAtUtc": "2026-11-20T16:00:00Z",
+      "deadlineAtUtc": "2026-11-20T17:00:00Z",
+      "source": "manual",
+      "allowUrgentNightBreakthrough": true,
+      "expectedCanBreakThrough": true
+    },
+    {
+      "id": "official_61m_rejected",
+      "notifyAtUtc": "2026-11-20T16:00:00Z",
+      "deadlineAtUtc": "2026-11-20T17:01:00Z",
+      "source": "official",
+      "allowUrgentNightBreakthrough": true,
+      "expectedCanBreakThrough": false
+    },
+    {
+      "id": "official_0m_rejected",
+      "notifyAtUtc": "2026-11-20T16:30:00Z",
+      "deadlineAtUtc": "2026-11-20T16:30:00Z",
+      "source": "official",
+      "allowUrgentNightBreakthrough": true,
+      "expectedCanBreakThrough": false
+    },
+    {
+      "id": "official_past_deadline_rejected",
+      "notifyAtUtc": "2026-11-20T16:35:00Z",
+      "deadlineAtUtc": "2026-11-20T16:30:00Z",
+      "source": "official",
+      "allowUrgentNightBreakthrough": true,
+      "expectedCanBreakThrough": false
+    },
+    {
+      "id": "official_disabled_rejected",
+      "notifyAtUtc": "2026-11-20T16:00:00Z",
+      "deadlineAtUtc": "2026-11-20T16:30:00Z",
+      "source": "official",
+      "allowUrgentNightBreakthrough": false,
+      "expectedCanBreakThrough": false
+    },
+    {
+      "id": "manual_disabled_rejected",
+      "notifyAtUtc": "2026-11-20T16:15:00Z",
+      "deadlineAtUtc": "2026-11-20T16:30:00Z",
+      "source": "manual",
+      "allowUrgentNightBreakthrough": false,
+      "expectedCanBreakThrough": false
+    },
+    {
+      "id": "unknown_inferred_30m_never_breaks_through",
+      "notifyAtUtc": "2026-11-20T16:00:00Z",
+      "deadlineAtUtc": "2026-11-20T16:30:00Z",
+      "source": "unknown",
+      "allowUrgentNightBreakthrough": true,
+      "expectedCanBreakThrough": false
+    },
+    {
+      "id": "unknown_inferred_1m_never_breaks_through",
+      "notifyAtUtc": "2026-11-20T16:29:00Z",
+      "deadlineAtUtc": "2026-11-20T16:30:00Z",
+      "source": "unknown",
+      "allowUrgentNightBreakthrough": true,
+      "expectedCanBreakThrough": false
+    }
+  ],
+  "preNightCases": [
+    {
+      "id": "shanghai_2329_deadline_no_prenight",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-20T15:29:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "eventKind": "deadline",
+      "expectedMorningCritical": false,
+      "expectedPreNightUtc": null,
+      "expectedPreNightActive": false
+    },
+    {
+      "id": "shanghai_2330_deadline_same_evening_prenight",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-20T15:30:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "eventKind": "deadline",
+      "expectedMorningCritical": false,
+      "expectedPreNightUtc": "2026-11-20T14:30:00Z",
+      "expectedPreNightActive": false
+    },
+    {
+      "id": "shanghai_0000_morning_critical_prev_evening_prenight",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-20T16:00:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "eventKind": "deadline",
+      "expectedMorningCritical": true,
+      "expectedPreNightUtc": "2026-11-20T14:30:00Z",
+      "expectedPreNightActive": false
+    },
+    {
+      "id": "shanghai_0830_morning_critical_active_at_2230",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-21T00:30:00Z",
+      "nowUtc": "2026-11-20T14:30:00Z",
+      "eventKind": "deadline",
+      "expectedMorningCritical": true,
+      "expectedPreNightUtc": null,
+      "expectedPreNightActive": true
+    },
+    {
+      "id": "shanghai_0830_morning_critical_inactive_at_2229",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-21T00:30:00Z",
+      "nowUtc": "2026-11-20T14:29:00Z",
+      "eventKind": "deadline",
+      "expectedMorningCritical": true,
+      "expectedPreNightUtc": "2026-11-20T14:30:00Z",
+      "expectedPreNightActive": false
+    },
+    {
+      "id": "shanghai_0959_morning_critical",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-21T01:59:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "eventKind": "deadline",
+      "expectedMorningCritical": true,
+      "expectedPreNightUtc": "2026-11-20T14:30:00Z",
+      "expectedPreNightActive": false
+    },
+    {
+      "id": "shanghai_1000_exact_not_morning_critical",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-21T02:00:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "eventKind": "deadline",
+      "expectedMorningCritical": false,
+      "expectedPreNightUtc": null,
+      "expectedPreNightActive": false
+    },
+    {
+      "id": "shanghai_0830_exam_start_excluded",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-21T00:30:00Z",
+      "nowUtc": "2026-11-20T14:30:00Z",
+      "eventKind": "examStart",
+      "expectedMorningCritical": true,
+      "expectedPreNightUtc": null,
+      "expectedPreNightActive": false
+    },
+    {
+      "id": "la_dst_spring_forward_0830_pdt_prenight_pst",
+      "zone": "America/Los_Angeles",
+      "deadlineAtUtc": "2026-03-08T15:30:00Z",
+      "nowUtc": "2026-03-08T02:00:00Z",
+      "eventKind": "deadline",
+      "expectedMorningCritical": true,
+      "expectedPreNightUtc": "2026-03-08T06:30:00Z",
+      "expectedPreNightActive": false
+    },
+    {
+      "id": "la_dst_fall_back_nov2_0830_pst_prenight_nov1_pst",
+      "zone": "America/Los_Angeles",
+      "deadlineAtUtc": "2026-11-02T16:30:00Z",
+      "nowUtc": "2026-11-02T02:00:00Z",
+      "eventKind": "deadline",
+      "expectedMorningCritical": true,
+      "expectedPreNightUtc": "2026-11-02T06:30:00Z",
+      "expectedPreNightActive": false
+    }
+  ],
+  "slotPlanningCases": [
+    {
+      "id": "official_urgent_breakthrough_enabled_cross_midnight",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-20T16:30:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "offsetsMinutes": [30],
+      "source": "official",
+      "eventKind": "deadline",
+      "allowUrgentNightBreakthrough": true,
+      "expectedEarliestSlotUtc": "2026-11-20T14:30:00Z",
+      "expectedSlotsUtc": [
+        "2026-11-20T14:30:00Z",
+        "2026-11-20T16:00:00Z"
+      ]
+    },
+    {
+      "id": "official_urgent_breakthrough_disabled_drops_shifted_past_deadline",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-20T16:30:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "offsetsMinutes": [30],
+      "source": "official",
+      "eventKind": "deadline",
+      "allowUrgentNightBreakthrough": false,
+      "expectedEarliestSlotUtc": "2026-11-20T14:30:00Z",
+      "expectedSlotsUtc": [
+        "2026-11-20T14:30:00Z"
+      ]
+    },
+    {
+      "id": "manual_urgent_breakthrough_at_0100_enabled",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-20T18:00:00Z",
+      "nowUtc": "2026-11-20T15:00:00Z",
+      "offsetsMinutes": [60],
+      "source": "manual",
+      "eventKind": "deadline",
+      "allowUrgentNightBreakthrough": true,
+      "expectedEarliestSlotUtc": "2026-11-20T17:00:00Z",
+      "expectedSlotsUtc": [
+        "2026-11-20T17:00:00Z"
+      ]
+    },
+    {
+      "id": "unknown_source_schedules_nothing",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-20T18:00:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "offsetsMinutes": [60, 30],
+      "source": "unknown",
+      "eventKind": "deadline",
+      "allowUrgentNightBreakthrough": true,
+      "expectedEarliestSlotUtc": null,
+      "expectedSlotsUtc": []
+    },
+    {
+      "id": "noon_deadline_quiet_offset_shifts_to_0730",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-21T04:00:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "offsetsMinutes": [360, 240],
+      "source": "official",
+      "eventKind": "deadline",
+      "allowUrgentNightBreakthrough": false,
+      "expectedEarliestSlotUtc": "2026-11-20T23:30:00Z",
+      "expectedSlotsUtc": [
+        "2026-11-20T23:30:00Z",
+        "2026-11-21T00:00:00Z"
+      ]
+    },
+    {
+      "id": "past_deadline_schedules_nothing",
+      "zone": "Asia/Shanghai",
+      "deadlineAtUtc": "2026-11-20T10:00:00Z",
+      "nowUtc": "2026-11-20T10:00:00Z",
+      "offsetsMinutes": [60, 30],
+      "source": "official",
+      "eventKind": "deadline",
+      "allowUrgentNightBreakthrough": true,
+      "expectedEarliestSlotUtc": null,
+      "expectedSlotsUtc": []
+    },
+    {
+      "id": "la_dst_spring_forward_0900_pdt_shifts_quiet_to_0730_pdt",
+      "zone": "America/Los_Angeles",
+      "deadlineAtUtc": "2026-03-08T16:00:00Z",
+      "nowUtc": "2026-03-08T02:00:00Z",
+      "offsetsMinutes": [180, 60],
+      "source": "official",
+      "eventKind": "deadline",
+      "allowUrgentNightBreakthrough": false,
+      "expectedEarliestSlotUtc": "2026-03-08T06:30:00Z",
+      "expectedSlotsUtc": [
+        "2026-03-08T06:30:00Z",
+        "2026-03-08T14:30:00Z",
+        "2026-03-08T15:00:00Z"
+      ]
+    }
+  ]
+}

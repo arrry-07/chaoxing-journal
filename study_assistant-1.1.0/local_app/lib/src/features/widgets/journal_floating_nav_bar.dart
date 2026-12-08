@@ -80,8 +80,9 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final tabs = JournalNavTab.values;
-    final indicatorColor =
-        journal.isDark ? journal.accent.withValues(alpha: 0.20) : journal.sage;
+    final indicatorColor = journal.isDark
+        ? journal.accent.withValues(alpha: 0.20)
+        : journal.sage;
     final activeForeground = journal.isDark ? journal.accent : journal.ink;
 
     return RepaintBoundary(
@@ -99,7 +100,12 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+          padding: const EdgeInsets.fromLTRB(
+            JournalSpacing.xl,
+            6,
+            JournalSpacing.xl,
+            JournalSpacing.md,
+          ),
           child: Center(
             heightFactor: 1.0,
             child: ConstrainedBox(
@@ -176,7 +182,9 @@ class _JournalFloatingNavBarState extends State<JournalFloatingNavBar>
                                   builder: (context, child) {
                                     final clamped = _slideController.value
                                         .clamp(
-                                            0.0, (tabs.length - 1).toDouble());
+                                          0.0,
+                                          (tabs.length - 1).toDouble(),
+                                        );
                                     return Transform.translate(
                                       offset: Offset(clamped * slotWidth, 0),
                                       child: child,
@@ -254,8 +262,8 @@ class _NavDestinationItemState extends State<_NavDestinationItem> {
     final iconScale = _pressed && !reduced
         ? 0.94
         : widget.selected && !reduced
-            ? 1.06
-            : 1.0;
+        ? 1.06
+        : 1.0;
 
     return Semantics(
       container: true,
@@ -296,15 +304,18 @@ class _NavDestinationItemState extends State<_NavDestinationItem> {
                 minHeight: JournalLayout.floatingNavHeight,
               ),
               child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                margin: const EdgeInsets.symmetric(
+                  horizontal: JournalSpacing.xxs,
+                  vertical: JournalSpacing.xs,
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: JournalSpacing.xxs,
+                  vertical: JournalSpacing.xs,
+                ),
                 decoration: _focused
                     ? BoxDecoration(
                         borderRadius: JournalRadius.xlBorder,
-                        border: Border.all(
-                          color: journal.accent,
-                          width: 1.4,
-                        ),
+                        border: Border.all(color: journal.accent, width: 1.4),
                       )
                     : null,
                 child: Column(
@@ -332,8 +343,9 @@ class _NavDestinationItemState extends State<_NavDestinationItem> {
                       overflow: TextOverflow.ellipsis,
                       style: journal.navLabel.copyWith(
                         fontFamily: journal.fontFamily,
-                        fontWeight:
-                            widget.selected ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: widget.selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                         color: fg,
                       ),
                     ),
@@ -477,19 +489,12 @@ class _JournalNavIconPainter extends CustomPainter {
           barPaint..color = color,
         );
       case JournalNavTab.profile:
-        canvas.drawCircle(
-          Offset(s * 0.50, s * 0.34),
-          s * 0.17,
-          stroke,
-        );
+        canvas.drawCircle(Offset(s * 0.50, s * 0.34), s * 0.17, stroke);
         final arc = Path()
           ..moveTo(s * 0.20, s * 0.80)
           ..quadraticBezierTo(s * 0.24, s * 0.58, s * 0.50, s * 0.58)
           ..quadraticBezierTo(s * 0.76, s * 0.58, s * 0.80, s * 0.80);
-        canvas.drawPath(
-          arc,
-          stroke..color = selected ? accentColor : color,
-        );
+        canvas.drawPath(arc, stroke..color = selected ? accentColor : color);
     }
   }
 

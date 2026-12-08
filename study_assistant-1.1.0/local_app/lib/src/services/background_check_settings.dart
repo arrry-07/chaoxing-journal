@@ -1,46 +1,8 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'daytime_check_policy.dart';
+import 'package:journal_core/journal_core.dart';
 
-class BackgroundCheckSettings {
-  const BackgroundCheckSettings({
-    required this.enabled,
-    required this.intervalMinutes,
-    required this.notificationListenerEnabled,
-    required this.newAssignmentReminderEnabled,
-    required this.migratedFromLegacy,
-  });
-
-  final bool enabled;
-  final int intervalMinutes;
-  final bool notificationListenerEnabled;
-  final bool newAssignmentReminderEnabled;
-  final bool migratedFromLegacy;
-
-  BackgroundCheckSettings copyWith({
-    bool? enabled,
-    int? intervalMinutes,
-    bool? notificationListenerEnabled,
-    bool? newAssignmentReminderEnabled,
-    bool? migratedFromLegacy,
-  }) =>
-      BackgroundCheckSettings(
-        enabled: enabled ?? this.enabled,
-        intervalMinutes: intervalMinutes ?? this.intervalMinutes,
-        notificationListenerEnabled:
-            notificationListenerEnabled ?? this.notificationListenerEnabled,
-        newAssignmentReminderEnabled:
-            newAssignmentReminderEnabled ?? this.newAssignmentReminderEnabled,
-        migratedFromLegacy: migratedFromLegacy ?? this.migratedFromLegacy,
-      );
-
-  Map<String, dynamic> toJson() => {
-        'enabled': enabled,
-        'intervalMinutes': intervalMinutes,
-        'notificationListenerEnabled': notificationListenerEnabled,
-        'newAssignmentReminderEnabled': newAssignmentReminderEnabled,
-      };
-}
+export 'package:journal_core/journal_core.dart' show BackgroundCheckSettings;
 
 class BackgroundCheckSettingsStore {
   static const _enabledKey = 'background_check_enabled_v1';
@@ -103,13 +65,17 @@ class BackgroundCheckSettingsStore {
     SharedPreferences? prefs,
   }) async {
     final p = prefs ?? await SharedPreferences.getInstance();
-    final interval =
-        DaytimeCheckPolicy.normalizeIntervalMinutes(settings.intervalMinutes);
+    final interval = DaytimeCheckPolicy.normalizeIntervalMinutes(
+      settings.intervalMinutes,
+    );
     await _writeVerified(p, _enabledKey, settings.enabled);
     await _writeVerified(p, _intervalKey, interval);
     await _writeVerified(p, _listenerKey, settings.notificationListenerEnabled);
     await _writeVerified(
-        p, _newAssignmentKey, settings.newAssignmentReminderEnabled);
+      p,
+      _newAssignmentKey,
+      settings.newAssignmentReminderEnabled,
+    );
     await _writeVerified(p, legacyMigrationKey, true);
     await _writeVerified(p, legacyIntervalKey, settings.enabled ? interval : 0);
   }

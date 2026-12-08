@@ -50,7 +50,8 @@ class JournalSheetRubberBand extends StatefulWidget {
   final Widget Function(
     BuildContext context,
     JournalSheetGrabWrapper wrapGrabArea,
-  ) builder;
+  )
+  builder;
 
   @override
   State<JournalSheetRubberBand> createState() => _JournalSheetRubberBandState();
@@ -141,13 +142,13 @@ class _JournalSheetRubberBandState extends State<JournalSheetRubberBand>
   }
 
   Widget _wrapGrabArea(Widget child) => Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: _handleGrabDown,
-        onPointerMove: _handleGrabMove,
-        onPointerUp: _handleGrabEnd,
-        onPointerCancel: _handleGrabEnd,
-        child: child,
-      );
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: _handleGrabDown,
+    onPointerMove: _handleGrabMove,
+    onPointerUp: _handleGrabEnd,
+    onPointerCancel: _handleGrabEnd,
+    child: child,
+  );
 
   static const double _maxUpwardHeadroom = 22.0;
 
@@ -183,16 +184,11 @@ class _JournalSheetRubberBandState extends State<JournalSheetRubberBand>
               right: 0,
               bottom: 0,
               height: dy < 0.0 ? (-dy).ceilToDouble() + 1.0 : 0.0,
-              child: IgnorePointer(
-                child: ColoredBox(color: widget.fillColor),
-              ),
+              child: IgnorePointer(child: ColoredBox(color: widget.fillColor)),
             ),
             Padding(
               padding: const EdgeInsets.only(top: _maxUpwardHeadroom),
-              child: Transform.translate(
-                offset: Offset(0, dy),
-                child: child,
-              ),
+              child: Transform.translate(offset: Offset(0, dy), child: child),
             ),
           ],
         );
@@ -300,8 +296,9 @@ class JournalModalSheetShell extends StatelessWidget {
     final journal = Journal.of(context);
     final media = MediaQuery.of(context);
     final bottomInset = media.viewInsets.bottom;
-    final resolvedBottomPad =
-        bottomInset > 0 ? bottomPadding : bottomPadding + media.padding.bottom;
+    final resolvedBottomPad = bottomInset > 0
+        ? bottomPadding
+        : bottomPadding + media.padding.bottom;
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
@@ -314,15 +311,16 @@ class JournalModalSheetShell extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               color: journal.sheetElevated,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius: const BorderRadius.vertical(
+                top: JournalRadii.xlRadius,
+              ),
               border: Border(
                 top: BorderSide(color: journal.cardBorder, width: 0.8),
               ),
             ),
             padding: EdgeInsets.fromLTRB(
               horizontalPadding,
-              12,
+              JournalSpacing.md,
               horizontalPadding,
               resolvedBottomPad,
             ),

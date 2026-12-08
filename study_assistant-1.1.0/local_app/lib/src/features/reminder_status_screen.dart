@@ -3,9 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
-import '../models/reminder_history.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
-import '../services/reminder_health.dart';
 import '../services/permission_settings_service.dart';
 import 'reminder_history_screen.dart';
 import 'widgets/journal_buttons.dart';
@@ -46,11 +45,11 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
   int _historyGeneration = 0;
 
   (String?, int, int, int) _currentIdentity() => (
-        widget.store.accountHash,
-        widget.store.accountEpoch,
-        widget.store.nativeSessionEpoch,
-        widget.store.reminderHistoryGeneration,
-      );
+    widget.store.accountHash,
+    widget.store.accountEpoch,
+    widget.store.nativeSessionEpoch,
+    widget.store.reminderHistoryGeneration,
+  );
 
   @override
   void initState() {
@@ -147,39 +146,35 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
   }
 
   String _statusLabel(ReminderExplanationStatus status) => switch (status) {
-        ReminderExplanationStatus.planned => '已计划',
-        ReminderExplanationStatus.deferred => '暂缓',
-        ReminderExplanationStatus.ineligible => '不会提醒',
-        ReminderExplanationStatus.unconfirmed => '结果未确认',
-        ReminderExplanationStatus.queryFailed => '查询失败',
-      };
+    ReminderExplanationStatus.planned => '已计划',
+    ReminderExplanationStatus.deferred => '暂缓',
+    ReminderExplanationStatus.ineligible => '不会提醒',
+    ReminderExplanationStatus.unconfirmed => '结果未确认',
+    ReminderExplanationStatus.queryFailed => '查询失败',
+  };
 
   ({Color fg, Color bg}) _statusColors(
     JournalPalette journal,
     ReminderExplanationStatus status,
-  ) =>
-      switch (status) {
-        ReminderExplanationStatus.planned => (
-            fg: journal.accent,
-            bg: journal.sage,
-          ),
-        ReminderExplanationStatus.deferred => (
-            fg: journal.ochre,
-            bg: journal.ochreBg,
-          ),
-        ReminderExplanationStatus.ineligible => (
-            fg: journal.muted,
-            bg: journal.parchment,
-          ),
-        ReminderExplanationStatus.unconfirmed => (
-            fg: journal.ochre,
-            bg: journal.ochreBg,
-          ),
-        ReminderExplanationStatus.queryFailed => (
-            fg: journal.berry,
-            bg: journal.berryBg,
-          ),
-      };
+  ) => switch (status) {
+    ReminderExplanationStatus.planned => (fg: journal.accent, bg: journal.sage),
+    ReminderExplanationStatus.deferred => (
+      fg: journal.ochre,
+      bg: journal.ochreBg,
+    ),
+    ReminderExplanationStatus.ineligible => (
+      fg: journal.muted,
+      bg: journal.parchment,
+    ),
+    ReminderExplanationStatus.unconfirmed => (
+      fg: journal.ochre,
+      bg: journal.ochreBg,
+    ),
+    ReminderExplanationStatus.queryFailed => (
+      fg: journal.berry,
+      bg: journal.berryBg,
+    ),
+  };
 
   bool _needsRecovery(ReminderExplanation? explanation) {
     if (_error != null) return true;
@@ -194,8 +189,8 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
   }
 
   Future<void> _openSystemSettings() async {
-    final result =
-        await widget.permissionSettingsService.openNotificationSettingsResult();
+    final result = await widget.permissionSettingsService
+        .openNotificationSettingsResult();
     if (!mounted) return;
     final text = switch (result) {
       SettingsOpenResult.direct => '已打开系统通知设置',
@@ -270,13 +265,14 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 style: journal.metadata.copyWith(color: journal.ochre),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: JournalSpacing.md),
           ],
           if (_health?.isNotificationVolumeZero == true ||
               _health?.isPhoneMutedOrVibrate == true) ...[
             Container(
-              key:
-                  const ValueKey('reminder-status-notification-volume-warning'),
+              key: const ValueKey(
+                'reminder-status-notification-volume-warning',
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: journal.ochreBg,
@@ -294,7 +290,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                       color: journal.ochre,
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   Expanded(
                     child: Text(
                       _health?.isPhoneMutedOrVibrate == true
@@ -306,11 +302,11 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: JournalSpacing.md),
           ],
           if (_error != null) ...[
             JournalGroupedCard(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(JournalSpacing.lg),
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -324,7 +320,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                       ),
                     ),
                     if (explanation == null) ...[
-                      const SizedBox(height: 12),
+                      const SizedBox(height: JournalSpacing.md),
                       JournalSecondaryButton(
                         label: '重新查询',
                         expanded: false,
@@ -335,19 +331,18 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: JournalSpacing.md),
           ],
           if (explanation != null) ...[
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.xs,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    explanation.displayName,
-                    style: journal.detailTitle,
-                  ),
-                  const SizedBox(height: 4),
+                  Text(explanation.displayName, style: journal.detailTitle),
+                  const SizedBox(height: JournalSpacing.xs),
                   Text(
                     '查询时间 ${DateFormat('yyyy-MM-dd HH:mm:ss').format(explanation.checkedAt.toLocal())}',
                     style: journal.metadata,
@@ -364,10 +359,10 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 ],
               ),
             if (explanation.queryWarnings.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: JournalSpacing.md),
               JournalGroupedCard(
                 title: '部分证据未读取',
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(JournalSpacing.lg),
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -375,11 +370,14 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                     children: [
                       for (final warning in explanation.queryWarnings)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
+                          padding: const EdgeInsets.only(
+                            bottom: JournalSpacing.xs,
+                          ),
                           child: Text(
                             '· $warning',
-                            style:
-                                journal.metadata.copyWith(color: journal.ochre),
+                            style: journal.metadata.copyWith(
+                              color: journal.ochre,
+                            ),
                           ),
                         ),
                     ],
@@ -434,8 +432,10 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
             Padding(
               padding: const EdgeInsets.only(top: 14),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: journal.sage,
                   borderRadius: BorderRadius.circular(12),
@@ -460,7 +460,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
   ) {
     final statusColors = _statusColors(journal, category.status);
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(JournalSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -475,7 +475,7 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 4,
+                  vertical: JournalSpacing.xs,
                 ),
                 decoration: BoxDecoration(
                   color: statusColors.bg,
@@ -484,27 +484,29 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
                 child: Text(
                   _statusLabel(category.status),
                   style: journal.metaCompact.copyWith(
-                      color: statusColors.fg, fontWeight: FontWeight.w500),
+                    color: statusColors.fg,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
           ),
           if (category.nextScheduledAt != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             Text(
               '下一次计划：${DateFormat('M月d日 HH:mm').format(category.nextScheduledAt!.toLocal())}',
               style: journal.time,
             ),
           ],
           if (category.evidenceAt != null) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: JournalSpacing.xs),
             Text(
               '系统排期证据：${DateFormat('M月d日 HH:mm:ss').format(category.evidenceAt!.toLocal())}',
               style: journal.metadata,
             ),
           ],
           if (category.reasonCodes.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             for (final reason in category.reasonCodes)
               Padding(
                 padding: const EdgeInsets.only(top: 3),

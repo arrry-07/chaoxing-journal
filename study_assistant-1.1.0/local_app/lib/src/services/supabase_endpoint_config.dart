@@ -1,20 +1,20 @@
 import 'package:dio/dio.dart';
 
+import 'package:journal_core/journal_core.dart';
+
 class SupabaseEndpointConfig {
   const SupabaseEndpointConfig({
-    this.baseUrl = const String.fromEnvironment(
-      'FEEDBACK_SUPABASE_BASE_URL',
-      defaultValue: 'https://pooyjftjyjfjswyxfstz.supabase.co',
-    ),
-    this.publishableKey =
-        const String.fromEnvironment('FEEDBACK_SUPABASE_PUBLISHABLE_KEY'),
+    this.baseUrl = BuildEnvConfig.feedbackSupabaseBaseUrl,
+    this.publishableKey = BuildEnvConfig.feedbackSupabasePublishableKey,
   });
 
   final String baseUrl;
   final String publishableKey;
 
-  static final _origin =
-      RegExp(r'^https://[^\s/?#@\\]+/?$', caseSensitive: false);
+  static final _origin = RegExp(
+    r'^https://[^\s/?#@\\]+/?$',
+    caseSensitive: false,
+  );
   static final _publishable = RegExp(r'^sb_publishable_[A-Za-z0-9_-]+$');
 
   bool get isConfigured => resolveEndpoint('/rest/v1/') != null;

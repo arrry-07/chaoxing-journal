@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/journal.dart';
-import '../models/backup_snapshot.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
 import '../services/backup_service.dart';
 import 'widgets/journal_buttons.dart';
@@ -118,106 +118,110 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _export() => _run(_BackupAction.export, () async {
-        final account = _account();
-        final epoch = _accountEpoch;
-        final password = _password.text;
-        if (password.trim().length < 8 || password != _confirmation.text) {
-          throw ArgumentError('口令至少8个非首尾空白字符，并在确认栏输入相同口令');
-        }
-        final snapshot =
-            await widget.store.repository.createBackupSnapshot(account);
-        if (widget.store.recoveryWarning != null) {
-          throw StateError('检测到本机数据恢复警告，当前数据不完整，已阻止导出。原始损坏数据仍保留在本机。');
-        }
-        final envelope = await _service.encrypt(snapshot, password);
-        if (!mounted || _account() != account || _accountEpoch != epoch) {
-          throw StateError('账号已变化，请重新导出');
-        }
-        final saved = await _service.save(envelope,
-            suggestedName:
-                '课业手记-${DateTime.now().toIso8601String().substring(0, 10)}.xxtbackup');
-        if (mounted && saved) {
-          setState(() {
-            _messageIsError = false;
-            _message = '加密备份已保存。请单独妥善保管口令。';
-          });
-        }
-        return saved;
+    final account = _account();
+    final epoch = _accountEpoch;
+    final password = _password.text;
+    if (password.trim().length < 8 || password != _confirmation.text) {
+      throw ArgumentError('口令至少8个非首尾空白字符，并在确认栏输入相同口令');
+    }
+    final snapshot = await widget.store.repository.createBackupSnapshot(
+      account,
+    );
+    if (widget.store.recoveryWarning != null) {
+      throw StateError('检测到本机数据恢复警告，当前数据不完整，已阻止导出。原始损坏数据仍保留在本机。');
+    }
+    final envelope = await _service.encrypt(snapshot, password);
+    if (!mounted || _account() != account || _accountEpoch != epoch) {
+      throw StateError('账号已变化，请重新导出');
+    }
+    final saved = await _service.save(
+      envelope,
+      suggestedName:
+          '课业手记-${DateTime.now().toIso8601String().substring(0, 10)}.xxtbackup',
+    );
+    if (mounted && saved) {
+      setState(() {
+        _messageIsError = false;
+        _message = '加密备份已保存。请单独妥善保管口令。';
       });
+    }
+    return saved;
+  });
 
   Future<void> _import() => _run(_BackupAction.import, () async {
-        final account = _account();
-        final epoch = _accountEpoch;
-        setState(() {
-          _preview = null;
-          _previewAt = null;
-        });
-        final password = _password.text;
-        if (password.isEmpty) throw ArgumentError('请先填写此备份的口令');
-        final envelope = await _service.pick();
-        if (envelope == null) return false;
-        final snapshot = await _service.decrypt(envelope, password);
-        if (!mounted) return false;
-        if (_account() != account ||
-            _accountEpoch != epoch ||
-            snapshot.owner != BackupSnapshot.ownerFor(account)) {
-          throw StateError('此备份不属于当前账号，请切换到备份所属账号后重试');
-        }
-        await widget.store.repository.validateBackupOwner(snapshot, account);
-        if (mounted && _accountEpoch == epoch) {
-          setState(() {
-            _preview = snapshot;
-            _previewAccount = account;
-            _previewAt = DateTime.now();
-          });
-          return true;
-        }
-        return false;
+    final account = _account();
+    final epoch = _accountEpoch;
+    setState(() {
+      _preview = null;
+      _previewAt = null;
+    });
+    final password = _password.text;
+    if (password.isEmpty) throw ArgumentError('请先填写此备份的口令');
+    final envelope = await _service.pick();
+    if (envelope == null) return false;
+    final snapshot = await _service.decrypt(envelope, password);
+    if (!mounted) return false;
+    if (_account() != account ||
+        _accountEpoch != epoch ||
+        snapshot.owner != BackupSnapshot.ownerFor(account)) {
+      throw StateError('此备份不属于当前账号，请切换到备份所属账号后重试');
+    }
+    await widget.store.repository.validateBackupOwner(snapshot, account);
+    if (mounted && _accountEpoch == epoch) {
+      setState(() {
+        _preview = snapshot;
+        _previewAccount = account;
+        _previewAt = DateTime.now();
       });
+      return true;
+    }
+    return false;
+  });
 
   Future<void> _restore() => _run(_BackupAction.restore, () async {
-        final snapshot = _preview;
-        if (snapshot == null ||
-            _account() != _previewAccount ||
-            _previewAt == null ||
-            DateTime.now().difference(_previewAt!) >
-                const Duration(minutes: 10)) {
-          setState(() => _preview = null);
-          throw StateError('预览已失效，请重新选择备份文件');
-        }
-        final confirmed = await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-                  title: const Text('确认恢复本机记录？'),
-                  content: const Text('只补入本机缺少的记录；已有记录保留。新增课业需同步后再安排提醒。'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('取消')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('确认恢复'))
-                  ],
-                ));
-        if (confirmed != true || !mounted) return false;
-        if (_account() != _previewAccount ||
-            _previewAt == null ||
-            DateTime.now().difference(_previewAt!) >
-                const Duration(minutes: 10)) {
-          throw StateError('预览已失效，请重新选择备份文件');
-        }
-        if (!await widget.store.restoreLocalBackup(snapshot)) {
-          throw StateError('恢复未完成，请检查当前账号后重试');
-        }
-        if (mounted) {
-          setState(() {
-            _preview = null;
-            _messageIsError = false;
-            _message = '本机记录已补入，请同步学习通以确认状态和截止时间。';
-          });
-        }
-        return true;
+    final snapshot = _preview;
+    if (snapshot == null ||
+        _account() != _previewAccount ||
+        _previewAt == null ||
+        DateTime.now().difference(_previewAt!) > const Duration(minutes: 10)) {
+      setState(() => _preview = null);
+      throw StateError('预览已失效，请重新选择备份文件');
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('确认恢复本机记录？'),
+        content: const Text('只补入本机缺少的记录；已有记录保留。新增课业需同步后再安排提醒。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认恢复'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return false;
+    if (_account() != _previewAccount ||
+        _previewAt == null ||
+        DateTime.now().difference(_previewAt!) > const Duration(minutes: 10)) {
+      throw StateError('预览已失效，请重新选择备份文件');
+    }
+    if (!await widget.store.restoreLocalBackup(snapshot)) {
+      throw StateError('恢复未完成，请检查当前账号后重试');
+    }
+    if (mounted) {
+      setState(() {
+        _preview = null;
+        _messageIsError = false;
+        _message = '本机记录已补入，请同步学习通以确认状态和截止时间。';
       });
+    }
+    return true;
+  });
 
   @override
   void dispose() {
@@ -232,10 +236,7 @@ class _BackupScreenState extends State<BackupScreen> {
     final journal = Journal.of(context);
     return Scaffold(
       backgroundColor: journal.paper,
-      appBar: AppBar(
-        backgroundColor: journal.paper,
-        title: const Text('加密备份'),
-      ),
+      appBar: AppBar(backgroundColor: journal.paper, title: const Text('加密备份')),
       body: SafeArea(
         child: ListView(
           padding: JournalLayout.subpagePadding(context, top: 12),
@@ -248,7 +249,7 @@ class _BackupScreenState extends State<BackupScreen> {
                 '不包含本地待办图片与文件附件、登录凭据、个人资料、作业访问签名、说明正文及本地文件授权关联。',
                 '口令仅用于本次加解密，不会保存到设备；忘记口令无法找回。',
               ],
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(JournalSpacing.lg),
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -257,7 +258,7 @@ class _BackupScreenState extends State<BackupScreen> {
                       '导出会保留待办文字与日程（兼容旧版本读取），不包含本地图片与文件附件。',
                       style: journal.metadata,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     TextField(
                       controller: _password,
                       obscureText: _obscurePassword,
@@ -281,8 +282,8 @@ class _BackupScreenState extends State<BackupScreen> {
                           onPressed: _busy
                               ? null
                               : () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
-                                  ),
+                                  () => _obscurePassword = !_obscurePassword,
+                                ),
                         ),
                       ),
                     ),
@@ -310,9 +311,9 @@ class _BackupScreenState extends State<BackupScreen> {
                           onPressed: _busy
                               ? null
                               : () => setState(
-                                    () => _obscureConfirmation =
-                                        !_obscureConfirmation,
-                                  ),
+                                  () => _obscureConfirmation =
+                                      !_obscureConfirmation,
+                                ),
                         ),
                       ),
                     ),
@@ -330,7 +331,7 @@ class _BackupScreenState extends State<BackupScreen> {
                       loading: _activeAction == _BackupAction.import,
                       onPressed: _busy ? null : _import,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: JournalSpacing.md),
                     Text(
                       '忘记口令无法恢复。请将备份文件与口令分开保管。',
                       style: journal.metadata.copyWith(color: journal.ink),
@@ -341,7 +342,7 @@ class _BackupScreenState extends State<BackupScreen> {
             ),
             if (_busy)
               const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
+                padding: EdgeInsets.symmetric(vertical: JournalSpacing.lg),
                 child: LinearProgressIndicator(),
               ),
             if (_message != null)
@@ -367,7 +368,7 @@ class _BackupScreenState extends State<BackupScreen> {
               const SizedBox(height: 14),
               JournalGroupedCard(
                 title: '恢复预览',
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(JournalSpacing.lg),
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -393,7 +394,7 @@ class _BackupScreenState extends State<BackupScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: JournalSpacing.md),
               JournalPrimaryButton(
                 label: '恢复缺少的记录',
                 loading: _activeAction == _BackupAction.restore,

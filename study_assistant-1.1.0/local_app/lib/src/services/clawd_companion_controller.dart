@@ -2,17 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../models/display_preferences.dart';
-import '../models/sync_report.dart';
+import 'package:journal_core/journal_core.dart';
 import 'assignment_store.dart';
 import 'interaction_feedback_service.dart';
 
-enum JournalPixelBuddyMood {
-  idle,
-  syncing,
-  dueToday,
-  allClear,
-}
+enum JournalPixelBuddyMood { idle, syncing, dueToday, allClear }
 
 enum ClawdPrimaryTab {
   home('/assignments'),
@@ -35,24 +29,18 @@ enum ClawdTransientPose {
   cheer,
 }
 
-enum ClawdProactiveBucket {
-  greeting,
-  allClear,
-  dueToday,
-  urgent,
-  plan,
-}
+enum ClawdProactiveBucket { greeting, allClear, dueToday, urgent, plan }
 
 enum ClawdBubbleActionKind {
   openAssignment,
   openDailyPlan,
   quickRefresh,
-  quiet
+  quiet,
 }
 
 typedef ClawdBubbleAction = ({
   ClawdBubbleActionKind kind,
-  String? assignmentId
+  String? assignmentId,
 });
 
 enum ClawdBuddyProp { none, lamp, sunglasses, flag, spyglass }
@@ -129,26 +117,26 @@ class ClawdPageContextSnapshot {
 
   ClawdPageContextSnapshot withoutAssignmentIdentity() =>
       urgentAssignmentId == null
-          ? this
-          : ClawdPageContextSnapshot(
-              tab: tab,
-              dueToday: dueToday,
-              dueIn3Days: dueIn3Days,
-              overdueCount: overdueCount,
-              completedToday: completedToday,
-              calendarSelectedDayCount: calendarSelectedDayCount,
-              calendarMonthCount: calendarMonthCount,
-              calendarSelectedIsToday: calendarSelectedIsToday,
-              calendarShowsWholeMonth: calendarShowsWholeMonth,
-              statsCompletionPercent: statsCompletionPercent,
-              statsTotalCount: statsTotalCount,
-              statsPendingCount: statsPendingCount,
-              followedCourseCount: followedCourseCount,
-              activeAgendaCount: activeAgendaCount,
-              urgentIsExam: urgentIsExam,
-              todayPlanCount: todayPlanCount,
-              todayPlanDone: todayPlanDone,
-            );
+      ? this
+      : ClawdPageContextSnapshot(
+          tab: tab,
+          dueToday: dueToday,
+          dueIn3Days: dueIn3Days,
+          overdueCount: overdueCount,
+          completedToday: completedToday,
+          calendarSelectedDayCount: calendarSelectedDayCount,
+          calendarMonthCount: calendarMonthCount,
+          calendarSelectedIsToday: calendarSelectedIsToday,
+          calendarShowsWholeMonth: calendarShowsWholeMonth,
+          statsCompletionPercent: statsCompletionPercent,
+          statsTotalCount: statsTotalCount,
+          statsPendingCount: statsPendingCount,
+          followedCourseCount: followedCourseCount,
+          activeAgendaCount: activeAgendaCount,
+          urgentIsExam: urgentIsExam,
+          todayPlanCount: todayPlanCount,
+          todayPlanDone: todayPlanDone,
+        );
 }
 
 String journalBuddyTapWhisper({
@@ -255,7 +243,8 @@ class ClawdCompanionController extends ChangeNotifier {
     AssignmentStore store, {
     bool localBusy = false,
   }) {
-    final isSyncing = localBusy ||
+    final isSyncing =
+        localBusy ||
         store.isLoading ||
         store.syncReport.phase == SyncPhase.running;
     if (isSyncing) return false;
@@ -312,12 +301,15 @@ class ClawdCompanionController extends ChangeNotifier {
         : ClawdBuddyProp.none;
   }
 
-  String _pickLine(List<String> lines) =>
-      lines.firstWhere((line) => !_recentLines.contains(line), orElse: () {
-        // A small pool can be exhausted inside the six-line history.
-        return lines.reduce((a, b) =>
-            _recentLines.indexOf(a) < _recentLines.indexOf(b) ? a : b);
-      });
+  String _pickLine(List<String> lines) => lines.firstWhere(
+    (line) => !_recentLines.contains(line),
+    orElse: () {
+      // A small pool can be exhausted inside the six-line history.
+      return lines.reduce(
+        (a, b) => _recentLines.indexOf(a) < _recentLines.indexOf(b) ? a : b,
+      );
+    },
+  );
 
   static const int maxSyncSoundBeatsPerSession = 4;
 
@@ -499,7 +491,8 @@ class ClawdCompanionController extends ChangeNotifier {
       }
     }
 
-    final shouldClearInteractive = !_appResumed ||
+    final shouldClearInteractive =
+        !_appResumed ||
         !_tickerEnabled ||
         !_displayPrefs.showPixelBuddy ||
         _isSyncing ||
@@ -554,7 +547,8 @@ class ClawdCompanionController extends ChangeNotifier {
   bool get onPrimaryTab => _onPrimaryTab;
 
   void _reconcileProactiveSchedule() {
-    final canSchedule = !isQuiet &&
+    final canSchedule =
+        !isQuiet &&
         _onPrimaryTab &&
         _lastVisitedTab == ClawdPrimaryTab.home &&
         _canInteract &&
@@ -568,13 +562,10 @@ class ClawdCompanionController extends ChangeNotifier {
       _proactiveDelayTimer = null;
       return;
     }
-    _proactiveDelayTimer ??= Timer(
-      const Duration(milliseconds: 3200),
-      () {
-        _proactiveDelayTimer = null;
-        maybeEmitProactiveBubble();
-      },
-    );
+    _proactiveDelayTimer ??= Timer(const Duration(milliseconds: 3200), () {
+      _proactiveDelayTimer = null;
+      maybeEmitProactiveBubble();
+    });
   }
 
   void handleTabChanged(ClawdPrimaryTab tab) {
@@ -613,7 +604,8 @@ class ClawdCompanionController extends ChangeNotifier {
       _latestSnapshot = snapshot;
       _lastVisitedTab = snapshot.tab;
     }
-    final activeSnapshot = _latestSnapshot ??
+    final activeSnapshot =
+        _latestSnapshot ??
         const ClawdPageContextSnapshot(tab: ClawdPrimaryTab.home);
     if (activeSnapshot.tab != ClawdPrimaryTab.home &&
         !_displayPrefs.showClawdOnSecondaryTabs) {
@@ -672,7 +664,8 @@ class ClawdCompanionController extends ChangeNotifier {
       tab: activeSnapshot.tab,
       isTsundere: isTsundere,
       fromSliver: fromSliver,
-      offersShortcuts: onAction != null &&
+      offersShortcuts:
+          onAction != null &&
           activeSnapshot.tab == ClawdPrimaryTab.home &&
           effectiveCombo == 1,
     );
@@ -764,12 +757,7 @@ class ClawdCompanionController extends ChangeNotifier {
       durationForTransientPose(ClawdTransientPose.landing),
     );
     _showBubble(
-      text: _pickLine(const [
-        '噗咚，安全着陆！',
-        '脚碰到纸面啦',
-        '站稳了，把爪子收好',
-        '一小跳，回到手记边上',
-      ]),
+      text: _pickLine(const ['噗咚，安全着陆！', '脚碰到纸面啦', '站稳了，把爪子收好', '一小跳，回到手记边上']),
       tab: (_latestSnapshot?.tab) ?? _lastVisitedTab,
       isTsundere: false,
       duration: const Duration(milliseconds: 1800),
@@ -796,7 +784,8 @@ class ClawdCompanionController extends ChangeNotifier {
     if (!_canInteract || isQuiet || _lastVisitedTab != ClawdPrimaryTab.home) {
       return;
     }
-    final celebrates = event == ClawdBusinessEvent.completed ||
+    final celebrates =
+        event == ClawdBusinessEvent.completed ||
         event == ClawdBusinessEvent.submissionConfirmed;
     if (celebrates) {
       triggerCheer(withSound: event == ClawdBusinessEvent.completed);
@@ -809,25 +798,25 @@ class ClawdCompanionController extends ChangeNotifier {
     _showBubble(
       text: _pickLine(switch (event) {
         ClawdBusinessEvent.completed => const [
-            '好耶，又勾掉一项！',
-            '划掉一项，轻松一点',
-            '这一笔记好啦',
-          ],
+          '好耶，又勾掉一项！',
+          '划掉一项，轻松一点',
+          '这一笔记好啦',
+        ],
         ClawdBusinessEvent.submissionConfirmed => const [
-            '刚刚核对到已提交！',
-            '收到学习通的提交状态啦',
-            '这份课业已确认提交',
-          ],
+          '刚刚核对到已提交！',
+          '收到学习通的提交状态啦',
+          '这份课业已确认提交',
+        ],
         ClawdBusinessEvent.newWork => const [
-            '有新课业，点这里看看',
-            '刚读到一条新课业',
-            '新课业已经记进手记',
-          ],
+          '有新课业，点这里看看',
+          '刚读到一条新课业',
+          '新课业已经记进手记',
+        ],
         ClawdBusinessEvent.newNotice => const [
-            '刚收到学习通新通知',
-            '通知里有新消息',
-            '新通知已经记下啦',
-          ],
+          '刚收到学习通新通知',
+          '通知里有新消息',
+          '新通知已经记下啦',
+        ],
       }),
       tab: _lastVisitedTab,
       isTsundere: false,
@@ -835,7 +824,7 @@ class ClawdCompanionController extends ChangeNotifier {
           ? null
           : (
               kind: ClawdBubbleActionKind.openAssignment,
-              assignmentId: assignmentId
+              assignmentId: assignmentId,
             ),
     );
   }
@@ -877,9 +866,11 @@ class ClawdCompanionController extends ChangeNotifier {
     if (snapshot.urgentAssignmentId != null &&
         cooledDown(ClawdProactiveBucket.urgent)) {
       pickedBucket = ClawdProactiveBucket.urgent;
-      text = _pickLine(snapshot.urgentIsExam
-          ? const ['快到开考时间了，看看考试安排', '考试临近，先确认时间']
-          : const ['这项两小时内截止，点开看看', '临期提醒，先看看这项']);
+      text = _pickLine(
+        snapshot.urgentIsExam
+            ? const ['快到开考时间了，看看考试安排', '考试临近，先确认时间']
+            : const ['这项两小时内截止，点开看看', '临期提醒，先看看这项'],
+      );
       action = (
         kind: ClawdBubbleActionKind.openAssignment,
         assignmentId: snapshot.urgentAssignmentId,
@@ -888,11 +879,7 @@ class ClawdCompanionController extends ChangeNotifier {
             (snapshot.dueToday == 0 && snapshot.completedToday > 0)) &&
         cooledDown(ClawdProactiveBucket.allClear)) {
       pickedBucket = ClawdProactiveBucket.allClear;
-      text = _pickLine(const [
-        '今日待办清空啦，真棒！',
-        '今天的清单都勾完啦',
-        '收起笔，今天辛苦了',
-      ]);
+      text = _pickLine(const ['今日待办清空啦，真棒！', '今天的清单都勾完啦', '收起笔，今天辛苦了']);
     } else if (awayAt != null &&
         current.difference(awayAt) >= const Duration(hours: 6) &&
         cooledDown(ClawdProactiveBucket.greeting)) {
@@ -911,11 +898,7 @@ class ClawdCompanionController extends ChangeNotifier {
     } else if (_isLateNightWindow(current) &&
         cooledDown(ClawdProactiveBucket.greeting)) {
       pickedBucket = ClawdProactiveBucket.greeting;
-      text = _pickLine(const [
-        '夜深啦，忙完这一笔早点休息',
-        '灯还亮着，别忘了歇会儿',
-        '小夜灯借你一会儿',
-      ]);
+      text = _pickLine(const ['夜深啦，忙完这一笔早点休息', '灯还亮着，别忘了歇会儿', '小夜灯借你一会儿']);
     } else if (snapshot.todayPlanCount > 0 &&
         cooledDown(ClawdProactiveBucket.plan)) {
       pickedBucket = ClawdProactiveBucket.plan;
@@ -929,10 +912,7 @@ class ClawdCompanionController extends ChangeNotifier {
       pickedBucket = ClawdProactiveBucket.dueToday;
       text = snapshot.dueToday > 99
           ? '今日临期较多，记得先收尾'
-          : _pickLine([
-              '今日还剩${snapshot.dueToday}项临期课业',
-              '今天还有临期课业，记得收尾',
-            ]);
+          : _pickLine(['今日还剩${snapshot.dueToday}项临期课业', '今天还有临期课业，记得收尾']);
     } else if (cooledDown(ClawdProactiveBucket.greeting) &&
         current.hour >= 11 &&
         current.hour < 14) {
@@ -1113,16 +1093,18 @@ class ClawdCompanionController extends ChangeNotifier {
       action: onAction == null ? null : action,
     );
     _bubbleTimer = Timer(
-        action != null && onAction != null
-            ? const Duration(seconds: 5)
-            : duration, () {
-      _bubbleTimer = null;
-      if (_disposed) return;
-      if (_activeBubble != null) {
-        _activeBubble = null;
-        notifyListeners();
-      }
-    });
+      action != null && onAction != null
+          ? const Duration(seconds: 5)
+          : duration,
+      () {
+        _bubbleTimer = null;
+        if (_disposed) return;
+        if (_activeBubble != null) {
+          _activeBubble = null;
+          notifyListeners();
+        }
+      },
+    );
     if (notify) notifyListeners();
   }
 
@@ -1135,24 +1117,20 @@ class ClawdCompanionController extends ChangeNotifier {
     }
     switch (snapshot.tab) {
       case ClawdPrimaryTab.home:
-        return _pickLine(_buddyTapLines(
-          dueToday: snapshot.dueToday,
-          dueIn3Days: snapshot.dueIn3Days,
-          completedToday: snapshot.completedToday,
-          comboCount: comboCount,
-        ));
+        return _pickLine(
+          _buddyTapLines(
+            dueToday: snapshot.dueToday,
+            dueIn3Days: snapshot.dueIn3Days,
+            completedToday: snapshot.completedToday,
+            comboCount: comboCount,
+          ),
+        );
       case ClawdPrimaryTab.calendar:
         if (snapshot.calendarShowsWholeMonth) {
           final monthCount = snapshot.calendarMonthCount;
           final options = monthCount > 0
-              ? <String>[
-                  '本月共有$monthCount项日程，排好节奏',
-                  '看着月历排兵布阵真稳',
-                ]
-              : const <String>[
-                  '本月暂无排期，适合提前预习',
-                  '月历清清爽爽，真好',
-                ];
+              ? <String>['本月共有$monthCount项日程，排好节奏', '看着月历排兵布阵真稳']
+              : const <String>['本月暂无排期，适合提前预习', '月历清清爽爽，真好'];
           return _pickLine(options);
         }
         final dayCount = snapshot.calendarSelectedDayCount;
@@ -1162,10 +1140,7 @@ class ClawdCompanionController extends ChangeNotifier {
                 '$dayLabel有$dayCount项安排，稳步清完',
                 '盯紧$dayLabel这$dayCount项就行',
               ]
-            : <String>[
-                '$dayLabel空空的，可以歇口气',
-                '$dayLabel暂无到期，先充个电',
-              ];
+            : <String>['$dayLabel空空的，可以歇口气', '$dayLabel暂无到期，先充个电'];
         return _pickLine(options);
       case ClawdPrimaryTab.stats:
         if (snapshot.statsTotalCount == 0) {
@@ -1174,14 +1149,8 @@ class ClawdCompanionController extends ChangeNotifier {
         final pct = snapshot.statsCompletionPercent;
         final pending = snapshot.statsPendingCount;
         final options = pending > 0
-            ? <String>[
-                '当前完成率$pct%，还有$pending项待处理',
-                '已拿下$pct%啦，再清$pending项！',
-              ]
-            : <String>[
-                '完成率$pct%，本范围全部搞定！',
-                '统计全绿啦，保持这股劲头',
-              ];
+            ? <String>['当前完成率$pct%，还有$pending项待处理', '已拿下$pct%啦，再清$pending项！']
+            : <String>['完成率$pct%，本范围全部搞定！', '统计全绿啦，保持这股劲头'];
         return _pickLine(options);
       case ClawdPrimaryTab.profile:
         final courses = snapshot.followedCourseCount;

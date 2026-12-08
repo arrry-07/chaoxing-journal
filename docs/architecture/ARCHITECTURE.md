@@ -17,7 +17,7 @@
 
 ![原生提醒 SQLite v11 物理表结构](./reminder-db.erd.svg)
 
-- [原生提醒 SQLite v11 物理表结构](./reminder-db.erd.html)包含 7 表 108 列，结构定义见 [reminder-db.erd.json](./reminder-db.erd.json)。
+- [原生提醒 SQLite 物理表结构](./reminder-db.erd.html)结构定义见 [reminder-db.erd.json](./reminder-db.erd.json)。
 
 ![源码联动架构漫游（浅色首帧预览）](./architecture-tour-still-1-light.svg)
 
@@ -47,28 +47,28 @@
 
 | 分层 / 模块 | 核心目录或入口文件 | 职责边界 |
 | --- | --- | --- |
-| 应用入口与双引擎启动 | `study_assistant-1.1.0/local_app/lib/main.dart` | 承载前台 `main` 与后台无界面 `backgroundMain` 双入口；前台先恢复本机快照再挂载界面，后台通过 `MethodChannel` 与原生 Worker 协同执行自动检查 |
-| 导航壳、主题与动效基础 | `study_assistant-1.1.0/local_app/lib/src/app/`（入口 `app_shell.dart`、`study_assistant_theme.dart`） | 管理 `GoRouter` 路由与 4 Tab 主壳、浅/深双主题设计系统、页面转场与预测性返回策略、Clawd 伴侣周期协调；严禁依赖 `local/` 或外层业务页面 |
+| 应用入口、壳层与导航路由 | `study_assistant-1.1.0/local_app/lib/main.dart`、`lib/src/app/study_assistant_app.dart`、`lib/src/navigation/app_router.dart` | `main.dart` 仅承载前台 `main` 与后台无界面 `backgroundMain` 双入口；`study_assistant_app.dart` 承载应用壳层、生命周期与通知深链解析；`app_router.dart` 单向管理 `GoRouter` 路由表与页面绑定 |
+| 导航壳、主题与动效基础 | `study_assistant-1.1.0/local_app/lib/src/app/`（入口 `app_shell.dart`、`study_assistant_theme.dart`） | 管理 4 Tab 主壳、浅/深双主题设计系统、页面转场与预测性返回策略、Clawd 伴侣周期协调；严禁依赖 `local/`、`navigation/` 或外层业务页面 |
 | 业务页面与公共组件 | `study_assistant-1.1.0/local_app/lib/src/features/`（含独立 `manual_entry_editor_screen.dart`）、`features/widgets/`（含 `home_course_picker_projection.dart`） | 覆盖首页、日历、统计、个人页、登录与设置。页面仅通过 `AssignmentStore` 与服务契约交互，严禁直连 `local/`，且 `widgets/` 严禁反向依赖外层页面 |
 | 首页交互与列表 | `features/assignment_list_screen.dart`、同层 `widgets/` 下的 `home_action_bar.dart`、`home_filter_sheet.dart`、`home_list_sections.dart`、`home_timeline_list.dart`、`clawd_title_stage.dart` | 单槽缓存复用首页投影。置顶拖拽暂存顺序并按账号持久化。Clawd 屋顶标题舞台复用文字测量结果 |
-| 课业协调中枢与纯领域模型 | `study_assistant-1.1.0/local_app/lib/src/services/assignment_store.dart`、`.../services/`、`.../models/`（零向上依赖，含 `beijing_time.dart`、`json_field_reader.dart`、`platform_channels.dart`、`deadline_channel_ids.dart`、`account_identity.dart`、`app_deep_links.dart`） | `AssignmentStore` 保留公共接口、共享状态与事务协调，使用 `CourseworkDeadline` 和 `AssignmentQuery` 处理时间信任与排序投影；`models/` 保持 100% 纯领域模型与跨语言通道/身份常量真源 |
+| 课业协调中枢与纯领域包 | `study_assistant-1.1.0/packages/journal_core/`、`packages/chaoxing_client/`、`packages/campus_client/`、`local_app/lib/src/services/assignment_store.dart` | 三个纯 Dart 工作区包保持零 Flutter/插件依赖，承载领域模型、配置开关 `BuildEnvConfig`、纯计算策略及学习通/长理协议客户端；`AssignmentStore` 保留应用侧状态与事务协调 |
 | Store · 个人状态 | `assignment_store_personal.dart`、`assignment_personal_state_coordinator.dart` | 编排个人待办、置顶、手动截止及课程设置的读写。协调器计算个人状态变更 |
 | Store · 提醒 | `assignment_store_reminders.dart`、`assignment_reminder_coordinator.dart` | 编排提醒计划、历史、通知补偿和桌面小组件刷新。协调器提供提醒判断、取消结果和提醒解释 |
 | Store · 同步 | `assignment_store_sync.dart`、`assignment_sync_coordinator.dart`、`sync_watermark_state.dart` | 编排选课、跨引擎租约、账号隔离的增量缓存、退避和报告 |
 | Store · 会话 | `assignment_store_session.dart`、`assignment_session_coordinator.dart` | 编排恢复、登录、账号切换、退出和备份恢复。协调器提供会话转换及恢复决策 |
 | 云同步设置页 | `lib/src/features/cloud_sync_screen.dart` | 提供开启/恢复/暂停/重置云同步入口，展示恢复码、待办与设置各自的同步状态及冲突副本提示 |
-| 云同步引擎 | `lib/src/services/supabase_endpoint_config.dart`、`cloud_sync_crypto.dart`、`cloud_sync_transport.dart`、`manual_cloud_sync_engine.dart`、`settings_cloud_sync_engine.dart` | 独立配置 Supabase 端点并派生账号绑定密钥加密载荷。待办增量合并与删除墓碑独立于设置三方合并和发件箱重放，双端共享 `2147483646` 版本上限守卫 |
-| 学习通公共接口与采集 | `lib/src/local/chaoxing_local_client.dart`、`chaoxing_coursework_client.dart`、`chaoxing_exam_client.dart`、`chaoxing_html_text.dart`、`chaoxing_*_parser.dart` | 公共类持有状态并保留可覆写接口。`chaoxing_html_text.dart` 统一 HTML 实体解码、孤立代理项过滤与 UTF-16 安全截断；采集读取正式作业、课程章节、课堂活动、考试与通知 |
-| 学习通会话与传输 | `lib/src/local/chaoxing_session_client.dart`、`chaoxing_transport_client.dart`、`chaoxing_request_policy.dart` | 处理登录和验证回写、请求取消和熔断。纯策略判定 `9010` 与退避，安全验证返回时校对会话代次和 Cookie 域 |
-| 本机课业与安全凭据仓 | `lib/src/local/local_assignment_repository.dart`、`lib/src/services/secure_session_store.dart` | 按账号保存课业、待办、课程设置快照、云同步元数据与恢复副本。大快照在 isolate 中编码并校验。登录凭据与云同步主密钥由 Android Keystore 加密存储管理 |
-| Supabase 云同步后端 | `supabase/migrations/202612010001_cloud_sync_manual_entries.sql`、`202612040002_cloud_sync_settings_history_coursework.sql` | 待办与设置分别保存密文。RPC 共用鉴权、限流和 vault 锁。设置按组验证 39 个置顶片，课程和课业分别计容量 |
+| 云同步引擎 | `lib/src/services/supabase_endpoint_config.dart`、`packages/journal_core/.../cloud_sync_crypto.dart`、`lib/src/services/cloud_sync_transport.dart`、`manual_cloud_sync_engine.dart`、`settings_cloud_sync_engine.dart` | 独立配置 Supabase 端点并派生账号绑定密钥加密载荷。待办增量合并与删除墓碑独立于设置三方合并和发件箱重放，双端共享版本上限守卫（常量见 `cloud_sync_transport.dart` 与 SQL 迁移） |
+| 学习通公共接口与采集 | `packages/chaoxing_client/lib/src/`（`chaoxing_local_client.dart`、`chaoxing_coursework_client.dart`、`chaoxing_exam_client.dart`、`chaoxing_*_parser.dart`）与 `packages/journal_core/.../chaoxing_html_text.dart` | 公共类持有状态并保留可覆写接口；通过构造注入会话验证与日志钩子实现零 Flutter 依赖。`chaoxing_html_text.dart` 统一 HTML 实体解码、孤立代理项过滤与 UTF-16 安全截断 |
+| 学习通会话与传输 | `packages/chaoxing_client/lib/src/chaoxing_session_client.dart`、`chaoxing_transport_client.dart`、`chaoxing_request_policy.dart` | 处理登录和验证回写、请求取消和熔断。纯策略判定 `9010` 与退避，安全验证返回时校对会话代次和 Cookie 域 |
+| 本机课业与安全凭据仓 | `lib/src/local/local_assignment_repository.dart`、`lib/src/services/secure_session_store.dart`、`lib/src/platform/campus_credential_store.dart` | 按账号保存课业、待办、课程设置快照、云同步元数据与恢复副本。大快照在 isolate 中编码并校验。登录凭据、校园凭据与云同步主密钥由 Android Keystore 加密存储管理 |
+| Supabase 云同步后端 | `supabase/migrations/202612010001_cloud_sync_manual_entries.sql`、`202612040002_cloud_sync_settings_history_coursework.sql` | 待办与设置分别保存密文。RPC 共用鉴权、限流和 vault 锁。设置按组验证置顶分片，课程和课业分别计容量（具体分片数与上限以源码与 SQL 迁移为准） |
 | Flutter 本地通知 | `lib/src/services/local_notification_service.dart`、`local_notification_channels.dart`、`local_notification_transactions.dart`、`local_notification_schedulers.dart`、`notification_schedule_policy.dart` | 公共类保留渠道与排期入口。渠道负责迁移和系统兼容，事务通过两代 Journal 执行补偿恢复，纯策略负责时间窗、类别和隐私规则 |
 | Android 原生宿主与安全桥 | `study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/MainActivity.kt`、`PlatformChannels.kt`、`.../java/com/example/studyassistant/` | 统一通过 `PlatformChannels` 暴露安全验证 WebView、外部链接、后台线程池 APK 原签名/ABI 校验安装、SAF 口令加解密备份（`BackupCrypto`）、通知权限体检与音效等 `MethodChannel`（Java 策略由 `JavaPoliciesTest.kt` 覆盖） |
 | 后台检查与原生提醒引擎 | `study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/`（`FlutterCheckWorker.kt`、`BackgroundReminderBridge.kt`、`ReminderDatabase.kt`、`AssignmentAlarmScheduler.kt`、`AssignmentNotificationPublisher.kt`、`ChaoxingNotificationListener.kt`） | 统筹 WorkManager 后台检查、通知信号监听、跨引擎租约、SQLite 账号代次与提醒快照库、AlarmManager 精确闹钟与多版本有声通知渠道投递 |
 | 桌面小组件 | `.../services/widget_snapshot_service.dart`、`.../android/.../AssignmentWidgetProvider.kt` | 同步账号认证态与待办范围快照，并在系统字号、暗黑模式或尺寸变化时渲染 Android 原生桌面小组件 |
 | 应用更新与加密备份 | `.../services/app_update_service.dart`、`app_update_controller.dart`、`backup_service.dart` | 管理启动与手动双源（Gitee + GitHub）合并更新、分片下载校验，以及口令加密备份导入导出 |
 | 意见反馈与脱敏日志 | `.../services/app_log_recorder.dart`、`privacy_redactor.dart`、`feedback_submission_service.dart`、`supabase/` | 前后台分别在应用私有目录滚动保存脱敏日志。用户可预览或关闭诊断附件。诊断通知升级后，新版附件可在飞书群展开或由维护者按回执读取 |
-| 工程门禁、架构守卫与发布脚本 | `scripts/`（`verify_local_gate.py` 自动发现 `test_*.py`、`run_android_tests.py`、`verify_apk_and_report.py` 等）、`local_app/test/architecture_guard_test.dart`、`local_app/test/support/`、`docs/adr/` | 提供秒级架构不变量门禁（零循环依赖、单向分层 DAG、Dart↔Kotlin↔SQL 核心常量同步、零测试互引）、ASCII 缓存 Android 测试编译、APK 校验报告与 CI/分发同步 |
+| 工程门禁、架构守卫与发布脚本 | `scripts/`（`verify_local_gate.py`、`check_governance_ratchets.py`、`run_android_tests.py`、`verify_apk_and_report.py` 等）、`local_app/test/guards/architecture_guard_test.dart`、`local_app/test/support/`、`docs/adr/` | 提供秒级架构不变量门禁（零循环依赖、单向分层 DAG、三纯包零 Flutter 守卫、治理棘轮、Dart↔Kotlin↔SQL 核心常量同步、零测试互引与零快照命名）、ASCII 缓存 Android 测试编译、APK 校验报告与并行 CI/分发同步 |
 | 只读参考实现 | `references/xuexitong-cli/` | 上游超星协议只读对照参考，不参与构建且严禁直接修改 |
 
 ---
@@ -83,7 +83,7 @@
    - 前台 `main` 初始化通知服务与 `AssignmentStore` 后，**先完成本机会话与快照恢复**，再挂载 `StudyAssistantApp` 与 `AppShell`（`GoRouter` + 4 主 Tab），保证通知点击深链与首页渲染不会读取到未恢复的空白状态。
 2. **学习通多源采集、时间信任裁决与排序投影链路**
    - `AssignmentStore` 驱动 `ChaoxingLocalClient` 拉取课程、作业、考试、课堂与通知等接口响应 → 经各 `Parser` 与 `AssignmentGrouping` 归并 → `CourseworkDeadline` 与 `AssignmentQuery` 裁决官方可信时间、手动截止与展示范围 → 写入按账号隔离的 `LocalAssignmentRepository` 并驱动首页/日历/统计及桌面小组件更新。
-   - 首页默认快速刷新。课表同会话可复用 30 分钟，跳过明确已结课或归档且没有未完成课业的课程，保留人工恢复和召回。账号快刷的正式作业、课堂活动与考试共享最多 3 路读取。课堂列表可使用正式作业尾段空位，课堂详情与考试仍在正式作业采集结束后读取。课堂列表缺少个人提交状态，详情用于核对重开与补交，未读到详情时保留同一活动的旧记录。指纹未变且可信的作业详情可复用 6 小时，通知读取到已知页时停止回翻。单课刷新只合并所选课程，显式深度核对重读课表与详情。快速刷新遇到 `429`、`9010` 或打开的断路器会停止后续请求，保留已有课业快照。换号、新号或本机课业缓存为空时，登录后首刷扫描全部学期并重读详情。同号有缓存重登和白天轮询按本学期增量同步，自动检查沿用原有退避。
+   - 首页默认快速刷新。课表在同会话窗口内按策略复用，跳过明确已结课或归档且没有未完成课业的课程，保留人工恢复和召回。账号快刷的正式作业、课堂活动与考试按限流并发池读取；课堂列表可使用正式作业尾段空位，课堂详情与考试仍在正式作业采集结束后读取。课堂列表缺少个人提交状态，详情用于核对重开与补交，未读到详情时保留同一活动的旧记录。指纹未变且可信的作业详情在缓存有效期内复用，通知读取到已知页时停止回翻。单课刷新只合并所选课程，显式深度核对重读课表与详情。快速刷新遇到 `429`、`9010` 或打开的断路器会停止后续请求，保留已有课业快照。换号、新号或本机课业缓存为空时，登录后首刷扫描全部学期并重读详情；同号有缓存重登和白天轮询按本学期增量同步，自动检查沿用原有退避（具体缓存窗口与并发常量以源码策略类为准）。
 3. **前后台双引擎检查与版本化原生提醒链路**
    - 触发源包括前台同步、WorkManager 定时检查（`FlutterCheckWorker` 拉起无界面 `backgroundMain`）及系统通知监听（`ChaoxingNotificationListener` 写入增量信号）。
    - 写入前先通过 `BackgroundReminderBridge` 获取跨引擎同步/写租约并校对 `sessionEpoch`，在原生 `ReminderDatabase` 标记挂起更新后再持久化 `SharedPreferences`，随后凭读取时的 `mutationVersion` 提交提醒计划并调度 `AssignmentAlarmScheduler`；闹钟到期后经原生二次校验资格与夜间静音窗，再通过版本化有声渠道投递或延后。
@@ -93,7 +93,7 @@
    - 本机仓储在保存 `ManualEntry` 时记录变更，并维护账号级 `cloud_sync_meta_v1` 元数据。它保存条目版本、墓碑、待推 ID 和本机写入证明所用的随机种子。`AssignmentStore` 保证同一账号同时只运行一次同步，`ManualCloudSyncEngine` 按拉取、合并、推送的顺序执行。
    - 首次恢复已有云库时，先拉取并验证远端记录，再持久化目标库、写入身份和待推队列。若仍有待推条目，页面显示数量（`recoveredPending`），由下一轮上传。AES-256-GCM 密文内的写入证明让本机能在回执丢失后识别自己的写入。接近单条容量上限时使用可逆的紧凑数组保留证明。
    - `SupabaseCloudSyncTransport` 携带 `x-sync-auth` 调用 `cloud_sync_pull` / `cloud_sync_push`。Supabase 私有 schema 保存待办密文，以及库标识、鉴权摘要、条目标识、版本、游标、删除标记和同步时间等元数据。内容解密使用客户端保存的密钥。
-   - `SettingsCloudSyncEngine` 在待办同步后走独立 RPC，持久化并重放精确信封。置顶按 39 片整组比较版本，课程设置和课业状态按字段三方合并。`w-` 只用于身份可验证的正式作业和课堂活动。旧 pull 过滤 `w-`，首次 v2 pull 从零补齐。服务端保留每条设置最近 16 个密文哈希，在冲突外层返回 `applied_earlier`。置顶、课程、课业状态及同步元数据用同一个本机检查点提交和恢复；发现检查点损坏时暂停云同步推送与备份导出。
+   - `SettingsCloudSyncEngine` 在待办同步后走独立 RPC，持久化并重放精确信封。置顶按片整组比较版本，课程设置和课业状态按字段三方合并。`w-` 只用于身份可验证的正式作业和课堂活动。旧 pull 过滤 `w-`，首次 v2 pull 从零补齐。服务端保留每条设置近期密文哈希窗口，在冲突外层返回 `applied_earlier`（分片数与窗口大小以源码和 SQL 迁移为准）。置顶、课程、课业状态及同步元数据用同一个本机检查点提交和恢复；发现检查点损坏时暂停云同步推送与备份导出。
 5. **双源应用更新与口令加密备份链路**
    - 默认源下，启动与手动检查并行读取各自的 Gitee 清单和 GitHub 正式 Release 列表，选择最高正式版本。原生预检核对包名、与已安装应用的签名一致性、递增版本码和最低 SDK。包含原生库的架构均须有 Flutter 引擎，其中至少一种架构须受本机支持。正式包的 ARM64 / x86_64 双 ABI 在发布时校验。备份模块通过原生 `BackupCrypto` 和系统文件选择器导入导出口令加密快照。
    - GitHub Release 触发 Gitee 两份固定清单更新。镜像 APK 完整回下载并核对签名与哈希后，两份清单才将 Gitee 设为主链。

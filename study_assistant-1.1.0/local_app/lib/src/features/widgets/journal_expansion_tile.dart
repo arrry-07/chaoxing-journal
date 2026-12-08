@@ -30,9 +30,9 @@ class JournalExpansionTile extends StatefulWidget {
     this.expandedCrossAxisAlignment = CrossAxisAlignment.stretch,
     this.onExpansionChanged,
   }) : assert(
-          expanded == null || storageKey == null,
-          'A controlled tile must not also persist its own expansion state.',
-        );
+         expanded == null || storageKey == null,
+         'A controlled tile must not also persist its own expansion state.',
+       );
 
   final Widget title;
   final Widget? subtitle;
@@ -169,18 +169,12 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
     final chevron = AnimatedBuilder(
       animation: _chevronController,
       builder: (context, child) {
-        final turns =
-            reduced ? (isExpanded ? 0.5 : 0.0) : _chevronController.value;
-        return Transform.rotate(
-          angle: turns * math.pi * 2,
-          child: child,
-        );
+        final turns = reduced
+            ? (isExpanded ? 0.5 : 0.0)
+            : _chevronController.value;
+        return Transform.rotate(angle: turns * math.pi * 2, child: child);
       },
-      child: Icon(
-        Icons.expand_more_rounded,
-        size: 20,
-        color: journal.muted,
-      ),
+      child: Icon(Icons.expand_more_rounded, size: 20, color: journal.muted),
     );
 
     final Widget childrenContent = Padding(
@@ -214,19 +208,20 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
           )
         : (isExpanded ? childrenContent : const SizedBox.shrink());
 
-    final resolvedPadding = (widget.tilePadding ??
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 10))
-        .resolve(Directionality.of(context));
+    final resolvedPadding =
+        (widget.tilePadding ??
+                const EdgeInsets.symmetric(
+                  horizontal: JournalSpacing.lg,
+                  vertical: 10,
+                ))
+            .resolve(Directionality.of(context));
     final titleColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        DefaultTextStyle.merge(
-          style: journal.entryTitle,
-          child: widget.title,
-        ),
+        DefaultTextStyle.merge(style: journal.entryTitle, child: widget.title),
         if (widget.subtitle != null) ...[
-          const SizedBox(height: 2),
+          const SizedBox(height: JournalSpacing.xxs),
           DefaultTextStyle.merge(
             style: journal.metadata,
             child: widget.subtitle!,
@@ -252,11 +247,11 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
                       children: [
                         if (widget.leading != null) ...[
                           widget.leading!,
-                          const SizedBox(width: 12),
+                          const SizedBox(width: JournalSpacing.md),
                         ],
                         Expanded(child: titleColumn),
                         if (widget.showChevron) ...[
-                          const SizedBox(width: 8),
+                          const SizedBox(width: JournalSpacing.sm),
                           chevron,
                         ],
                       ],
@@ -284,14 +279,14 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
                           padding: EdgeInsets.fromLTRB(
                             resolvedPadding.left,
                             resolvedPadding.top,
-                            8,
+                            JournalSpacing.sm,
                             resolvedPadding.bottom,
                           ),
                           child: Row(
                             children: [
                               if (widget.leading != null) ...[
                                 widget.leading!,
-                                const SizedBox(width: 12),
+                                const SizedBox(width: JournalSpacing.md),
                               ],
                               Expanded(child: titleColumn),
                             ],
@@ -302,10 +297,10 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               widget.trailing!,
               if (widget.showChevron) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: JournalSpacing.sm),
                 Semantics(
                   button: true,
                   expanded: isExpanded,
@@ -315,7 +310,7 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
                   child: Material(
                     type: MaterialType.transparency,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(24),
+                      borderRadius: JournalRadii.xlBorder,
                       onTap: _toggle,
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(
@@ -323,8 +318,9 @@ class _JournalExpansionTileState extends State<JournalExpansionTile>
                           minHeight: 48,
                         ),
                         child: Padding(
-                          padding:
-                              EdgeInsets.only(right: resolvedPadding.right),
+                          padding: EdgeInsets.only(
+                            right: resolvedPadding.right,
+                          ),
                           child: Center(child: chevron),
                         ),
                       ),

@@ -5,18 +5,15 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../models/study_notebook.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/assignment_store.dart';
 
 import 'journal_context_menu.dart';
 import 'journal_swipe_tile.dart';
 import 'manual_home_card.dart';
 
-typedef HomeManualFeedback = void Function(
-  String message, {
-  VoidCallback? action,
-  String? actionLabel,
-});
+typedef HomeManualFeedback =
+    void Function(String message, {VoidCallback? action, String? actionLabel});
 
 /// Manual-entry operations shared by the home list and its context menu.
 ///
@@ -49,12 +46,10 @@ class HomeManualActions {
     ManualEntry? entry,
     String? initialCourse,
     String? initialKind,
-  })? fallbackEditorBuilder;
+  })?
+  fallbackEditorBuilder;
 
-  Future<void> openDetail(
-    BuildContext context,
-    ManualEntry entry,
-  ) async {
+  Future<void> openDetail(BuildContext context, ManualEntry entry) async {
     if (!isMounted()) return;
     final router = GoRouter.maybeOf(context);
     if (router != null) {
@@ -63,11 +58,10 @@ class HomeManualActions {
     }
     final detailBuilder = fallbackDetailBuilder;
     if (!isMounted() || detailBuilder == null) return;
-    await Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
-        builder: (_) => detailBuilder(entry.id),
-      ),
-    );
+    await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(MaterialPageRoute<void>(builder: (_) => detailBuilder(entry.id)));
   }
 
   Future<void> openEditor(
@@ -93,11 +87,11 @@ class HomeManualActions {
         entry != null
             ? '/assignments/manual/${Uri.encodeComponent(entry.id)}/edit'
             : queryParams.isEmpty
-                ? '/assignments/new'
-                : Uri(
-                    path: '/assignments/new',
-                    queryParameters: queryParams,
-                  ).toString(),
+            ? '/assignments/new'
+            : Uri(
+                path: '/assignments/new',
+                queryParameters: queryParams,
+              ).toString(),
       );
       return;
     }
@@ -357,8 +351,9 @@ Widget buildHomeManualTile({
             ? null
             : JournalSwipeAction(
                 label: isPinned ? '取消置顶' : '置顶',
-                icon:
-                    isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                icon: isPinned
+                    ? Icons.push_pin_rounded
+                    : Icons.push_pin_outlined,
                 color: journal.ink,
                 backgroundColor: journal.parchment,
                 onTrigger: () => unawaited(actions.togglePin(entry)),

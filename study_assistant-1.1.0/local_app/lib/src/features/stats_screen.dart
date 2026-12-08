@@ -7,12 +7,9 @@ import 'package:go_router/go_router.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
-import '../models/assignment.dart';
-import '../models/sync_report.dart';
-import '../services/assignment_statistics.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
 import '../services/clawd_companion_controller.dart';
-import '../services/course_term_catalog.dart';
 import '../services/interaction_feedback_service.dart';
 import '../services/local_record_query.dart';
 import 'widgets/clawd_speech_bubble.dart';
@@ -71,8 +68,9 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   final GlobalKey _stackKey = GlobalKey();
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0.0);
-  final ValueNotifier<Offset> _cameoAnchor =
-      ValueNotifier<Offset>(const Offset(156.0, 48.0));
+  final ValueNotifier<Offset> _cameoAnchor = ValueNotifier<Offset>(
+    const Offset(156.0, 48.0),
+  );
   bool _appResumed = true;
   bool _tickerEnabled = true;
   bool _isCurrentRoute = true;
@@ -103,10 +101,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
         operationError: store.operationError,
       );
       if (after.phase == SyncPhase.failed || after.phase == SyncPhase.partial) {
-        _feedback.show(
-          context,
-          SnackBar(content: Text(after.summary)),
-        );
+        _feedback.show(context, SnackBar(content: Text(after.summary)));
       }
     } finally {
       if (mounted) {
@@ -117,8 +112,9 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
 
   ClawdCompanionController _ensureClawdController() {
     if (_clawdController != null) return _clawdController!;
-    return _localClawdController ??=
-        ClawdCompanionController(clock: widget.clock);
+    return _localClawdController ??= ClawdCompanionController(
+      clock: widget.clock,
+    );
   }
 
   double _currentScrollOffset() {
@@ -164,8 +160,10 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
         _titleRowKey.currentContext?.findRenderObject() as RenderBox?;
     if (rowBox != null && rowBox.attached && rowBox.hasSize) {
       final rowTopLeft = rowBox.localToGlobal(Offset.zero, ancestor: stackBox);
-      bottomInStack =
-          math.max(bottomInStack, rowTopLeft.dy + rowBox.size.height);
+      bottomInStack = math.max(
+        bottomInStack,
+        rowTopLeft.dy + rowBox.size.height,
+      );
     }
     final nextAtZero = Offset(
       topLeft.dx + cameoBox.size.width * 0.5,
@@ -188,10 +186,12 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     final coursework = store.courseworkState;
     final overviewScoped = store
         .statsAssignmentsForScope(_termScope, now: now)
-        .where((a) => AssignmentStatistics.isCountedInOverview(
-              a,
-              coursework: coursework,
-            ))
+        .where(
+          (a) => AssignmentStatistics.isCountedInOverview(
+            a,
+            coursework: coursework,
+          ),
+        )
         .toList(growable: false);
     final rangeResult = LocalRecordQuery.filterStatsRecords(
       overviewScoped,
@@ -217,10 +217,12 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     if (controller == null) return;
     final isSharedController = !identical(controller, _localClawdController);
     if (isSharedController && !_isCurrentRoute) return;
-    final busy = widget.store.isLoading ||
+    final busy =
+        widget.store.isLoading ||
         widget.store.syncReport.phase == SyncPhase.running;
-    final hasError =
-        ClawdCompanionController.resolveHasBlockingSyncNotice(widget.store);
+    final hasError = ClawdCompanionController.resolveHasBlockingSyncNotice(
+      widget.store,
+    );
     controller.updateEnvironment(
       displayPrefs: widget.store.display,
       appResumed: _appResumed,
@@ -249,7 +251,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     super.initState();
     _appResumed =
         (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
-            AppLifecycleState.resumed;
+        AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _now = widget.clock?.call() ?? DateTime.now();
@@ -271,9 +273,11 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _reducedMotion = JournalMotion.isReducedMotion(context);
     final scoped = ClawdCompanionScope.maybeOf(context);
-    _clawdController = scoped ??
-        (_localClawdController ??=
-            ClawdCompanionController(clock: widget.clock));
+    _clawdController =
+        scoped ??
+        (_localClawdController ??= ClawdCompanionController(
+          clock: widget.clock,
+        ));
     _syncClawdEnvironment(notify: false);
   }
 
@@ -314,14 +318,16 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  List<Assignment> _actionableRecords(_StatsGroup group, DateTime now) =>
-      group.records
-          .where((r) => AssignmentStatistics.isPendingCourseAttention(
-                r,
-                now,
-                coursework: widget.store.courseworkState,
-              ))
-          .toList(growable: false);
+  List<Assignment> _actionableRecords(_StatsGroup group, DateTime now) => group
+      .records
+      .where(
+        (r) => AssignmentStatistics.isPendingCourseAttention(
+          r,
+          now,
+          coursework: widget.store.courseworkState,
+        ),
+      )
+      .toList(growable: false);
 
   Future<void> _unfollowCourseWithUndo(
     BuildContext context,
@@ -420,454 +426,459 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: widget.store,
-        builder: (context, _) {
-          final journal = Journal.of(context);
-          final store = widget.store;
-          final now = _now;
-          final coursework = store.courseworkState;
-          final overviewScoped = store
-              .statsAssignmentsForScope(_termScope, now: now)
-              .where((a) => AssignmentStatistics.isCountedInOverview(
-                    a,
-                    coursework: coursework,
-                  ))
+    animation: widget.store,
+    builder: (context, _) {
+      final journal = Journal.of(context);
+      final store = widget.store;
+      final now = _now;
+      final coursework = store.courseworkState;
+      final overviewScoped = store
+          .statsAssignmentsForScope(_termScope, now: now)
+          .where(
+            (a) => AssignmentStatistics.isCountedInOverview(
+              a,
+              coursework: coursework,
+            ),
+          )
+          .toList(growable: false);
+      final rangeResult = LocalRecordQuery.filterStatsRecords(
+        overviewScoped,
+        _range,
+        now,
+      );
+      final records = rangeResult.records;
+      final excludedUnscheduled = rangeResult.excludedUnscheduledCount;
+      final stats = AssignmentStatistics(
+        records,
+        now: now,
+        coursework: coursework,
+      );
+      final keyed = <String, List<Assignment>>{};
+      final accountExams = <Assignment>[];
+      final otherUnkeyed = <Assignment>[];
+      for (final record in records) {
+        final key = record.courseKey;
+        if (key != null) {
+          (keyed[key] ??= []).add(record);
+        } else if (record.isExam) {
+          accountExams.add(record);
+        } else {
+          otherUnkeyed.add(record);
+        }
+      }
+      final keys = keyed.keys.toList()..sort();
+      final groups = <_StatsGroup>[
+        for (final key in keys)
+          _StatsGroup(
+            keyed[key]!.first.courseName,
+            keyed[key]!,
+            scope: LocalRecordScopeFilter.followedStats,
+            courseKey: key,
+          ),
+        if (accountExams.isNotEmpty)
+          _StatsGroup(
+            '账号考试',
+            accountExams,
+            scope: LocalRecordScopeFilter.accountExam,
+          ),
+        if (otherUnkeyed.isNotEmpty)
+          _StatsGroup(
+            '其他课业',
+            otherUnkeyed,
+            scope: LocalRecordScopeFilter.otherUnkeyed,
+          ),
+      ];
+
+      final pendingEntries =
+          [
+                for (final g in groups)
+                  () {
+                    final actionable = _actionableRecords(g, now);
+                    final own = AssignmentStatistics(
+                      actionable,
+                      now: now,
+                      coursework: coursework,
+                    );
+                    return (group: g, actionable: actionable, own: own);
+                  }(),
+              ]
+              .where(
+                (entry) =>
+                    entry.own.pending + entry.own.expired + entry.own.unknown >
+                    0,
+              )
               .toList(growable: false);
-          final rangeResult = LocalRecordQuery.filterStatsRecords(
-            overviewScoped,
-            _range,
-            now,
+      final pendingGroups = [for (final entry in pendingEntries) entry.group];
+
+      final allUnknown = stats.total > 0 && stats.unknown == stats.total;
+      final barColors = CompletionPieChart.colorsFor(journal);
+      final controller = _ensureClawdController();
+      final showCameo = store.display.showClawdOnSecondaryTabs;
+      final statsSnapshot = ClawdPageContextSnapshot(
+        tab: ClawdPrimaryTab.stats,
+        statsCompletionPercent: allUnknown ? 0 : stats.percentages[0],
+        statsTotalCount: stats.total,
+        statsPendingCount: stats.pending + stats.expired + stats.unknown,
+      );
+      if (showCameo) {
+        _scheduleCameoAnchorMeasure();
+      }
+
+      final busy =
+          _refreshing ||
+          store.isLoading ||
+          store.syncReport.phase == SyncPhase.running;
+      final refreshBtn = store.isAuthenticated
+          ? IconButton(
+              key: const ValueKey('stats-refresh-button'),
+              tooltip: '刷新作业',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              onPressed: busy ? null : _refresh,
+              icon: busy
+                  ? (_reducedMotion
+                        ? const Icon(Icons.hourglass_top_rounded, size: 20)
+                        : SizedBox.square(
+                            dimension: 19,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: journal.ink,
+                            ),
+                          ))
+                  : const Icon(Icons.sync_rounded, size: 21),
+            )
+          : null;
+      final statsListView = LayoutBuilder(
+        builder: (context, constraints) {
+          final horizontal = math.max(
+            16.0,
+            (constraints.maxWidth - 680.0) / 2.0,
           );
-          final records = rangeResult.records;
-          final excludedUnscheduled = rangeResult.excludedUnscheduledCount;
-          final stats =
-              AssignmentStatistics(records, now: now, coursework: coursework);
-          final keyed = <String, List<Assignment>>{};
-          final accountExams = <Assignment>[];
-          final otherUnkeyed = <Assignment>[];
-          for (final record in records) {
-            final key = record.courseKey;
-            if (key != null) {
-              (keyed[key] ??= []).add(record);
-            } else if (record.isExam) {
-              accountExams.add(record);
-            } else {
-              otherUnkeyed.add(record);
-            }
-          }
-          final keys = keyed.keys.toList()..sort();
-          final groups = <_StatsGroup>[
-            for (final key in keys)
-              _StatsGroup(
-                keyed[key]!.first.courseName,
-                keyed[key]!,
-                scope: LocalRecordScopeFilter.followedStats,
-                courseKey: key,
-              ),
-            if (accountExams.isNotEmpty)
-              _StatsGroup(
-                '账号考试',
-                accountExams,
-                scope: LocalRecordScopeFilter.accountExam,
-              ),
-            if (otherUnkeyed.isNotEmpty)
-              _StatsGroup(
-                '其他课业',
-                otherUnkeyed,
-                scope: LocalRecordScopeFilter.otherUnkeyed,
-              ),
-          ];
-
-          final pendingEntries = [
-            for (final g in groups)
-              () {
-                final actionable = _actionableRecords(g, now);
-                final own = AssignmentStatistics(
-                  actionable,
-                  now: now,
-                  coursework: coursework,
-                );
-                return (group: g, actionable: actionable, own: own);
-              }(),
-          ]
-              .where((entry) =>
-                  entry.own.pending + entry.own.expired + entry.own.unknown > 0)
-              .toList(growable: false);
-          final pendingGroups = [
-            for (final entry in pendingEntries) entry.group,
-          ];
-
-          final allUnknown = stats.total > 0 && stats.unknown == stats.total;
-          final barColors = CompletionPieChart.colorsFor(journal);
-          final controller = _ensureClawdController();
-          final showCameo = store.display.showClawdOnSecondaryTabs;
-          final statsSnapshot = ClawdPageContextSnapshot(
-            tab: ClawdPrimaryTab.stats,
-            statsCompletionPercent: allUnknown ? 0 : stats.percentages[0],
-            statsTotalCount: stats.total,
-            statsPendingCount: stats.pending + stats.expired + stats.unknown,
-          );
-          if (showCameo) {
-            _scheduleCameoAnchorMeasure();
-          }
-
-          final busy = _refreshing ||
-              store.isLoading ||
-              store.syncReport.phase == SyncPhase.running;
-          final refreshBtn = store.isAuthenticated
-              ? IconButton(
-                  key: const ValueKey('stats-refresh-button'),
-                  tooltip: '刷新作业',
-                  constraints:
-                      const BoxConstraints(minWidth: 48, minHeight: 48),
-                  onPressed: busy ? null : _refresh,
-                  icon: busy
-                      ? (_reducedMotion
-                          ? const Icon(Icons.hourglass_top_rounded, size: 20)
-                          : SizedBox.square(
-                              dimension: 19,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: journal.ink,
-                              ),
-                            ))
-                      : const Icon(Icons.sync_rounded, size: 21),
-                )
-              : null;
-          final statsListView = LayoutBuilder(
-            builder: (context, constraints) {
-              final horizontal =
-                  math.max(16.0, (constraints.maxWidth - 680.0) / 2.0);
-              return ListView(
-                key: const PageStorageKey('stats-list'),
-                controller: _scrollController,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  horizontal,
-                  14,
-                  horizontal,
-                  JournalLayout.floatingNavClearance(context),
-                ),
+          return ListView(
+            key: const PageStorageKey('stats-list'),
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              horizontal,
+              14,
+              horizontal,
+              JournalLayout.floatingNavClearance(context),
+            ),
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Row(
-                            key: _titleRowKey,
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              const Flexible(
-                                child: JournalHeading('课业统计', bookTitle: true),
-                              ),
-                              if (showCameo)
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 6),
-                                  child: ValueListenableBuilder<double>(
-                                    valueListenable: _scrollOffset,
-                                    builder: (context, offset, child) =>
-                                        TickerMode(
-                                      enabled: offset < 96.0,
-                                      child: child!,
-                                    ),
-                                    child: KeyedSubtree(
-                                      key: _cameoKey,
-                                      child: ClawdTabCameo(
-                                        key:
-                                            const ValueKey('stats-pixel-buddy'),
-                                        controller: controller,
-                                        snapshotBuilder: () {
-                                          _measureCameoAnchorNow();
-                                          return statsSnapshot;
-                                        },
-                                      ),
-                                    ),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        key: _titleRowKey,
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const Flexible(
+                            child: JournalHeading('课业统计', bookTitle: true),
+                          ),
+                          if (showCameo)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: ValueListenableBuilder<double>(
+                                valueListenable: _scrollOffset,
+                                builder: (context, offset, child) => TickerMode(
+                                  enabled: offset < 96.0,
+                                  child: child!,
+                                ),
+                                child: KeyedSubtree(
+                                  key: _cameoKey,
+                                  child: ClawdTabCameo(
+                                    key: const ValueKey('stats-pixel-buddy'),
+                                    controller: controller,
+                                    snapshotBuilder: () {
+                                      _measureCameoAnchorNow();
+                                      return statsSnapshot;
+                                    },
                                   ),
                                 ),
-                            ],
-                          ),
-                        ),
+                              ),
+                            ),
+                        ],
                       ),
-                      if (refreshBtn != null) refreshBtn,
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _StatsTermScopeBar(
-                    selected: _termScope,
-                    onChanged: (scope) {
-                      if (_termScope == scope) return;
-                      JournalMotion.tap(store.display);
-                      setState(() => _termScope = scope);
-                      _syncClawdEnvironment(notify: false);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  _StatsRangeSegmentedBar(
-                    selected: _range,
-                    onChanged: (next) {
-                      JournalMotion.tap(store.display);
-                      setState(() => _range = next);
-                      _syncClawdEnvironment(notify: false);
-                    },
-                  ),
-                  if (_range != StatsTimeRange.all &&
-                      excludedUnscheduled > 0) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '不含 $excludedUnscheduled 项无确定时间课业',
-                      style: journal.metadata,
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  if (stats.total == 0)
-                    JournalGroupedCard(
-                      key: const ValueKey('stats-empty-card'),
-                      padding: const EdgeInsets.all(18),
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('暂无可统计的作业', style: journal.entryTitle),
-                            if (_range != StatsTimeRange.all) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                '${_range.label}内暂无带确定时间的课业记录，可切回“不限时间”查看。',
-                                style: journal.metadata,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    )
-                  else
-                    JournalGroupedCard(
-                      key: const ValueKey('stats-overview-card'),
-                      dividerIndent: 16,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Expanded(
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.centerLeft,
-                                        child: _AnimatedRatioHero(
-                                          key: ValueKey(
-                                              'stats-ratio-${_termScope.name}-${_range.name}'),
-                                          completed: stats.completed,
-                                          total: stats.total,
-                                          journal: journal,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: allUnknown
-                                          ? journal.parchment
-                                          : journal.sage,
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                    child: Text(
-                                      allUnknown
-                                          ? '状态待确认'
-                                          : '${stats.percentages[0]}%',
-                                      style: journal.pillLabel.copyWith(
-                                        color: allUnknown
-                                            ? journal.muted
-                                            : journal.isDark
-                                                ? journal.accent
-                                                : journal.ink,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  const JournalInfoButton(
-                                    title: '统计口径说明',
-                                    items: [
-                                      '统计范围为已关注课程的作业/任务与账号级考试。',
-                                      '已在本机隐藏的记录不计入统计；纯广播考试通知不计入完成率与状态桶，可在“学习记录（全部状态）”完整查看；其余提交状态未知的记录计入总数，不折算为已完成。',
-                                      '切换未来 7 天 / 30 天时，无确定时间的课业不参与时间窗口统计。',
-                                      '点击状态行或课程行查看明细；长按或左滑课程行可快捷取消关注或本机隐藏。',
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              _MultiSegmentStatsBar(
-                                counts: stats.counts,
-                                colors: barColors,
-                                trackColor: journal.parchment,
-                                overdueStripeColor: journal.isDark
-                                    ? journal.paper.withValues(alpha: 0.38)
-                                    : Colors.white.withValues(alpha: 0.55),
-                                animateDuration: JournalMotion.duration(
-                                  context,
-                                  const Duration(milliseconds: 230),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        for (var i = 0; i < 4; i++)
-                          if (i < 3 || stats.unknown > 0)
-                            _buildStatusRow(
-                              context,
-                              index: i,
-                              label: CompletionPieChart.labels[i],
-                              subtitle: i == 0 && stats.localCompleted > 0
-                                  ? '含本机标记 ${stats.localCompleted} 份'
-                                  : null,
-                              count: stats.counts[i],
-                              percent: stats.percentages[i],
-                              dotColor: barColors[i],
-                              journal: journal,
-                            ),
-                      ],
-                    ),
-                  const SizedBox(height: 18),
-                  JournalGroupedCard(
-                    key: pendingGroups.isEmpty
-                        ? const ValueKey('stats-course-empty')
-                        : const ValueKey('stats-course-card'),
-                    headerKey: const ValueKey('stats-course-header'),
-                    title: '各课程待处理',
-                    trailing: pendingGroups.isNotEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: journal.parchment,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                '共 ${pendingGroups.length} 门',
-                                style: journal.badge.copyWith(
-                                  color: journal.muted,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          )
-                        : null,
-                    dividerIndent: 52,
-                    children: [
-                      if (pendingGroups.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            '当前没有待处理的课程',
-                            style: journal.metadata,
-                          ),
-                        )
-                      else
-                        for (final entry in pendingEntries)
-                          _buildCourseRow(
-                            context,
-                            group: entry.group,
-                            actionable: entry.actionable,
-                            own: entry.own,
-                            allGroups: groups,
-                            now: now,
-                            journal: journal,
-                          ),
-                    ],
                   ),
+                  if (refreshBtn != null) refreshBtn,
                 ],
-              );
-            },
-          );
-          final scrollContent = NotificationListener<ScrollNotification>(
-            onNotification: (notification) {
-              if (notification.depth != 0) return false;
-              if (notification is ScrollUpdateNotification &&
-                  (notification.scrollDelta ?? 0.0).abs() > 0.5) {
-                final active = controller.activeBubble;
-                if (active != null && active.tab == ClawdPrimaryTab.stats) {
-                  controller.dismissBubble();
-                }
-              } else if (notification is ScrollEndNotification) {
-                _measureCameoAnchorNow();
-              }
-              return false;
-            },
-            child: store.isAuthenticated
-                ? RefreshIndicator(
-                    color: journal.accent,
-                    backgroundColor: journal.sheet,
-                    onRefresh: _refresh,
-                    child: statsListView,
-                  )
-                : statsListView,
-          );
-
-          return Material(
-            type: MaterialType.transparency,
-            child: Stack(
-              key: _stackKey,
-              children: [
-                scrollContent,
-                Positioned.fill(
-                  child: AnimatedBuilder(
-                    animation: Listenable.merge(
-                      [controller, _cameoAnchor, _scrollOffset],
-                    ),
-                    builder: (context, _) {
-                      final bubble = controller.activeBubble;
-                      if (!showCameo ||
-                          controller.isSyncing ||
-                          controller.hasSyncErrorOrPending ||
-                          bubble == null ||
-                          bubble.tab != ClawdPrimaryTab.stats) {
-                        return const SizedBox.shrink();
-                      }
-                      final screenW = MediaQuery.sizeOf(context).width;
-                      final maxW = math.min(
-                        220.0,
-                        math.max(96.0, screenW - 36.0),
-                      );
-                      final anchor = _cameoAnchor.value;
-                      return ClawdAnchoredSpeechBubble(
-                        bubbleKey: const ValueKey('clawd-speech-bubble'),
-                        message: bubble,
-                        anchorX: anchor.dx,
-                        top: math.max(
-                          8.0,
-                          anchor.dy - _scrollOffset.value + 4.0,
-                        ),
-                        minLeft: 18.0,
-                        safeRight: math.max(18.0, screenW - 18.0),
-                        maxWidth: maxW,
-                        pointerDirection: ClawdBubblePointerDirection.up,
-                        onTap: controller.onBubbleTapped,
-                      );
-                    },
-                  ),
+              ),
+              const SizedBox(height: 10),
+              _StatsTermScopeBar(
+                selected: _termScope,
+                onChanged: (scope) {
+                  if (_termScope == scope) return;
+                  JournalMotion.tap(store.display);
+                  setState(() => _termScope = scope);
+                  _syncClawdEnvironment(notify: false);
+                },
+              ),
+              const SizedBox(height: 10),
+              _StatsRangeSegmentedBar(
+                selected: _range,
+                onChanged: (next) {
+                  JournalMotion.tap(store.display);
+                  setState(() => _range = next);
+                  _syncClawdEnvironment(notify: false);
+                },
+              ),
+              if (_range != StatsTimeRange.all && excludedUnscheduled > 0) ...[
+                const SizedBox(height: JournalSpacing.sm),
+                Text(
+                  '不含 $excludedUnscheduled 项无确定时间课业',
+                  style: journal.metadata,
                 ),
               ],
-            ),
+              const SizedBox(height: JournalSpacing.md),
+              if (stats.total == 0)
+                JournalGroupedCard(
+                  key: const ValueKey('stats-empty-card'),
+                  padding: const EdgeInsets.all(18),
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('暂无可统计的作业', style: journal.entryTitle),
+                        if (_range != StatsTimeRange.all) ...[
+                          const SizedBox(height: JournalSpacing.xs),
+                          Text(
+                            '${_range.label}内暂无带确定时间的课业记录，可切回“不限时间”查看。',
+                            style: journal.metadata,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                )
+              else
+                JournalGroupedCard(
+                  key: const ValueKey('stats-overview-card'),
+                  dividerIndent: 16,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        14,
+                        10,
+                        14,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: _AnimatedRatioHero(
+                                      key: ValueKey(
+                                        'stats-ratio-${_termScope.name}-${_range.name}',
+                                      ),
+                                      completed: stats.completed,
+                                      total: stats.total,
+                                      journal: journal,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: JournalSpacing.sm),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: JournalSpacing.xs,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: allUnknown
+                                      ? journal.parchment
+                                      : journal.sage,
+                                  borderRadius: JournalRadii.mdBorder,
+                                ),
+                                child: Text(
+                                  allUnknown
+                                      ? '状态待确认'
+                                      : '${stats.percentages[0]}%',
+                                  style: journal.pillLabel.copyWith(
+                                    color: allUnknown
+                                        ? journal.muted
+                                        : journal.isDark
+                                        ? journal.accent
+                                        : journal.ink,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const JournalInfoButton(
+                                title: '统计口径说明',
+                                items: [
+                                  '统计范围为已关注课程的作业/任务与账号级考试。',
+                                  '已在本机隐藏的记录不计入统计；纯广播考试通知不计入完成率与状态桶，可在“学习记录（全部状态）”完整查看；其余提交状态未知的记录计入总数，不折算为已完成。',
+                                  '切换未来 7 天 / 30 天时，无确定时间的课业不参与时间窗口统计。',
+                                  '点击状态行或课程行查看明细；长按或左滑课程行可快捷取消关注或本机隐藏。',
+                                ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: JournalSpacing.md),
+                          _MultiSegmentStatsBar(
+                            counts: stats.counts,
+                            colors: barColors,
+                            trackColor: journal.parchment,
+                            overdueStripeColor: journal.isDark
+                                ? journal.paper.withValues(alpha: 0.38)
+                                : Colors.white.withValues(alpha: 0.55),
+                            animateDuration: JournalMotion.duration(
+                              context,
+                              const Duration(milliseconds: 230),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    for (var i = 0; i < 4; i++)
+                      if (i < 3 || stats.unknown > 0)
+                        _buildStatusRow(
+                          context,
+                          index: i,
+                          label: CompletionPieChart.labels[i],
+                          subtitle: i == 0 && stats.localCompleted > 0
+                              ? '含本机标记 ${stats.localCompleted} 份'
+                              : null,
+                          count: stats.counts[i],
+                          percent: stats.percentages[i],
+                          dotColor: barColors[i],
+                          journal: journal,
+                        ),
+                  ],
+                ),
+              const SizedBox(height: 18),
+              JournalGroupedCard(
+                key: pendingGroups.isEmpty
+                    ? const ValueKey('stats-course-empty')
+                    : const ValueKey('stats-course-card'),
+                headerKey: const ValueKey('stats-course-header'),
+                title: '各课程待处理',
+                trailing: pendingGroups.isNotEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: JournalSpacing.sm,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: journal.parchment,
+                            borderRadius: JournalRadii.smBorder,
+                          ),
+                          child: Text(
+                            '共 ${pendingGroups.length} 门',
+                            style: journal.badge.copyWith(
+                              color: journal.muted,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      )
+                    : null,
+                dividerIndent: 52,
+                children: [
+                  if (pendingGroups.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(JournalSpacing.lg),
+                      child: Text('当前没有待处理的课程', style: journal.metadata),
+                    )
+                  else
+                    for (final entry in pendingEntries)
+                      _buildCourseRow(
+                        context,
+                        group: entry.group,
+                        actionable: entry.actionable,
+                        own: entry.own,
+                        allGroups: groups,
+                        now: now,
+                        journal: journal,
+                      ),
+                ],
+              ),
+            ],
           );
         },
       );
+      final scrollContent = NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification.depth != 0) return false;
+          if (notification is ScrollUpdateNotification &&
+              (notification.scrollDelta ?? 0.0).abs() > 0.5) {
+            final active = controller.activeBubble;
+            if (active != null && active.tab == ClawdPrimaryTab.stats) {
+              controller.dismissBubble();
+            }
+          } else if (notification is ScrollEndNotification) {
+            _measureCameoAnchorNow();
+          }
+          return false;
+        },
+        child: store.isAuthenticated
+            ? RefreshIndicator(
+                color: journal.accent,
+                backgroundColor: journal.sheet,
+                onRefresh: _refresh,
+                child: statsListView,
+              )
+            : statsListView,
+      );
+
+      return Material(
+        type: MaterialType.transparency,
+        child: Stack(
+          key: _stackKey,
+          children: [
+            scrollContent,
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: Listenable.merge([
+                  controller,
+                  _cameoAnchor,
+                  _scrollOffset,
+                ]),
+                builder: (context, _) {
+                  final bubble = controller.activeBubble;
+                  if (!showCameo ||
+                      controller.isSyncing ||
+                      controller.hasSyncErrorOrPending ||
+                      bubble == null ||
+                      bubble.tab != ClawdPrimaryTab.stats) {
+                    return const SizedBox.shrink();
+                  }
+                  final screenW = MediaQuery.sizeOf(context).width;
+                  final maxW = math.min(220.0, math.max(96.0, screenW - 36.0));
+                  final anchor = _cameoAnchor.value;
+                  return ClawdAnchoredSpeechBubble(
+                    bubbleKey: const ValueKey('clawd-speech-bubble'),
+                    message: bubble,
+                    anchorX: anchor.dx,
+                    top: math.max(8.0, anchor.dy - _scrollOffset.value + 4.0),
+                    minLeft: 18.0,
+                    safeRight: math.max(18.0, screenW - 18.0),
+                    maxWidth: maxW,
+                    pointerDirection: ClawdBubblePointerDirection.up,
+                    onTap: controller.onBubbleTapped,
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 
   Widget _buildStatusRow(
     BuildContext context, {
@@ -881,10 +892,10 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   }) {
     final canTap = count > 0;
     void open() => _openRecords(
-          context,
-          scope: LocalRecordScopeFilter.followedStats,
-          status: _bucketStatusParams[index],
-        );
+      context,
+      scope: LocalRecordScopeFilter.followedStats,
+      status: _bucketStatusParams[index],
+    );
 
     final largeText = JournalLayout.isLargeText(context);
     final indicator = _StatusIndicatorDot(
@@ -896,8 +907,8 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
       borderColor: index == 2
           ? journal.ink.withValues(alpha: 0.35)
           : index == 3
-              ? journal.ochre
-              : null,
+          ? journal.ochre
+          : null,
       borderWidth: index == 3 ? 1.5 : 0.8,
     );
     final semanticLabel = subtitle == null
@@ -906,7 +917,10 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        padding: const EdgeInsets.symmetric(
+          horizontal: JournalSpacing.lg,
+          vertical: 11,
+        ),
         child: largeText
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -934,10 +948,10 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                           ],
                         ),
                         if (subtitle != null) ...[
-                          const SizedBox(height: 2),
+                          const SizedBox(height: JournalSpacing.xxs),
                           Text(subtitle, style: journal.metadata),
                         ],
-                        const SizedBox(height: 2),
+                        const SizedBox(height: JournalSpacing.xxs),
                         Text(
                           '$count 份 · $percent%',
                           style: journal.metadata.copyWith(
@@ -965,7 +979,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                           style: journal.entryTitle,
                         ),
                         if (subtitle != null) ...[
-                          const SizedBox(height: 2),
+                          const SizedBox(height: JournalSpacing.xxs),
                           Text(
                             subtitle,
                             maxLines: 1,
@@ -976,7 +990,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   Text(
                     '$count 份',
                     style: journal.metadata.copyWith(
@@ -996,7 +1010,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: JournalSpacing.xs),
                   SizedBox(
                     width: 20,
                     child: canTap
@@ -1039,8 +1053,8 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     final same = group.accountExam
         ? const <_StatsGroup>[]
         : allGroups
-            .where((other) => !other.accountExam && other.name == group.name)
-            .toList();
+              .where((other) => !other.accountExam && other.name == group.name)
+              .toList();
     final name =
         '${group.name}${same.length > 1 ? ' · 分组${same.indexOf(group) + 1}' : ''}';
     final largeText = JournalLayout.isLargeText(context);
@@ -1050,113 +1064,115 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
       if (own.unknown > 0) '状态待确认 ${own.unknown}',
     ];
     Widget pillsFor({required bool stacked}) => Wrap(
-          spacing: 5,
-          runSpacing: 4,
-          alignment: stacked ? WrapAlignment.start : WrapAlignment.end,
-          children: [
-            if (own.pending > 0)
-              _CourseStatPill(
-                text: '待完成 ${own.pending}',
-                fg: journal.ink,
-                bg: journal.parchment,
-                borderColor: journal.rule,
-                journal: journal,
-              ),
-            if (own.expired > 0)
-              _CourseStatPill(
-                text: '已逾期 ${own.expired}',
-                fg: journal.overdueSky,
-                bg: journal.overdueSkyBg,
-                borderColor: journal.overdueSky.withValues(
-                  alpha: journal.isDark ? 0.36 : 0.25,
-                ),
-                journal: journal,
-              ),
-            if (own.unknown > 0)
-              _CourseStatPill(
-                text: '状态待确认 ${own.unknown}',
-                fg: journal.muted,
-                bg: journal.parchment,
-                borderColor: journal.rule,
-                journal: journal,
-              ),
-          ],
-        );
+      spacing: 5,
+      runSpacing: 4,
+      alignment: stacked ? WrapAlignment.start : WrapAlignment.end,
+      children: [
+        if (own.pending > 0)
+          _CourseStatPill(
+            text: '待完成 ${own.pending}',
+            fg: journal.ink,
+            bg: journal.parchment,
+            borderColor: journal.rule,
+            journal: journal,
+          ),
+        if (own.expired > 0)
+          _CourseStatPill(
+            text: '已逾期 ${own.expired}',
+            fg: journal.overdueSky,
+            bg: journal.overdueSkyBg,
+            borderColor: journal.overdueSky.withValues(
+              alpha: journal.isDark ? 0.36 : 0.25,
+            ),
+            journal: journal,
+          ),
+        if (own.unknown > 0)
+          _CourseStatPill(
+            text: '状态待确认 ${own.unknown}',
+            fg: journal.muted,
+            bg: journal.parchment,
+            borderColor: journal.rule,
+            journal: journal,
+          ),
+      ],
+    );
 
     Widget buildRowContent() => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              group.courseKey == null
-                  ? SizedBox.square(
-                      dimension: 28,
-                      child: Center(
-                        child: Icon(
-                          Icons.description_rounded,
-                          size: 20,
-                          color: journal.muted,
-                        ),
-                      ),
-                    )
-                  : CourseMark(group.name, size: 28),
-              const SizedBox(width: 8),
-              Expanded(
-                child: LayoutBuilder(builder: (context, constraints) {
-                  const minNameWidth = 96.0;
-                  const gap = 6.0;
-                  final pillsWidth = _CourseStatPill.estimateRowWidth(
-                    context,
-                    pillTexts,
-                    spacing: 5,
-                  );
-                  final narrowScaled =
-                      MediaQuery.sizeOf(context).width <= 380 &&
-                          MediaQuery.textScalerOf(context).scale(14) >= 18.0;
-                  final stacked = largeText ||
-                      narrowScaled ||
-                      constraints.maxWidth - gap - pillsWidth < minNameWidth;
-                  if (stacked) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(name, style: journal.entryTitle),
-                        if (pillTexts.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          pillsFor(stacked: true),
-                        ],
-                      ],
-                    );
-                  }
-                  return Row(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: JournalSpacing.md,
+      ),
+      child: Row(
+        children: [
+          group.courseKey == null
+              ? SizedBox.square(
+                  dimension: 28,
+                  child: Center(
+                    child: Icon(
+                      Icons.description_rounded,
+                      size: 20,
+                      color: journal.muted,
+                    ),
+                  ),
+                )
+              : CourseMark(group.name, size: 28),
+          const SizedBox(width: JournalSpacing.sm),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const minNameWidth = 96.0;
+                const gap = 6.0;
+                final pillsWidth = _CourseStatPill.estimateRowWidth(
+                  context,
+                  pillTexts,
+                  spacing: 5,
+                );
+                final narrowScaled =
+                    MediaQuery.sizeOf(context).width <= 380 &&
+                    MediaQuery.textScalerOf(context).scale(14) >= 18.0;
+                final stacked =
+                    largeText ||
+                    narrowScaled ||
+                    constraints.maxWidth - gap - pillsWidth < minNameWidth;
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: journal.entryTitle,
-                        ),
-                      ),
-                      const SizedBox(width: gap),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: constraints.maxWidth - gap - minNameWidth,
-                        ),
-                        child: pillsFor(stacked: false),
-                      ),
+                      Text(name, style: journal.entryTitle),
+                      if (pillTexts.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        pillsFor(stacked: true),
+                      ],
                     ],
                   );
-                }),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: journal.muted,
-              ),
-            ],
+                }
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: journal.entryTitle,
+                      ),
+                    ),
+                    const SizedBox(width: gap),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth - gap - minNameWidth,
+                      ),
+                      child: pillsFor(stacked: false),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
-        );
+          const SizedBox(width: JournalSpacing.xs),
+          Icon(Icons.chevron_right_rounded, size: 20, color: journal.muted),
+        ],
+      ),
+    );
 
     void triggerQuickRemove() {
       if (group.courseKey != null) {
@@ -1190,30 +1206,32 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
             final anchor = box == null || !box.hasSize
                 ? null
                 : box.localToGlobal(Offset.zero) & box.size;
-            unawaited(showJournalContextMenu(
-              context: rowContext,
-              anchorRect: anchor,
-              displayPrefs: widget.store.display,
-              previewCard: buildRowContent(),
-              actions: [
-                JournalContextMenuAction(
-                  label: group.courseKey != null ? '查看该课全部记录' : '查看本组全部记录',
-                  icon: Icons.list_alt_rounded,
-                  onSelected: () => _openRecords(
-                    context,
-                    scope: group.scope,
-                    courseKey: group.courseKey,
-                    status: 'all',
+            unawaited(
+              showJournalContextMenu(
+                context: rowContext,
+                anchorRect: anchor,
+                displayPrefs: widget.store.display,
+                previewCard: buildRowContent(),
+                actions: [
+                  JournalContextMenuAction(
+                    label: group.courseKey != null ? '查看该课全部记录' : '查看本组全部记录',
+                    icon: Icons.list_alt_rounded,
+                    onSelected: () => _openRecords(
+                      context,
+                      scope: group.scope,
+                      courseKey: group.courseKey,
+                      status: 'all',
+                    ),
                   ),
-                ),
-                JournalContextMenuAction(
-                  label: group.courseKey != null ? '取消关注（移出统计）' : '本机隐藏本组待处理',
-                  icon: Icons.visibility_off_rounded,
-                  destructive: true,
-                  onSelected: triggerQuickRemove,
-                ),
-              ],
-            ));
+                  JournalContextMenuAction(
+                    label: group.courseKey != null ? '取消关注（移出统计）' : '本机隐藏本组待处理',
+                    icon: Icons.visibility_off_rounded,
+                    destructive: true,
+                    onSelected: triggerQuickRemove,
+                  ),
+                ],
+              ),
+            );
           },
           child: buildRowContent(),
         ),
@@ -1270,22 +1288,16 @@ class _CourseStatPill extends StatelessWidget {
       padding: _padding,
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: JournalRadii.smBorder,
         border: Border.all(color: borderColor, width: 0.7),
       ),
-      child: Text(
-        text,
-        style: _style(journal).copyWith(color: fg),
-      ),
+      child: Text(text, style: _style(journal).copyWith(color: fg)),
     );
   }
 }
 
 class _StatsTermScopeBar extends StatefulWidget {
-  const _StatsTermScopeBar({
-    required this.selected,
-    required this.onChanged,
-  });
+  const _StatsTermScopeBar({required this.selected, required this.onChanged});
 
   final CourseTermScope selected;
   final ValueChanged<CourseTermScope> onChanged;
@@ -1304,11 +1316,11 @@ class _StatsTermScopeBarState extends State<_StatsTermScopeBar>
   }
 
   static String _shortLabel(CourseTermScope scope) => switch (scope) {
-        CourseTermScope.currentTerm => '本学期',
-        CourseTermScope.currentAcademicYear => '本学年',
-        CourseTermScope.pastTerms => '往期',
-        CourseTermScope.allTerms => '全部学期',
-      };
+    CourseTermScope.currentTerm => '本学期',
+    CourseTermScope.currentAcademicYear => '本学年',
+    CourseTermScope.pastTerms => '往期',
+    CourseTermScope.allTerms => '全部学期',
+  };
 
   @override
   void initState() {
@@ -1366,9 +1378,7 @@ class _StatsTermScopeBarState extends State<_StatsTermScopeBar>
     final reduced = JournalMotion.isReducedMotion(context);
     return Container(
       decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: journal.divider, width: 0.8),
-        ),
+        border: Border(bottom: BorderSide(color: journal.divider, width: 0.8)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -1402,9 +1412,9 @@ class _StatsTermScopeBarState extends State<_StatsTermScopeBar>
                               constraints: const BoxConstraints(minHeight: 48),
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
-                                  4,
+                                  JournalSpacing.xs,
                                   10,
-                                  4,
+                                  JournalSpacing.xs,
                                   12.5,
                                 ),
                                 child: Center(
@@ -1436,8 +1446,9 @@ class _StatsTermScopeBarState extends State<_StatsTermScopeBar>
               AnimatedBuilder(
                 animation: _controller,
                 builder: (context, child) {
-                  final posIndex =
-                      reduced ? selectedIndex.toDouble() : _controller.value;
+                  final posIndex = reduced
+                      ? selectedIndex.toDouble()
+                      : _controller.value;
                   final indicatorLeft =
                       tabWidth * posIndex + (tabWidth - indicatorWidth) / 2;
                   return Positioned(
@@ -1504,14 +1515,9 @@ class _AnimatedRatioHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dur = JournalMotion.duration(
-      context,
-      const Duration(milliseconds: 220),
-    );
+    final dur = JournalMotion.duration(context, JournalDurations.medium);
     return TweenAnimationBuilder<Offset>(
-      tween: Tween<Offset>(
-        end: Offset(completed.toDouble(), total.toDouble()),
-      ),
+      tween: Tween<Offset>(end: Offset(completed.toDouble(), total.toDouble())),
       duration: dur,
       curve: JournalMotion.easeOut,
       builder: (context, animatedRatio, _) {
@@ -1546,16 +1552,14 @@ class _AnimatedRatioHero extends StatelessWidget {
 
 class _StatsWeightsTween extends Tween<List<double>> {
   _StatsWeightsTween({required List<double> begin, required List<double> end})
-      : super(begin: begin, end: end);
+    : super(begin: begin, end: end);
 
   @override
   List<double> lerp(double t) {
     final a = begin ?? end!;
     final b = end!;
     final len = math.min(a.length, b.length);
-    return [
-      for (var i = 0; i < len; i++) a[i] + (b[i] - a[i]) * t,
-    ];
+    return [for (var i = 0; i < len; i++) a[i] + (b[i] - a[i]) * t];
   }
 }
 
@@ -1626,7 +1630,9 @@ class _MultiSegmentStatsBar extends StatelessWidget {
                           (
                             index: i,
                             flex: math.max(
-                                1, (animatedWeights[i] * 1000).round()),
+                              1,
+                              (animatedWeights[i] * 1000).round(),
+                            ),
                           ),
                     ];
                     if (active.isEmpty) return const SizedBox.expand();
@@ -1644,7 +1650,8 @@ class _MultiSegmentStatsBar extends StatelessWidget {
                                   ? ClipRect(
                                       child: CustomPaint(
                                         key: const ValueKey(
-                                            'stats-bar-overdue-stripes'),
+                                          'stats-bar-overdue-stripes',
+                                        ),
                                         painter: _DiagonalStripePainter(
                                           stripeColor: overdueStripeColor,
                                         ),

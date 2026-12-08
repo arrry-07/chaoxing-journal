@@ -205,12 +205,39 @@ class ReleaseMetadataTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("python3 tool/check_release_metadata.py --tag", workflow)
         self.assertIn("python3 tool/check_release_metadata.py --allow-dev", workflow)
+        self.assertIn("python3 scripts/check_governance_ratchets.py", workflow)
         self.assertIn("github.event.before", workflow)
         self.assertIn('tool/check_changed_format.py --base "$format_base"', workflow)
+        self.assertIn("study_assistant-1.1.0/pubspec.lock", workflow)
+        self.assertNotIn("study_assistant-1.1.0/local_app/pubspec.lock", workflow)
         self.assertNotIn(
             'GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/dev',
             workflow,
         )
+        # Ruleset-required summary job keeps exact name and always() guard.
+        self.assertIn("  android:\n    name: Analyze, test and build Android", workflow)
+        self.assertIn("if: always()", workflow)
+        # Strict single run_id + run_attempt Tag reuse check.
+        self.assertIn("attempts/{run_attempt}/jobs", workflow)
+        # All 14 cross-timezone deadline tests are preserved across pure + app jobs.
+        expected_tz_tests = [
+            "test/assignment_query_test.dart",
+            "test/home_manual_timeline_test.dart",
+            "test/chaoxing_api_parser_test.dart",
+            "test/signed_deadline_anchor_test.dart",
+            "test/features/journal_flow_test.dart",
+            "test/services/core_store_remediation_test.dart",
+            "test/features/assignment_detail_navigation_test.dart",
+            "test/features/home_scope_sort_test.dart",
+            "test/features/academic_term_scope_test.dart",
+            "test/features/calendar_clock_test.dart",
+            "test/features/calendar_scope_test.dart",
+            "test/features/exam_notice_metadata_test.dart",
+            "test/features/home_swipe_and_context_menu_test.dart",
+            "test/features/home_manual_coursework_test.dart",
+        ]
+        for test_path in expected_tz_tests:
+            self.assertIn(test_path, workflow, f"Missing timezone test {test_path}")
 
     def _run_scope_detector(
         self,
@@ -283,11 +310,13 @@ class ReleaseMetadataTests(unittest.TestCase):
             / "flutter-checks.yml"
         )
         workflow = workflow_path.read_text(encoding="utf-8")
-        for gated_step in (
+        for required_step in (
             "actions/setup-java@v5",
             "subosito/flutter-action@v2",
             "Configure CI Maven Central mirror",
             "Install locked dependencies",
+            "Analyze and test pure Dart packages in UTC",
+            "Check pure package deadline tests in other time zones",
             "Run synthetic JVM checks",
             "Use official Gradle distribution on CI",
             "Run application native unit tests and lint",
@@ -297,21 +326,25 @@ class ReleaseMetadataTests(unittest.TestCase):
             "Build Android debug APK",
             "Verify packaged Android ABIs",
         ):
-            self.assertIn(gated_step, workflow)
+            self.assertIn(required_step, workflow)
         self.assertEqual(
-            workflow.count("if: ${{ steps.scope.outputs.full_ci == 'true' }}"),
-            12,
+            workflow.count(
+                "if: ${{ needs.gate-scope-and-metadata.outputs.full_ci == 'true' "
+                "&& needs.gate-scope-and-metadata.outputs.skip_heavy_matrix != 'true' }}"
+            ),
+            4,
         )
-        # The docs fast path still runs the shared documentation gate.
+        # The docs fast path still runs the shared metadata, safety, ratchets and docs gate.
         meta_idx = workflow.index("Check release metadata and changed Dart formatting")
-        safety_idx = workflow.index("Check repo safety, scripts and documentation freshness")
-        jvm_idx = workflow.index("Run synthetic JVM checks")
-        self.assertLess(meta_idx, safety_idx)
-        self.assertLess(safety_idx, jvm_idx)
-        self.assertIn("python3 scripts/check_docs_freshness.py", workflow[safety_idx:jvm_idx])
-        self.assertNotIn(
-            "full_ci", workflow[meta_idx:jvm_idx]
+        safety_idx = workflow.index(
+            "Check repo safety, ratchets, scripts and documentation freshness"
         )
+        reuse_idx = workflow.index("Evaluate Tag heavy-matrix reuse (fail-closed)")
+        self.assertLess(meta_idx, safety_idx)
+        self.assertLess(safety_idx, reuse_idx)
+        self.assertIn("python3 scripts/check_docs_freshness.py", workflow[safety_idx:reuse_idx])
+        self.assertIn("python3 scripts/check_governance_ratchets.py", workflow[safety_idx:reuse_idx])
+        self.assertNotIn("full_ci", workflow[meta_idx:reuse_idx])
 
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -455,6 +488,117 @@ class ReleaseMetadataTests(unittest.TestCase):
                     subprocess_side_effect=lambda *a, **kw: failed_proc,
                 )
                 self.assertEqual((k, v), ("full_ci", "true"))
+
+    def test_tag_reuse_detector_is_fail_closed_and_requires_single_attempt(
+        self,
+    ) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "flutter-checks.yml"
+        ).read_text(encoding="utf-8")
+        reuse_start = workflow.index("Evaluate Tag heavy-matrix reuse (fail-closed)")
+        marker = "          python3 - <<'PY'\n"
+        start = workflow.index(marker, reuse_start) + len(marker)
+        end = workflow.index("\n          PY", start)
+        code = textwrap.dedent(workflow[start:end])
+
+        def run_reuse(env: dict[str, str], urls: dict[str, dict] | None = None) -> tuple[str, str]:
+            with tempfile.NamedTemporaryFile("w+", encoding="utf-8", delete=False) as gh_out:
+                out_path = Path(gh_out.name)
+            try:
+                class _Resp:
+                    def __init__(self, payload: dict) -> None:
+                        self._data = __import__("json").dumps(payload).encode("utf-8")
+                    def read(self) -> bytes:
+                        return self._data
+                    def __enter__(self):
+                        return self
+                    def __exit__(self, *a):
+                        return False
+
+                def fake_urlopen(req, timeout=20):
+                    if urls is None:
+                        raise OSError("network down")
+                    for key, payload in urls.items():
+                        if key in req.full_url:
+                            return _Resp(payload)
+                    raise OSError(f"unexpected url {req.full_url}")
+
+                sha = "a" * 40
+                with (
+                    mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out_path), **env}, clear=True),
+                    mock.patch("subprocess.check_output", return_value=f"{sha}\n"),
+                    mock.patch("urllib.request.urlopen", side_effect=fake_urlopen),
+                ):
+                    try:
+                        exec(compile(code, "tag-reuse.py", "exec"), {})
+                    except SystemExit as exc:
+                        self.assertIn(exc.code, (0, None))
+                line = out_path.read_text(encoding="utf-8").strip()
+                k, v = line.split("=", 1)
+                return k, v
+            finally:
+                out_path.unlink(missing_ok=True)
+
+        sha = "a" * 40
+        base_env = {
+            "GITHUB_TOKEN": "tok",
+            "REF_TYPE": "tag",
+            "REF_NAME_FULL": "refs/tags/v2.4.0",
+            "REPO_SLUG": "arrry-07/chaoxing-journal",
+            "API_URL": "https://api.github.com",
+        }
+        # Non-tag -> false
+        self.assertEqual(
+            run_reuse({**base_env, "REF_TYPE": "branch", "REF_NAME_FULL": "refs/heads/main"}),
+            ("skip_heavy_matrix", "false"),
+        )
+        # API failure -> fail-closed false
+        self.assertEqual(run_reuse(base_env, None), ("skip_heavy_matrix", "false"))
+        # Single run_id + run_attempt with all 5 required jobs succeeded -> true
+        all_jobs = [
+            {"name": name, "status": "completed", "conclusion": "success"}
+            for name in (
+                "Pure Dart packages",
+                "Flutter app tests",
+                "Android native checks",
+                "Android APK ABI packaging",
+                "Analyze, test and build Android",
+            )
+        ]
+        runs_payload = {
+            "workflow_runs": [
+                {
+                    "id": 999,
+                    "run_attempt": 2,
+                    "head_sha": sha,
+                    "head_branch": "main",
+                    "event": "push",
+                    "conclusion": "success",
+                }
+            ]
+        }
+        self.assertEqual(
+            run_reuse(
+                base_env,
+                {"/runs?": runs_payload, "/runs/999/attempts/2/jobs": {"jobs": all_jobs}},
+            ),
+            ("skip_heavy_matrix", "true"),
+        )
+        # Docs-only run where heavy jobs were skipped -> fail-closed false
+        skipped_jobs = [
+            {"name": "Analyze, test and build Android", "status": "completed", "conclusion": "success"},
+            {"name": "Pure Dart packages", "status": "completed", "conclusion": "skipped"},
+        ]
+        self.assertEqual(
+            run_reuse(
+                base_env,
+                {"/runs?": runs_payload, "/runs/999/attempts/2/jobs": {"jobs": skipped_jobs}},
+            ),
+            ("skip_heavy_matrix", "false"),
+        )
 
 
 if __name__ == "__main__":

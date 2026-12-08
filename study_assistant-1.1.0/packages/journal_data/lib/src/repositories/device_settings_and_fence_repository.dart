@@ -1,0 +1,64 @@
+import 'package:journal_core/journal_core.dart';
+
+/// Device-global notification privacy and legacy cleanup fence state.
+typedef NotificationPrivacyFenceState = ({
+  bool showDetails,
+  bool verifiedHidden,
+  bool privacyCleanupPending,
+  Set<String> pendingNativeCleanupAccounts,
+  bool legacyScheduleCleanupDone,
+});
+
+/// Device-global launch version state used by post-upgrade quick refresh.
+///
+/// Per Astra B5 / ruling P2-6, absence of a stored version marker must also
+/// expose whether a persisted sync report already exists so first-launch vs
+/// upgrade-from-older-build semantics remain identical.
+typedef LaunchVersionState = ({int? versionCode, bool hasPersistedSyncReport});
+
+/// Device-global preferences, update-ignore state, and notification privacy /
+/// history-purge fences (independent class-B domain interface; consolidated
+/// production implementation lands in P2 part 2).
+///
+/// Invariants:
+/// 1. Device scope: keys persist across account switches and are excluded from
+///    account archives.
+/// 2. Privacy & cleanup barrier ordering (master plan #4, #8): clearing
+///    visible/native notifications precedes marking [verifiedHidden] or
+///    clearing [privacyCleanupPending], and write failures verify via reload.
+abstract interface class DeviceSettingsAndFenceRepository {
+  Future<DisplayPreferences> loadDisplayPreferences();
+
+  Future<void> saveDisplayPreferences(DisplayPreferences preferences);
+
+  Future<LaunchVersionState> loadLaunchVersionState();
+
+  Future<void> saveLastLaunchedVersionCode(int versionCode);
+
+  Future<NotificationPrivacyFenceState> loadPrivacyState();
+
+  Future<void> saveNotificationDetailsSetting({
+    required bool showDetails,
+    required bool verifiedHidden,
+  });
+
+  Future<void> setPrivacyCleanupPending(bool pending);
+
+  Future<void> savePendingNativeCleanupAccounts(Set<String> accountHashes);
+
+  Future<void> markLegacyScheduleCleanupDone();
+
+  Future<({String? requestAccountHash, int? generation})>
+  loadHistoryPurgeIntent();
+
+  Future<void> saveHistoryPurgeIntent({
+    required String accountHash,
+    required int generation,
+  });
+
+  Future<void> clearHistoryPurgeIntent();
+
+  Future<String?> loadIgnoredUpdateVersion();
+
+  Future<bool> saveIgnoredUpdateVersion(String version);
+}

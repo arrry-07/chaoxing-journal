@@ -48,7 +48,7 @@ class JournalFloatingBanner extends StatelessWidget {
   const JournalFloatingBanner({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.only(left: 16),
+    this.padding = const EdgeInsets.only(left: JournalSpacing.lg),
   });
 
   final Widget child;
@@ -57,12 +57,14 @@ class JournalFloatingBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final duration = JournalMotion.duration(
-      context,
-      const Duration(milliseconds: 180),
-    );
+    final duration = JournalMotion.duration(context, JournalDurations.normal);
     final surface = Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.fromLTRB(
+        JournalSpacing.md,
+        0,
+        JournalSpacing.md,
+        JournalSpacing.sm,
+      ),
       child: Material(
         color: journal.sheetElevated,
         shape: RoundedRectangleBorder(
@@ -122,11 +124,13 @@ class TransientFeedbackController {
         messenger.removeCurrentSnackBar();
       }
     });
-    unawaited(current.closed.then((_) {
-      if (identical(_oneOffCurrents[messenger], current)) {
-        _cancelOneOff(messenger);
-      }
-    }));
+    unawaited(
+      current.closed.then((_) {
+        if (identical(_oneOffCurrents[messenger], current)) {
+          _cancelOneOff(messenger);
+        }
+      }),
+    );
   }
 
   static void _cancelOneOff(ScaffoldMessengerState messenger) {
@@ -155,37 +159,41 @@ class TransientFeedbackController {
       action: bar.action != null,
       accessible: accessible,
     );
-    final current = messenger.showSnackBar(SnackBar(
-      key: bar.key,
-      content: bar.content,
-      action: bar.action,
-      actionOverflowThreshold: bar.actionOverflowThreshold,
-      duration: duration,
-      behavior: bar.behavior,
-      backgroundColor: bar.backgroundColor,
-      margin: bar.margin,
-      padding: bar.padding,
-      width: bar.width,
-      shape: bar.shape,
-      elevation: bar.elevation,
-      showCloseIcon: bar.showCloseIcon ?? (accessible || bar.action != null),
-      closeIconColor: bar.closeIconColor,
-      dismissDirection: bar.dismissDirection,
-      clipBehavior: bar.clipBehavior,
-      hitTestBehavior: bar.hitTestBehavior,
-      onVisible: bar.onVisible,
-    ));
+    final current = messenger.showSnackBar(
+      SnackBar(
+        key: bar.key,
+        content: bar.content,
+        action: bar.action,
+        actionOverflowThreshold: bar.actionOverflowThreshold,
+        duration: duration,
+        behavior: bar.behavior,
+        backgroundColor: bar.backgroundColor,
+        margin: bar.margin,
+        padding: bar.padding,
+        width: bar.width,
+        shape: bar.shape,
+        elevation: bar.elevation,
+        showCloseIcon: bar.showCloseIcon ?? (accessible || bar.action != null),
+        closeIconColor: bar.closeIconColor,
+        dismissDirection: bar.dismissDirection,
+        clipBehavior: bar.clipBehavior,
+        hitTestBehavior: bar.hitTestBehavior,
+        onVisible: bar.onVisible,
+      ),
+    );
     _messenger = messenger;
     _owners[messenger] = this;
     _current = current;
     _timer = Timer(duration, () {
       if (identical(_current, current)) dismiss();
     });
-    unawaited(current.closed.then((_) {
-      if (identical(_current, current)) {
-        _forget();
-      }
-    }));
+    unawaited(
+      current.closed.then((_) {
+        if (identical(_current, current)) {
+          _forget();
+        }
+      }),
+    );
   }
 
   void dismiss() {
@@ -238,8 +246,11 @@ class TransientFeedbackController {
 /// Value-keyed by the caller so unrelated Store notifications do not restart
 /// the timeout and a replacement message gets its own full lifetime.
 class TimedReturnCheck extends StatefulWidget {
-  const TimedReturnCheck(
-      {super.key, required this.message, required this.onDismiss});
+  const TimedReturnCheck({
+    super.key,
+    required this.message,
+    required this.onDismiss,
+  });
   final String message;
   final VoidCallback onDismiss;
 
@@ -269,20 +280,25 @@ class _TimedReturnCheckState extends State<TimedReturnCheck> {
 
   @override
   Widget build(BuildContext context) => JournalFloatingBanner(
-        child: Row(children: [
-          Expanded(
-              child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    widget.message,
-                    style: Journal.of(context)
-                        .metadata
-                        .copyWith(color: Journal.of(context).ink),
-                  ))),
-          IconButton(
-              tooltip: '关闭核对提示',
-              onPressed: widget.onDismiss,
-              icon: const Icon(Icons.close_rounded)),
-        ]),
-      );
+    child: Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              widget.message,
+              style: Journal.of(
+                context,
+              ).metadata.copyWith(color: Journal.of(context).ink),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: '关闭核对提示',
+          onPressed: widget.onDismiss,
+          icon: const Icon(Icons.close_rounded),
+        ),
+      ],
+    ),
+  );
 }

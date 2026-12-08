@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
-import '../models/backup_snapshot.dart';
-import '../models/platform_channels.dart';
+import 'package:journal_core/journal_core.dart';
 
 class BackupService {
   static const _channel = MethodChannel(PlatformChannels.backup);
@@ -23,17 +22,23 @@ class BackupService {
       _encrypt('encrypt', snapshot.encode(), password);
 
   Future<String> encryptRecoveryCopy(
-          Map<String, Object?> recovery, String password) =>
-      _encrypt('encryptRecovery', jsonEncode(recovery), password);
+    Map<String, Object?> recovery,
+    String password,
+  ) => _encrypt('encryptRecovery', jsonEncode(recovery), password);
 
   Future<String> _encrypt(
-      String method, String plaintext, String password) async {
+    String method,
+    String plaintext,
+    String password,
+  ) async {
     _password(password);
     if (utf8.encode(plaintext).length > BackupSnapshot.maxPlaintextBytes) {
       throw const FormatException('备份数据超过8 MiB上限');
     }
-    final result = await _channel.invokeMethod<String>(
-        method, {'plaintext': plaintext, 'password': password});
+    final result = await _channel.invokeMethod<String>(method, {
+      'plaintext': plaintext,
+      'password': password,
+    });
     if (result == null) throw StateError('未能加密备份');
     _envelope(result);
     return result;
@@ -42,8 +47,10 @@ class BackupService {
   Future<BackupSnapshot> decrypt(String envelope, String password) async {
     _password(password);
     _envelope(envelope);
-    final plaintext = await _channel.invokeMethod<String>(
-        'decrypt', {'envelope': envelope, 'password': password});
+    final plaintext = await _channel.invokeMethod<String>('decrypt', {
+      'envelope': envelope,
+      'password': password,
+    });
     if (plaintext == null) throw const FormatException('未能解密备份');
     return BackupSnapshot.decode(plaintext);
   }
@@ -56,8 +63,10 @@ class BackupService {
 
   Future<bool> save(String content, {required String suggestedName}) async {
     _envelope(content);
-    return await _channel.invokeMethod<bool>(
-            'save', {'content': content, 'suggestedName': suggestedName}) ??
+    return await _channel.invokeMethod<bool>('save', {
+          'content': content,
+          'suggestedName': suggestedName,
+        }) ??
         false;
   }
 }

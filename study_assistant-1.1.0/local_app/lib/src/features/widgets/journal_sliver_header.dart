@@ -68,7 +68,7 @@ class JournalSliverHeader extends StatelessWidget {
     );
 
     final bodyContainer = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: JournalSpacing.lg),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -95,10 +95,7 @@ class JournalSliverHeader extends StatelessWidget {
       ),
     );
 
-    final body = IgnorePointer(
-      ignoring: progress < 0.35,
-      child: bodyContainer,
-    );
+    final body = IgnorePointer(ignoring: progress < 0.35, child: bodyContainer);
 
     final feather = IgnorePointer(
       ignoring: true,
@@ -129,10 +126,7 @@ class JournalSliverHeader extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          body,
-          feather,
-        ],
+        children: [body, feather],
       ),
     );
   }

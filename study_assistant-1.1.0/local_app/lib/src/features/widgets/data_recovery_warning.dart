@@ -17,16 +17,13 @@ class DataRecoveryWarning extends StatelessWidget {
         side: BorderSide(color: journal.berryBorder, width: 0.8),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(JournalSpacing.md),
         child: Semantics(
           liveRegion: true,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                Icons.warning_amber_rounded,
-                color: journal.berry,
-              ),
+              Icon(Icons.warning_amber_rounded, color: journal.berry),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

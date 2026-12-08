@@ -1,0 +1,12 @@
+name: study_assistant_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+workspace:
+  - local_app
+  - packages/journal_core
+  - packages/chaoxing_client
+  - packages/campus_client
+  - packages/journal_data

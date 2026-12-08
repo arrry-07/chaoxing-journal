@@ -10,18 +10,18 @@ const journalSwitchTilePadding = EdgeInsetsDirectional.fromSTEB(16, 2, 12, 2);
 /// Shared card elevation shadows and top highlight arc (`UI-119`, `UI-131`).
 abstract final class JournalCardChrome {
   static List<BoxShadow> shadows(JournalPalette journal) => [
-        BoxShadow(
-          color: journal.cardShadowContact,
-          blurRadius: journal.isHomeStyle ? 0 : 4,
-          offset: journal.isHomeStyle ? const Offset(0, 2) : const Offset(0, 1),
-        ),
-        BoxShadow(
-          color: journal.cardShadowAmbient,
-          blurRadius: journal.isHomeStyle ? 16 : 18,
-          spreadRadius: journal.isHomeStyle ? -4 : -6,
-          offset: const Offset(0, 6),
-        ),
-      ];
+    BoxShadow(
+      color: journal.cardShadowContact,
+      blurRadius: journal.isHomeStyle ? 0 : 4,
+      offset: journal.isHomeStyle ? const Offset(0, 2) : const Offset(0, 1),
+    ),
+    BoxShadow(
+      color: journal.cardShadowAmbient,
+      blurRadius: journal.isHomeStyle ? 16 : 18,
+      spreadRadius: journal.isHomeStyle ? -4 : -6,
+      offset: const Offset(0, 6),
+    ),
+  ];
 }
 
 class JournalTopHighlightPainter extends CustomPainter {
@@ -110,7 +110,8 @@ class JournalGroupedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final hasHeader = title != null ||
+    final hasHeader =
+        title != null ||
         trailing != null ||
         (infoItems != null && infoItems!.isNotEmpty);
     final hasInfo = infoItems?.isNotEmpty ?? false;
@@ -156,20 +157,27 @@ class JournalGroupedCard extends StatelessWidget {
                   ),
                 ),
                 padding: compactTrailingHeader
-                    ? const EdgeInsets.fromLTRB(16, 0, 8, 0)
+                    ? const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        0,
+                        JournalSpacing.sm,
+                        0,
+                      )
                     : hasInfo
-                        ? const EdgeInsetsDirectional.fromSTEB(16, 6, 14, 4)
-                        : const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                    ? const EdgeInsetsDirectional.fromSTEB(16, 6, 14, 4)
+                    : const EdgeInsets.fromLTRB(
+                        JournalSpacing.lg,
+                        JournalSpacing.md,
+                        JournalSpacing.md,
+                        10,
+                      ),
                 child: Row(
                   children: [
                     if (title != null)
                       Expanded(
                         child: Semantics(
                           header: true,
-                          child: Text(
-                            title!,
-                            style: journal.section,
-                          ),
+                          child: Text(title!, style: journal.section),
                         ),
                       )
                     else
@@ -215,13 +223,15 @@ class JournalGroupedCard extends StatelessWidget {
     for (var i = 0; i < children.length; i++) {
       out.add(children[i]);
       if (i != children.length - 1) {
-        out.add(Divider(
-          height: 0.6,
-          thickness: 0.6,
-          indent: dividerIndent,
-          endIndent: 16,
-          color: journal.divider,
-        ));
+        out.add(
+          Divider(
+            height: 0.6,
+            thickness: 0.6,
+            indent: dividerIndent,
+            endIndent: 16,
+            color: journal.divider,
+          ),
+        );
       }
     }
     return out;
@@ -260,7 +270,9 @@ class JournalCardAccentPainter extends CustomPainter {
     final spine = spineColor;
     if (spine == null) return;
     canvas.drawRect(
-        Rect.fromLTWH(0, 0, 4, size.height), Paint()..color = spine);
+      Rect.fromLTWH(0, 0, 4, size.height),
+      Paint()..color = spine,
+    );
     final glow = Rect.fromLTWH(4, 0, 7, size.height);
     canvas.drawRect(
       glow,
@@ -324,10 +336,15 @@ class JournalGroupTile extends StatelessWidget {
               )..layout();
               final valueWidth = painter.width;
               painter.dispose();
-              final stacked = constraints.maxWidth.isFinite &&
+              final stacked =
+                  constraints.maxWidth.isFinite &&
                   valueWidth > constraints.maxWidth * 0.24;
-              return _buildRow(journal, hasChevron, trailingStyle,
-                  stackedTrailing: stacked);
+              return _buildRow(
+                journal,
+                hasChevron,
+                trailingStyle,
+                stackedTrailing: stacked,
+              );
             },
           )
         : _buildRow(journal, hasChevron, trailingStyle, stackedTrailing: false);
@@ -351,7 +368,8 @@ class JournalGroupTile extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 50),
       child: Padding(
         // The 20dp chevron glyph leaves 7dp of blank space on its end.
-        padding: padding ??
+        padding:
+            padding ??
             EdgeInsetsDirectional.fromSTEB(16, 13, hasChevron ? 9 : 16, 13),
         child: Row(
           children: [
@@ -360,7 +378,7 @@ class JournalGroupTile extends StatelessWidget {
                 width: 24,
                 child: Icon(icon, size: 21, color: effectiveIconColor),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: JournalSpacing.md),
             ],
             Expanded(
               child: Column(
@@ -374,7 +392,7 @@ class JournalGroupTile extends StatelessWidget {
                         : journal.entryTitle.copyWith(color: titleColor),
                   ),
                   if (hasTrailingText && stackedTrailing) ...[
-                    const SizedBox(height: 2),
+                    const SizedBox(height: JournalSpacing.xxs),
                     Text(
                       trailingText!,
                       key: const ValueKey('journal-group-tile-stacked-value'),
@@ -382,17 +400,14 @@ class JournalGroupTile extends StatelessWidget {
                     ),
                   ],
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: journal.metadata,
-                    ),
+                    const SizedBox(height: JournalSpacing.xxs),
+                    Text(subtitle!, style: journal.metadata),
                   ],
                 ],
               ),
             ),
             if (hasTrailingText && !stackedTrailing) ...[
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               Expanded(
                 child: Text(
                   trailingText!,
@@ -404,15 +419,11 @@ class JournalGroupTile extends StatelessWidget {
               ),
             ],
             if (trailing != null) ...[
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               trailing!,
             ] else if (hasChevron) ...[
-              const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: journal.muted,
-              ),
+              const SizedBox(width: JournalSpacing.xs),
+              Icon(Icons.chevron_right_rounded, size: 20, color: journal.muted),
             ],
           ],
         ),
@@ -443,7 +454,12 @@ class JournalSectionLabel extends StatelessWidget {
     return Semantics(
       header: true,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(4, topPadding, 4, bottomPadding),
+        padding: EdgeInsets.fromLTRB(
+          JournalSpacing.xs,
+          topPadding,
+          JournalSpacing.xs,
+          bottomPadding,
+        ),
         child: Row(
           children: [
             Expanded(
@@ -491,7 +507,10 @@ class JournalCalloutBanner extends StatelessWidget {
         border: Border.all(color: journal.rule, width: 0.7),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(
+          horizontal: JournalSpacing.md,
+          vertical: 10,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -499,12 +518,9 @@ class JournalCalloutBanner extends StatelessWidget {
               padding: const EdgeInsets.only(top: 1.5),
               child: Icon(icon, size: 16, color: fg),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: JournalSpacing.sm),
             Expanded(
-              child: Text(
-                message,
-                style: journal.metadata.copyWith(color: fg),
-              ),
+              child: Text(message, style: journal.metadata.copyWith(color: fg)),
             ),
           ],
         ),

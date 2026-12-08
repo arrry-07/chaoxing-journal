@@ -18,20 +18,20 @@ class JournalTrailingIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
-        dimension: 48,
-        child: IconButton(
-          tooltip: tooltip,
-          icon: icon,
-          onPressed: onPressed,
-          padding: EdgeInsets.zero,
-          alignment: AlignmentDirectional.centerEnd,
-          visualDensity: VisualDensity.standard,
-          style: IconButton.styleFrom(
-            padding: EdgeInsets.zero,
-            alignment: AlignmentDirectional.centerEnd,
-          ),
-        ),
-      );
+    dimension: 48,
+    child: IconButton(
+      tooltip: tooltip,
+      icon: icon,
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      alignment: AlignmentDirectional.centerEnd,
+      visualDensity: VisualDensity.standard,
+      style: IconButton.styleFrom(
+        padding: EdgeInsets.zero,
+        alignment: AlignmentDirectional.centerEnd,
+      ),
+    ),
+  );
 }
 
 class JournalPrimaryButton extends StatelessWidget {
@@ -71,8 +71,9 @@ class JournalPrimaryButton extends StatelessWidget {
     final bg =
         backgroundColor ?? (destructive ? journal.berry : journal.primaryFill);
     final fg = foregroundColor ?? journal.onPrimaryFill;
-    final disabledBg =
-        journal.parchment.withValues(alpha: journal.isDark ? 0.45 : 0.55);
+    final disabledBg = journal.parchment.withValues(
+      alpha: journal.isDark ? 0.45 : 0.55,
+    );
     final disabledFg = journal.subtle.withValues(alpha: 0.48);
 
     final labelText = Text(
@@ -93,26 +94,33 @@ class JournalPrimaryButton extends StatelessWidget {
             ),
           )
         : (singleLineLabel
-            ? FittedBox(fit: BoxFit.scaleDown, child: labelText)
-            : labelText);
+              ? FittedBox(fit: BoxFit.scaleDown, child: labelText)
+              : labelText);
 
-    final style = FilledButton.styleFrom(
-      minimumSize: Size(expanded ? double.infinity : 0, height),
-      padding:
-          padding ?? const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      backgroundColor: bg,
-      foregroundColor: fg,
-      disabledBackgroundColor: disabledBg,
-      disabledForegroundColor: disabledFg,
-      elevation: 0,
-      shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
-    ).copyWith(
-      side: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.disabled)
-            ? BorderSide(color: journal.rule, width: 0.8)
-            : BorderSide.none,
-      ),
-    );
+    final style =
+        FilledButton.styleFrom(
+          minimumSize: Size(expanded ? double.infinity : 0, height),
+          padding:
+              padding ??
+              const EdgeInsets.symmetric(
+                horizontal: 18,
+                vertical: JournalSpacing.md,
+              ),
+          backgroundColor: bg,
+          foregroundColor: fg,
+          disabledBackgroundColor: disabledBg,
+          disabledForegroundColor: disabledFg,
+          elevation: 0,
+          shape: const RoundedRectangleBorder(
+            borderRadius: JournalRadius.mdBorder,
+          ),
+        ).copyWith(
+          side: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? BorderSide(color: journal.rule, width: 0.8)
+                : BorderSide.none,
+          ),
+        );
 
     final Widget button = icon != null && !loading
         ? FilledButton.icon(
@@ -130,7 +138,10 @@ class JournalPrimaryButton extends StatelessWidget {
           );
 
     final Widget result = JournalPressableScale(
-        enabled: enabled, pressScale: 0.98, child: button);
+      enabled: enabled,
+      pressScale: 0.98,
+      child: button,
+    );
     if (!loading) return result;
     return Semantics(
       button: true,
@@ -180,29 +191,36 @@ class JournalSecondaryButton extends StatelessWidget {
         ? Colors.transparent
         : journal.parchment.withValues(alpha: journal.isDark ? 0.45 : 0.55);
     final disabledFg = journal.subtle.withValues(alpha: 0.48);
-    final style = OutlinedButton.styleFrom(
-      minimumSize: Size(expanded ? double.infinity : 0, height),
-      padding:
-          padding ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      backgroundColor: outlined ? Colors.transparent : journal.parchment,
-      foregroundColor: foregroundColor ?? journal.ink,
-      disabledBackgroundColor: disabledBg,
-      disabledForegroundColor: disabledFg,
-      shape: const RoundedRectangleBorder(borderRadius: JournalRadius.mdBorder),
-      textStyle: journal.body.copyWith(
-        fontWeight: FontWeight.w500,
-      ),
-    ).copyWith(
-      side: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.disabled)) {
-          return BorderSide(color: journal.rule, width: 0.8);
-        }
-        return outlined
-            ? BorderSide(
-                color: borderColor ?? journal.controlBorder, width: 1.0)
-            : BorderSide.none;
-      }),
-    );
+    final style =
+        OutlinedButton.styleFrom(
+          minimumSize: Size(expanded ? double.infinity : 0, height),
+          padding:
+              padding ??
+              const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.lg,
+                vertical: 10,
+              ),
+          backgroundColor: outlined ? Colors.transparent : journal.parchment,
+          foregroundColor: foregroundColor ?? journal.ink,
+          disabledBackgroundColor: disabledBg,
+          disabledForegroundColor: disabledFg,
+          shape: const RoundedRectangleBorder(
+            borderRadius: JournalRadius.mdBorder,
+          ),
+          textStyle: journal.body.copyWith(fontWeight: FontWeight.w500),
+        ).copyWith(
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return BorderSide(color: journal.rule, width: 0.8);
+            }
+            return outlined
+                ? BorderSide(
+                    color: borderColor ?? journal.controlBorder,
+                    width: 1.0,
+                  )
+                : BorderSide.none;
+          }),
+        );
 
     final rawText = Text(
       label,
@@ -218,8 +236,8 @@ class JournalSecondaryButton extends StatelessWidget {
             ),
           )
         : (singleLineLabel
-            ? FittedBox(fit: BoxFit.scaleDown, child: rawText)
-            : rawText);
+              ? FittedBox(fit: BoxFit.scaleDown, child: rawText)
+              : rawText);
 
     final Widget button = icon != null && !loading
         ? OutlinedButton.icon(
@@ -277,8 +295,8 @@ class JournalPillButton extends StatelessWidget {
     final fg = active && !journal.isDark
         ? journal.ink
         : active
-            ? journal.accent
-            : journal.ink;
+        ? journal.accent
+        : journal.ink;
     final border = active
         ? Border.all(color: journal.sageBorder, width: 0.9)
         : Border.all(color: Colors.transparent, width: 0.9);
@@ -313,7 +331,7 @@ class JournalPillButton extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 13,
-                      vertical: 8,
+                      vertical: JournalSpacing.sm,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -336,7 +354,7 @@ class JournalPillButton extends StatelessWidget {
                           ),
                         ),
                         if (trailingIcon != null) ...[
-                          const SizedBox(width: 4),
+                          const SizedBox(width: JournalSpacing.xs),
                           Icon(trailingIcon, size: 16, color: journal.muted),
                         ],
                       ],

@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
-import '../../models/display_preferences.dart';
-import '../../models/home_filters.dart';
+import 'package:journal_core/journal_core.dart';
 import 'journal_buttons.dart';
 import 'journal_context_menu.dart';
 
@@ -27,12 +26,12 @@ String homeShortSortLabel(HomeSortOrder order) =>
     };
 
 String homeSortOrderLabel(HomeSortOrder order) => switch (order) {
-      HomeSortOrder.grouped => '默认分组',
-      HomeSortOrder.deadlineAsc => '时间：近到远（考试按开考）',
-      HomeSortOrder.deadlineDesc => '时间：远到近（考试按开考）',
-      HomeSortOrder.courseName => '按课程',
-      HomeSortOrder.title => '名称',
-    };
+  HomeSortOrder.grouped => '默认分组',
+  HomeSortOrder.deadlineAsc => '时间：近到远（考试按开考）',
+  HomeSortOrder.deadlineDesc => '时间：远到近（考试按开考）',
+  HomeSortOrder.courseName => '按课程',
+  HomeSortOrder.title => '名称',
+};
 
 String homeSortMenuLabel(HomeSortOrder order) =>
     switch (normalizedHomeSort(order)) {
@@ -97,7 +96,8 @@ class HomeActionBar extends StatelessWidget {
     HomeSortOrder order,
     int openingEpoch,
     String? openingAccount,
-  ) onSelectSortOrder;
+  )
+  onSelectSortOrder;
   final VoidCallback? onAddManual;
 
   /// When exactly one filter condition is active, its label (for example
@@ -156,7 +156,8 @@ class HomeActionBar extends StatelessWidget {
     );
     final scaler = MediaQuery.textScalerOf(context);
     final condition = filtersActive ? conditionLabel : null;
-    final filterLabel = condition ??
+    final filterLabel =
+        condition ??
         (filtersActive
             ? (activeFilterCount > 1 ? '已筛选 ($activeFilterCount)' : '已筛选')
             : '搜索与筛选');
@@ -181,8 +182,8 @@ class HomeActionBar extends StatelessWidget {
       final message = condition != null
           ? '已筛选：$condition，打开搜索与期限筛选'
           : filtersActive
-              ? '已筛选，打开搜索与期限筛选'
-              : '搜索与筛选';
+          ? '已筛选，打开搜索与期限筛选'
+          : '搜索与筛选';
       return Semantics(
         button: true,
         label: message,
@@ -208,7 +209,9 @@ class HomeActionBar extends StatelessWidget {
                       widthFactor: fullWidth ? null : 1,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 11, vertical: 6.5),
+                          horizontal: 11,
+                          vertical: 6.5,
+                        ),
                         decoration: BoxDecoration(
                           color: filtersActive ? journal.sage : journal.sheet,
                           borderRadius: BorderRadius.circular(20),
@@ -220,8 +223,9 @@ class HomeActionBar extends StatelessWidget {
                           ),
                         ),
                         child: Row(
-                          mainAxisSize:
-                              fullWidth ? MainAxisSize.max : MainAxisSize.min,
+                          mainAxisSize: fullWidth
+                              ? MainAxisSize.max
+                              : MainAxisSize.min,
                           children: [
                             Icon(
                               Icons.search_rounded,
@@ -281,7 +285,9 @@ class HomeActionBar extends StatelessWidget {
                           widthFactor: 1,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 11, vertical: 6.5),
+                              horizontal: 11,
+                              vertical: 6.5,
+                            ),
                             decoration: BoxDecoration(
                               color: journal.sheet,
                               borderRadius: BorderRadius.circular(20),
@@ -293,8 +299,11 @@ class HomeActionBar extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(_sortMenuIcon(sortOrder),
-                                    size: 16, color: journal.muted),
+                                Icon(
+                                  _sortMenuIcon(sortOrder),
+                                  size: 16,
+                                  color: journal.muted,
+                                ),
                                 if (!iconOnly) ...[
                                   const SizedBox(width: 5),
                                   Flexible(
@@ -362,14 +371,18 @@ class HomeActionBar extends StatelessWidget {
       );
     }
 
-    return LayoutBuilder(builder: (context, constraints) {
-      final iconOnlySort =
-          filterWidth + clearWidth + sortWidth + 16 > constraints.maxWidth;
-      return Row(children: [
-        Expanded(child: buildFilterWithClear()),
-        const SizedBox(width: 10),
-        buildSortButton(iconOnly: iconOnlySort),
-      ]);
-    });
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final iconOnlySort =
+            filterWidth + clearWidth + sortWidth + 16 > constraints.maxWidth;
+        return Row(
+          children: [
+            Expanded(child: buildFilterWithClear()),
+            const SizedBox(width: 10),
+            buildSortButton(iconOnly: iconOnlySort),
+          ],
+        );
+      },
+    );
   }
 }

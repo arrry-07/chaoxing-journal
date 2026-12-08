@@ -1,12 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
-import '../models/cloud_sync_state.dart';
-import '../models/course_term_preferences.dart';
-import '../models/local_coursework_state.dart';
-import '../models/personal_workspace.dart';
-import '../models/pinned_assignments.dart';
-import 'cloud_sync_crypto.dart';
+import 'package:journal_core/journal_core.dart';
 import 'cloud_sync_transport.dart';
 
 typedef _Course = ({String courseKey, CourseTermOverride override});
@@ -39,12 +34,15 @@ class SettingsCloudSyncEngine {
   static const _pinsPerShard = 13;
   static const _pinsId = 'pins';
   static const _emptyCourse = CourseTermOverride();
-  static const _invalidRemote =
-      CloudSyncTransportException(CloudSyncStatus.invalidRemoteData);
-  static const _capacity =
-      CloudSyncTransportException(CloudSyncStatus.capacityExceeded);
-  static const _invalidOutbox =
-      CloudSyncTransportException(CloudSyncStatus.settingsOutboxDamaged);
+  static const _invalidRemote = CloudSyncTransportException(
+    CloudSyncStatus.invalidRemoteData,
+  );
+  static const _capacity = CloudSyncTransportException(
+    CloudSyncStatus.capacityExceeded,
+  );
+  static const _invalidOutbox = CloudSyncTransportException(
+    CloudSyncStatus.settingsOutboxDamaged,
+  );
 
   static const _kind = CloudSettingsEntryKind.of;
 
@@ -64,8 +62,7 @@ class SettingsCloudSyncEngine {
   Future<CloudSettingsPull> probe({
     required CloudSyncKeyMaterial keys,
     required Future<bool> Function() canCommit,
-  }) =>
-      _pull(keys, 0, canCommit);
+  }) => _pull(keys, 0, canCommit);
 
   Future<Set<String>?> syncedCourseworkKeys({
     required CloudSyncKeyMaterial keys,
@@ -105,10 +102,11 @@ class SettingsCloudSyncEngine {
       CourseTermPreferences courses,
       Map<String, CourseworkSyncChange> changes,
       String metadata,
-    ) commit,
+    )
+    commit,
     CloudSettingsPull? recoveryPull,
     PinnedAssignments Function(PinnedAssignments, LocalCourseworkState)?
-        prunePins,
+    prunePins,
     Map<String, Set<String>> courseworkAliases = const {},
     void Function(({int cloudDropped, int localUnabsorbed}))? onCourseworkLimit,
     void Function(int count)? onConflictingCourseworkAliases,
@@ -134,11 +132,18 @@ class SettingsCloudSyncEngine {
           await _check(canCommit);
         } else if (!ownsSession()) {
           throw const CloudSyncTransportException(
-              CloudSyncStatus.sessionChanged);
+            CloudSyncStatus.sessionChanged,
+          );
         }
         try {
-          return await _send(keys, batch, metadata, remote, canCommit,
-              replaying: replaying);
+          return await _send(
+            keys,
+            batch,
+            metadata,
+            remote,
+            canCommit,
+            replaying: replaying,
+          );
         } on CloudSyncTransportException catch (error) {
           // Capacity is checked before any writes. A successful creation
           // cannot later be rejected as a new ID because rows are retained.
@@ -207,24 +212,31 @@ class SettingsCloudSyncEngine {
                 _workValue(identity.key, entry),
           ];
           if (aliases.isEmpty) continue;
-          final completions =
-              aliases.map((alias) => alias.completed).nonNulls.toSet();
-          final deadlines =
-              aliases.map((alias) => alias.deadline).nonNulls.toSet();
+          final completions = aliases
+              .map((alias) => alias.completed)
+              .nonNulls
+              .toSet();
+          final deadlines = aliases
+              .map((alias) => alias.deadline)
+              .nonNulls
+              .toSet();
           if (completions.length > 1 || deadlines.length > 1) {
             conflictedAliases[id] = identity.key;
             continue;
           }
           final remoteWork = cloud as _Work?;
-          final before = localValue ??
+          final before =
+              localValue ??
               _workValue(identity.key, const LocalCourseworkEntry());
           localWork[id] = (
             key: before.key,
-            completed: before.completed ??
+            completed:
+                before.completed ??
                 (remoteWork?.completed == null
                     ? completions.firstOrNull
                     : null),
-            deadline: before.deadline ??
+            deadline:
+                before.deadline ??
                 (remoteWork?.deadline == null ? deadlines.firstOrNull : null),
           );
         }
@@ -235,7 +247,7 @@ class SettingsCloudSyncEngine {
           _pinsId,
           ...local.keys,
           ...localWork.keys,
-          ...remote.keys
+          ...remote.keys,
         }) {
           if (conflictedAliases.containsKey(id)) continue;
           final cloud = remote[id];
@@ -244,10 +256,14 @@ class SettingsCloudSyncEngine {
           final identity =
               local[id] ?? localWork[id] ?? cloud?.value ?? ancestor!.value;
           final Object empty = switch (identity) {
-            final _Course course =>
-              _courseValue(course.courseKey, _emptyCourse),
-            final _Work work =>
-              _workValue(work.key, const LocalCourseworkEntry()),
+            final _Course course => _courseValue(
+              course.courseKey,
+              _emptyCourse,
+            ),
+            final _Work work => _workValue(
+              work.key,
+              const LocalCourseworkEntry(),
+            ),
             _ => const PinnedAssignments.empty(),
           };
           final physical = local[id] ?? localWork[id] ?? empty;
@@ -261,17 +277,29 @@ class SettingsCloudSyncEngine {
                 );
           var next = identity is _Work && !localWork.containsKey(id)
               ? cloud?.value ?? empty
-              : _merge(ancestor?.value ?? empty, localValue,
-                  cloud?.value ?? empty, aliasToCanonical);
+              : _merge(
+                  ancestor?.value ?? empty,
+                  localValue,
+                  cloud?.value ?? empty,
+                  aliasToCanonical,
+                );
           if (metadata.superseded[id] case final attempted?
               when attempted.source != physical &&
                   (identity is! _Work || localWork.containsKey(id))) {
             // A newer peer version can supersede our write before replay.
             // Retain edits made since the attempt without advancing ancestry.
-            final afterAttempt = _merge(attempted.source,
-                attempted.record.value, physical, aliasToCanonical);
+            final afterAttempt = _merge(
+              attempted.source,
+              attempted.record.value,
+              physical,
+              aliasToCanonical,
+            );
             next = _merge(
-                attempted.record.value, afterAttempt, next, aliasToCanonical);
+              attempted.record.value,
+              afterAttempt,
+              next,
+              aliasToCanonical,
+            );
           }
           desired[id] = next;
           // Compare against the decoded wire value so a known alias can be
@@ -289,13 +317,15 @@ class SettingsCloudSyncEngine {
             );
           }
         }
-        final orderedCourses = desired.entries
-            .where((entry) => entry.value is _Course)
-            .toList()
-          ..sort((a, b) => (a.value as _Course)
-              .courseKey
-              .compareTo((b.value as _Course).courseKey));
-        var courseSlots = CourseTermPreferences.maxEntries -
+        final orderedCourses =
+            desired.entries.where((entry) => entry.value is _Course).toList()
+              ..sort(
+                (a, b) => (a.value as _Course).courseKey.compareTo(
+                  (b.value as _Course).courseKey,
+                ),
+              );
+        var courseSlots =
+            CourseTermPreferences.maxEntries -
             remote.keys
                 .where((id) => _kind(id) == CloudSettingsEntryKind.course)
                 .length;
@@ -310,15 +340,17 @@ class SettingsCloudSyncEngine {
           }
         }
         final dropped = <String>{};
-        var available = _maxCoursework -
+        var available =
+            _maxCoursework -
             remote.keys
                 .where((id) => _kind(id) == CloudSettingsEntryKind.coursework)
                 .length;
-        final orderedWork = desired.entries
-            .where((entry) => entry.value is _Work)
-            .toList()
-          ..sort((a, b) =>
-              (a.value as _Work).key.compareTo((b.value as _Work).key));
+        final orderedWork =
+            desired.entries.where((entry) => entry.value is _Work).toList()
+              ..sort(
+                (a, b) =>
+                    (a.value as _Work).key.compareTo((b.value as _Work).key),
+              );
         for (final entry in orderedWork) {
           if (remote.containsKey(entry.key) || !edits.containsKey(entry.key)) {
             continue;
@@ -342,16 +374,20 @@ class SettingsCloudSyncEngine {
             completionCleared: value.completed == false,
             manualDeadlineAt: deadline?.toLocal(),
             manualDeadlineCleared: value.deadline != null && deadline == null,
-            officialTakenOver: deadline != null &&
+            officialTakenOver:
+                deadline != null &&
                 before?.manualDeadlineAt?.toUtc() == deadline &&
                 before?.officialTakenOver == true,
           );
           final aliases = (courseworkAliases[value.key] ?? const <String>{})
-              .where((key) =>
-                  LocalCourseworkState.canMergeAlias(value.key, key) &&
-                  workEntries.containsKey(key))
+              .where(
+                (key) =>
+                    LocalCourseworkState.canMergeAlias(value.key, key) &&
+                    workEntries.containsKey(key),
+              )
               .toList();
-          final count = workEntries.length -
+          final count =
+              workEntries.length -
               aliases.length -
               (workEntries.containsKey(value.key) ? 1 : 0) +
               (candidate.isEmpty ? 0 : 1);
@@ -370,7 +406,8 @@ class SettingsCloudSyncEngine {
           }
         }
         final projectedWork = LocalCourseworkState.decode(
-            LocalCourseworkState(entries: workEntries).encode());
+          LocalCourseworkState(entries: workEntries).encode(),
+        );
         final mergedPins = desired[_pinsId]! as PinnedAssignments;
         final nextPins =
             prunePins?.call(mergedPins, projectedWork) ?? mergedPins;
@@ -381,7 +418,8 @@ class SettingsCloudSyncEngine {
           final version = cloudPins?.version ?? 0;
           if (version > cloudSyncMaxExpectedVersion) {
             throw const CloudSyncTransportException(
-                CloudSyncStatus.invalidLocalData);
+              CloudSyncStatus.invalidLocalData,
+            );
           }
           edits[_pinsId] = (
             record: (version: version + 1, value: nextPins),
@@ -397,12 +435,13 @@ class SettingsCloudSyncEngine {
             if (edit.record.value case final _Work work)
               work.key: (
                 before: physicalWork.entries[work.key],
-                after: workEntries[work.key]
+                after: workEntries[work.key],
               ),
         };
         final courseEntries = <String, CourseTermOverride>{
-          for (final value
-              in orderedCourses.map((entry) => entry.value as _Course))
+          for (final value in orderedCourses.map(
+            (entry) => entry.value as _Course,
+          ))
             if (!value.override.isEmpty &&
                 courses.entries.containsKey(value.courseKey))
               value.courseKey: value.override,
@@ -422,7 +461,8 @@ class SettingsCloudSyncEngine {
           }
         }
         final nextCourses = CourseTermPreferences.decode(
-            CourseTermPreferences(entries: courseEntries).encode());
+          CourseTermPreferences(entries: courseEntries).encode(),
+        );
         // Validate and seal all changes before sending the first batch.
         final batches = <_Batch>[];
         if (edits.remove(_pinsId) case final pinsEdit?) {
@@ -430,13 +470,18 @@ class SettingsCloudSyncEngine {
         }
         for (final kind in [
           CloudSettingsEntryKind.course,
-          CloudSettingsEntryKind.coursework
+          CloudSettingsEntryKind.coursework,
         ]) {
-          final domainEdits =
-              edits.entries.where((entry) => _kind(entry.key) == kind).toList();
+          final domainEdits = edits.entries
+              .where((entry) => _kind(entry.key) == kind)
+              .toList();
           for (var start = 0; start < domainEdits.length; start += _pushLimit) {
-            batches.add(await _makeBatch(keys,
-                Map.fromEntries(domainEdits.skip(start).take(_pushLimit))));
+            batches.add(
+              await _makeBatch(
+                keys,
+                Map.fromEntries(domainEdits.skip(start).take(_pushLimit)),
+              ),
+            );
           }
         }
         var hasConflict = false;
@@ -453,10 +498,15 @@ class SettingsCloudSyncEngine {
           // Revisit unabsorbed rows when local capacity becomes available.
           ..cursor = unabsorbed.isEmpty ? cursor : 0
           ..v2Pulled = true
-          ..ancestors.addEntries(remote.entries.where((entry) =>
-              !unabsorbed.contains(entry.key) &&
-              !conflictedAliases.containsKey(entry.key)));
-        var deferredSlots = _maxCoursework -
+          ..ancestors.addEntries(
+            remote.entries.where(
+              (entry) =>
+                  !unabsorbed.contains(entry.key) &&
+                  !conflictedAliases.containsKey(entry.key),
+            ),
+          );
+        var deferredSlots =
+            _maxCoursework -
             next.ancestors.keys
                 .where((id) => _kind(id) == CloudSettingsEntryKind.coursework)
                 .length;
@@ -478,7 +528,8 @@ class SettingsCloudSyncEngine {
         if (onConflictingCourseworkAliases != null) {
           final count = conflictedAliases.values
               .where(
-                  (key) => reportedCourseworkAliasConflicts?.add(key) ?? true)
+                (key) => reportedCourseworkAliasConflicts?.add(key) ?? true,
+              )
               .length;
           if (count > 0) onConflictingCourseworkAliases(count);
         }
@@ -525,7 +576,10 @@ class SettingsCloudSyncEngine {
         while (hasMore) {
           await _check(canCommit);
           final page = await transport.pull(
-              keys: keys, sinceSeq: cursor, limit: _pullLimit);
+            keys: keys,
+            sinceSeq: cursor,
+            limit: _pullLimit,
+          );
           await _check(canCommit);
           for (final row in page.items) {
             if (row.deleted ||
@@ -536,10 +590,11 @@ class SettingsCloudSyncEngine {
             }
             cursor = row.seq;
             final payload = await _crypto.decryptSettingsPayload(
-                keys: keys,
-                entryId: row.entryId,
-                recordVersion: row.version,
-                envelope: row.envelope);
+              keys: keys,
+              entryId: row.entryId,
+              recordVersion: row.version,
+              envelope: row.envelope,
+            );
             final pin = _kind(row.entryId) == CloudSettingsEntryKind.pins;
             final value = _decodeValue(keys, row.entryId, payload, shard: pin);
             final record = (version: row.version, value: value);
@@ -595,10 +650,10 @@ class SettingsCloudSyncEngine {
     }
     return (
       version: first.version,
-      value: PinnedAssignments.fromJson(
-        {'keys': keys, 'manuallyOrdered': ordered},
-        strict: true,
-      )
+      value: PinnedAssignments.fromJson({
+        'keys': keys,
+        'manuallyOrdered': ordered,
+      }, strict: true),
     );
   }
 
@@ -609,7 +664,10 @@ class SettingsCloudSyncEngine {
       );
 
   static void _checkWireVersion(
-      Map<String, _Record> known, String entryId, _Record record) {
+    Map<String, _Record> known,
+    String entryId,
+    _Record record,
+  ) {
     if (_kind(entryId) != CloudSettingsEntryKind.pins) {
       _checkVersion(known[entryId], record);
     } else if (known[_pinsId] case final group?) {
@@ -637,8 +695,10 @@ class SettingsCloudSyncEngine {
     Future<bool> Function() canCommit, {
     bool replaying = false,
   }) async {
-    final response =
-        await transport.push(keys: keys, operations: batch.operations);
+    final response = await transport.push(
+      keys: keys,
+      operations: batch.operations,
+    );
     await _check(canCommit);
     final remaining = {
       for (final op in batch.operations) op.entryId: op.expectedVersion,
@@ -669,10 +729,16 @@ class SettingsCloudSyncEngine {
             recordVersion: current.version,
             envelope: current.envelope,
           );
-          final value = _decodeValue(keys, current.entryId, clear,
-              shard: _kind(current.entryId) == CloudSettingsEntryKind.pins);
-          _checkWireVersion(remote, current.entryId,
-              (version: current.version, value: value));
+          final value = _decodeValue(
+            keys,
+            current.entryId,
+            clear,
+            shard: _kind(current.entryId) == CloudSettingsEntryKind.pins,
+          );
+          _checkWireVersion(remote, current.entryId, (
+            version: current.version,
+            value: value,
+          ));
         } on FormatException {
           throw _invalidRemote;
         } on CloudSyncCryptoException {
@@ -683,9 +749,11 @@ class SettingsCloudSyncEngine {
           historical.add(current.entryId);
         }
         if (replaying && current.version > expected + 1) {
-          superseded.add(_kind(current.entryId) == CloudSettingsEntryKind.pins
-              ? _pinsId
-              : current.entryId);
+          superseded.add(
+            _kind(current.entryId) == CloudSettingsEntryKind.pins
+                ? _pinsId
+                : current.entryId,
+          );
         }
       } else if (expected > 0 || conflict.appliedEarlier) {
         throw _invalidRemote;
@@ -707,8 +775,8 @@ class SettingsCloudSyncEngine {
     // A pin revision was atomic, so no individual shard can advance its ancestry.
     final appliedEarlier = batch.edits.containsKey(_pinsId)
         ? (historical.length == cloudSettingsPinShardCount
-            ? const {_pinsId}
-            : const <String>{})
+              ? const {_pinsId}
+              : const <String>{})
         : historical;
     for (final id in appliedEarlier) {
       metadata.applied[id] = batch.edits[id]!;
@@ -723,25 +791,39 @@ class SettingsCloudSyncEngine {
   }
 
   Future<_Batch> _makeBatch(
-      CloudSyncKeyMaterial keys, Map<String, _Edit> edits) async {
+    CloudSyncKeyMaterial keys,
+    Map<String, _Edit> edits,
+  ) async {
     final operations = <CloudSyncPushOperation>[];
     Future<void> add(
-        String id, int version, Map<String, Object?> payload) async {
-      operations.add(CloudSyncPushOperation(
-        entryId: id,
-        expectedVersion: version - 1,
-        deleted: false,
-        envelope: await _crypto.encryptSettingsPayload(
-            keys: keys, entryId: id, recordVersion: version, payload: payload),
-      ));
+      String id,
+      int version,
+      Map<String, Object?> payload,
+    ) async {
+      operations.add(
+        CloudSyncPushOperation(
+          entryId: id,
+          expectedVersion: version - 1,
+          deleted: false,
+          envelope: await _crypto.encryptSettingsPayload(
+            keys: keys,
+            entryId: id,
+            recordVersion: version,
+            payload: payload,
+          ),
+        ),
+      );
     }
 
     for (final item in edits.entries) {
       final record = item.value.record;
       if (record.value case final PinnedAssignments pins) {
         for (var slot = 0; slot < cloudSettingsPinShardCount; slot++) {
-          await add(cloudSettingsPinId(slot), record.version,
-              _pinShard(pins, slot).toJson());
+          await add(
+            cloudSettingsPinId(slot),
+            record.version,
+            _pinShard(pins, slot).toJson(),
+          );
         }
       } else {
         await add(item.key, record.version, _encodeValue(record.value));
@@ -756,19 +838,23 @@ class SettingsCloudSyncEngine {
       (courseKey: key, override: value);
 
   static _Work _workValue(String key, LocalCourseworkEntry value) => (
-        key: key,
-        completed: value.locallyCompleted
-            ? true
-            : value.completionCleared
-                ? false
-                : null,
-        deadline: value.manualDeadlineAt != null || value.manualDeadlineCleared
-            ? (at: value.manualDeadlineAt?.toUtc())
-            : null,
-      );
+    key: key,
+    completed: value.locallyCompleted
+        ? true
+        : value.completionCleared
+        ? false
+        : null,
+    deadline: value.manualDeadlineAt != null || value.manualDeadlineCleared
+        ? (at: value.manualDeadlineAt?.toUtc())
+        : null,
+  );
 
-  static Object _decodeValue(CloudSyncKeyMaterial keys, String id, Object? raw,
-      {bool shard = false}) {
+  static Object _decodeValue(
+    CloudSyncKeyMaterial keys,
+    String id,
+    Object? raw, {
+    bool shard = false,
+  }) {
     if (!isCloudSettingsEntryId(id)) PersonalWorkspace.bad();
     if (_kind(id) == CloudSettingsEntryKind.pins) {
       if (!shard && id != _pinsId) PersonalWorkspace.bad();
@@ -778,11 +864,13 @@ class SettingsCloudSyncEngine {
     }
     if (_kind(id) == CloudSettingsEntryKind.coursework) {
       if (raw is! Map<String, Object?> ||
-          raw.keys.any((key) => !const {
-                'key',
-                'locallyCompleted',
-                'manualDeadlineAt',
-              }.contains(key)) ||
+          raw.keys.any(
+            (key) => !const {
+              'key',
+              'locallyCompleted',
+              'manualDeadlineAt',
+            }.contains(key),
+          ) ||
           raw['key'] is! String) {
         PersonalWorkspace.bad();
       }
@@ -814,38 +902,49 @@ class SettingsCloudSyncEngine {
       PersonalWorkspace.bad();
     }
     return _courseValue(
-        courseKey,
-        override.isEmpty
-            ? _emptyCourse
-            : CourseTermOverride.fromJson(override, strict: true));
+      courseKey,
+      override.isEmpty
+          ? _emptyCourse
+          : CourseTermOverride.fromJson(override, strict: true),
+    );
   }
 
   static Map<String, Object?> _encodeValue(Object value) => switch (value) {
-        final PinnedAssignments pins => pins.toJson(),
-        final _Course course => {
-            'courseKey': course.courseKey,
-            'override': course.override.toJson()
-          },
-        final _Work work => {
-            'key': work.key,
-            if (work.completed != null) 'locallyCompleted': work.completed,
-            if (work.deadline case final deadline?)
-              'manualDeadlineAt': deadline.at?.toIso8601String(),
-          },
-        _ => throw StateError('Unsupported settings value'),
-      };
+    final PinnedAssignments pins => pins.toJson(),
+    final _Course course => {
+      'courseKey': course.courseKey,
+      'override': course.override.toJson(),
+    },
+    final _Work work => {
+      'key': work.key,
+      if (work.completed != null) 'locallyCompleted': work.completed,
+      if (work.deadline case final deadline?)
+        'manualDeadlineAt': deadline.at?.toIso8601String(),
+    },
+    _ => throw StateError('Unsupported settings value'),
+  };
 
   static Object _merge(
-      Object base, Object local, Object remote, Map<String, String> aliases) {
+    Object base,
+    Object local,
+    Object remote,
+    Map<String, String> aliases,
+  ) {
     if (local case final _Work work) {
       final prior = base as _Work;
       final cloud = remote as _Work;
       return (
         key: work.key,
-        completed: _choose(prior.completed, work.completed ?? prior.completed,
-            cloud.completed ?? prior.completed),
-        deadline: _choose(prior.deadline, work.deadline ?? prior.deadline,
-            cloud.deadline ?? prior.deadline),
+        completed: _choose(
+          prior.completed,
+          work.completed ?? prior.completed,
+          cloud.completed ?? prior.completed,
+        ),
+        deadline: _choose(
+          prior.deadline,
+          work.deadline ?? prior.deadline,
+          cloud.deadline ?? prior.deadline,
+        ),
       );
     }
     if (local case final _Course course) {
@@ -855,19 +954,27 @@ class SettingsCloudSyncEngine {
       final leftCursor = l.dismissedRecallCursorUtc;
       final rightCursor = r.dismissedRecallCursorUtc;
       return _courseValue(
-          course.courseKey,
-          CourseTermOverride(
-            manualTermKey:
-                _choose(a.manualTermKey, l.manualTermKey, r.manualTermKey),
-            archiveMode: _choose(a.archiveMode, l.archiveMode, r.archiveMode),
-            blockMode: _choose(a.blockMode, l.blockMode, r.blockMode),
-            dismissedRecallCursorUtc: leftCursor != null && rightCursor != null
-                ? (leftCursor.isAfter(rightCursor) ? leftCursor : rightCursor)
-                : _choose(a.dismissedRecallCursorUtc, leftCursor, rightCursor),
-          ));
+        course.courseKey,
+        CourseTermOverride(
+          manualTermKey: _choose(
+            a.manualTermKey,
+            l.manualTermKey,
+            r.manualTermKey,
+          ),
+          archiveMode: _choose(a.archiveMode, l.archiveMode, r.archiveMode),
+          blockMode: _choose(a.blockMode, l.blockMode, r.blockMode),
+          dismissedRecallCursorUtc: leftCursor != null && rightCursor != null
+              ? (leftCursor.isAfter(rightCursor) ? leftCursor : rightCursor)
+              : _choose(a.dismissedRecallCursorUtc, leftCursor, rightCursor),
+        ),
+      );
     }
-    return _mergePins(base as PinnedAssignments, local as PinnedAssignments,
-        remote as PinnedAssignments, aliases);
+    return _mergePins(
+      base as PinnedAssignments,
+      local as PinnedAssignments,
+      remote as PinnedAssignments,
+      aliases,
+    );
   }
 
   static T _choose<T>(T ancestor, T local, T remote) =>
@@ -879,8 +986,9 @@ class SettingsCloudSyncEngine {
     PinnedAssignments remote,
     Map<String, String> aliases,
   ) {
-    Set<String> canonical(PinnedAssignments pins) =>
-        {for (final key in pins.keys) aliases[key] ?? key};
+    Set<String> canonical(PinnedAssignments pins) => {
+      for (final key in pins.keys) aliases[key] ?? key,
+    };
     final a = canonical(base);
     final l = canonical(local);
     final r = canonical(remote);
@@ -916,15 +1024,21 @@ class SettingsCloudSyncEngine {
     return PinnedAssignments(
       keys: [
         for (final key in anchors) ...[key, ...?after[key]],
-        ...tail
+        ...tail,
       ],
       manuallyOrdered: _choose(
-          base.manuallyOrdered, local.manuallyOrdered, remote.manuallyOrdered),
+        base.manuallyOrdered,
+        local.manuallyOrdered,
+        remote.manuallyOrdered,
+      ),
     );
   }
 
   Future<_SettingsMetadata> _loadMetadata(
-      CloudSyncKeyMaterial keys, String binding, String? raw) async {
+    CloudSyncKeyMaterial keys,
+    String binding,
+    String? raw,
+  ) async {
     final metadata = _SettingsMetadata(binding);
     if (raw == null) return metadata;
     final Object? decoded;
@@ -953,9 +1067,9 @@ class SettingsCloudSyncEngine {
         for (final item in raw.entries)
           item.key: (
             record: readRecord(
-                item.key,
-                PersonalWorkspace.map(
-                    item.value, {'record', 'source'})['record']),
+              item.key,
+              PersonalWorkspace.map(item.value, {'record', 'source'})['record'],
+            ),
             source: _decodeValue(keys, item.key, (item.value as Map)['source']),
           ),
       };
@@ -1000,11 +1114,15 @@ class SettingsCloudSyncEngine {
       try {
         final deferred = decoded['deferred'];
         if (deferred is! Map<String, Object?> ||
-            deferred.keys.any((id) =>
-                _kind(id) != CloudSettingsEntryKind.coursework ||
-                metadata.ancestors.containsKey(id)) ||
-            !_withinDomainLimits(
-                {...metadata.ancestors.keys, ...deferred.keys})) {
+            deferred.keys.any(
+              (id) =>
+                  _kind(id) != CloudSettingsEntryKind.coursework ||
+                  metadata.ancestors.containsKey(id),
+            ) ||
+            !_withinDomainLimits({
+              ...metadata.ancestors.keys,
+              ...deferred.keys,
+            })) {
           PersonalWorkspace.bad();
         }
         metadata.deferred.addAll({
@@ -1017,8 +1135,11 @@ class SettingsCloudSyncEngine {
     }
     if (!decoded.containsKey('outbox')) return metadata;
     try {
-      final outbox =
-          PersonalWorkspace.map(decoded['outbox'], {'opId', 'items', 'edits'});
+      final outbox = PersonalWorkspace.map(decoded['outbox'], {
+        'opId',
+        'items',
+        'edits',
+      });
       final opId = outbox['opId'];
       final items = outbox['items'];
       if (opId is! String ||
@@ -1053,19 +1174,21 @@ class SettingsCloudSyncEngine {
           final pin = _kind(id) == CloudSettingsEntryKind.pins;
           final record = (
             version: version + 1,
-            value: _decodeValue(keys, id, clear, shard: pin)
+            value: _decodeValue(keys, id, clear, shard: pin),
           );
           if (pin) {
             shards[id] = record;
           } else if (edits[id]?.record != record) {
             PersonalWorkspace.bad();
           }
-          operations.add(CloudSyncPushOperation(
-            entryId: id,
-            expectedVersion: version,
-            deleted: false,
-            envelope: envelope,
-          ));
+          operations.add(
+            CloudSyncPushOperation(
+              entryId: id,
+              expectedVersion: version,
+              deleted: false,
+              envelope: envelope,
+            ),
+          );
         } else {
           PersonalWorkspace.bad();
         }
@@ -1106,23 +1229,23 @@ class _SettingsMetadata {
 
   String encode() {
     Map<String, Object?> record(_Record item) => {
-          'version': item.version,
-          'payload': SettingsCloudSyncEngine._encodeValue(item.value),
-        };
+      'version': item.version,
+      'payload': SettingsCloudSyncEngine._encodeValue(item.value),
+    };
     Map<String, Object?> edits(Map<String, _Edit> items) => {
-          for (final item in items.entries)
-            item.key: {
-              'record': record(item.value.record),
-              'source': SettingsCloudSyncEngine._encodeValue(item.value.source),
-            },
-        };
+      for (final item in items.entries)
+        item.key: {
+          'record': record(item.value.record),
+          'source': SettingsCloudSyncEngine._encodeValue(item.value.source),
+        },
+    };
     final batch = outbox;
     return jsonEncode({
       'binding': binding,
       'cursor': cursor,
       if (v2Pulled) 'v2Pulled': true,
       'ancestors': {
-        for (final item in ancestors.entries) item.key: record(item.value)
+        for (final item in ancestors.entries) item.key: record(item.value),
       },
       if (deferred.isNotEmpty)
         'deferred': {

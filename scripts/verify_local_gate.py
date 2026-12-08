@@ -69,6 +69,51 @@ def _run_step(
     print(f"[PASS] {label}")
 
 
+def _build_dart_analyze_cmd(
+    dart_cmd: str,
+    targets: Sequence[str],
+    *,
+    fatal_infos: bool = False,
+) -> list[str]:
+    cmd = [dart_cmd, "analyze"]
+    if fatal_infos:
+        cmd.append("--fatal-infos")
+    cmd.extend(targets)
+    return cmd
+
+
+def _build_analyze_steps(
+    dart_cmd: str,
+    pure_packages: Sequence[Path],
+    app_dir: Path,
+) -> list[tuple[str, list[str], Path]]:
+    steps: list[tuple[str, list[str], Path]] = []
+    for pkg_dir in pure_packages:
+        pkg_targets = [
+            sub for sub in ("lib", "test") if (pkg_dir / sub).is_dir()
+        ]
+        if pkg_targets:
+            steps.append(
+                (
+                    f"Dart static analysis ({pkg_dir.name}: {', '.join(pkg_targets)})",
+                    _build_dart_analyze_cmd(dart_cmd, pkg_targets, fatal_infos=False),
+                    pkg_dir,
+                )
+            )
+    analyze_targets = ["lib", "test"]
+    if any((app_dir / "tool").rglob("*.dart")):
+        analyze_targets.append("tool")
+    # CI runs `flutter analyze --no-pub` for local_app, which treats infos as fatal.
+    steps.append(
+        (
+            f"Dart static analysis (local_app: {', '.join(analyze_targets)})",
+            _build_dart_analyze_cmd(dart_cmd, analyze_targets, fatal_infos=True),
+            app_dir,
+        )
+    )
+    return steps
+
+
 def _build_flutter_test_cmd(
     flutter_cmd: str,
     tests: Sequence[str],
@@ -234,7 +279,18 @@ def _run_flutter_step(
     print(f"[PASS] {label} ({elapsed:.1f}s)")
 
 
-def _changed_dart_files(repo: Path, app_dir: Path, base: str | None = None) -> list[str]:
+def _discover_pure_packages(workspace_dir: Path) -> list[Path]:
+    packages_dir = workspace_dir / "packages"
+    if not packages_dir.is_dir():
+        return []
+    return sorted(
+        pkg
+        for pkg in packages_dir.iterdir()
+        if pkg.is_dir() and (pkg / "pubspec.yaml").is_file()
+    )
+
+
+def _changed_dart_files(repo: Path, scope_dir: Path, base: str | None = None) -> list[str]:
     paths: set[str] = set()
     if base is None:
         common = subprocess.run(
@@ -273,8 +329,8 @@ def _changed_dart_files(repo: Path, app_dir: Path, base: str | None = None) -> l
             rel = raw.decode("utf-8", errors="replace")
             if rel.endswith(".dart"):
                 full = (repo / rel).resolve()
-                if full.is_file() and full.is_relative_to(app_dir.resolve()):
-                    paths.add(str(full.relative_to(app_dir.resolve())).replace("\\", "/"))
+                if full.is_file() and full.is_relative_to(scope_dir.resolve()):
+                    paths.add(str(full.relative_to(scope_dir.resolve())).replace("\\", "/"))
     return sorted(paths)
 
 
@@ -378,7 +434,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     repo = Path(__file__).resolve().parents[1]
-    app_dir = repo / "study_assistant-1.1.0" / "local_app"
+    workspace_dir = repo / "study_assistant-1.1.0"
+    app_dir = workspace_dir / "local_app"
+    pure_packages = _discover_pure_packages(workspace_dir)
     py = sys.executable
     dart_cmd = _resolve_tool("dart.bat", "dart")
     flutter_cmd = _resolve_tool("flutter.bat", "flutter")
@@ -417,14 +475,23 @@ def main(argv: list[str] | None = None) -> int:
             env=py_env,
         )
 
+        # 2.5. Engineering governance ratchets (explicitly executed per P0-2).
+        _run_step(
+            "Governance ratchets",
+            [py, str(repo / "scripts" / "check_governance_ratchets.py")],
+            repo,
+            env=py_env,
+        )
+
         # 3. Release metadata check
         meta_cmd = [py, str(app_dir / "tool" / "check_release_metadata.py")]
         if _should_allow_dev_metadata(repo, args.release):
             meta_cmd.append("--allow-dev")
         _run_step("Release metadata check", meta_cmd, app_dir, env=py_env)
 
-        # 4. Changed Dart formatting (chunked to avoid Windows cmd.exe 8191-char limit)
-        changed_dart = _changed_dart_files(repo, app_dir, args.format_base)
+        # 4. Changed Dart formatting across workspace (chunked for Windows 8191-char limit)
+        format_root = workspace_dir if pure_packages else app_dir
+        changed_dart = _changed_dart_files(repo, format_root, args.format_base)
         if changed_dart:
             batches = _chunk_dart_format_batches(dart_cmd, changed_dart)
             for idx, fmt_cmd in enumerate(batches, 1):
@@ -432,20 +499,16 @@ def main(argv: list[str] | None = None) -> int:
                 _run_step(
                     f"Changed Dart format ({len(changed_dart)} files){suffix}",
                     fmt_cmd,
-                    app_dir,
+                    format_root,
                 )
         else:
             print("[SKIP] Changed Dart format (no changed .dart files)")
 
-        # 5. Dart static analysis (never run flutter analyze in Chinese path)
-        analyze_targets = ["lib", "test"]
-        if any((app_dir / "tool").rglob("*.dart")):
-            analyze_targets.append("tool")
-        _run_step(
-            f"Dart static analysis ({', '.join(analyze_targets)})",
-            [dart_cmd, "analyze", *analyze_targets],
-            app_dir,
-        )
+        # 5. Dart static analysis across pure packages + local_app (never run flutter analyze in Chinese path)
+        for label, analyze_cmd, analyze_cwd in _build_analyze_steps(
+            dart_cmd, pure_packages, app_dir
+        ):
+            _run_step(label, analyze_cmd, analyze_cwd)
 
         # 6. Python scripts compile + auto-discovered unit tests
         py_files = sorted(
@@ -459,10 +522,24 @@ def main(argv: list[str] | None = None) -> int:
         for test_script in _discover_python_test_scripts(repo):
             _run_step(f"Python tests ({test_script.name})", [py, str(test_script)], repo, env=py_env)
 
-        # 7. Flutter tests
+        # 7. Pure Dart package tests + Flutter tests
         if args.skip_flutter_tests:
-            print("[SKIP] Flutter tests (--skip-flutter-tests)")
+            print("[SKIP] Dart & Flutter tests (--skip-flutter-tests)")
         elif args.tests or args.mode == "full":
+            if pure_packages and (
+                args.mode == "full"
+                or any(p.startswith("packages/") for p in changed_dart)
+            ):
+                for pkg_dir in pure_packages:
+                    if not (pkg_dir / "test").is_dir():
+                        continue
+                    if not any((pkg_dir / "test").rglob("*_test.dart")):
+                        continue
+                    _run_step(
+                        f"Pure Dart tests ({pkg_dir.name})",
+                        [dart_cmd, "test"],
+                        pkg_dir,
+                    )
             is_targeted = bool(args.tests)
             default_timeout = (
                 DEFAULT_QUICK_FLUTTER_TIMEOUT_SECONDS

@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-import '../models/platform_channels.dart';
+import 'package:journal_core/journal_core.dart';
 
 enum AssignmentLaunchTarget {
   chaoxing,
@@ -8,10 +8,10 @@ enum AssignmentLaunchTarget {
   unavailable;
 
   String get message => switch (this) {
-        chaoxing => '已请求学习通打开此链接，请在学习通核对作业详情和登录状态。',
-        browser => '当前学习通未提供此链接的直接入口，已请求浏览器打开作业网页，可能需要另行登录。',
-        unavailable => '未能打开学习通，请确认已安装并登录后重试。需要网页时可单独选择“打开作业网页”。',
-      };
+    chaoxing => '已请求学习通打开此链接，请在学习通核对作业详情和登录状态。',
+    browser => '当前学习通未提供此链接的直接入口，已请求浏览器打开作业网页，可能需要另行登录。',
+    unavailable => '未能打开学习通，请确认已安装并登录后重试。需要网页时可单独选择“打开作业网页”。',
+  };
 }
 
 class ExternalLinkService {
@@ -29,10 +29,10 @@ class ExternalLinkService {
   /// draft. It does not mean the message was generated or sent.
   Future<bool> composeFeedbackEmail(String subject, String body) async {
     try {
-      return await _channel.invokeMethod<bool>(
-            'composeFeedbackEmail',
-            {'subject': subject, 'body': body},
-          ) ??
+      return await _channel.invokeMethod<bool>('composeFeedbackEmail', {
+            'subject': subject,
+            'body': body,
+          }) ??
           false;
     } on PlatformException {
       return false;
@@ -61,16 +61,36 @@ class ExternalLinkService {
   }
 
   Future<Map<String, dynamic>> inspectApk(String filePath) async =>
-      Map<String, dynamic>.from(await _channel
-              .invokeMethod<Map<Object?, Object?>>(
-                  'inspectApk', {'filePath': filePath}) ??
-          {});
+      Map<String, dynamic>.from(
+        await _channel.invokeMethod<Map<Object?, Object?>>('inspectApk', {
+              'filePath': filePath,
+            }) ??
+            {},
+      );
 
   Future<bool> installApk(String filePath) async {
-    final opened = await _channel.invokeMethod<bool>(
-      'installApk',
-      {'filePath': filePath},
-    );
+    final opened = await _channel.invokeMethod<bool>('installApk', {
+      'filePath': filePath,
+    });
     return opened ?? false;
+  }
+
+  /// Launches the native browser verification flow and returns the harvested
+  /// cookie rows, or `null` if cancelled by the user.
+  static Future<List<Map<String, Object?>>?> verifySession({
+    required String url,
+    required List<Map<String, String>> cookies,
+    String? userAgent,
+  }) async {
+    final rows = await _channel.invokeListMethod<dynamic>('verifySession', {
+      'url': url,
+      'userAgent': userAgent,
+      'cookies': cookies,
+    });
+    if (rows == null) return null;
+    return [
+      for (final row in rows)
+        if (row is Map) Map<String, Object?>.from(row),
+    ];
   }
 }

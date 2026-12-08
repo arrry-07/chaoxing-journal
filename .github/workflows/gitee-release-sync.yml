@@ -1,9 +1,9 @@
-name: GitHub release index and Gitee auto-mirror sync
+name: GitHub release index and Gitee mirror sync
 
-# Every published GitHub Release performs a two-step progressive sync:
-# Step A publishes the lightweight GitHub-backed index within seconds, then
-# Step B mirrors the verified APK to Gitee Release and switches both manifests
-# to Gitee primary + GitHub backup after anonymous full redownload verification.
+# Every published GitHub Release automatically publishes Step A (the lightweight
+# GitHub-backed Gitee index within seconds). Large APK mirroring to Gitee uses
+# local `--local-apk` upload by default (or explicit `workflow_dispatch`) to
+# avoid cross-border GitHub Actions upload stalls.
 on:
   release:
     types: [published]
@@ -91,31 +91,13 @@ jobs:
           python3 scripts/gitee_release_sync.py "${args[@]}"
 
       - name: Install APK verification tools
-        if: ${{ github.event_name == 'release' || inputs.mode != 'index' }}
+        if: ${{ github.event_name != 'release' && inputs.mode != 'index' }}
         run: |
           # ubuntu-latest already provides the Android SDK and cmdline tools.
           SDKMANAGER="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" "build-tools;36.0.0"
-
-      - name: Mirror latest APK to Gitee and switch primary URL
-        if: ${{ github.event_name == 'release' }}
-        shell: bash
-        run: |
-          AAPT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools/36.0.0/aapt"
-          APKSIGNER="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools/36.0.0/apksigner"
-          test -x "$AAPT"
-          test -x "$APKSIGNER"
-          python3 scripts/gitee_release_sync.py \
-            --mode latest \
-            --promote-stable \
-            --upload-missing \
-            --upload-retries 0 \
-            --upload-timeout 240 \
-            --retention "$RETENTION" \
-            --aapt "$AAPT" \
-            --apksigner "$APKSIGNER"
 
       - name: Synchronize Gitee distribution (manual dispatch)
         if: ${{ github.event_name != 'release' }}

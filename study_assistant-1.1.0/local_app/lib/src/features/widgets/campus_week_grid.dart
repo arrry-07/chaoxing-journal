@@ -3,8 +3,7 @@ import 'dart:math' show max, min;
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
-import '../../models/beijing_time.dart';
-import '../../models/campus/campus_data.dart';
+import 'package:journal_core/journal_core.dart';
 import 'journal_grouped_card.dart';
 import 'journal_modal_sheet.dart';
 
@@ -118,12 +117,13 @@ class CampusWeekGrid extends StatelessWidget {
         weekStart != null && weekStart.weekday == DateTime.sunday;
     final days = showWeekend
         ? (sundayFirstWeek
-            ? const [7, 1, 2, 3, 4, 5, 6]
-            : const [1, 2, 3, 4, 5, 6, 7])
+              ? const [7, 1, 2, 3, 4, 5, 6]
+              : const [1, 2, 3, 4, 5, 6, 7])
         : const [1, 2, 3, 4, 5];
     final weekMeetings = schedule.meetings
         .where(
-            (m) => m.weeks.contains(week) && m.weekday >= 1 && m.weekday <= 7)
+          (m) => m.weeks.contains(week) && m.weekday >= 1 && m.weekday <= 7,
+        )
         .toList();
 
     final placedExperiments =
@@ -141,8 +141,9 @@ class CampusWeekGrid extends StatelessWidget {
       var last = first;
       if (event.endAt case final end?) {
         final endWall = BeijingTime.wallClock(end);
-        final candidate =
-            _periodForMinutes(endWall.hour * 60 + endWall.minute - 30);
+        final candidate = _periodForMinutes(
+          endWall.hour * 60 + endWall.minute - 30,
+        );
         if (candidate != null && candidate >= first) {
           last = candidate.clamp(first, _maxSlotCount);
         } else if (end.difference(start).inMinutes >= 75) {
@@ -180,8 +181,9 @@ class CampusWeekGrid extends StatelessWidget {
     }
 
     final firstVisibleDate = _dateForDay(weekStart, days.first);
-    final monthLabel =
-        firstVisibleDate != null ? '${firstVisibleDate.month}月' : '节次';
+    final monthLabel = firstVisibleDate != null
+        ? '${firstVisibleDate.month}月'
+        : '节次';
 
     final largeText = JournalLayout.isLargeText(context);
     final slotHeight = largeText ? 62.0 : 52.0;
@@ -379,8 +381,10 @@ class CampusWeekGrid extends StatelessWidget {
                 borderRadius: JournalRadius.fullBorder,
                 onTap: onPickWeek,
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: JournalSpacing.sm,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -390,7 +394,7 @@ class CampusWeekGrid extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: JournalSpacing.xxs),
                       Icon(
                         Icons.expand_more_rounded,
                         size: 16,
@@ -445,43 +449,42 @@ class CampusWeekGrid extends StatelessWidget {
     required bool active,
     required VoidCallback onTap,
     IconData? trailingIcon,
-  }) =>
-      Material(
-        color: active ? journal.sage : journal.sheet,
-        shape: RoundedRectangleBorder(
-          borderRadius: JournalRadius.fullBorder,
-          side: BorderSide(
-            color: active ? journal.sageBorder : journal.cardBorder,
-            width: 0.8,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 36),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: journal.caption.copyWith(
-                      color: active ? journal.accent : journal.ink,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (trailingIcon != null) ...[
-                    const SizedBox(width: 2),
-                    Icon(trailingIcon, size: 15, color: journal.muted),
-                  ],
-                ],
+  }) => Material(
+    color: active ? journal.sage : journal.sheet,
+    shape: RoundedRectangleBorder(
+      borderRadius: JournalRadius.fullBorder,
+      side: BorderSide(
+        color: active ? journal.sageBorder : journal.cardBorder,
+        width: 0.8,
+      ),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 36),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: journal.caption.copyWith(
+                  color: active ? journal.accent : journal.ink,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
+              if (trailingIcon != null) ...[
+                const SizedBox(width: JournalSpacing.xxs),
+                Icon(trailingIcon, size: 15, color: journal.muted),
+              ],
+            ],
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _buildDayHeader({
     required JournalPalette journal,
@@ -496,7 +499,7 @@ class CampusWeekGrid extends StatelessWidget {
         SizedBox(
           width: axisWidth,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(vertical: JournalSpacing.sm),
             child: Text(
               monthLabel,
               textAlign: TextAlign.center,
@@ -506,46 +509,53 @@ class CampusWeekGrid extends StatelessWidget {
         ),
         for (final day in days)
           Expanded(
-            child: Builder(builder: (context) {
-              final isToday = _isTodayColumn(
-                day: day,
-                weekStart: weekStart,
-                todayWall: todayWall,
-              );
-              final colDate = _dateForDay(weekStart, day);
-              final dayName =
-                  showWeekend ? '一二三四五六日'[day - 1] : '周${'一二三四五六日'[day - 1]}';
-              return Container(
-                padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
-                decoration: BoxDecoration(
-                  color: isToday ? journal.sage : null,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      dayName,
-                      maxLines: 1,
-                      style: journal.microBadge.copyWith(
-                        color: isToday ? journal.accent : journal.ink,
-                      ),
-                    ),
-                    if (colDate != null) ...[
-                      const SizedBox(height: 1),
+            child: Builder(
+              builder: (context) {
+                final isToday = _isTodayColumn(
+                  day: day,
+                  weekStart: weekStart,
+                  todayWall: todayWall,
+                );
+                final colDate = _dateForDay(weekStart, day);
+                final dayName = showWeekend
+                    ? '一二三四五六日'[day - 1]
+                    : '周${'一二三四五六日'[day - 1]}';
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 7,
+                    horizontal: JournalSpacing.xxs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isToday ? journal.sage : null,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        '${colDate.month}/${colDate.day}',
+                        dayName,
                         maxLines: 1,
-                        style: journal.micro.copyWith(
-                          color: isToday ? journal.accent : journal.subtle,
-                          fontWeight:
-                              isToday ? FontWeight.w600 : FontWeight.w400,
+                        style: journal.microBadge.copyWith(
+                          color: isToday ? journal.accent : journal.ink,
                         ),
                       ),
+                      if (colDate != null) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          '${colDate.month}/${colDate.day}',
+                          maxLines: 1,
+                          style: journal.micro.copyWith(
+                            color: isToday ? journal.accent : journal.subtle,
+                            fontWeight: isToday
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-              );
-            }),
+                  ),
+                );
+              },
+            ),
           ),
       ],
     );
@@ -561,21 +571,25 @@ class CampusWeekGrid extends StatelessWidget {
     required bool compactCols,
     required List<CampusMeeting> meetings,
     required List<
-            ({CampusEntry entry, int weekday, int firstPeriod, int lastPeriod})>
-        experiments,
+      ({CampusEntry entry, int weekday, int firstPeriod, int lastPeriod})
+    >
+    experiments,
   }) {
     final todayTint = isToday
         ? Color.lerp(journal.sheet, journal.sage, journal.isDark ? 0.35 : 0.45)
         : null;
-    final radius =
-        compactCols ? JournalRadius.xsBorder : JournalRadius.smBorder;
+    final radius = compactCols
+        ? JournalRadius.xsBorder
+        : JournalRadius.smBorder;
     final blocks = <_GridBlock>[
       for (final meeting in meetings)
         if (meeting.firstPeriod >= 1 && meeting.firstPeriod <= slotCount)
           _GridBlock(
             firstPeriod: meeting.firstPeriod,
-            lastPeriod:
-                meeting.lastPeriod.clamp(meeting.firstPeriod, slotCount),
+            lastPeriod: meeting.lastPeriod.clamp(
+              meeting.firstPeriod,
+              slotCount,
+            ),
             title: meeting.title,
             room: meeting.room,
             colors: journal.courseBlockColors(meeting.title),
@@ -612,7 +626,8 @@ class CampusWeekGrid extends StatelessWidget {
           final positionedBlocks = <Widget>[];
           for (final cluster in clusters) {
             final gap = cluster.laneCount > 2 ? 1.0 : 2.0;
-            final rawLaneWidth = (totalWidth - (cluster.laneCount - 1) * gap) /
+            final rawLaneWidth =
+                (totalWidth - (cluster.laneCount - 1) * gap) /
                 cluster.laneCount;
             if (cluster.laneCount > 1 && rawLaneWidth < 18.0) {
               positionedBlocks.add(
@@ -665,7 +680,8 @@ class CampusWeekGrid extends StatelessWidget {
 
   static List<_BlockCluster> _partitionClusters(List<_GridBlock> blocks) {
     if (blocks.isEmpty) return const [];
-    final sorted = [...blocks]..sort((a, b) {
+    final sorted = [...blocks]
+      ..sort((a, b) {
         final byStart = a.firstPeriod.compareTo(b.firstPeriod);
         if (byStart != 0) return byStart;
         final byEnd = b.lastPeriod.compareTo(a.lastPeriod);
@@ -699,12 +715,14 @@ class CampusWeekGrid extends StatelessWidget {
         }
         assignments.add((block: block, lane: assignedLane));
       }
-      result.add(_BlockCluster(
-        firstPeriod: minStart,
-        lastPeriod: maxEnd,
-        laneCount: laneEnds.length,
-        items: assignments,
-      ));
+      result.add(
+        _BlockCluster(
+          firstPeriod: minStart,
+          lastPeriod: maxEnd,
+          laneCount: laneEnds.length,
+          items: assignments,
+        ),
+      );
     }
 
     for (var i = 1; i < sorted.length; i++) {
@@ -789,43 +807,47 @@ class CampusWeekGrid extends StatelessWidget {
     BuildContext context,
     JournalPalette journal,
     _BlockCluster cluster,
-  ) =>
-      showJournalModalSheet<void>(
-        context: context,
-        builder: (sheetContext) => SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+  ) => showJournalModalSheet<void>(
+    context: context,
+    builder: (sheetContext) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          JournalSpacing.lg,
+          JournalSpacing.md,
+          JournalSpacing.lg,
+          JournalSpacing.xl,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '第 ${cluster.firstPeriod}–${cluster.lastPeriod} 节 · 共 ${cluster.items.length} 项安排',
+              style: journal.section,
+            ),
+            const SizedBox(height: 10),
+            JournalGroupedCard(
               children: [
-                Text(
-                  '第 ${cluster.firstPeriod}–${cluster.lastPeriod} 节 · 共 ${cluster.items.length} 项安排',
-                  style: journal.section,
-                ),
-                const SizedBox(height: 10),
-                JournalGroupedCard(
-                  children: [
-                    for (final item in cluster.items)
-                      JournalGroupTile(
-                        title: item.block.title,
-                        subtitle: item.block.room.isEmpty
-                            ? '第 ${item.block.firstPeriod}–${item.block.lastPeriod} 节'
-                            : '第 ${item.block.firstPeriod}–${item.block.lastPeriod} 节 · ${item.block.room}',
-                        icon: Icons.event_note_rounded,
-                        iconColor: item.block.colors.fg,
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          item.block.onTap();
-                        },
-                      ),
-                  ],
-                ),
+                for (final item in cluster.items)
+                  JournalGroupTile(
+                    title: item.block.title,
+                    subtitle: item.block.room.isEmpty
+                        ? '第 ${item.block.firstPeriod}–${item.block.lastPeriod} 节'
+                        : '第 ${item.block.firstPeriod}–${item.block.lastPeriod} 节 · ${item.block.room}',
+                    icon: Icons.event_note_rounded,
+                    iconColor: item.block.colors.fg,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      item.block.onTap();
+                    },
+                  ),
               ],
             ),
-          ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _buildCourseBlock({
     required JournalPalette journal,
@@ -839,8 +861,10 @@ class CampusWeekGrid extends StatelessWidget {
   }) {
     final top = (block.firstPeriod - 1) * slotHeight + 2.5;
     final height =
-        ((block.lastPeriod - block.firstPeriod + 1) * slotHeight - 5.0)
-            .clamp(36.0, 960.0);
+        ((block.lastPeriod - block.firstPeriod + 1) * slotHeight - 5.0).clamp(
+          36.0,
+          960.0,
+        );
     final pad = compactCols ? 3.0 : 5.0;
     final left = 2.0 + lane * (laneWidth + gap);
     return Positioned(

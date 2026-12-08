@@ -31,60 +31,83 @@ class UpdateDownloadBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        if (!controller.showBanner) return const SizedBox.shrink();
-        final progress = controller.progress;
-        final label = controller.downloading
-            ? '${controller.message}${progress == null ? '' : ' · ${(progress * 100).floor()}%'}'
-            : controller.message;
-        return JournalFloatingBanner(
-          padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
-          child: LayoutBuilder(builder: (context, constraints) {
+    animation: controller,
+    builder: (context, _) {
+      if (!controller.showBanner) return const SizedBox.shrink();
+      final progress = controller.progress;
+      final label = controller.downloading
+          ? '${controller.message}${progress == null ? '' : ' · ${(progress * 100).floor()}%'}'
+          : controller.message;
+      return JournalFloatingBanner(
+        padding: const EdgeInsets.fromLTRB(
+          JournalSpacing.lg,
+          JournalSpacing.md,
+          JournalSpacing.md,
+          JournalSpacing.sm,
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
             final journal = Journal.of(context);
             final status = Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                      liveRegion: !controller.downloading,
-                      child: Text(label,
-                          style:
-                              journal.metadata.copyWith(color: journal.ink))),
-                  if (controller.downloading) ...[
-                    const SizedBox(height: 8),
-                    LinearProgressIndicator(value: progress, minHeight: 3),
-                  ],
-                ]);
-            final actions = Row(mainAxisSize: MainAxisSize.min, children: [
-              TextButton(
-                  onPressed: () => showUpdateDialog(context, controller,
-                      refreshOnOpen: false),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  liveRegion: !controller.downloading,
                   child: Text(
-                      controller.phase == UpdatePhase.ready ? '安装更新' : '查看进度')),
-              if (!controller.busy)
-                IconButton(
+                    label,
+                    style: journal.metadata.copyWith(color: journal.ink),
+                  ),
+                ),
+                if (controller.downloading) ...[
+                  const SizedBox(height: JournalSpacing.sm),
+                  LinearProgressIndicator(value: progress, minHeight: 3),
+                ],
+              ],
+            );
+            final actions = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  onPressed: () => showUpdateDialog(
+                    context,
+                    controller,
+                    refreshOnOpen: false,
+                  ),
+                  child: Text(
+                    controller.phase == UpdatePhase.ready ? '安装更新' : '查看进度',
+                  ),
+                ),
+                if (!controller.busy)
+                  IconButton(
                     tooltip: '稍后再说',
                     onPressed: controller.hideBanner,
-                    icon: const Icon(Icons.close_rounded, size: 20)),
-            ]);
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+              ],
+            );
             if (constraints.maxWidth < 400 ||
                 MediaQuery.textScalerOf(context).scale(14) > 21) {
               return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    status,
-                    const SizedBox(height: 4),
-                    Align(alignment: Alignment.centerRight, child: actions)
-                  ]);
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  status,
+                  const SizedBox(height: JournalSpacing.xs),
+                  Align(alignment: Alignment.centerRight, child: actions),
+                ],
+              );
             }
-            return Row(children: [
-              Expanded(child: status),
-              const SizedBox(width: 16),
-              actions
-            ]);
-          }),
-        );
-      });
+            return Row(
+              children: [
+                Expanded(child: status),
+                const SizedBox(width: JournalSpacing.lg),
+                actions,
+              ],
+            );
+          },
+        ),
+      );
+    },
+  );
 }

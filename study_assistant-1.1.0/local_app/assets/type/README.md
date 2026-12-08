@@ -8,4 +8,4 @@
 - SIL OFL 1.1许可保存在 OFL-WenKai.txt，并在应用开源许可页注册。保留作者版权与字体内部名称，不联网加载。
 - 原Noto正文、粗体、宋体资产及旧许可已移入本地忽略的artifacts/archive/fonts，不再打包。
 
-字体渲染回归覆盖 `RichText` 样式、`EditableText` 字体继承和系统字体切换。字体原始文件约 24.9 MiB。[字体测试](../../test/font_role_contract_test.dart)
+字体渲染回归覆盖 `RichText` 样式、`EditableText` 字体继承和系统字体切换。字体原始文件约 24.9 MiB。[字体测试](../../test/guards/font_role_contract_test.dart)

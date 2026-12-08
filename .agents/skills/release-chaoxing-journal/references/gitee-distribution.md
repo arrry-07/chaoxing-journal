@@ -11,28 +11,28 @@ batch synchronization, manifest failures, or client fallback behavior.
   and `update-manual.json`.
 - Disclose both automatic Gitee writes before a GitHub-only release. Resolve any explicit restriction on Gitee writes before publishing.
 - GitHub Release is mandatory for every formal package. Every published
-  Release triggers the two-step progressive Gitee sync. Step A
-  (`--mode index --promote-stable`) points both manifests to the same formal
-  version on GitHub. Step B (`--mode latest --promote-stable --upload-missing`)
-  verifies the anonymous Gitee APK download and switches both manifests to
-  Gitee primary + GitHub backup. For an authorized manual run, explicitly set
-  `promote_stable=true` when it needs to advance the stable manifest.
+  Release automatically triggers Step A (`--mode index --promote-stable`), which
+  points both manifests to the same formal version on GitHub within seconds.
+  Mirroring the verified APK to Gitee Release uses local
+  `--mode latest --local-apk <path> --upload-missing --promote-stable` by
+  default (avoiding cross-border GitHub Actions upload stalls), verifying the
+  anonymous Gitee APK download before switching both manifests to Gitee primary
+  + GitHub backup. For an authorized manual `workflow_dispatch` run, explicitly
+  set `promote_stable=true` when it needs to advance the stable manifest.
 - The workflow subscribes only to `release: published` and `workflow_dispatch`
-  (never `schedule`). `release: published` runs Step A (`mode=index`) followed
-  by Step B (`mode=latest --upload-missing --upload-retries 0 --upload-timeout 240`
-  with low-speed abort so cross-border stalls fail fast in 1 attempt instead of
-  looping 3x10 min); `workflow_dispatch` supports `index`, `latest`, and `seed`
-  (with `--upload-missing` enabled for non-index modes).
+  (never `schedule`). `release: published` runs only Step A (`mode=index`);
+  `workflow_dispatch` supports `index`, `latest`, and `seed` (with Android SDK
+  verification tools and `--upload-missing` enabled only for non-index manual
+  dispatches).
 - Index mode reads Release metadata, `SHA256SUMS.txt`, and the Tag's pubspec
   version without downloading/uploading APK bytes.
 - `--upload-missing` creates the Gitee Release and uploads the verified APK
   only when absent, skips idempotently when the exact matching APK already
-  exists, and aborts on mismatched or duplicate APK attachments. If GitHub
-  Actions hits a cross-border upload stall on that first Step B attempt, Step A
-  keeps both GitHub-backed manifests live while the publisher switches
-  to uploading the identical verified APK locally (`--mode latest --local-apk <path> --upload-missing --promote-stable`,
-  which runs with `-c credential.helper=` and `GCM_INTERACTIVE=never` to avoid
-  Windows GCM blocks) or via Gitee web backend + `workflow_dispatch(mode=latest)`.
+  exists, and aborts on mismatched or duplicate APK attachments. The default
+  local upload route (`--mode latest --local-apk <path> --upload-missing --promote-stable`)
+  runs with `-c credential.helper=` and `GCM_INTERACTIVE=never` to avoid
+  Windows GCM blocks; Gitee web backend + `workflow_dispatch(mode=latest)` is
+  the manual backup route.
 - In batch mode, historical releases are checked for existence and matching
   attachment name. Do not redownload every historical APK. The latest manual
   APK gets one anonymous full download and SHA-256 verification before

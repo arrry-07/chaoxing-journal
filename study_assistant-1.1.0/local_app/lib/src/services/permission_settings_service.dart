@@ -1,8 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../models/deadline_channel_ids.dart';
-import '../models/platform_channels.dart';
+import 'package:journal_core/journal_core.dart';
 
 enum SettingsOpenResult {
   direct,
@@ -64,8 +63,9 @@ class PermissionSettingsService {
 
   Future<bool> isNotificationListenerEnabled() async {
     try {
-      return await _channel
-              .invokeMethod<bool>('isNotificationListenerEnabled') ??
+      return await _channel.invokeMethod<bool>(
+            'isNotificationListenerEnabled',
+          ) ??
           false;
     } on PlatformException catch (error) {
       debugPrint('[PermissionSettings] listenerStatus: ${error.runtimeType}');
@@ -97,10 +97,7 @@ class PermissionSettingsService {
     Object? arguments,
   }) async {
     try {
-      final value = await _channel.invokeMethod<Object?>(
-        method,
-        arguments,
-      );
+      final value = await _channel.invokeMethod<Object?>(method, arguments);
       return switch (value) {
         'direct' => SettingsOpenResult.direct,
         'listFallback' => SettingsOpenResult.listFallback,

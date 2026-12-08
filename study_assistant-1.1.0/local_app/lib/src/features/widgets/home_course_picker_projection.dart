@@ -1,8 +1,5 @@
-import '../../models/study_notebook.dart';
-import '../../services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/assignment_store.dart';
-import '../../services/home_course_filter.dart';
-import '../../services/home_manual_timeline.dart';
 
 typedef HomeCoursePickerProjection = ({
   List<HomeCourseFilterOption> options,
@@ -10,7 +7,8 @@ typedef HomeCoursePickerProjection = ({
     String query,
     AssignmentTypeFilter type,
     AssignmentDeadlineFilter deadline,
-  ) countsFor,
+  )
+  countsFor,
 });
 
 /// Shared projection for followed courses and live item counts across home and
@@ -55,26 +53,24 @@ HomeCoursePickerProjection computeHomeCoursePickerProjection({
   return (
     options: options,
     countsFor: (query, type, deadline) => countHomeCourseItems(
-          options: options,
-          filteredAssignments: AssignmentQuery.filterHome(
-            allFollowedSources,
-            query: query,
-            deadline: deadline,
-            type: type,
-            includeHistorical: false,
-            index: pickerIndex,
-            now: now,
-            coursework: coursework,
-          ),
-          filteredManualEntries: HomeManualTimeline.filterManualEntries(
-            store.isAuthenticated
-                ? store.notebook.entries
-                : const <ManualEntry>[],
-            query: query,
-            deadline: deadline,
-            type: type,
-            now: now,
-          ),
-        ),
+      options: options,
+      filteredAssignments: AssignmentQuery.filterHome(
+        allFollowedSources,
+        query: query,
+        deadline: deadline,
+        type: type,
+        includeHistorical: false,
+        index: pickerIndex,
+        now: now,
+        coursework: coursework,
+      ),
+      filteredManualEntries: HomeManualTimeline.filterManualEntries(
+        store.isAuthenticated ? store.notebook.entries : const <ManualEntry>[],
+        query: query,
+        deadline: deadline,
+        type: type,
+        now: now,
+      ),
+    ),
   );
 }

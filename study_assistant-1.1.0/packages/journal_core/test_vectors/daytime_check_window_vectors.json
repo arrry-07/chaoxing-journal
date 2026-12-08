@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "description": "Shared cross-language policy vectors for DaytimeCheckPolicy (Dart journal_core) and NativeReminderPolicy (Android Kotlin). Daytime window is [08:00, 24:00) local wall time; allowed intervals normalize to 60 or 240 minutes.",
+  "intervalNormalizationCases": [
+    { "id": "medium_60", "inputMinutes": 60, "expectedMinutes": 60 },
+    { "id": "legacy_120_to_60", "inputMinutes": 120, "expectedMinutes": 60 },
+    { "id": "default_240", "inputMinutes": 240, "expectedMinutes": 240 },
+    { "id": "legacy_360_to_240", "inputMinutes": 360, "expectedMinutes": 240 },
+    { "id": "unknown_15_to_240", "inputMinutes": 15, "expectedMinutes": 240 },
+    { "id": "zero_to_240", "inputMinutes": 0, "expectedMinutes": 240 },
+    { "id": "negative_to_240", "inputMinutes": -1, "expectedMinutes": 240 }
+  ],
+  "windowBoundaryCases": [
+    {
+      "id": "midnight_000000_outside",
+      "localTime": "2026-11-11T00:00:00",
+      "expectedInWindow": false,
+      "expectedNextWindowStartLocal": "2026-11-11T08:00:00"
+    },
+    {
+      "id": "before_open_075959_outside",
+      "localTime": "2026-11-11T07:59:59",
+      "expectedInWindow": false,
+      "expectedNextWindowStartLocal": "2026-11-11T08:00:00"
+    },
+    {
+      "id": "open_080000_inside",
+      "localTime": "2026-11-11T08:00:00",
+      "expectedInWindow": true,
+      "expectedNextWindowStartLocal": "2026-11-12T08:00:00"
+    },
+    {
+      "id": "midday_123000_inside",
+      "localTime": "2026-11-11T12:30:00",
+      "expectedInWindow": true,
+      "expectedNextWindowStartLocal": "2026-11-12T08:00:00"
+    },
+    {
+      "id": "close_235959_inside",
+      "localTime": "2026-11-11T23:59:59",
+      "expectedInWindow": true,
+      "expectedNextWindowStartLocal": "2026-11-12T08:00:00"
+    },
+    {
+      "id": "dst_spring_forward_day_075959_outside",
+      "localTime": "2026-03-08T07:59:59",
+      "expectedInWindow": false,
+      "expectedNextWindowStartLocal": "2026-03-08T08:00:00"
+    },
+    {
+      "id": "dst_spring_forward_day_080000_inside",
+      "localTime": "2026-03-08T08:00:00",
+      "expectedInWindow": true,
+      "expectedNextWindowStartLocal": "2026-03-09T08:00:00"
+    },
+    {
+      "id": "dst_fall_back_day_075959_outside",
+      "localTime": "2026-11-01T07:59:59",
+      "expectedInWindow": false,
+      "expectedNextWindowStartLocal": "2026-11-01T08:00:00"
+    },
+    {
+      "id": "dst_fall_back_day_080000_inside",
+      "localTime": "2026-11-01T08:00:00",
+      "expectedInWindow": true,
+      "expectedNextWindowStartLocal": "2026-11-02T08:00:00"
+    }
+  ],
+  "nextAfterExecutionCases": [
+    {
+      "id": "morning_0800_plus_60m",
+      "actualStartLocal": "2026-11-11T08:00:00",
+      "intervalMinutes": 60,
+      "expectedNextLocal": "2026-11-11T09:00:00"
+    },
+    {
+      "id": "morning_0800_legacy_120m_maps_to_60m",
+      "actualStartLocal": "2026-11-11T08:00:00",
+      "intervalMinutes": 120,
+      "expectedNextLocal": "2026-11-11T09:00:00"
+    },
+    {
+      "id": "morning_0800_plus_240m",
+      "actualStartLocal": "2026-11-11T08:00:00",
+      "intervalMinutes": 240,
+      "expectedNextLocal": "2026-11-11T12:00:00"
+    },
+    {
+      "id": "morning_0800_legacy_360m_maps_to_240m",
+      "actualStartLocal": "2026-11-11T08:00:00",
+      "intervalMinutes": 360,
+      "expectedNextLocal": "2026-11-11T12:00:00"
+    },
+    {
+      "id": "late_start_0910_plus_240m",
+      "actualStartLocal": "2026-11-11T09:10:00",
+      "intervalMinutes": 240,
+      "expectedNextLocal": "2026-11-11T13:10:00"
+    },
+    {
+      "id": "evening_1959_plus_240m_stays_same_day",
+      "actualStartLocal": "2026-11-11T19:59:00",
+      "intervalMinutes": 240,
+      "expectedNextLocal": "2026-11-11T23:59:00"
+    },
+    {
+      "id": "evening_2000_plus_240m_hits_midnight_moves_next_0800",
+      "actualStartLocal": "2026-11-11T20:00:00",
+      "intervalMinutes": 240,
+      "expectedNextLocal": "2026-11-12T08:00:00"
+    },
+    {
+      "id": "evening_2110_plus_240m_crosses_midnight_moves_next_0800",
+      "actualStartLocal": "2026-11-11T21:10:00",
+      "intervalMinutes": 240,
+      "expectedNextLocal": "2026-11-12T08:00:00"
+    },
+    {
+      "id": "late_night_2300_plus_60m_hits_midnight_moves_next_0800",
+      "actualStartLocal": "2026-11-11T23:00:00",
+      "intervalMinutes": 60,
+      "expectedNextLocal": "2026-11-12T08:00:00"
+    },
+    {
+      "id": "late_night_2330_plus_60m_crosses_midnight_moves_next_0800",
+      "actualStartLocal": "2026-11-11T23:30:00",
+      "intervalMinutes": 60,
+      "expectedNextLocal": "2026-11-12T08:00:00"
+    },
+    {
+      "id": "pre_window_0300_plus_60m_clamps_to_same_day_0800",
+      "actualStartLocal": "2026-11-11T03:00:00",
+      "intervalMinutes": 60,
+      "expectedNextLocal": "2026-11-11T08:00:00"
+    },
+    {
+      "id": "pre_window_0730_plus_60m_lands_inside_window_0830",
+      "actualStartLocal": "2026-11-11T07:30:00",
+      "intervalMinutes": 60,
+      "expectedNextLocal": "2026-11-11T08:30:00"
+    },
+    {
+      "id": "dst_spring_forward_eve_2030_plus_240m_moves_next_0800",
+      "actualStartLocal": "2026-03-07T20:30:00",
+      "intervalMinutes": 240,
+      "expectedNextLocal": "2026-03-08T08:00:00"
+    },
+    {
+      "id": "dst_fall_back_eve_2030_plus_240m_moves_next_0800",
+      "actualStartLocal": "2026-10-31T20:30:00",
+      "intervalMinutes": 240,
+      "expectedNextLocal": "2026-11-01T08:00:00"
+    },
+    {
+      "id": "dst_fall_back_early_0030_plus_60m_clamps_to_0800",
+      "actualStartLocal": "2026-11-01T00:30:00",
+      "intervalMinutes": 60,
+      "expectedNextLocal": "2026-11-01T08:00:00"
+    }
+  ]
+}

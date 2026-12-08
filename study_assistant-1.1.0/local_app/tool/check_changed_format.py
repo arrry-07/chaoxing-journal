@@ -16,8 +16,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    root = Path(__file__).resolve().parents[1]
-    repo = root.parents[1]
+    root = Path(__file__).resolve().parents[2]
+    repo = root.parent
     raw = subprocess.check_output(
         [
             "git",

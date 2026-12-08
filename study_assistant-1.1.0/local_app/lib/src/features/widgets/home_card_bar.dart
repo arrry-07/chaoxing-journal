@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
-import '../../services/deadline_urgency_policy.dart';
+import 'package:journal_core/journal_core.dart';
 
 /// Left slim edge-hugging bookmark ribbon color (`Override 2`: `2.0 / 3.0 / 1.5`).
 ///

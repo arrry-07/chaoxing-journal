@@ -3,29 +3,35 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-07 · Route A 治理迭代阶段 P2 存储收口（第一部分收口完成）
+
+- 已完成改动。新建零 Flutter 纯 Dart 包 `packages/journal_data`（登记工作区、架构守卫、门禁单测与三时区 CI，`pubspec.lock` 零改动），下沉 4 个存储异常类与 `CloudSyncSettings` 原位 `export ... show`；新增 `storageKeyListsForTest` 与五张清单金样测试（57/2/4/6/10）；落盘 5 个甲类主接口（`LocalAssignmentRepository` `implements` + 云写 `covariant` + `runSerializedSideEffect`）、8 个乙类窄接口/跨界端口与零 `package:test` 依赖的 `StorageContractHarness`（`local_repository_lines_max=3054` 起只降不升）；对齐本地门禁 `local_app` 为 `dart analyze --fatal-infos lib test tool`（修 3 处测试 `if` 花括号；纯包分析不拦 info，`chaoxing_client/test/signed_deadline_anchor_test.dart:706` 有 1 条既有 `curly_braces_in_flow_control_structures`）；交付 P2.3 行为契约层（23 条零裸键用例 + 裸键通道架构守卫）与旧格式层（14 条用例 + 既有问题 b 判定测试），完成 46 项变异全红（44 项绑 `468127e0` + 2 项 P1-3 绑 `f60874a0`）；`540f8b8a..HEAD` 生产路径 `local_app/lib` 零改动，26 张页面金样树哈希 `8c6988d6` 未变。
+- 当前提交与状态。执行分支 `refactor/p2-storage-consolidation`（基线 `origin/dev @ 2ec3dad9`），代码与测试 11 笔提交至 `f60874a0` 已获 `codex/gpt-6.2-astra (xhigh)` 三轮跨厂商只读复审最终 `PASS`（首轮 3 P1 全核销），本笔单独同步状态与[反馈台账](../待处理体验反馈.md)。记账既有与非阻断项：既有问题 b 已实测确认首次激活 A 读到 B 的待办 `only-B`（修复在单独检查点进行中，本提交按现状钉住）；Git Bash 登录壳注入 `SSH_ASKPASS` 会致 `scripts/test_gitee_release_sync.py` 假红，本地门禁统一在 PowerShell 下跑；官网跨仓事件名对不上（`site-release-dispatch.yml` 发 `chaoxing-release-published`，官网仓监听 `app-release-published`，现靠手动触发）；首轮复审 3 条 P2 中 2 条顺延（`repository_behavior_contract_test.dart:78` `tearDownAll` 有序比对不兼容 `--plain-name`/随机顺序、`repository_contract_suite.dart` 少量旧格式知识），第 3 条状态滞后已随本笔关闭。
+- 下一步。在最终 HEAD 上于 PowerShell 执行 `TZ=UTC` 全量门禁、上海/洛杉矶跨时区测试与 Android `--local-fast` 核验，确认远端 `origin/dev` 仍为 `2ec3dad9` 后推送并回读 SHA，向总控提交仓库外终报停下（保留 worktree、不做第二部分、不碰设备）。
+
+## 2026-12-07 · Route A 治理迭代阶段 P1 界面线（演示模式、截图基线、三套刻度与组件画廊）
+
+- 已完成改动。交付离线演示模式（`BuildEnvConfig.demoMode`、`DemoDataCatalog`、含 `DemoFeedbackSubmissionService` 的全链路离线替身、`demo_memory_storage.dart` 精确单文件例外、Gradle fail-closed 切演示包后缀 `.journal.demo`，`DEMO_MODE=false` 零差异；含总控批准的 `campus_screen.dart:470` 时钟注入与 4 页可选服务透传）；交付 13 页 × 浅/深 26 张确定性页面截图基线（基准 `e4f0808f`，CI 排除 `golden` 标签且纯守卫单测不随画廊排除，`ensureGoldenUtcTimezone()` 拦截非 UTC 及未设 `TZ` 夏令时宿主）；定义 `JournalSpacing`/`JournalRadii`/`JournalDurations` 三套刻度并在 62 文件完成 841 处严格等值保留 `const` 替换（26 张基线零重生成逐像素通过且目录树哈希 `8c6988d6` 未变），双端平衡括号 + `EdgeInsetsDirectional` 棘轮收紧至 `ui_spacing_literals_max=528`、`ui_radius_literals_max=57`、`ui_duration_literals_max=57`；新增调试/演示门控组件画廊 `/debug/gallery`（2 张基线）与[界面设计规范](../guides/界面设计规范.md)（「要 / 不要」待维护者在界面改版迭代开始时补充）。
+- 当前提交与状态。执行分支 `refactor/p1-ui-foundation`（起跑基线 `origin/dev @ 074ebfc9`，代码冻结提交 `e4933ebf`）；`codex/gpt-6.2-sol (xhigh)` 第二轮跨厂商只读增量复审已 `PASS`（首轮 4 P1 + 1 P2 全关，0 P0/0 P1，记录 3 项非阻断 P2 顺延：冲突 `DEMO_MODE` 重复传参、Windows 显式 `TZ=UTC` 夹具偏移 `+01:00`、棘轮不识别 `1e2`/`Radius.elliptical`）；已从 `e4933ebf` 重打双包：普通双 ABI 原签包 SHA-256 `3cd26a42198cbcbcdd9281850666526989f8144d7b9cc8fae5c9fcd4ed1cee1b`（验签全过且两 ABI `libapp.so` 无画廊/演示标识），演示 x64 包 SHA-256 `a289c5f19b7bb7958acec3aba49f05491706c4fd9a4a6d7012128b33a6a0d071`（包名 `.journal.demo`，已被正式校验脚本拒绝）；隔离 AVD `cx-journal-iso35` 演示包断网启动与 3 图复核通过并已关闭；重启后保数据 MuMu「学习通」（`127.0.0.1:16448`，起点 `versionCode=175`，`/data rw`）已通过体检并完成普通包 `adb install -r` 覆装前后 6 对 12 图比对（`firstInstallTime=2026-11-04 19:05:10` 未变、账号/课业/周课表完整：6 对图中 5 对正文零像素差异，首页深色一对有一处夜间问候气泡采样时刻差异、气泡框外零差异，起始主题 `深色` 已恢复且已释锁）。
+- 下一步。P2 存储收口（待本分支完成最终门禁并按总控通知推进）。
+
+## 2026-12-07 · Route A 治理迭代阶段 P1 测试线（测试装配、跨语言向量与校园夹具）
+
+- 已完成改动。新增跨语言静音时段（44 组）与日间检查窗口（31 组）JSON 策略向量及 Dart/Kotlin 双端同源单测（含总控批准的 `android/app/build.gradle` 仅挂 `Test` 任务的 `test_vectors` 输入声明）；新增 `campus_client` 长理 11 份脱敏离线夹具与周日首列防错位回归；沉淀 `local_app/test/support/fakes/` 7 类共享替身并消除 67 文件 134 处样板替身；新增 `TestStorageSeeder`/`JournalTestHarness` 收敛 106 份测试的 `setMockInitialValues` 与 `AssignmentStore` 裸构造，棘轮收紧至 `mock_initial_values_calls_max=101`、`business_ui_mock_initial_values_calls_max=0` 并新增 `business_ui_seed_raw_calls_max=127`（这些 `seedRaw` 调用等 P2 仓储接口落地后改成语义化灌入），`lib/**` 生产代码零改动。选测器因两轮复审不收敛从测试线撤出，另开任务重做，被撤回的实现在 `3526e8b3` 和 `723d4997`；按裁决记账顺延非阻断 P2（Kotlin 侧仅验 `recomputeEarliestSlot` 而非完整列表；`daily_plan_and_calendar_swipe_test.dart` 渠道探测与 `FakeBackgroundReminderGateway` 尚未替换既有自定义网关）。
+- 当前提交与状态。执行分支 `refactor/p1-test-harness`（基于 `origin/dev @ 1f06720d`），已完成两笔整笔 `revert`（`13dfa849`、`c021ce41`）使门禁脚本逐字节回到基线；待最终 HEAD 并行完成全量 UTC、上海/洛杉矶 14 项跨时区、两条 Android 快检与 `codex/gpt-6.2-sol (xhigh)` 限定确认 `PASS` 后快进推入 `origin/dev`。
+- 下一步。停在 P1 测试线收口向规划总控汇报（不删 worktree、不进 P2、不碰界面线），后续由总控推进界面线合并与变更选测器独立重做任务。
+
+## 2026-12-07 · Route A 治理迭代阶段 P0（工程地基与检查点 C0）
+
+- 已完成改动。完成 P0.1 三项丢弃式可行性试验（`pigeon 30.0.0` 无界面引擎 `ExpPigeonHeadlessTest` 在隔离 AVD `cx-journal-iso35` 通过且不入 P0 锁；`pub workspace` 纯 `dart test` 2.07s 对比 `flutter test` 3.50s；`strict-casts` 19 处清零启用、`strict-inference` 96 处记入棘轮基线）；集中 13 处 `fromEnvironment` 入 `BuildEnvConfig`；建立根 `pub workspace` 并机械抽离 `journal_core`/`chaoxing_client`/`campus_client` 三个零 Flutter 纯包；下沉 `study_assistant_app.dart` 与 `app_router.dart`、删除 2 个死组件并改造 3 个读源码测试（含 `PermissionSettingsIntents.kt` JVM 单测）；重组全部 230 个测试文件并清零快照命名豁免；落地 `check_governance_ratchets.py`（接入本地门禁与 CI）、5+1 并行 CI 与 fail-closed 单次 `run_id/run_attempt` Tag 复用（保留 14 项跨三时区测试）、Gitee `release` 仅跑 Step A 索引（默认本机 `--local-apk` 镜像）及首轮文档瘦身。按裁决 G7 将既有基线问题 a（P1）、c（P1）、d（P2）及按 C0 订正裁决将 `scripts/run_android_tests.py` 三项既有基线问题（英文路径 `--work-dir` 构建/`--skip-build` 取根不对称、镜像相对路径 `--work-dir` 重复前缀、`--dry-run` 路径偏差，均**随 P0.0 路径迁移处理**）记入[反馈台账](../待处理体验反馈.md)顺延。
+- 当前提交与状态。执行分支 `governance/p0-foundation`（基于 `dev @ 2dfa633a`），已按 C0 订正裁决撤回 `93f7a75e` 使两脚本逐字节回到 `5ea46e04` 并补记上述顺延条目；待在最终 HEAD 完成全量 `TZ=UTC` 门禁、Android `--local-fast` 与 `gpt-6.2-sol` 限定确认 `PASS` 后推入 `origin/dev`（MuMu 保数据覆装证据绑定 `7a6fa79a`）。[治理执行方案摘要](../plans/2026-12-07-v2.4.1-工程治理与架构重构执行方案.md)
+- 下一步。停在 C0 向规划总控汇报（P0.0 英文路径迁移待维护者到场配合），不擅自进入 P1 或 Stage 2。
+
 ## 2026-12-06 · v2.4.0+175 正式发布（多页视觉与 16 节周课表、升级自动快刷与全版本直达更新）
 
 - 已完成改动。交付登录/校园服务/同步状态/16 节防遮挡周课表视觉升级（首页与底栏完整保留 `v2.3.0` 视觉与跨 Tab 一致高度）、升级后自动前台快刷与纯网络冷却重试、更新通道全历史版本直达最新版（手动重查、冷启动/手动双源并查、`UPDATE_MANIFEST_URL` 共存优先权、自动双清单同步），并经实机质检拦截根治长理周日首列课表/校历错位 1 天与旧缓存一次性幂等迁移。
 - 当前提交与状态。正式包与注解 Tag `v2.4.0`（`cbe442ee`）绑定 PR #102/#103 合入 `main` 的 `a77bf3a6f663a18bdfa75e5b546cb00bcc6457d2`，APK `chaoxing-journal-2.4.0.apk`（`71,461,809` B，SHA-256 `302be76d06e78ff2568f3100052e8d19a5a417b3fa6e0e8b78301349f3f864d0`）；GPT-6.2-Sol 跨厂商复审通过，PR/main/Tag CI、双端保数据覆装与全部原图质检 `PASS`，Gitee 稳定+手动双清单国内主链补传与官网部署全绿。详见[正式验收记录](../reviews/2026-12-06-v2.4.0-多页视觉周课表升级与更新通道全版本直达正式发布验收记录.md)与[发布复盘](../reviews/2026-12-06-v2.4.0-发布复盘与防再犯清单.md)。
 - 下一步。后续按维护者安排推进长理功能入口便捷化与[反馈台账](../待处理体验反馈.md)既有待补证项。
-
-## 2026-12-06 · v2.3.0+173 正式发布（长理 7 项校方真实在线协议修复与并发成绩守卫）
-
-- 已完成改动。交付 WebVPN 代理版 CAS 认证与 `encrypt.js` AES-128-CBC 加密、401 映射与 `307/308` 拦截、电控 `<id>&<name>` 复合值、大物实验单页分页与防截断、MOOC 空作业严检总数及 `_gradesGeneration` 并发成绩守卫，全部 7 项校方真实在线接口真号端到端实测通过；经冻结 PR #100 合入 `main` 发布至 GitHub、Gitee 与官网，双端保数据覆装及 8 图质检 `PASS` 并释锁。
-- 当前提交与状态。正式包与注解 Tag `v2.3.0`（`b107a6fc`）绑定 `f578dc2d8ea2c4f8e25be6161b7190ac0ca317b5`，APK `chaoxing-journal-2.3.0.apk`（`71,330,133` B，SHA-256 `c6c1d41f2924f97a72c1f1dfe1dce69e3eee058a2b5af64335fd4349775872b2`）；PR/main/Tag CI、Gitee 本机补传与官网部署全绿。详见[正式验收记录](../reviews/2026-12-06-v2.3.0-长理校园真实在线协议修复与并发成绩守卫正式发布验收记录.md)与[发布复盘](../reviews/2026-12-06-v2.3.0-发布复盘与防再犯清单.md)。
-- 下一步。已并入 `2.4.0+175` 正式基线。
-
-## 2026-12-06 · v2.2.0+171 正式发布（长理校园服务、云同步无感化与首页精修）
-
-- 已完成改动。交付长沙理工 7 项全 HTTPS 校园服务（含官方 `/plat/` 与 `/charge-app/` 前端凭据提取）、无感化加密云同步调度与恢复副本导出、首页置顶全高包边与长按首项完成及华为大字号 2 处微调，经冻结 PR #98 合入 `main` 发布至 GitHub、Gitee 与官网；双端保数据覆盖及 10 张原图质检 `PASS`，已释放全部设备锁。
-- 当前提交与状态。正式包与注解 Tag `v2.2.0`（`c47c390e`）绑定 `7254af6b9864a90faad5a05c64bb782f606743f8`，APK `chaoxing-journal-2.2.0.apk`（`71,330,129` B，SHA-256 `cd60f7bff9831b6adadc4a37fbd752a06b7b1d2a5c0650bd1beae317891af8fe`）；PR/main/Tag CI、Gitee 国内主链补传与官网部署全绿。详见[正式验收记录](../archive/reviews/2026-12-06-v2.2.0-长理校园服务云同步与首页精修正式发布验收记录.md)与[发布复盘](../archive/reviews/2026-12-06-v2.2.0-发布复盘与防再犯清单.md)。
-- 下一步。7 项真实接口已于 `2.3.0+173` 完成真号端到端实测闭环。
-
-## 2026-12-05 · 活跃文档、规则与本地 Skill 瘦身及新鲜度门禁加固
-
-- 已完成改动。移走 9 项零引用幽灵 Skill/Agent（6 套双份 `conductor-*`、`agency-*`、`verifier.md`）与 3 项过期未跟踪残留至系统回收站，精简 `AGENTS.md`、`VALIDATION.md`、`skill-routing.md`、`DEV_STATE.md`、`docs/README.md` 与 Opt-A/Opt-B 活跃文档，修正 `README.md:102` `cryptography` 事实偏差，并在 `scripts/check_docs_freshness.py` 补齐 M1–M5 机检门禁与 11 项回归单测。
-- 当前提交与状态。Carbon 首审 `PASS`（3 项 P2 已加固）；Astra 跨厂商复审清零全部 P0/P1 并收口全部 P2 门禁边界（含嵌套多版本文件名遍历）；`83d2631b` 已实跑 UTC 全量本地门禁通过（`+2830 ~1`、13 套 Python 单测、静态分析与格式全绿），本提交仅补嵌套多版本检查与回归并复用无代码变更的 Flutter 全量结果。
-- 下一步。已并入 `2.2.0+171` 正式发布。
 
 <a id="工作流成效观察"></a>
 

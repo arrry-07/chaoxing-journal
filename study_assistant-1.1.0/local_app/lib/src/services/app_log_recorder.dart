@@ -3,10 +3,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
-import '../models/sync_evidence_probes.dart';
-import '../models/sync_report.dart';
-import '../models/sync_timing_summary.dart';
-import 'privacy_redactor.dart';
+import 'package:journal_core/journal_core.dart';
 
 class AppLogBundle {
   const AppLogBundle({
@@ -27,9 +24,9 @@ class AppLogRecorder {
     Directory? directory,
     bool background = false,
     DateTime Function()? clock,
-  })  : _directory = directory,
-        _engine = background ? 'bg' : 'fg',
-        _clock = clock ?? DateTime.now;
+  }) : _directory = directory,
+       _engine = background ? 'bg' : 'fg',
+       _clock = clock ?? DateTime.now;
 
   static final foreground = AppLogRecorder();
   static const _maxFileBytes = 128 * 1024;
@@ -99,16 +96,14 @@ class AppLogRecorder {
     required String code,
     required String message,
     StackTrace? stackTrace,
-  }) =>
-      _record('warn', tag, code, message, stackTrace);
+  }) => _record('warn', tag, code, message, stackTrace);
 
   Future<void> recordError({
     required String tag,
     required String code,
     required String message,
     StackTrace? stackTrace,
-  }) =>
-      _record('error', tag, code, message, stackTrace);
+  }) => _record('error', tag, code, message, stackTrace);
 
   Future<void> _record(
     String level,
@@ -137,8 +132,9 @@ class AppLogRecorder {
           ],
         });
         final bytes = utf8.encode('$line\n');
-        final directory =
-            await (await _resolveDirectory()).create(recursive: true);
+        final directory = await (await _resolveDirectory()).create(
+          recursive: true,
+        );
         final active = File('${directory.path}/$_engine.jsonl');
         if (await active.exists() &&
             await active.length() + bytes.length > _maxFileBytes) {
@@ -157,8 +153,10 @@ class AppLogRecorder {
   }
 
   static String _singleLine(String value, int maxChars) =>
-      PrivacyRedactor.redactText(value, maxChars: maxChars)
-          .replaceAll(RegExp(r'[ \t\n]+'), ' ');
+      PrivacyRedactor.redactText(
+        value,
+        maxChars: maxChars,
+      ).replaceAll(RegExp(r'[ \t\n]+'), ' ');
 
   /// [syncDiagnosticsJson] comes from the structural sync diagnostics exporter.
   Future<AppLogBundle> exportRecentBundle({
@@ -184,10 +182,13 @@ class AppLogRecorder {
 
     const syncHeading = '同步结构摘要\n';
     const logHeading = '近 24 小时运行日志\n';
-    final syncBudget =
-        entries.isEmpty ? maxBundleChars - syncHeading.length : 2400;
-    final (sync, syncTruncated) =
-        _compactSyncDiagnostics(syncDiagnosticsJson, syncBudget);
+    final syncBudget = entries.isEmpty
+        ? maxBundleChars - syncHeading.length
+        : 2400;
+    final (sync, syncTruncated) = _compactSyncDiagnostics(
+      syncDiagnosticsJson,
+      syncBudget,
+    );
     var truncated = syncTruncated || entries.length > _maxLogs;
     final sections = <String>[];
     if (sync.isNotEmpty) sections.add(syncHeading + sync);
@@ -258,7 +259,7 @@ class AppLogRecorder {
         'reschedule',
         'noticeTime',
         'groupActivity',
-        'publishTime'
+        'publishTime',
       ]) {
         if (probes[group] case final probe?) {
           final next = {...includedProbes, group: probe};
@@ -285,27 +286,28 @@ class AppLogRecorder {
   }
 
   static Map<String, Object> _projectFields(
-          Map<Object?, Object?> raw, Set<String> fields) =>
-      {
-        for (final field in fields)
-          if (raw[field] case final List<Object?> values
-              when field == 'reasonCodes' || field == 'httpStatuses')
-            field: values.map(_diagnosticScalar).whereType<Object>().toList()
-          else if (raw[field] case final String value
-              when field == 'appVersion' &&
-                  value.length <= 40 &&
-                  _appVersionLabel.hasMatch(value))
-            field: value
-          else if (_diagnosticScalar(raw[field]) case final Object value)
-            field: value,
-      };
+    Map<Object?, Object?> raw,
+    Set<String> fields,
+  ) => {
+    for (final field in fields)
+      if (raw[field] case final List<Object?> values
+          when field == 'reasonCodes' || field == 'httpStatuses')
+        field: values.map(_diagnosticScalar).whereType<Object>().toList()
+      else if (raw[field] case final String value
+          when field == 'appVersion' &&
+              value.length <= 40 &&
+              _appVersionLabel.hasMatch(value))
+        field: value
+      else if (_diagnosticScalar(raw[field]) case final Object value)
+        field: value,
+  };
 
   static Object? _diagnosticScalar(Object? value) => switch (value) {
-        int() || bool() => value,
-        String() when _structuralLabel.hasMatch(value) =>
-          PrivacyRedactor.redactText(value),
-        _ => null,
-      };
+    int() || bool() => value,
+    String() when _structuralLabel.hasMatch(value) =>
+      PrivacyRedactor.redactText(value),
+    _ => null,
+  };
 
   static Future<void> _readEntries(
     File file,
@@ -331,18 +333,15 @@ class AppLogRecorder {
       } on FormatException {
         continue;
       }
-      if (decoded
-          case {
-            'tsUtc': final String ts,
-            'level': final String level,
-            'engine': final String storedEngine,
-            'tag': final String tag,
-            'code': final String code,
-            'message': final String message,
-            'frames': final List<dynamic> frames,
-          }
-          when storedEngine == engine &&
-              (level == 'warn' || level == 'error')) {
+      if (decoded case {
+        'tsUtc': final String ts,
+        'level': final String level,
+        'engine': final String storedEngine,
+        'tag': final String tag,
+        'code': final String code,
+        'message': final String message,
+        'frames': final List<dynamic> frames,
+      } when storedEngine == engine && (level == 'warn' || level == 'error')) {
         final timestamp = DateTime.tryParse(ts)?.toUtc();
         if (timestamp == null ||
             timestamp.isBefore(start) ||

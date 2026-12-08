@@ -1,23 +1,22 @@
-import 'package:study_assistant_mobile/src/models/study_notebook.dart';
+import 'package:journal_core/journal_core.dart';
 import 'dart:async';
-import 'package:study_assistant_mobile/src/models/personal_workspace.dart';
-import 'package:study_assistant_mobile/src/local/chaoxing_local_client.dart';
-import 'package:study_assistant_mobile/src/models/assignment.dart';
-import 'package:study_assistant_mobile/src/models/display_preferences.dart';
-import 'package:study_assistant_mobile/src/models/sync_report.dart';
+import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+export 'fakes/test_fakes.dart';
+
 Assignment sample(String id, {String status = 'pending'}) => Assignment(
-    id: 'cx:work:1:2:$id',
-    courseName: '样例课',
-    title: id,
-    deadlineAt: DateTime(2030, 11, 6, 23, 59),
-    requirementsText: '',
-    status: status,
-    lastSyncedAt: DateTime.now());
+  id: 'cx:work:1:2:$id',
+  courseName: '样例课',
+  title: id,
+  deadlineAt: DateTime(2030, 11, 6, 23, 59),
+  requirementsText: '',
+  status: status,
+  lastSyncedAt: DateTime.now(),
+);
 
 class Session extends SecureSessionStore {
   String? account = 'A';
@@ -33,11 +32,12 @@ class Session extends SecureSessionStore {
   @override
   Future<String?> readChaoxingAvatarUrl() async => null;
   @override
-  Future<void> saveChaoxingAccount(
-      {required String account,
-      required String password,
-      String? displayName,
-      String? avatarUrl}) async {
+  Future<void> saveChaoxingAccount({
+    required String account,
+    required String password,
+    String? displayName,
+    String? avatarUrl,
+  }) async {
     this.account = account;
     if (failNextSave) {
       failNextSave = false;
@@ -72,8 +72,10 @@ class Client extends ChaoxingLocalClient {
   }
 
   @override
-  Future<ChaoxingLoginResult> login(
-      {required String account, required String password}) async {
+  Future<ChaoxingLoginResult> login({
+    required String account,
+    required String password,
+  }) async {
     final started = loginStarted;
     if (started != null && !started.isCompleted) started.complete();
     final gate = loginGate;
@@ -83,7 +85,9 @@ class Client extends ChaoxingLocalClient {
     }
     cookieOwner = account;
     return ChaoxingLoginResult(
-        success: !failLogin, message: failLogin ? '登录失败' : null);
+      success: !failLogin,
+      message: failLogin ? '登录失败' : null,
+    );
   }
 
   @override
@@ -94,7 +98,7 @@ class Client extends ChaoxingLocalClient {
         : [];
     return [
       sample('shared'),
-      sample(cookieOwner == 'B' ? 'B-only' : 'A-server')
+      sample(cookieOwner == 'B' ? 'B-only' : 'A-server'),
     ];
   }
 
@@ -108,10 +112,12 @@ class Client extends ChaoxingLocalClient {
       clazzId: target.clazzId!,
     );
     final matches = rows
-        .where((a) =>
-            a.id == target.id ||
-            (target.courseTaskKey != null &&
-                a.courseTaskKey == target.courseTaskKey))
+        .where(
+          (a) =>
+              a.id == target.id ||
+              (target.courseTaskKey != null &&
+                  a.courseTaskKey == target.courseTaskKey),
+        )
         .toList();
     return matches.length == 1 ? matches.single : null;
   }
@@ -127,13 +133,18 @@ class Notifications extends LocalNotificationService {
   Future<void> rescheduleManual(List<ManualEntry> items) async {}
 
   @override
-  Future<void> rescheduleSummary(List<Assignment> items,
-      PersonalWorkspace personal, DateTime? lastSync) async {}
+  Future<void> rescheduleSummary(
+    List<Assignment> items,
+    PersonalWorkspace personal,
+    DateTime? lastSync,
+  ) async {}
   final starts = <List<String>>[];
   Completer<void>? gate, started;
   @override
-  Future<void> rescheduleAssignments(List<Assignment> items,
-      {List<int>? offsetsMinutes}) async {
+  Future<void> rescheduleAssignments(
+    List<Assignment> items, {
+    List<int>? offsetsMinutes,
+  }) async {
     starts.add([for (final item in items) item.id, 'offsets:$offsetsMinutes']);
     if (gate case final g?) {
       gate = null;
@@ -163,8 +174,10 @@ class BoundaryNotifications extends Notifications {
   }
 
   @override
-  Future<void> rescheduleAssignments(List<Assignment> items,
-      {List<int>? offsetsMinutes}) async {
+  Future<void> rescheduleAssignments(
+    List<Assignment> items, {
+    List<int>? offsetsMinutes,
+  }) async {
     if (items.any((a) => a.title == 'B-only')) throw StateError('B提醒安排失败');
     pending
       ..clear()
@@ -175,16 +188,21 @@ class BoundaryNotifications extends Notifications {
 class LogoutNotifications extends Notifications {
   bool fail = false;
   @override
-  Future<void> rescheduleAssignments(List<Assignment> items,
-      {List<int>? offsetsMinutes}) async {
+  Future<void> rescheduleAssignments(
+    List<Assignment> items, {
+    List<int>? offsetsMinutes,
+  }) async {
     lastWarning = fail ? '旧提醒可能仍有效' : null;
   }
 }
 
-AssignmentStore makeStore(Session session,
-        {Client? client, Notifications? notifications}) =>
-    AssignmentStore(
-        sessionStore: session,
-        notificationService: notifications ?? Notifications(),
-        widgetSnapshotService: WidgetService(),
-        chaoxingClient: client ?? Client());
+AssignmentStore makeStore(
+  Session session, {
+  Client? client,
+  Notifications? notifications,
+}) => AssignmentStore(
+  sessionStore: session,
+  notificationService: notifications ?? Notifications(),
+  widgetSnapshotService: WidgetService(),
+  chaoxingClient: client ?? Client(),
+);

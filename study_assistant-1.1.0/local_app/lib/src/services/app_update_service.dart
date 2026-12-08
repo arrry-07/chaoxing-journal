@@ -1,6 +1,7 @@
 import 'package:crypto/crypto.dart';
 import 'dart:convert';
 import '../app/app_version.dart';
+import 'package:journal_core/journal_core.dart';
 import 'dart:io';
 import 'dart:async';
 import 'dart:typed_data';
@@ -14,14 +15,6 @@ const _giteeStableManifestUrl =
     'https://raw.giteeusercontent.com/arrry-07/chaoxing-journal-updates/raw/master/update-stable.json';
 const _giteeManualManifestUrl =
     'https://raw.giteeusercontent.com/arrry-07/chaoxing-journal-updates/raw/master/update-manual.json';
-const _configuredLegacyManifestUrl =
-    String.fromEnvironment('UPDATE_MANIFEST_URL');
-const _configuredStableManifestUrl = String.fromEnvironment(
-  'UPDATE_STABLE_MANIFEST_URL',
-);
-const _configuredManualManifestUrl = String.fromEnvironment(
-  'UPDATE_MANUAL_MANIFEST_URL',
-);
 
 class AppUpdateInfo {
   const AppUpdateInfo({
@@ -57,57 +50,52 @@ class AppUpdateInfo {
 }
 
 class AppUpdateService {
-  AppUpdateService(
-      {Dio? dio,
-      this.maxDownloadBytes = 256 * 1024 * 1024,
-      this.parallelDownloads = false,
-      this.totalDownloadTimeout = const Duration(minutes: 5),
-      this.staleDownloadAge = const Duration(hours: 24),
-      this.now = DateTime.now,
-      this.manifestUrl = const String.fromEnvironment('UPDATE_MANIFEST_URL'),
-      this.stableManifestUrl =
-          const String.fromEnvironment('UPDATE_STABLE_MANIFEST_URL'),
-      this.manualManifestUrl =
-          const String.fromEnvironment('UPDATE_MANUAL_MANIFEST_URL'),
-      this.officialDualSource = false,
-      this.githubFallbackEnabled = true})
-      : _dio = dio ??
-            Dio(
-              BaseOptions(
-                baseUrl: 'https://api.github.com',
-                connectTimeout: const Duration(seconds: 8),
-                receiveTimeout: const Duration(seconds: 12),
-                validateStatus: (status) => status != null && status < 500,
-                headers: const {
-                  'Accept': 'application/vnd.github+json',
-                  'User-Agent': 'StudyAssistant/1.0',
-                },
-              ),
-            );
+  AppUpdateService({
+    Dio? dio,
+    this.maxDownloadBytes = 256 * 1024 * 1024,
+    this.parallelDownloads = false,
+    this.totalDownloadTimeout = const Duration(minutes: 5),
+    this.staleDownloadAge = const Duration(hours: 24),
+    this.now = DateTime.now,
+    this.manifestUrl = BuildEnvConfig.updateManifestUrl,
+    this.stableManifestUrl = BuildEnvConfig.updateStableManifestUrl,
+    this.manualManifestUrl = BuildEnvConfig.updateManualManifestUrl,
+    this.officialDualSource = false,
+    this.githubFallbackEnabled = true,
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               baseUrl: 'https://api.github.com',
+               connectTimeout: const Duration(seconds: 8),
+               receiveTimeout: const Duration(seconds: 12),
+               validateStatus: (status) => status != null && status < 500,
+               headers: const {
+                 'Accept': 'application/vnd.github+json',
+                 'User-Agent': 'StudyAssistant/1.0',
+               },
+             ),
+           );
 
   factory AppUpdateService.withGiteeDefaults({
     Dio? dio,
-    String legacyManifestUrl = _configuredLegacyManifestUrl,
-    String stableManifestUrl = _configuredStableManifestUrl,
-    String manualManifestUrl = _configuredManualManifestUrl,
+    String legacyManifestUrl = BuildEnvConfig.updateManifestUrl,
+    String stableManifestUrl = BuildEnvConfig.updateStableManifestUrl,
+    String manualManifestUrl = BuildEnvConfig.updateManualManifestUrl,
   }) {
-    if (legacyManifestUrl.isNotEmpty) {
-      return AppUpdateService(
-        dio: dio,
-        manifestUrl: legacyManifestUrl,
-        stableManifestUrl: '',
-        manualManifestUrl: '',
-      );
-    }
-    final hasCustomManifest =
-        stableManifestUrl.isNotEmpty || manualManifestUrl.isNotEmpty;
+    final resolved = BuildEnvConfig.resolveUpdateManifestUrls(
+      legacyUrl: legacyManifestUrl,
+      stableUrl: stableManifestUrl,
+      manualUrl: manualManifestUrl,
+      defaultStableUrl: _giteeStableManifestUrl,
+      defaultManualUrl: _giteeManualManifestUrl,
+    );
     return AppUpdateService(
       dio: dio,
-      stableManifestUrl:
-          hasCustomManifest ? stableManifestUrl : _giteeStableManifestUrl,
-      manualManifestUrl:
-          hasCustomManifest ? manualManifestUrl : _giteeManualManifestUrl,
-      officialDualSource: !hasCustomManifest,
+      manifestUrl: resolved.manifestUrl,
+      stableManifestUrl: resolved.stableManifestUrl,
+      manualManifestUrl: resolved.manualManifestUrl,
+      officialDualSource: resolved.officialDualSource,
     );
   }
 
@@ -137,37 +125,39 @@ class AppUpdateService {
   static const _maxManifestBytes = 64 * 1024;
   static final Set<String> _activeDownloadDirectories = {};
 
-  Future<UpdateCheckResult> checkConfigured(
-          {required int currentVersionCode, CancelToken? cancelToken}) =>
-      checkForManualUpdate(
-          currentVersionName: AppVersion.name,
-          currentVersionCode: currentVersionCode,
-          cancelToken: cancelToken);
+  Future<UpdateCheckResult> checkConfigured({
+    required int currentVersionCode,
+    CancelToken? cancelToken,
+  }) => checkForManualUpdate(
+    currentVersionName: AppVersion.name,
+    currentVersionCode: currentVersionCode,
+    cancelToken: cancelToken,
+  );
 
   Future<UpdateCheckResult> checkForManualUpdate({
     required String currentVersionName,
     required int currentVersionCode,
     CancelToken? cancelToken,
-  }) =>
-      _checkChannel(
-        channelManifestUrl: manualManifestUrl,
-        currentVersionName: currentVersionName,
-        currentVersionCode: currentVersionCode,
-        listReleases: true,
-        cancelToken: cancelToken,
-      );
+  }) => _checkChannel(
+    channelManifestUrl: manualManifestUrl,
+    currentVersionName: currentVersionName,
+    currentVersionCode: currentVersionCode,
+    listReleases: true,
+    cancelToken: cancelToken,
+  );
 
   /// Compare official sources on cold start too. Custom sources keep their
   /// configured manifest and the legacy latest-release fallback behavior.
-  Future<UpdateCheckResult> checkForStartup(
-          {required int currentVersionCode, CancelToken? cancelToken}) =>
-      _checkChannel(
-        channelManifestUrl: stableManifestUrl,
-        currentVersionName: AppVersion.name,
-        currentVersionCode: currentVersionCode,
-        listReleases: false,
-        cancelToken: cancelToken,
-      );
+  Future<UpdateCheckResult> checkForStartup({
+    required int currentVersionCode,
+    CancelToken? cancelToken,
+  }) => _checkChannel(
+    channelManifestUrl: stableManifestUrl,
+    currentVersionName: AppVersion.name,
+    currentVersionCode: currentVersionCode,
+    listReleases: false,
+    cancelToken: cancelToken,
+  );
 
   Future<UpdateCheckResult> _checkChannel({
     required String channelManifestUrl,
@@ -198,10 +188,11 @@ class AppUpdateService {
       );
     }
     return _checkGitHub(
-        currentVersionName: currentVersionName,
-        currentVersionCode: currentVersionCode,
-        cancelToken: cancelToken,
-        listReleases: listReleases);
+      currentVersionName: currentVersionName,
+      currentVersionCode: currentVersionCode,
+      cancelToken: cancelToken,
+      listReleases: listReleases,
+    );
   }
 
   Future<UpdateCheckResult> _checkDualOfficialSources({
@@ -243,12 +234,16 @@ class AppUpdateService {
     if (giteeUpdate != null && githubUpdate != null) {
       final comparison = _compareUpdateVersions(giteeUpdate, githubUpdate);
       if (comparison > 0) {
-        return UpdateCheckResult(UpdateCheckStatus.available,
-            update: giteeUpdate);
+        return UpdateCheckResult(
+          UpdateCheckStatus.available,
+          update: giteeUpdate,
+        );
       }
       if (comparison < 0) {
-        return UpdateCheckResult(UpdateCheckStatus.available,
-            update: githubUpdate);
+        return UpdateCheckResult(
+          UpdateCheckStatus.available,
+          update: githubUpdate,
+        );
       }
       return UpdateCheckResult(
         UpdateCheckStatus.available,
@@ -256,12 +251,16 @@ class AppUpdateService {
       );
     }
     if (giteeUpdate != null) {
-      return UpdateCheckResult(UpdateCheckStatus.available,
-          update: giteeUpdate);
+      return UpdateCheckResult(
+        UpdateCheckStatus.available,
+        update: giteeUpdate,
+      );
     }
     if (githubUpdate != null) {
-      return UpdateCheckResult(UpdateCheckStatus.available,
-          update: githubUpdate);
+      return UpdateCheckResult(
+        UpdateCheckStatus.available,
+        update: githubUpdate,
+      );
     }
     if (gitee.status == UpdateCheckStatus.upToDate ||
         github.status == UpdateCheckStatus.upToDate) {
@@ -292,11 +291,9 @@ class AppUpdateService {
     return 0;
   }
 
-  AppUpdateInfo _mergeSameVersion(
-    AppUpdateInfo gitee,
-    AppUpdateInfo github,
-  ) {
-    final sameContent = gitee.apkSize == github.apkSize &&
+  AppUpdateInfo _mergeSameVersion(AppUpdateInfo gitee, AppUpdateInfo github) {
+    final sameContent =
+        gitee.apkSize == github.apkSize &&
         gitee.sha256Hash?.toLowerCase() == github.sha256Hash?.toLowerCase();
     if (!sameContent) {
       // Conflicting Gitee metadata must never redirect a verified GitHub
@@ -375,11 +372,11 @@ class AppUpdateService {
     }
     return switch (uri.host) {
       'gitee.com' => uri.path.startsWith(
-          '/arrry-07/chaoxing-journal-updates/releases/download/',
-        ),
+        '/arrry-07/chaoxing-journal-updates/releases/download/',
+      ),
       'github.com' => uri.path.startsWith(
-          '/arrry-07/chaoxing-journal/releases/download/',
-        ),
+        '/arrry-07/chaoxing-journal/releases/download/',
+      ),
       _ => false,
     };
   }
@@ -405,10 +402,7 @@ class AppUpdateService {
         options: Options(
           responseType: ResponseType.stream,
           followRedirects: false,
-          headers: const {
-            'Cache-Control': 'no-cache',
-            'Pragma': 'no-cache',
-          },
+          headers: const {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
         ),
       );
       if (r.statusCode == 401 || r.statusCode == 403) {
@@ -462,22 +456,27 @@ class AppUpdateService {
           !isRemoteVersionNewer(name, normalizedCurrent)) {
         return const UpdateCheckResult(UpdateCheckStatus.invalidManifest);
       }
-      return UpdateCheckResult(UpdateCheckStatus.available,
-          update: AppUpdateInfo(
-              versionName: name,
-              versionCode: code,
-              applicationId: app,
-              sha256Hash: hash.toLowerCase(),
-              releaseUrl: releasesUrl,
-              apkName: 'journal-$code.apk',
-              apkDownloadUrl: url,
-              backupApkUrls: backupUrls,
-              releaseNotes: j['notes']?.toString() ?? '',
-              apkSize: size));
+      return UpdateCheckResult(
+        UpdateCheckStatus.available,
+        update: AppUpdateInfo(
+          versionName: name,
+          versionCode: code,
+          applicationId: app,
+          sha256Hash: hash.toLowerCase(),
+          releaseUrl: releasesUrl,
+          apkName: 'journal-$code.apk',
+          apkDownloadUrl: url,
+          backupApkUrls: backupUrls,
+          releaseNotes: j['notes']?.toString() ?? '',
+          apkSize: size,
+        ),
+      );
     } on DioException catch (e) {
-      return UpdateCheckResult(CancelToken.isCancel(e)
-          ? UpdateCheckStatus.cancelled
-          : UpdateCheckStatus.networkError);
+      return UpdateCheckResult(
+        CancelToken.isCancel(e)
+            ? UpdateCheckStatus.cancelled
+            : UpdateCheckStatus.networkError,
+      );
     } catch (_) {
       return const UpdateCheckResult(UpdateCheckStatus.invalidManifest);
     }
@@ -498,11 +497,10 @@ class AppUpdateService {
   Future<AppUpdateInfo?> checkForUpdate({
     required String currentVersionName,
     required int currentVersionCode,
-  }) async =>
-      (await _checkGitHub(
-              currentVersionName: currentVersionName,
-              currentVersionCode: currentVersionCode))
-          .update;
+  }) async => (await _checkGitHub(
+    currentVersionName: currentVersionName,
+    currentVersionCode: currentVersionCode,
+  )).update;
 
   Future<UpdateCheckResult> _checkGitHub({
     required String currentVersionName,
@@ -517,8 +515,9 @@ class AppUpdateService {
       while (true) {
         response = await _dio.get<dynamic>(
           'https://api.github.com/repos/$owner/$repo/releases${listReleases ? '' : '/latest'}',
-          queryParameters:
-              listReleases ? {'per_page': 100, 'page': page} : null,
+          queryParameters: listReleases
+              ? {'per_page': 100, 'page': page}
+              : null,
           cancelToken: cancelToken,
         );
         if (!listReleases || response.statusCode != 200) break;
@@ -527,7 +526,8 @@ class AppUpdateService {
           return const UpdateCheckResult(UpdateCheckStatus.invalidManifest);
         }
         releases.addAll(data.map((item) => _asMap(item)!));
-        final more = data.length == 100 ||
+        final more =
+            data.length == 100 ||
             (response.headers.value('link')?.contains('rel="next"') ?? false);
         if (!more) break;
         page++;
@@ -576,8 +576,9 @@ class AppUpdateService {
         release = _asMap(response.data);
       }
       final tag = release?['tag_name']?.toString() ?? '';
-      final match =
-          RegExp(r'^[vV]?(\d+\.\d+\.\d+)(?:\+(\d+))?$').firstMatch(tag);
+      final match = RegExp(
+        r'^[vV]?(\d+\.\d+\.\d+)(?:\+(\d+))?$',
+      ).firstMatch(tag);
       if (release == null ||
           match == null ||
           release['draft'] == true ||
@@ -600,11 +601,14 @@ class AppUpdateService {
       final assets = release['assets'];
       final apks = assets is List
           ? assets
-              .map(_asMap)
-              .whereType<Map<String, dynamic>>()
-              .where((a) =>
-                  a['name'] is String && (a['name'] as String).endsWith('.apk'))
-              .toList()
+                .map(_asMap)
+                .whereType<Map<String, dynamic>>()
+                .where(
+                  (a) =>
+                      a['name'] is String &&
+                      (a['name'] as String).endsWith('.apk'),
+                )
+                .toList()
           : <Map<String, dynamic>>[];
       final preferred = apks
           .where((a) => a['name'] == 'chaoxing-journal-$remoteVersion.apk')
@@ -629,21 +633,25 @@ class AppUpdateService {
           size <= 0) {
         return const UpdateCheckResult(UpdateCheckStatus.invalidManifest);
       }
-      return UpdateCheckResult(UpdateCheckStatus.available,
-          update: AppUpdateInfo(
-            versionName: remoteVersion,
-            versionCode: remoteCode,
-            releaseUrl: '$releasesUrl/tag/${Uri.encodeComponent(tag)}',
-            apkName: asset['name'] as String,
-            apkDownloadUrl: url,
-            releaseNotes: release['body']?.toString() ?? '',
-            apkSize: size,
-            sha256Hash: digest.substring(7).toLowerCase(),
-          ));
+      return UpdateCheckResult(
+        UpdateCheckStatus.available,
+        update: AppUpdateInfo(
+          versionName: remoteVersion,
+          versionCode: remoteCode,
+          releaseUrl: '$releasesUrl/tag/${Uri.encodeComponent(tag)}',
+          apkName: asset['name'] as String,
+          apkDownloadUrl: url,
+          releaseNotes: release['body']?.toString() ?? '',
+          apkSize: size,
+          sha256Hash: digest.substring(7).toLowerCase(),
+        ),
+      );
     } on DioException catch (e) {
-      return UpdateCheckResult(CancelToken.isCancel(e)
-          ? UpdateCheckStatus.cancelled
-          : UpdateCheckStatus.networkError);
+      return UpdateCheckResult(
+        CancelToken.isCancel(e)
+            ? UpdateCheckStatus.cancelled
+            : UpdateCheckStatus.networkError,
+      );
     } catch (_) {
       return const UpdateCheckResult(UpdateCheckStatus.invalidManifest);
     }
@@ -662,7 +670,9 @@ class AppUpdateService {
     for (var index = 0; index < sources.length; index++) {
       if (cancelToken?.isCancelled == true) {
         Error.throwWithStackTrace(
-            cancelToken!.cancelError!, StackTrace.current);
+          cancelToken!.cancelError!,
+          StackTrace.current,
+        );
       }
       final remaining = totalDownloadTimeout - budget.elapsed;
       if (remaining <= Duration.zero) {
@@ -686,7 +696,8 @@ class AppUpdateService {
       } catch (error, stackTrace) {
         lastError = error;
         lastStackTrace = stackTrace;
-        final canUseBackup = index + 1 < sources.length &&
+        final canUseBackup =
+            index + 1 < sources.length &&
             cancelToken?.isCancelled != true &&
             _canTryBackupSource(error);
         if (!canUseBackup) {
@@ -699,7 +710,9 @@ class AppUpdateService {
       }
     }
     Error.throwWithStackTrace(
-        lastError ?? StateError('没有可用的安装包下载源'), lastStackTrace!);
+      lastError ?? StateError('没有可用的安装包下载源'),
+      lastStackTrace!,
+    );
   }
 
   Future<File> _downloadApkFromUrl(
@@ -725,24 +738,25 @@ class AppUpdateService {
     final working = await baseDirectory.createTemp(_downloadDirectoryPrefix);
     final workingKey = working.absolute.path;
     _activeDownloadDirectories.add(workingKey);
-    final partial =
-        File('${working.path}${Platform.pathSeparator}download.part');
+    final partial = File(
+      '${working.path}${Platform.pathSeparator}download.part',
+    );
     final transfer = CancelToken();
     var active = true;
     if (cancelToken?.isCancelled == true) transfer.cancel('下载已取消');
     final onCancel = cancelToken?.whenCancel;
     if (onCancel != null) {
-      unawaited(onCancel.then((error) {
-        if (active) transfer.cancel(error.message);
-      }));
+      unawaited(
+        onCancel.then((error) {
+          if (active) transfer.cancel(error.message);
+        }),
+      );
     }
     final deadline = Timer(transferTimeout, () {
       transfer.cancel('下载总时限已到，请重试');
     });
-    Future<T> guarded<T>(Future<T> work) => Future.any([
-          work,
-          transfer.whenCancel.then<T>((error) => throw error),
-        ]);
+    Future<T> guarded<T>(Future<T> work) =>
+        Future.any([work, transfer.whenCancel.then<T>((error) => throw error)]);
     void checkCancelled() {
       if (transfer.isCancelled) throw transfer.cancelError!;
     }
@@ -763,38 +777,42 @@ class AppUpdateService {
         throw StateError('安装包大小超出允许范围');
       }
       Response<ResponseBody>? response;
-      final parallel = parallelDownloads &&
+      final parallel =
+          parallelDownloads &&
           declared != null &&
           declared >= ParallelApkTransfer.minimumSize &&
           update.sha256Hash != null;
       if (parallel) {
         response = await ParallelApkTransfer.download(
-            dio: _dio,
-            url: downloadUrl,
-            size: declared,
-            destination: partial,
-            working: working,
-            token: transfer,
-            validateResponse: (response) => _validateDownloadResponse(
-                  response,
-                  expectedUrl: downloadUrl,
-                  allowPartial: true,
-                ),
-            validateFullResponse: (response) =>
-                _fullResponseSize(response, declared, downloadUrl),
-            onProgress: onProgress);
+          dio: _dio,
+          url: downloadUrl,
+          size: declared,
+          destination: partial,
+          working: working,
+          token: transfer,
+          validateResponse: (response) => _validateDownloadResponse(
+            response,
+            expectedUrl: downloadUrl,
+            allowPartial: true,
+          ),
+          validateFullResponse: (response) =>
+              _fullResponseSize(response, declared, downloadUrl),
+          onProgress: onProgress,
+        );
       }
       var received = 0;
       int? expectedSize = declared;
       if (!parallel || response != null) {
-        final fullResponse = response ??
+        final fullResponse =
+            response ??
             await guarded<Response<ResponseBody>>(
-                ApkDownloadTransport(_dio).open(
-              downloadUrl,
-              token: transfer,
-              validateHeaders: (response) =>
-                  _fullResponseSize(response, declared, downloadUrl),
-            ));
+              ApkDownloadTransport(_dio).open(
+                downloadUrl,
+                token: transfer,
+                validateHeaders: (response) =>
+                    _fullResponseSize(response, declared, downloadUrl),
+              ),
+            );
         expectedSize = _fullResponseSize(fullResponse, declared, downloadUrl);
         responseStream = fullResponse.data!.stream;
         chunks = StreamIterator<List<int>>(responseStream);
@@ -876,7 +894,10 @@ class AppUpdateService {
   }
 
   int? _fullResponseSize(
-      Response<ResponseBody> response, int? declared, String expectedUrl) {
+    Response<ResponseBody> response,
+    int? declared,
+    String expectedUrl,
+  ) {
     _validateDownloadResponse(
       response,
       expectedUrl: expectedUrl,
@@ -906,18 +927,12 @@ class AppUpdateService {
     final status = response.statusCode;
     if (allowPartial) {
       if (status != 200 && status != 206) {
-        throw ApkSourceUnavailableException(
-          '下载 APK 失败',
-          statusCode: status,
-        );
+        throw ApkSourceUnavailableException('下载 APK 失败', statusCode: status);
       }
       return;
     }
     if (status != 200 || response.data == null) {
-      throw ApkSourceUnavailableException(
-        '下载 APK 失败',
-        statusCode: status,
-      );
+      throw ApkSourceUnavailableException('下载 APK 失败', statusCode: status);
     }
   }
 
@@ -1124,13 +1139,12 @@ class AppUpdateService {
       DioExceptionType.receiveTimeout ||
       DioExceptionType.sendTimeout ||
       DioExceptionType.unknown ||
-      DioExceptionType.cancel =>
-        true,
+      DioExceptionType.cancel => true,
       DioExceptionType.badResponse => switch (error.response?.statusCode) {
-          null => false,
-          404 || 408 || 410 || 429 => true,
-          final status => status >= 500,
-        },
+        null => false,
+        404 || 408 || 410 || 429 => true,
+        final status => status >= 500,
+      },
       _ => false,
     };
   }
@@ -1199,7 +1213,7 @@ enum UpdateCheckStatus {
   cancelled,
   noRelease,
   rateLimited,
-  packageUnavailable
+  packageUnavailable,
 }
 
 class UpdateCheckResult {
@@ -1207,15 +1221,15 @@ class UpdateCheckResult {
   final UpdateCheckStatus status;
   final AppUpdateInfo? update;
   String get message => switch (status) {
-        UpdateCheckStatus.upToDate => '当前已是最新版本',
-        UpdateCheckStatus.available => '发现新版本',
-        UpdateCheckStatus.networkError => '检查更新失败，请重试',
-        UpdateCheckStatus.authRequired => '暂时无法访问更新渠道，请稍后重试或查看发行版',
-        UpdateCheckStatus.invalidManifest => '更新清单无效，请联系维护者',
-        UpdateCheckStatus.unconfigured => '更新渠道待配置',
-        UpdateCheckStatus.cancelled => '已取消检查',
-        UpdateCheckStatus.noRelease => '仓库尚未发布正式版本',
-        UpdateCheckStatus.rateLimited => '检查过于频繁，请稍后重试',
-        UpdateCheckStatus.packageUnavailable => '新版安装包尚未就绪，请稍后重试'
-      };
+    UpdateCheckStatus.upToDate => '当前已是最新版本',
+    UpdateCheckStatus.available => '发现新版本',
+    UpdateCheckStatus.networkError => '检查更新失败，请重试',
+    UpdateCheckStatus.authRequired => '暂时无法访问更新渠道，请稍后重试或查看发行版',
+    UpdateCheckStatus.invalidManifest => '更新清单无效，请联系维护者',
+    UpdateCheckStatus.unconfigured => '更新渠道待配置',
+    UpdateCheckStatus.cancelled => '已取消检查',
+    UpdateCheckStatus.noRelease => '仓库尚未发布正式版本',
+    UpdateCheckStatus.rateLimited => '检查过于频繁，请稍后重试',
+    UpdateCheckStatus.packageUnavailable => '新版安装包尚未就绪，请稍后重试',
+  };
 }

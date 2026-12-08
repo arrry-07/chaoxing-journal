@@ -4,9 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../models/home_filters.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/assignment_store.dart';
-import '../../services/home_course_filter.dart';
 import '../../services/interaction_feedback_service.dart';
 import 'home_action_bar.dart';
 import 'home_course_filter_row.dart';
@@ -90,8 +89,8 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
     final rawCourseKey = widget.initialFilters.courseKey;
     _courseKey =
         rawCourseKey != null && widget.store.termCatalog.isBlocked(rawCourseKey)
-            ? null
-            : rawCourseKey;
+        ? null
+        : rawCourseKey;
     _deadline = widget.initialFilters.deadline;
     _type = normalizedHomeType(widget.initialFilters.type);
     _sortOrder = normalizedHomeSort(widget.initialFilters.sortOrder);
@@ -161,27 +160,32 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
         final selectedCourseLabel = effectiveCourseKey == null
             ? '全部课程'
             : courseOptions
-                    .where((o) => o.courseKey == effectiveCourseKey)
-                    .firstOrNull
-                    ?.label ??
-                '全部课程';
+                      .where((o) => o.courseKey == effectiveCourseKey)
+                      .firstOrNull
+                      ?.label ??
+                  '全部课程';
         final media = MediaQuery.of(context);
         void submitSelection() => Navigator.pop(
-              context,
-              HomeFilterSelection(
-                query: _query,
-                courseKey: effectiveCourseKey,
-                deadline: _deadline,
-                type: _type,
-                sortOrder: _sortOrder,
-              ),
-            );
+          context,
+          HomeFilterSelection(
+            query: _query,
+            courseKey: effectiveCourseKey,
+            deadline: _deadline,
+            type: _type,
+            sortOrder: _sortOrder,
+          ),
+        );
         final scale = media.textScaler.scale(1.0);
         final minChromeHeight = 176.0 + 48.0 * scale;
         Widget buildHeaderWidget(JournalSheetGrabWrapper wrapGrabArea) =>
             wrapGrabArea(
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+                padding: const EdgeInsets.fromLTRB(
+                  JournalSpacing.xl,
+                  JournalSpacing.md,
+                  JournalSpacing.lg,
+                  JournalSpacing.md,
+                ),
                 child: JournalModalSheetHeader(
                   title: '搜索、筛选与排序',
                   handleKey: const ValueKey('home-filter-drag-handle'),
@@ -193,11 +197,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Divider(
-              height: 0.6,
-              thickness: 0.6,
-              color: journal.divider,
-            ),
+            Divider(height: 0.6, thickness: 0.6, color: journal.divider),
             Padding(
               padding: JournalLayout.subpagePadding(
                 context,
@@ -212,18 +212,19 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                 runSpacing: 8,
                 children: [
                   TextButton(
-                    onPressed: (_query.trim().isEmpty &&
+                    onPressed:
+                        (_query.trim().isEmpty &&
                             effectiveCourseKey == null &&
                             _deadline == AssignmentDeadlineFilter.all &&
                             _type == AssignmentTypeFilter.all)
                         ? null
                         : () => setState(() {
-                              _query = '';
-                              _courseKey = null;
-                              _deadline = AssignmentDeadlineFilter.all;
-                              _type = AssignmentTypeFilter.all;
-                              _controller.clear();
-                            }),
+                            _query = '';
+                            _courseKey = null;
+                            _deadline = AssignmentDeadlineFilter.all;
+                            _type = AssignmentTypeFilter.all;
+                            _controller.clear();
+                          }),
                     child: const Text('清空筛选'),
                   ),
                   TextButton(
@@ -259,7 +260,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                 });
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: JournalSpacing.lg),
             Text('类型', style: journal.dayHeading),
             const SizedBox(height: 6),
             Wrap(
@@ -278,7 +279,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                   ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: JournalSpacing.lg),
             Text('期限', style: journal.dayHeading),
             const SizedBox(height: 6),
             Wrap(
@@ -297,11 +298,12 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                   ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: JournalSpacing.lg),
             HomeCourseFilterRow(
               key: const ValueKey('home-course-filter'),
               tapKey: ValueKey(
-                  'course-${store.accountEpoch}-${effectiveCourseKey ?? "all"}'),
+                'course-${store.accountEpoch}-${effectiveCourseKey ?? "all"}',
+              ),
               value: selectedCourseLabel,
               selected: effectiveCourseKey != null,
               onClear: () => setState(() => _courseKey = null),
@@ -330,7 +332,8 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                           keywords: option.searchKeywords,
                           icon: courseIconFor(option.name),
                           trailingText: homeCourseCountLabel(
-                              counts[option.courseKey] ?? 0),
+                            counts[option.courseKey] ?? 0,
+                          ),
                         ),
                     ],
                     filterPredicate: (option, filterId) {
@@ -343,10 +346,10 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                     },
                     filterNoticeBuilder: (filterId, filtered) =>
                         filterId == 'currentTerm' &&
-                                filtered.every((o) => o.value.isEmpty) &&
-                                liveCourseOptions.isNotEmpty
-                            ? '本学期暂未识别出课程，可切换到「本学年」或「全部学期」查看'
-                            : null,
+                            filtered.every((o) => o.value.isEmpty) &&
+                            liveCourseOptions.isNotEmpty
+                        ? '本学期暂未识别出课程，可切换到「本学年」或「全部学期」查看'
+                        : null,
                   );
                 }
 
@@ -354,27 +357,19 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                   context,
                   title: '课程筛选',
                   selectedValue: effectiveCourseKey ?? '',
-                  searchable: initialOptions.length > 5 ||
+                  searchable:
+                      initialOptions.length > 5 ||
                       initialOptions.any((o) => o.teacherNames.isNotEmpty),
                   searchHint: '搜索课程或教师...',
                   displayPrefs: store.display,
                   filterOptions: const [
-                    JournalPickerFilterOption(
-                      id: 'currentTerm',
-                      label: '本学期',
-                    ),
+                    JournalPickerFilterOption(id: 'currentTerm', label: '本学期'),
                     JournalPickerFilterOption(
                       id: 'currentAcademicYear',
                       label: '本学年',
                     ),
-                    JournalPickerFilterOption(
-                      id: 'pastTerms',
-                      label: '往期',
-                    ),
-                    JournalPickerFilterOption(
-                      id: 'allTerms',
-                      label: '全部学期',
-                    ),
+                    JournalPickerFilterOption(id: 'pastTerms', label: '往期'),
+                    JournalPickerFilterOption(id: 'allTerms', label: '全部学期'),
                   ],
                   initialFilterId: 'currentTerm',
                   refreshListenable: store,
@@ -385,9 +380,9 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                 }
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: JournalSpacing.lg),
             Text('排序', style: journal.dayHeading),
-            const SizedBox(height: 8),
+            const SizedBox(height: JournalSpacing.sm),
             JournalGroupedCard(
               children: [
                 RadioGroup<HomeSortOrder>(
@@ -403,8 +398,9 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                         RadioListTile<HomeSortOrder>(
                           key: ValueKey('sort-${order.name}'),
                           value: order,
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 12),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: JournalSpacing.md,
+                          ),
                           dense: true,
                           title: Text(
                             homeSortOrderLabel(order),
@@ -420,9 +416,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
         );
 
         return Padding(
-          padding: EdgeInsets.only(
-            bottom: media.viewInsets.bottom,
-          ),
+          padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
           child: JournalSheetRubberBand(
             fillColor: journal.sheetElevated,
             builder: (context, wrapGrabArea) {
@@ -438,8 +432,10 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                               media.viewInsets.bottom -
                               22.0,
                         );
-                  final maxHeight =
-                      math.min(availableHeight, media.size.height * 0.88);
+                  final maxHeight = math.min(
+                    availableHeight,
+                    media.size.height * 0.88,
+                  );
                   return ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: maxHeight),
                     child: Container(
@@ -449,8 +445,10 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                           top: Radius.circular(JournalRadius.xl),
                         ),
                         border: Border(
-                          top:
-                              BorderSide(color: journal.cardBorder, width: 0.8),
+                          top: BorderSide(
+                            color: journal.cardBorder,
+                            width: 0.8,
+                          ),
                         ),
                       ),
                       clipBehavior: Clip.antiAlias,
@@ -467,7 +465,11 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                                   headerWidget,
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                        20, 2, 20, 16),
+                                      JournalSpacing.xl,
+                                      JournalSpacing.xxs,
+                                      JournalSpacing.xl,
+                                      JournalSpacing.lg,
+                                    ),
                                     child: bodyFields,
                                   ),
                                   footerWidget,
@@ -482,8 +484,12 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                               headerWidget,
                               Flexible(
                                 child: SingleChildScrollView(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(20, 2, 20, 16),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    JournalSpacing.xl,
+                                    JournalSpacing.xxs,
+                                    JournalSpacing.xl,
+                                    JournalSpacing.lg,
+                                  ),
                                   child: bodyFields,
                                 ),
                               ),
@@ -565,59 +571,59 @@ class ActiveFilterSummaryBar extends StatelessWidget {
     final journal = Journal.of(context);
 
     Widget removableTag(String text, VoidCallback onRemove) => Semantics(
-          container: true,
-          button: true,
-          label: '移除筛选：$text',
-          onTap: onRemove,
-          excludeSemantics: true,
-          child: JournalPressableScale(
-            pressScale: 0.97,
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: onRemove,
-                enableFeedback: false,
-                child: ConstrainedBox(
-                  constraints:
-                      const BoxConstraints(minWidth: 48, minHeight: 48),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: 1,
-                    heightFactor: 1,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 11, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: journal.sage,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              text,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: journal.caption.copyWith(
-                                color: journal.ink,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+      container: true,
+      button: true,
+      label: '移除筛选：$text',
+      onTap: onRemove,
+      excludeSemantics: true,
+      child: JournalPressableScale(
+        pressScale: 0.97,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onRemove,
+            enableFeedback: false,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: JournalSpacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: journal.sage,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: journal.caption.copyWith(
+                            color: journal.ink,
+                            fontWeight: FontWeight.w600,
                           ),
-                          const SizedBox(width: 4),
-                          Icon(Icons.close_rounded,
-                              size: 14, color: journal.ink),
-                        ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: JournalSpacing.xs),
+                      Icon(Icons.close_rounded, size: 14, color: journal.ink),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-        );
+        ),
+      ),
+    );
 
     return Wrap(
       spacing: 8,
@@ -630,7 +636,9 @@ class ActiveFilterSummaryBar extends StatelessWidget {
           removableTag('类型：${typeFilter.label}', onClearType),
         if (deadlineFilter != AssignmentDeadlineFilter.all)
           removableTag(
-              '期限：${homeDeadlineFilterLabel(deadlineFilter)}', onClearDeadline),
+            '期限：${homeDeadlineFilterLabel(deadlineFilter)}',
+            onClearDeadline,
+          ),
         if (courseKey != null)
           removableTag(
             '课程：${options.where((option) => option.courseKey == courseKey).firstOrNull?.label ?? "已选课程"}',
@@ -640,7 +648,10 @@ class ActiveFilterSummaryBar extends StatelessWidget {
           pressScale: 0.97,
           child: TextButton(
             style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.sm,
+                vertical: JournalSpacing.xs,
+              ),
               enableFeedback: false,
               minimumSize: const Size(48, 48),
               tapTargetSize: MaterialTapTargetSize.padded,

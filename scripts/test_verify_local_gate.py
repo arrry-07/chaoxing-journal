@@ -222,6 +222,43 @@ class VerifyLocalGateTests(unittest.TestCase):
         self.assertEqual(env["PYTHONUTF8"], "1")
         self.assertEqual(env["PYTHONIOENCODING"], "utf-8")
 
+    def test_discover_pure_packages_lists_workspace_members(self) -> None:
+        ws = Path(__file__).resolve().parents[1] / "study_assistant-1.1.0"
+        names = [p.name for p in mod._discover_pure_packages(ws)]
+        self.assertEqual(
+            names,
+            ["campus_client", "chaoxing_client", "journal_core", "journal_data"],
+        )
+
+
+    def test_verify_local_gate_explicitly_runs_governance_ratchets(self) -> None:
+        source = (SCRIPTS_DIR / "verify_local_gate.py").read_text(encoding="utf-8")
+        self.assertIn("check_governance_ratchets.py", source)
+
+    def test_build_analyze_steps_enforces_fatal_infos_for_local_app_only(self) -> None:
+        self.assertEqual(
+            mod._build_dart_analyze_cmd("dart", ["lib", "test"]),
+            ["dart", "analyze", "lib", "test"],
+        )
+        self.assertEqual(
+            mod._build_dart_analyze_cmd("dart", ["lib", "test", "tool"], fatal_infos=True),
+            ["dart", "analyze", "--fatal-infos", "lib", "test", "tool"],
+        )
+        ws = Path(__file__).resolve().parents[1] / "study_assistant-1.1.0"
+        pure_packages = mod._discover_pure_packages(ws)
+        app_dir = ws / "local_app"
+        steps = mod._build_analyze_steps("dart", pure_packages, app_dir)
+        self.assertEqual(len(steps), len(pure_packages) + 1)
+        for _label, cmd, _cwd in steps[:-1]:
+            self.assertNotIn("--fatal-infos", cmd)
+        local_label, local_cmd, local_cwd = steps[-1]
+        self.assertIn("local_app", local_label)
+        self.assertEqual(local_cwd, app_dir)
+        self.assertEqual(
+            local_cmd,
+            ["dart", "analyze", "--fatal-infos", "lib", "test", "tool"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

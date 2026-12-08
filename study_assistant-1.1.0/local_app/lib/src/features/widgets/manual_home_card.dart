@@ -4,11 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../app/journal.dart';
-import '../../models/assignment.dart';
-import '../../models/study_notebook.dart';
-import '../../services/assignment_query.dart';
-import '../../services/deadline_urgency_policy.dart';
-import '../../services/home_manual_timeline.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/local_notification_service.dart';
 import 'assignment_card.dart';
 import 'coursework_status_pill.dart';
@@ -94,21 +90,23 @@ class ManualHomeCard extends StatelessWidget {
     );
     final today =
         at != null && AssignmentQuery.dayKey(at) == AssignmentQuery.dayKey(now);
-    final pinUrgent = inPinnedSection &&
+    final pinUrgent =
+        inPinnedSection &&
         !overdue &&
         at != null &&
         (today || at.difference(now) <= const Duration(hours: 48));
-    final clock =
-        at == null ? '' : _clockFormat.format(AssignmentQuery.beijing(at));
+    final clock = at == null
+        ? ''
+        : _clockFormat.format(AssignmentQuery.beijing(at));
     final railTextColor = pinUrgent
         ? journal.accent
         : at == null
-            ? journal.muted
-            : overdue
-                ? journal.ink
-                : today
-                    ? journal.accent
-                    : journal.ink;
+        ? journal.muted
+        : overdue
+        ? journal.ink
+        : today
+        ? journal.accent
+        : journal.ink;
     final overdueDays = overdue ? now.difference(at!).inDays : 0;
     final overdueLabel = overdueDays > 0 ? '已逾期$overdueDays天' : '已逾期';
 
@@ -123,7 +121,8 @@ class ManualHomeCard extends StatelessWidget {
         );
       }
       if (!inPinnedSection) {
-        final within24h = !overdue &&
+        final within24h =
+            !overdue &&
             at.isAfter(now) &&
             at.difference(now) < const Duration(hours: 24);
         if (!showFullDeadline && countdown && within24h) {
@@ -159,16 +158,20 @@ class ManualHomeCard extends StatelessWidget {
       }
       final beijingAt = AssignmentQuery.beijing(at);
       final todayDay = AssignmentQuery.dayKey(now);
-      final tomorrowDay =
-          DateTime(todayDay.year, todayDay.month, todayDay.day + 1);
+      final tomorrowDay = DateTime(
+        todayDay.year,
+        todayDay.month,
+        todayDay.day + 1,
+      );
       final dueDay = AssignmentQuery.dayKey(at);
       final dateLabel = dueDay == todayDay
           ? '今天'
           : dueDay == tomorrowDay
-              ? '明天'
-              : '${beijingAt.month}/${beijingAt.day}';
-      final remaining =
-          overdue ? overdueLabel : AssignmentCard.compactRemaining(at, now);
+          ? '明天'
+          : '${beijingAt.month}/${beijingAt.day}';
+      final remaining = overdue
+          ? overdueLabel
+          : AssignmentCard.compactRemaining(at, now);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -207,25 +210,29 @@ class ManualHomeCard extends StatelessWidget {
       label: typeLabel,
       tone: isExam ? CourseworkPillTone.exam : CourseworkPillTone.todo,
     );
-    final missedWindow =
-        LocalNotificationService.isManualReminderWindowMissed(entry, now: now);
-    final quietHoursSkipped =
-        LocalNotificationService.isManualReminderQuietHoursSkipped(
+    final missedWindow = LocalNotificationService.isManualReminderWindowMissed(
       entry,
       now: now,
-      allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,
     );
+    final quietHoursSkipped =
+        LocalNotificationService.isManualReminderQuietHoursSkipped(
+          entry,
+          now: now,
+          allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,
+        );
     final reminderLabel = !entry.remind || at == null || !at.isAfter(now)
         ? null
         : missedWindow
-            ? '不足30分未排提醒'
-            : quietHoursSkipped
-                ? '夜间静音时段未排期'
-                : null;
+        ? '不足30分未排提醒'
+        : quietHoursSkipped
+        ? '夜间静音时段未排期'
+        : null;
     final beijingAt = at == null ? null : AssignmentQuery.beijing(at);
-    final crossYear = beijingAt != null &&
+    final crossYear =
+        beijingAt != null &&
         beijingAt.year != AssignmentQuery.beijing(now).year;
-    final fullDeadlineLine = beijingAt != null &&
+    final fullDeadlineLine =
+        beijingAt != null &&
             ((showFullDeadline && !inPinnedSection) ||
                 (inPinnedSection && crossYear))
         ? DateFormat(
@@ -254,35 +261,34 @@ class ManualHomeCard extends StatelessWidget {
         : resolvedPadding;
 
     Widget completeButton() => Semantics(
-          container: true,
-          button: !entry.done,
-          label: entry.done ? '${entry.title} 已完成' : '标记 ${entry.title} 完成',
-          onTap: entry.done ? null : onToggleDone,
-          excludeSemantics: true,
-          child: Tooltip(
-            message: entry.done ? '已完成' : '标记完成',
-            child: JournalPressableScale(
-              enabled: !entry.done,
-              pressScale: 0.92,
-              child: IconButton(
-                key: ValueKey('complete-manual-${entry.id}'),
-                enableFeedback: false,
-                onPressed: entry.done ? null : onToggleDone,
-                constraints:
-                    const BoxConstraints.tightFor(width: 48, height: 48),
-                padding: EdgeInsets.zero,
-                alignment: const Alignment(0, 0.25),
-                icon: Icon(
-                  entry.done
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 20,
-                  color: entry.done ? journal.accent : journal.muted,
-                ),
-              ),
+      container: true,
+      button: !entry.done,
+      label: entry.done ? '${entry.title} 已完成' : '标记 ${entry.title} 完成',
+      onTap: entry.done ? null : onToggleDone,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: entry.done ? '已完成' : '标记完成',
+        child: JournalPressableScale(
+          enabled: !entry.done,
+          pressScale: 0.92,
+          child: IconButton(
+            key: ValueKey('complete-manual-${entry.id}'),
+            enableFeedback: false,
+            onPressed: entry.done ? null : onToggleDone,
+            constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+            padding: EdgeInsets.zero,
+            alignment: const Alignment(0, 0.25),
+            icon: Icon(
+              entry.done
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              size: 20,
+              color: entry.done ? journal.accent : journal.muted,
             ),
           ),
-        );
+        ),
+      ),
+    );
 
     final visiblePills = <Widget>[
       if (overdue)
@@ -341,40 +347,39 @@ class ManualHomeCard extends StatelessWidget {
       ],
     );
 
-    final completeSemanticLabel =
-        entry.done ? '${entry.title} 已完成' : '标记 ${entry.title} 完成';
+    final completeSemanticLabel = entry.done
+        ? '${entry.title} 已完成'
+        : '标记 ${entry.title} 完成';
 
     Widget buildCardSurface(Widget inner) => Semantics(
-          button: true,
-          label: [
-            entry.title,
-            if (entry.course.trim().isNotEmpty) entry.course.trim(),
-            typeLabel,
-            if (clock.isNotEmpty) clock,
-            if (reminderLabel != null) reminderLabel,
-            if (entry.attachments.isNotEmpty) '有${entry.attachments.length}个附件',
-            if (overdue) overdueLabel,
-            if (at == null) '无截止日期',
-          ].join('，'),
+      button: true,
+      label: [
+        entry.title,
+        if (entry.course.trim().isNotEmpty) entry.course.trim(),
+        typeLabel,
+        if (clock.isNotEmpty) clock,
+        if (reminderLabel != null) reminderLabel,
+        if (entry.attachments.isNotEmpty) '有${entry.attachments.length}个附件',
+        if (overdue) overdueLabel,
+        if (at == null) '无截止日期',
+      ].join('，'),
+      onTap: onTap,
+      onLongPress: onLongPress,
+      onLongPressHint: onLongPress != null ? '打开更多操作菜单' : null,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
           onTap: onTap,
           onLongPress: onLongPress,
-          onLongPressHint: onLongPress != null ? '打开更多操作菜单' : null,
-          excludeSemantics: true,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: onTap,
-              onLongPress: onLongPress,
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  vertical: compact ? 5 : 12,
-                ),
-                child: inner,
-              ),
-            ),
+          borderRadius: JournalRadii.smBorder,
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: compact ? 5 : 12),
+            child: inner,
           ),
-        );
+        ),
+      ),
+    );
 
     return JournalMicroBounce(
       pulse: bouncePulse,
@@ -405,10 +410,7 @@ class ManualHomeCard extends StatelessWidget {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                completeButton(),
-                                buildRail(),
-                              ],
+                              children: [completeButton(), buildRail()],
                             ),
                           ),
                         ),
@@ -431,7 +433,7 @@ class ManualHomeCard extends StatelessWidget {
                         Padding(
                           padding: EdgeInsets.only(
                             top: compact ? 0 : 2,
-                            left: 4,
+                            left: JournalSpacing.xs,
                           ),
                           child: dragHandle!,
                         ),
@@ -439,7 +441,7 @@ class ManualHomeCard extends StatelessWidget {
                   ),
                   if (largeText)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: JournalSpacing.sm),
                       child: Wrap(
                         spacing: 6,
                         runSpacing: 6,
@@ -461,8 +463,8 @@ class ManualHomeCard extends StatelessWidget {
                                   enableFeedback: false,
                                   minimumSize: const Size(48, 48),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
+                                    horizontal: JournalSpacing.md,
+                                    vertical: JournalSpacing.sm,
                                   ),
                                   backgroundColor: journal.parchment,
                                   disabledBackgroundColor: journal.parchment,

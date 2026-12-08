@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import '../models/personal_workspace.dart';
-import '../models/platform_channels.dart';
+import 'package:journal_core/journal_core.dart';
 
 class PersonalFileService {
   const PersonalFileService();

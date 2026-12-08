@@ -8,16 +8,9 @@ import '../app/transient_feedback.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../models/assignment.dart';
-import '../models/assignment_change.dart';
-import '../models/personal_workspace.dart';
-import '../services/assignment_grouping.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
-import '../services/coursework_deadline.dart';
 import '../services/interaction_feedback_service.dart';
-import '../services/assignment_query.dart';
-import '../services/exam_schedule_presentation.dart';
-import '../services/assignment_web_link.dart';
 import '../services/external_link_service.dart';
 import 'assignment_list_screen.dart' show AssignmentRecoveryScope;
 import 'widgets/assignment_card.dart';
@@ -47,11 +40,13 @@ class AssignmentDetailScreen extends StatefulWidget {
     required this.store,
     required this.assignmentId,
     this.clock,
+    this.externalLinkService,
   });
 
   final AssignmentStore store;
   final String assignmentId;
   final DateTime Function()? clock;
+  final ExternalLinkService? externalLinkService;
 
   static DetailRequirementsDisplay formatRequirementsForDisplay(
     Assignment assignment, {
@@ -153,7 +148,7 @@ class AssignmentDetailScreen extends StatefulWidget {
 
 class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     with WidgetsBindingObserver {
-  final _links = ExternalLinkService();
+  late final _links = widget.externalLinkService ?? ExternalLinkService();
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<double> _headerProgress = ValueNotifier<double>(0.0);
   bool _opening = false, _hiding = false, _refreshing = false;
@@ -221,11 +216,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     final assignment = widget.store.findAnyAssignment(widget.assignmentId);
     return assignment?.isExam == true
         ? assignment!.exam!.noticeOnly
-            ? '考试通知'
-            : '考试'
+              ? '考试通知'
+              : '考试'
         : assignment?.isSupportedClassroomTask == true
-            ? '任务'
-            : '作业';
+        ? '任务'
+        : '作业';
   }
 
   String? get _currentUrl {
@@ -316,19 +311,22 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   Future<void> _copyLink() async {
     if (_currentUrl == null) return;
     final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-              title: Text('复制$_itemLabel链接'),
-              content: Text('链接含$_itemLabel访问参数，请只在本人设备使用，勿转发或公开。'),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('取消')),
-                FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('确认复制')),
-              ],
-            ));
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('复制$_itemLabel链接'),
+        content: Text('链接含$_itemLabel访问参数，请只在本人设备使用，勿转发或公开。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认复制'),
+          ),
+        ],
+      ),
+    );
     if (!mounted || confirmed != true) return;
     // A sync or account change may have replaced the assignment during the dialog.
     final url = _currentUrl;
@@ -369,14 +367,17 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       saved = false;
     }
     if (!mounted) return;
-    final current = widget.store == store &&
+    final current =
+        widget.store == store &&
         store.accountEpoch == accountEpoch &&
         widget.assignmentId == routeId;
     if (saved && current) {
-      InteractionFeedback.trigger(store.display,
-          kind: store.isPinned(assignment)
-              ? InteractionSoundKind.pin
-              : InteractionSoundKind.unpin);
+      InteractionFeedback.trigger(
+        store.display,
+        kind: store.isPinned(assignment)
+            ? InteractionSoundKind.pin
+            : InteractionSoundKind.unpin,
+      );
     }
     setState(() {
       _togglingPin = false;
@@ -430,7 +431,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       saved = false;
     }
     if (!mounted) return;
-    final current = widget.store == store &&
+    final current =
+        widget.store == store &&
         store.accountEpoch == epoch &&
         widget.assignmentId == routeId;
     if (saved && current) {
@@ -463,7 +465,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       cleared = false;
     }
     if (!mounted) return;
-    final current = widget.store == store &&
+    final current =
+        widget.store == store &&
         store.accountEpoch == epoch &&
         widget.assignmentId == routeId;
     if (cleared && current) {
@@ -500,7 +503,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       saved = false;
     }
     if (!mounted) return;
-    final current = widget.store == store &&
+    final current =
+        widget.store == store &&
         store.accountEpoch == epoch &&
         widget.assignmentId == routeId;
     if (saved && current) {
@@ -534,7 +538,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       saved = false;
     }
     if (!mounted) return;
-    final current = widget.store == store &&
+    final current =
+        widget.store == store &&
         store.accountEpoch == epoch &&
         widget.assignmentId == routeId;
     if (saved && current) {
@@ -552,11 +557,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     if (_hiding) return;
     final journal = Journal.of(context);
     final original = widget.store.findAnyAssignment(widget.assignmentId);
-    final group =
-        original == null ? null : widget.store.courseworkGroupFor(original.id);
+    final group = original == null
+        ? null
+        : widget.store.courseworkGroupFor(original.id);
     final sources =
         group?.sources.map((assignment) => assignment.id).toList() ??
-            (original == null ? const <String>[] : [original.id]);
+        (original == null ? const <String>[] : [original.id]);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -645,8 +651,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     setState(() {
       _hiding = false;
       _actionMessage = restored ? '已恢复到课业清单' : '恢复失败，请稍后重试。';
-      _actionMessageTarget =
-          restored ? _DetailNoticeTarget.records : _DetailNoticeTarget.restore;
+      _actionMessageTarget = restored
+          ? _DetailNoticeTarget.records
+          : _DetailNoticeTarget.restore;
     });
   }
 
@@ -665,37 +672,37 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   }
 
   Future<void> _showSourceDetail(Assignment source) => showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('原始来源详情'),
-          content: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('${_sourceType(source)} · ${source.statusLabel}'),
-                const SizedBox(height: 8),
-                Text(source.courseName),
-                if (source.title.trim().isNotEmpty) Text(source.title),
-                const SizedBox(height: 8),
-                Text(
-                  '读取时间：${DateFormat('yyyy-MM-dd HH:mm').format(source.lastSyncedAt.toLocal())}',
-                ),
-                if (source.requirementsText.trim().isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(source.requirementsText),
-                ],
-              ],
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('原始来源详情'),
+      content: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('${_sourceType(source)} · ${source.statusLabel}'),
+            const SizedBox(height: JournalSpacing.sm),
+            Text(source.courseName),
+            if (source.title.trim().isNotEmpty) Text(source.title),
+            const SizedBox(height: JournalSpacing.sm),
+            Text(
+              '读取时间：${DateFormat('yyyy-MM-dd HH:mm').format(source.lastSyncedAt.toLocal())}',
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
-            ),
+            if (source.requirementsText.trim().isNotEmpty) ...[
+              const SizedBox(height: JournalSpacing.sm),
+              Text(source.requirementsText),
+            ],
           ],
         ),
-      );
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('关闭'),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -717,18 +724,19 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                   for (final src in sourceGroup.sources)
                     if (!courseSources.any((item) => item.id == src.id))
                       src
-                    else if (!courseSources
-                        .any((item) => item.id == original.id))
+                    else if (!courseSources.any(
+                      (item) => item.id == original.id,
+                    ))
                       original,
               ];
         // Use the same display projection as the list; actions above keep
         // resolving the original ID so supplementation cannot rewrite records.
         final assignment = original == null
             ? null
-            : AssignmentQuery.projectDisplay(projectionRecords)
-                    .where((a) => a.id == original.id)
-                    .firstOrNull ??
-                original;
+            : AssignmentQuery.projectDisplay(
+                    projectionRecords,
+                  ).where((a) => a.id == original.id).firstOrNull ??
+                  original;
         if (assignment == null) {
           return Scaffold(
             backgroundColor: journal.paper,
@@ -737,11 +745,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                 SafeArea(
                   child: Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.all(JournalSpacing.xxl),
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 420),
                         child: JournalGroupedCard(
-                          padding: const EdgeInsets.all(20),
+                          padding: const EdgeInsets.all(JournalSpacing.xl),
                           children: [
                             Column(
                               mainAxisSize: MainAxisSize.min,
@@ -752,7 +760,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   style: journal.section,
                                   textAlign: TextAlign.center,
                                 ),
-                                const SizedBox(height: 8),
+                                const SizedBox(height: JournalSpacing.sm),
                                 Text(
                                   '此作业尚未在当前账号的本机记录中找到，请刷新后重试。',
                                   style: journal.metadata,
@@ -764,21 +772,22 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                     liveRegion: true,
                                     child: Text(
                                       _actionMessage!,
-                                      style: journal.metadata
-                                          .copyWith(color: journal.ink),
+                                      style: journal.metadata.copyWith(
+                                        color: journal.ink,
+                                      ),
                                       textAlign: TextAlign.center,
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 16),
+                                const SizedBox(height: JournalSpacing.lg),
                                 JournalPrimaryButton(
                                   loading: _refreshing,
                                   icon: Icons.refresh_rounded,
                                   label: _refreshing ? '正在刷新…' : '刷新作业信息',
                                   onPressed:
                                       _refreshing || widget.store.isLoading
-                                          ? null
-                                          : _refresh,
+                                      ? null
+                                      : _refresh,
                                 ),
                                 const SizedBox(height: 10),
                                 JournalSecondaryButton(
@@ -816,8 +825,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
         final sources = sourceGroup?.sources ?? <Assignment>[assignment];
         final schedule = exam == null
             ? null
-            : ExamSchedulePresentation.build(assignment,
-                records: projectionRecords);
+            : ExamSchedulePresentation.build(
+                assignment,
+                records: projectionRecords,
+              );
         final examLines = exam == null
             ? const <String>[]
             : <String>[
@@ -827,10 +838,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                 if (exam.location.trim().isNotEmpty)
                   '地点 ${exam.location.trim()}',
               ];
-        final hasExamTime = exam != null &&
+        final hasExamTime =
+            exam != null &&
             ((exam.startTrusted && exam.startAt != null) ||
                 (exam.endTrusted && exam.endAt != null));
-        final unverified = exam != null &&
+        final unverified =
+            exam != null &&
             (!exam.startTrusted ||
                 exam.startAt == null ||
                 !exam.endTrusted ||
@@ -841,7 +854,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                   'graded',
                   'reviewing',
                   'completed',
-                  'returned'
+                  'returned',
                 }.contains(assignment.status));
         final unverifiedTimes = <String>[
           if (exam != null && exam.startAt != null && !exam.startTrusted)
@@ -850,20 +863,24 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
             '结束（未核实） ${DateFormat('yyyy年M月d日 HH:mm').format(AssignmentQuery.beijing(exam.endAt!))}',
         ];
         final courseworkTarget = original ?? assignment;
-        final courseworkEntry =
-            widget.store.courseworkEntryFor(courseworkTarget);
-        final localDoneOnly = !assignment.isExam &&
+        final courseworkEntry = widget.store.courseworkEntryFor(
+          courseworkTarget,
+        );
+        final localDoneOnly =
+            !assignment.isExam &&
             CourseworkDeadline.isLocallyCompletedEntry(
               assignment,
               courseworkEntry,
             );
         final effectivelyCompleted = assignment.isCompleted || localDoneOnly;
-        final latestDeadlineChange =
-            widget.store.latestDeadlineChangeFor(assignment);
+        final latestDeadlineChange = widget.store.latestDeadlineChangeFor(
+          assignment,
+        );
         final displayDeadlineAlert = effectivelyCompleted
             ? null
             : widget.store.activeDeadlineAlertFor(assignment);
-        final acknowledgedAdvanceChange = !effectivelyCompleted &&
+        final acknowledgedAdvanceChange =
+            !effectivelyCompleted &&
                 displayDeadlineAlert == null &&
                 latestDeadlineChange != null &&
                 latestDeadlineChange.isAdvanceDeadlineAlert
@@ -872,27 +889,31 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
         final directPersonal = widget.store.personal.work[widget.assignmentId];
         final fallbackPersonal =
             directPersonal == null && assignment.id != widget.assignmentId
-                ? widget.store.personal.work[assignment.id]
-                : null;
-        final personalTargetId =
-            directPersonal != null ? widget.assignmentId : assignment.id;
+            ? widget.store.personal.work[assignment.id]
+            : null;
+        final personalTargetId = directPersonal != null
+            ? widget.assignmentId
+            : assignment.id;
         final personalWork = directPersonal ?? fallbackPersonal;
         final notePreviewText = personalWork?.note.trim() ?? '';
         final personalSteps = personalWork?.steps ?? const <PersonalStep>[];
-        final showPersonalPreview = personalWork != null &&
+        final showPersonalPreview =
+            personalWork != null &&
             (notePreviewText.isNotEmpty || personalSteps.isNotEmpty);
         final resolvedDeadline = assignment.isExam
             ? null
             : CourseworkDeadline.resolveEntry(assignment, courseworkEntry);
         final manualAt = courseworkEntry?.manualDeadlineAt;
         final hasActiveManual = resolvedDeadline?.isManual == true;
-        final canEditManual = !assignment.isExam &&
+        final canEditManual =
+            !assignment.isExam &&
             CourseworkDeadline.canSetManualDeadline(
               assignment,
               entry: courseworkEntry,
             );
-        final effectiveAt =
-            assignment.isExam ? assignment.timelineAt : resolvedDeadline?.at;
+        final effectiveAt = assignment.isExam
+            ? assignment.timelineAt
+            : resolvedDeadline?.at;
         final bucket = assignment.isExam
             ? AssignmentQuery.timelineBucketAt(assignment, _now)
             : CourseworkDeadline.bucketAt(
@@ -902,51 +923,57 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
               );
         final overdue =
             !effectivelyCompleted && bucket == AssignmentDeadlineBucket.overdue;
-        final today = effectiveAt != null &&
+        final today =
+            effectiveAt != null &&
             bucket != AssignmentDeadlineBucket.unconfirmed &&
             AssignmentQuery.dayKey(effectiveAt) == AssignmentQuery.dayKey(_now);
         final urgentLabel = effectivelyCompleted
             ? null
             : overdue
-                ? '${hasActiveManual ? '手动截止已过' : '已逾期'}${_now.difference(effectiveAt!).inDays > 0 ? '${_now.difference(effectiveAt).inDays}天' : ''}'
-                : !assignment.isExam &&
-                        assignment.isPendingConfirmed &&
-                        resolvedDeadline != null &&
-                        today
-                    ? '今天截止'
-                    : null;
+            ? '${hasActiveManual ? '手动截止已过' : '已逾期'}${_now.difference(effectiveAt!).inDays > 0 ? '${_now.difference(effectiveAt).inDays}天' : ''}'
+            : !assignment.isExam &&
+                  assignment.isPendingConfirmed &&
+                  resolvedDeadline != null &&
+                  today
+            ? '今天截止'
+            : null;
         final statusLabel = assignment.isExam
             ? AssignmentCard.examStateLabel(assignment, _now)
             : assignment.statusLabel;
         final statusTone = assignment.isExam
             ? CourseworkPillTone.exam
             : assignment.isCompleted
-                ? CourseworkPillTone.completed
-                : (bucket == AssignmentDeadlineBucket.unconfirmed ||
-                        assignment.status == 'unknown' ||
-                        (!hasActiveManual &&
-                            (!assignment.deadlineTrusted ||
-                                assignment.deadlineReadFailed)))
-                    ? CourseworkPillTone.unconfirmed
-                    : CourseworkPillTone.neutral;
+            ? CourseworkPillTone.completed
+            : (bucket == AssignmentDeadlineBucket.unconfirmed ||
+                  assignment.status == 'unknown' ||
+                  (!hasActiveManual &&
+                      (!assignment.deadlineTrusted ||
+                          assignment.deadlineReadFailed)))
+            ? CourseworkPillTone.unconfirmed
+            : CourseworkPillTone.neutral;
         final cleanRequirements = assignment.requirementsText.trim();
-        final showRequirements = cleanRequirements.isNotEmpty &&
+        final showRequirements =
+            cleanRequirements.isNotEmpty &&
             cleanRequirements != assignment.title.trim();
         final displayCourse = assignment.courseName.trim();
         final displayTitle = assignment.title.trim().isNotEmpty
             ? assignment.title.trim()
             : displayCourse;
-        final isGenericExamLabel = assignment.isExam &&
+        final isGenericExamLabel =
+            assignment.isExam &&
             const {'考试通知', '账号考试', '课程考试', '考试'}.contains(displayCourse);
-        final showCourseLabel = displayCourse.isNotEmpty &&
+        final showCourseLabel =
+            displayCourse.isNotEmpty &&
             displayCourse != displayTitle &&
             !isGenericExamLabel;
         final rawCourseKey = assignment.courseKey?.trim();
-        final verifiedCourseKey = rawCourseKey != null &&
+        final verifiedCourseKey =
+            rawCourseKey != null &&
                 RegExp(r'^[1-9]\d*:[1-9]\d*$').hasMatch(rawCourseKey)
             ? rawCourseKey
             : null;
-        final hasTrustedFullExamRange = exam != null &&
+        final hasTrustedFullExamRange =
+            exam != null &&
             exam.startTrusted &&
             exam.startAt != null &&
             exam.endTrusted &&
@@ -959,10 +986,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
         );
         final statusWidgets = <Widget>[
           if (statusLabel.isNotEmpty)
-            CourseworkStatusPill(
-              label: statusLabel,
-              tone: statusTone,
-            ),
+            CourseworkStatusPill(label: statusLabel, tone: statusTone),
           if (localDoneOnly)
             const CourseworkStatusPill(
               label: '本机已完成',
@@ -983,7 +1007,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                   : CourseworkPillTone.urgentToday,
             ),
         ];
-        final showRawDeadline = !assignment.isExam &&
+        final showRawDeadline =
+            !assignment.isExam &&
             assignment.deadlineRawText != null &&
             (!assignment.deadlineTrusted ||
                 assignment.deadlineAt == null ||
@@ -1009,28 +1034,23 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
         final workStart = assignment.availableFromAt;
         final workStartText = assignment.availableFromText?.trim() ?? '';
         final workDeadline = assignment.deadlineAt;
-        final hasWorkBeijingTime = !assignment.isExam &&
+        final hasWorkBeijingTime =
+            !assignment.isExam &&
             (workStart != null || workDeadline != null || manualAt != null);
         final workTimeRows = assignment.isExam
-            ? const <({
-                IconData icon,
-                Color iconColor,
-                String label,
-                String value,
-              })>[]
-            : <({
-                IconData icon,
-                Color iconColor,
-                String label,
-                String value,
-              })>[
+            ? const <
+                ({IconData icon, Color iconColor, String label, String value})
+              >[]
+            : <({IconData icon, Color iconColor, String label, String value})>[
                 if (workStart != null)
                   (
                     icon: Icons.play_circle_outline_rounded,
                     iconColor: journal.muted,
                     label: '开始',
-                    value: DateFormat('yyyy年M月d日 HH:mm', 'zh_CN')
-                        .format(AssignmentQuery.beijing(workStart)),
+                    value: DateFormat(
+                      'yyyy年M月d日 HH:mm',
+                      'zh_CN',
+                    ).format(AssignmentQuery.beijing(workStart)),
                   )
                 else if (workStartText.isNotEmpty)
                   (
@@ -1045,12 +1065,15 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                     iconColor: !hasActiveManual && overdue
                         ? journal.overdueSky
                         : journal.muted,
-                    label: !assignment.deadlineTrusted ||
+                    label:
+                        !assignment.deadlineTrusted ||
                             assignment.deadlineReadFailed
                         ? '历史截止（未核实）'
                         : '截止',
-                    value: DateFormat('yyyy年M月d日 HH:mm', 'zh_CN')
-                        .format(AssignmentQuery.beijing(workDeadline)),
+                    value: DateFormat(
+                      'yyyy年M月d日 HH:mm',
+                      'zh_CN',
+                    ).format(AssignmentQuery.beijing(workDeadline)),
                   )
                 else
                   (
@@ -1066,26 +1089,34 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                         ? journal.overdueSky
                         : journal.ink,
                     label: hasActiveManual ? '手动截止（官方待确认）' : '手动旧记录（已被官方接管）',
-                    value: DateFormat('yyyy年M月d日 HH:mm', 'zh_CN')
-                        .format(AssignmentQuery.beijing(manualAt)),
+                    value: DateFormat(
+                      'yyyy年M月d日 HH:mm',
+                      'zh_CN',
+                    ).format(AssignmentQuery.beijing(manualAt)),
                   ),
               ];
-        final showManualNotice = _actionMessage != null &&
+        final showManualNotice =
+            _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.manual;
-        final pinTarget = original != null &&
+        final pinTarget =
+            original != null &&
                 !isHidden &&
                 AssignmentRecoveryScope.of(context) == null &&
                 widget.store.canTogglePin(original)
             ? original
             : null;
         final pinned = pinTarget != null && widget.store.isPinned(pinTarget);
-        final showOpeningNotice = _actionMessage != null &&
+        final showOpeningNotice =
+            _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.opening;
-        final showToolsNotice = _actionMessage != null &&
+        final showToolsNotice =
+            _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.tools;
-        final showRecordsNotice = _actionMessage != null &&
+        final showRecordsNotice =
+            _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.records;
-        final showRestoreNotice = _actionMessage != null &&
+        final showRestoreNotice =
+            _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.restore;
 
         return Scaffold(
@@ -1110,11 +1141,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           key: const ValueKey('assignment-pin-result'),
                           message: _actionMessage!,
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: JournalSpacing.sm),
                       ],
                       JournalGroupedCard(
                         key: const ValueKey('assignment-detail-sheet'),
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(JournalSpacing.lg),
                         children: [
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1139,7 +1170,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                     },
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
-                                          vertical: 2),
+                                        vertical: JournalSpacing.xxs,
+                                      ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
@@ -1154,7 +1186,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                               ),
                                             ),
                                           ),
-                                          const SizedBox(width: 2),
+                                          const SizedBox(
+                                            width: JournalSpacing.xxs,
+                                          ),
                                           Icon(
                                             Icons.chevron_right_rounded,
                                             size: 16,
@@ -1168,16 +1202,18 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   Text(
                                     displayCourse,
                                     key: const ValueKey(
-                                        'assignment-detail-course'),
+                                      'assignment-detail-course',
+                                    ),
                                     style: journal.metadata,
                                   ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: JournalSpacing.xs),
                               ],
                               if (displayTitle.isNotEmpty)
                                 Text(
                                   displayTitle,
-                                  key:
-                                      const ValueKey('assignment-detail-title'),
+                                  key: const ValueKey(
+                                    'assignment-detail-title',
+                                  ),
                                   style: journal.detailTitle.copyWith(
                                     height: 1.34,
                                     fontWeight: FontWeight.w700,
@@ -1187,7 +1223,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 const SizedBox(height: 10),
                                 Wrap(
                                   key: const ValueKey(
-                                      'assignment-detail-status'),
+                                    'assignment-detail-status',
+                                  ),
                                   spacing: 8,
                                   runSpacing: 6,
                                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -1195,17 +1232,18 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 ),
                               ],
                               if (hasTimeLine) ...[
-                                const SizedBox(height: 12),
+                                const SizedBox(height: JournalSpacing.md),
                                 Divider(
                                   height: 1,
                                   thickness: 0.6,
                                   color: journal.divider,
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: JournalSpacing.md),
                                 if (assignment.isExam)
                                   Column(
                                     key: const ValueKey(
-                                        'assignment-detail-time'),
+                                      'assignment-detail-time',
+                                    ),
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
@@ -1214,10 +1252,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           Expanded(
                                             child: Text(
                                               '考试安排',
-                                              style:
-                                                  journal.metaCompact.copyWith(
-                                                fontWeight: FontWeight.w500,
-                                              ),
+                                              style: journal.metaCompact
+                                                  .copyWith(
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
                                             ),
                                           ),
                                           if (hasExamTime)
@@ -1227,10 +1265,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                             ),
                                         ],
                                       ),
-                                      const SizedBox(height: 8),
-                                      for (var i = 0;
-                                          i < examLines.length;
-                                          i++) ...[
+                                      const SizedBox(height: JournalSpacing.sm),
+                                      for (
+                                        var i = 0;
+                                        i < examLines.length;
+                                        i++
+                                      ) ...[
                                         if (i > 0) const SizedBox(height: 6),
                                         _ExamDetailRow(line: examLines[i]),
                                       ],
@@ -1239,7 +1279,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 else
                                   Column(
                                     key: const ValueKey(
-                                        'assignment-detail-time'),
+                                      'assignment-detail-time',
+                                    ),
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
@@ -1248,10 +1289,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                           Expanded(
                                             child: Text(
                                               '时间安排',
-                                              style:
-                                                  journal.metaCompact.copyWith(
-                                                fontWeight: FontWeight.w500,
-                                              ),
+                                              style: journal.metaCompact
+                                                  .copyWith(
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
                                             ),
                                           ),
                                           if (hasWorkBeijingTime)
@@ -1261,18 +1302,24 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                             ),
                                         ],
                                       ),
-                                      const SizedBox(height: 8),
-                                      for (var i = 0;
-                                          i < workTimeRows.length;
-                                          i++) ...[
-                                        if (i > 0) const SizedBox(height: 8),
+                                      const SizedBox(height: JournalSpacing.sm),
+                                      for (
+                                        var i = 0;
+                                        i < workTimeRows.length;
+                                        i++
+                                      ) ...[
+                                        if (i > 0)
+                                          const SizedBox(
+                                            height: JournalSpacing.sm,
+                                          ),
                                         Row(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
                                             Padding(
-                                              padding:
-                                                  const EdgeInsets.only(top: 2),
+                                              padding: const EdgeInsets.only(
+                                                top: JournalSpacing.xxs,
+                                              ),
                                               child: Icon(
                                                 workTimeRows[i].icon,
                                                 size: 17,
@@ -1280,7 +1327,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                     workTimeRows[i].iconColor,
                                               ),
                                             ),
-                                            const SizedBox(width: 8),
+                                            const SizedBox(
+                                              width: JournalSpacing.sm,
+                                            ),
                                             Expanded(
                                               child: Column(
                                                 crossAxisAlignment:
@@ -1293,11 +1342,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                   const SizedBox(height: 1),
                                                   Text(
                                                     workTimeRows[i].value,
-                                                    style:
-                                                        journal.time.copyWith(
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
+                                                    style: journal.time
+                                                        .copyWith(
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
                                                   ),
                                                 ],
                                               ),
@@ -1318,14 +1367,20 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                             if (canEditManual)
                                               OutlinedButton.icon(
                                                 key: const ValueKey(
-                                                    'assignment-set-manual-deadline'),
+                                                  'assignment-set-manual-deadline',
+                                                ),
                                                 style: OutlinedButton.styleFrom(
-                                                  minimumSize:
-                                                      const Size(48, 48),
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                      horizontal: 12,
-                                                      vertical: 8),
+                                                  minimumSize: const Size(
+                                                    48,
+                                                    48,
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal:
+                                                            JournalSpacing.md,
+                                                        vertical:
+                                                            JournalSpacing.sm,
+                                                      ),
                                                   foregroundColor: journal.ink,
                                                   backgroundColor:
                                                       journal.parchment,
@@ -1336,59 +1391,72 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                                 ),
                                                 onPressed:
                                                     _savingManualDeadline ||
-                                                            _refreshing ||
-                                                            _hiding
-                                                        ? null
-                                                        : () =>
-                                                            _pickManualDeadline(
-                                                              courseworkTarget,
-                                                              existing:
-                                                                  manualAt,
-                                                            ),
+                                                        _refreshing ||
+                                                        _hiding
+                                                    ? null
+                                                    : () => _pickManualDeadline(
+                                                        courseworkTarget,
+                                                        existing: manualAt,
+                                                      ),
                                                 icon: const Icon(
                                                   Icons.edit_calendar_rounded,
                                                   size: 17,
                                                 ),
-                                                label: Text(hasActiveManual
-                                                    ? '修改手动截止'
-                                                    : '手动设置截止时间'),
+                                                label: Text(
+                                                  hasActiveManual
+                                                      ? '修改手动截止'
+                                                      : '手动设置截止时间',
+                                                ),
                                               ),
                                             if (manualAt != null)
                                               TextButton.icon(
                                                 key: const ValueKey(
-                                                    'assignment-clear-manual-deadline'),
+                                                  'assignment-clear-manual-deadline',
+                                                ),
                                                 style: TextButton.styleFrom(
-                                                  minimumSize:
-                                                      const Size(48, 48),
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 8),
+                                                  minimumSize: const Size(
+                                                    48,
+                                                    48,
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical:
+                                                            JournalSpacing.sm,
+                                                      ),
                                                   foregroundColor:
                                                       journal.berry,
                                                 ),
-                                                onPressed: _savingManualDeadline ||
+                                                onPressed:
+                                                    _savingManualDeadline ||
                                                         _refreshing ||
                                                         _hiding
                                                     ? null
                                                     : () =>
-                                                        _clearManualDeadline(
-                                                            courseworkTarget),
+                                                          _clearManualDeadline(
+                                                            courseworkTarget,
+                                                          ),
                                                 icon: const Icon(
-                                                    Icons.clear_rounded,
-                                                    size: 17),
-                                                label: Text(hasActiveManual
-                                                    ? '清除手动截止'
-                                                    : '清除手动旧记录'),
+                                                  Icons.clear_rounded,
+                                                  size: 17,
+                                                ),
+                                                label: Text(
+                                                  hasActiveManual
+                                                      ? '清除手动截止'
+                                                      : '清除手动旧记录',
+                                                ),
                                               ),
                                           ],
                                         ),
                                       ],
                                       if (showManualNotice) ...[
-                                        const SizedBox(height: 8),
+                                        const SizedBox(
+                                          height: JournalSpacing.sm,
+                                        ),
                                         _DetailActionNotice(
                                           key: const ValueKey(
-                                              'assignment-manual-deadline-result'),
+                                            'assignment-manual-deadline-result',
+                                          ),
                                           message: _actionMessage!,
                                         ),
                                       ],
@@ -1396,14 +1464,14 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   ),
                               ],
                               if (displayDeadlineAlert != null) ...[
-                                const SizedBox(height: 12),
+                                const SizedBox(height: JournalSpacing.md),
                                 _DetailDeadlineAlertBanner(
                                   alert: displayDeadlineAlert,
                                   acknowledging: _acknowledgingDeadlineAlert,
                                   onAcknowledge: () =>
                                       _acknowledgeDeadlineAlert(
-                                    displayDeadlineAlert,
-                                  ),
+                                        displayDeadlineAlert,
+                                      ),
                                 ),
                               ] else if (acknowledgedAdvanceChange != null) ...[
                                 const SizedBox(height: 10),
@@ -1412,20 +1480,21 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 ),
                               ],
                               if (verificationNotes.isNotEmpty) ...[
-                                const SizedBox(height: 12),
+                                const SizedBox(height: JournalSpacing.md),
                                 Container(
                                   key: const ValueKey(
-                                      'assignment-detail-verification'),
+                                    'assignment-detail-verification',
+                                  ),
                                   width: double.infinity,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 11,
-                                    vertical: 8,
+                                    vertical: JournalSpacing.sm,
                                   ),
                                   decoration: BoxDecoration(
                                     color: journal.ochreBg.withValues(
                                       alpha: journal.isDark ? 0.65 : 0.72,
                                     ),
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: JournalRadii.smBorder,
                                     border: Border.all(
                                       color: journal.ochreBorder,
                                       width: 0.7,
@@ -1436,31 +1505,37 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                         CrossAxisAlignment.start,
                                     children: [
                                       Padding(
-                                        padding: const EdgeInsets.only(top: 2),
+                                        padding: const EdgeInsets.only(
+                                          top: JournalSpacing.xxs,
+                                        ),
                                         child: Icon(
                                           Icons.info_outline_rounded,
                                           size: 15,
                                           color: journal.ochre,
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(width: JournalSpacing.sm),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            for (var i = 0;
-                                                i < verificationNotes.length;
-                                                i++) ...[
+                                            for (
+                                              var i = 0;
+                                              i < verificationNotes.length;
+                                              i++
+                                            ) ...[
                                               if (i > 0)
-                                                const SizedBox(height: 4),
+                                                const SizedBox(
+                                                  height: JournalSpacing.xs,
+                                                ),
                                               Text(
                                                 verificationNotes[i],
                                                 style: journal.metaCompact
                                                     .copyWith(
-                                                  color: journal.ochre,
-                                                  height: 1.4,
-                                                ),
+                                                      color: journal.ochre,
+                                                      height: 1.4,
+                                                    ),
                                               ),
                                             ],
                                           ],
@@ -1471,13 +1546,15 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 ),
                               ],
                               if (unverifiedTimes.isNotEmpty) ...[
-                                const SizedBox(height: 4),
+                                const SizedBox(height: JournalSpacing.xs),
                                 JournalExpansionTile(
                                   key: const ValueKey(
-                                      'assignment-unverified-times'),
+                                    'assignment-unverified-times',
+                                  ),
                                   tilePadding: EdgeInsets.zero,
-                                  childrenPadding:
-                                      const EdgeInsets.only(bottom: 2),
+                                  childrenPadding: const EdgeInsets.only(
+                                    bottom: JournalSpacing.xxs,
+                                  ),
                                   title: Text(
                                     '未核实的时间记录',
                                     style: journal.metadata.copyWith(
@@ -1490,8 +1567,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                       Align(
                                         alignment: Alignment.centerLeft,
                                         child: Padding(
-                                          padding:
-                                              const EdgeInsets.only(bottom: 4),
+                                          padding: const EdgeInsets.only(
+                                            bottom: JournalSpacing.xs,
+                                          ),
                                           child: Text(
                                             line,
                                             style: journal.metadata,
@@ -1513,7 +1591,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                         ],
                       ),
                       if (showPersonalPreview) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: JournalSpacing.md),
                         _DetailPersonalNotePreviewCard(
                           targetAssignmentId: personalTargetId,
                           note: notePreviewText,
@@ -1521,7 +1599,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                         ),
                       ],
                       if (isHidden) ...[
-                        const SizedBox(height: 16),
+                        const SizedBox(height: JournalSpacing.lg),
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -1556,8 +1634,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                 onPressed: _hiding || _opening || _refreshing
                                     ? null
                                     : () => _restore(sourceGroup, original!),
-                                icon: const Icon(Icons.visibility_rounded,
-                                    size: 18),
+                                icon: const Icon(
+                                  Icons.visibility_rounded,
+                                  size: 18,
+                                ),
                                 label: const Text('恢复到课业清单'),
                               ),
                               if (showRestoreNotice) ...[
@@ -1577,15 +1657,16 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                             if (reqDisplay.body.isNotEmpty)
                               Padding(
                                 padding: EdgeInsets.fromLTRB(
-                                  16,
-                                  12,
-                                  16,
+                                  JournalSpacing.lg,
+                                  JournalSpacing.md,
+                                  JournalSpacing.lg,
                                   reqDisplay.trimmedRedundantLines ? 10 : 14,
                                 ),
                                 child: Text(
                                   reqDisplay.body,
                                   key: const ValueKey(
-                                      'assignment-detail-requirements'),
+                                    'assignment-detail-requirements',
+                                  ),
                                   style: journal.body.copyWith(
                                     color: journal.ink,
                                     height: 1.55,
@@ -1596,7 +1677,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                               _RawNoticeTile(
                                 tileKey: reqDisplay.body.isEmpty
                                     ? const ValueKey(
-                                        'assignment-detail-requirements')
+                                        'assignment-detail-requirements',
+                                      )
                                     : null,
                                 rawText: reqDisplay.rawText,
                               ),
@@ -1609,9 +1691,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           children: [
                             JournalExpansionTile(
                               key: const ValueKey('assignment-source-records'),
-                              tilePadding:
-                                  const EdgeInsets.symmetric(horizontal: 14),
-                              childrenPadding: const EdgeInsets.only(bottom: 8),
+                              tilePadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              childrenPadding: const EdgeInsets.only(
+                                bottom: JournalSpacing.sm,
+                              ),
                               title: Text(
                                 '来源记录 · ${sources.length} 条',
                                 style: journal.metadata.copyWith(
@@ -1624,7 +1709,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   ListTile(
                                     dense: true,
                                     contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 14),
+                                      horizontal: 14,
+                                    ),
                                     title: Text(
                                       '${_sourceType(source)} · ${source.statusLabel}',
                                     ),
@@ -1642,10 +1728,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           ],
                         ),
                       ],
-                      const SizedBox(height: 16),
+                      const SizedBox(height: JournalSpacing.lg),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          final stackButtons = constraints.maxWidth < 380 ||
+                          final stackButtons =
+                              constraints.maxWidth < 380 ||
                               MediaQuery.textScalerOf(context).scale(14) >=
                                   16.5;
                           final primaryBtn = JournalPrimaryButton(
@@ -1654,33 +1741,38 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                             padding: stackButtons
                                 ? null
                                 : const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 12),
+                                    horizontal: 10,
+                                    vertical: JournalSpacing.md,
+                                  ),
                             singleLineLabel: !stackButtons,
                             onPressed:
                                 _opening || _hiding || _currentUrl == null
-                                    ? null
-                                    : _openAssignment,
+                                ? null
+                                : _openAssignment,
                             icon: Icons.open_in_new_rounded,
                             label: _opening
                                 ? '正在打开…'
                                 : assignment.isExam
-                                    ? '在学习通内查看$_itemLabel'
-                                    : '在学习通内打开$_itemLabel',
+                                ? '在学习通内查看$_itemLabel'
+                                : '在学习通内打开$_itemLabel',
                           );
                           final secondaryBtn = JournalSecondaryButton(
-                            buttonKey:
-                                const ValueKey('assignment-detail-open-web'),
+                            buttonKey: const ValueKey(
+                              'assignment-detail-open-web',
+                            ),
                             height: 48,
                             outlined: true,
                             padding: stackButtons
                                 ? null
                                 : const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 12),
+                                    horizontal: 10,
+                                    vertical: JournalSpacing.md,
+                                  ),
                             singleLineLabel: !stackButtons,
                             onPressed:
                                 _opening || _hiding || _currentUrl == null
-                                    ? null
-                                    : _openWeb,
+                                ? null
+                                : _openWeb,
                             icon: Icons.open_in_browser_rounded,
                             label: _opening ? '正在请求浏览器…' : '打开$_itemLabel网页',
                           );
@@ -1706,27 +1798,30 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           );
                         },
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: JournalSpacing.sm),
                       if (_currentUrl != null)
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: JournalSpacing.xs,
+                          ),
                           child: Text(
                             '将在学习通内打开$_itemLabel网页；浏览器打开可能需要另行登录，返回可刷新核对状态。',
-                            style: journal.metaCompact.copyWith(
-                              height: 1.45,
-                            ),
+                            style: journal.metaCompact.copyWith(height: 1.45),
                           ),
                         )
                       else
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: JournalSpacing.xs,
+                          ),
                           child: Text(
                             switch (AssignmentWebLink.unavailableReason(
-                                assignment)) {
+                              assignment,
+                            )) {
                               AssignmentWebLinkUnavailableReason.notOpenYet =>
                                 '$_itemLabel尚未开放，暂无法在学习通内打开；开放后刷新即可查看。',
                               AssignmentWebLinkUnavailableReason
-                                    .unsupportedType =>
+                                  .unsupportedType =>
                                 '当前$_itemLabel类型暂不支持直接外跳学习通，请在学习通内查看。',
                               _ => '$_itemLabel链接暂不可用，请刷新信息后再试。',
                             },
@@ -1743,7 +1838,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           message: _actionMessage!,
                         ),
                       ],
-                      const SizedBox(height: 16),
+                      const SizedBox(height: JournalSpacing.lg),
                       JournalGroupedCard(
                         title: '手记工具',
                         dividerIndent: 52,
@@ -1761,24 +1856,28 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                               !assignment.isCompleted)
                             JournalGroupTile(
                               key: const ValueKey(
-                                  'assignment-detail-local-complete'),
-                              onTap: _savingManualDeadline ||
+                                'assignment-detail-local-complete',
+                              ),
+                              onTap:
+                                  _savingManualDeadline ||
                                       _hiding ||
                                       _refreshing
                                   ? null
                                   : () => _toggleLocallyCompleted(
-                                        courseworkTarget,
-                                        !localDoneOnly,
-                                      ),
+                                      courseworkTarget,
+                                      !localDoneOnly,
+                                    ),
                               icon: localDoneOnly
                                   ? Icons.undo_rounded
                                   : Icons.check_circle_outline_rounded,
-                              iconColor: _savingManualDeadline ||
+                              iconColor:
+                                  _savingManualDeadline ||
                                       _hiding ||
                                       _refreshing
                                   ? journal.muted
                                   : journal.ink,
-                              titleColor: _savingManualDeadline ||
+                              titleColor:
+                                  _savingManualDeadline ||
                                       _hiding ||
                                       _refreshing
                                   ? journal.muted
@@ -1788,7 +1887,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                             ),
                           if (showToolsNotice)
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                              padding: const EdgeInsets.fromLTRB(
+                                JournalSpacing.md,
+                                JournalSpacing.sm,
+                                JournalSpacing.md,
+                                JournalSpacing.sm,
+                              ),
                               child: _DetailActionNotice(
                                 key: const ValueKey('assignment-tools-result'),
                                 message: _actionMessage!,
@@ -1822,17 +1926,17 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           JournalGroupTile(
                             onTap:
                                 _refreshing || widget.store.isLoading || _hiding
-                                    ? null
-                                    : _refresh,
+                                ? null
+                                : _refresh,
                             icon: Icons.refresh_rounded,
                             iconColor:
                                 _refreshing || widget.store.isLoading || _hiding
-                                    ? journal.muted
-                                    : journal.ink,
+                                ? journal.muted
+                                : journal.ink,
                             titleColor:
                                 _refreshing || widget.store.isLoading || _hiding
-                                    ? journal.muted
-                                    : journal.ink,
+                                ? journal.muted
+                                : journal.ink,
                             title: _refreshing ? '正在刷新…' : '刷新$_itemLabel信息',
                             showChevron: false,
                             trailing: _refreshing
@@ -1862,10 +1966,16 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           ),
                           if (showRecordsNotice)
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                              padding: const EdgeInsets.fromLTRB(
+                                JournalSpacing.md,
+                                JournalSpacing.sm,
+                                JournalSpacing.md,
+                                JournalSpacing.sm,
+                              ),
                               child: _DetailActionNotice(
-                                key:
-                                    const ValueKey('assignment-records-result'),
+                                key: const ValueKey(
+                                  'assignment-records-result',
+                                ),
                                 message: _actionMessage!,
                               ),
                             ),
@@ -1910,16 +2020,18 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                           valueListenable: _headerProgress,
                           builder: (context, progress, _) =>
                               JournalFloatingActionCapsule(
-                            buttonKey: const ValueKey('assignment-detail-pin'),
-                            label: pinned ? '已置顶' : '置顶',
-                            icon: pinned
-                                ? Icons.push_pin_rounded
-                                : Icons.push_pin_outlined,
-                            active: pinned,
-                            enabled: !_togglingPin && !_hiding,
-                            scrollProgress: progress,
-                            onPressed: () => _togglePin(pinTarget),
-                          ),
+                                buttonKey: const ValueKey(
+                                  'assignment-detail-pin',
+                                ),
+                                label: pinned ? '已置顶' : '置顶',
+                                icon: pinned
+                                    ? Icons.push_pin_rounded
+                                    : Icons.push_pin_outlined,
+                                active: pinned,
+                                enabled: !_togglingPin && !_hiding,
+                                scrollProgress: progress,
+                                onPressed: () => _togglePin(pinTarget),
+                              ),
                         ),
                 ),
               ),
@@ -1940,22 +2052,25 @@ class _DetailActionNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: Journal.of(context).sage.withValues(alpha: 0.65),
-          borderRadius: BorderRadius.circular(10),
+    padding: const EdgeInsets.symmetric(
+      horizontal: JournalSpacing.md,
+      vertical: 9,
+    ),
+    decoration: BoxDecoration(
+      color: Journal.of(context).sage.withValues(alpha: 0.65),
+      borderRadius: JournalRadii.smBorder,
+    ),
+    child: Semantics(
+      liveRegion: true,
+      child: Text(
+        message,
+        style: Journal.of(context).metadata.copyWith(
+          color: Journal.of(context).ink,
+          fontWeight: FontWeight.w600,
         ),
-        child: Semantics(
-          liveRegion: true,
-          child: Text(
-            message,
-            style: Journal.of(context).metadata.copyWith(
-                  color: Journal.of(context).ink,
-                  fontWeight: FontWeight.w600,
-                ),
-          ),
-        ),
-      );
+      ),
+    ),
+  );
 }
 
 class _ExamDetailRow extends StatelessWidget {
@@ -1978,10 +2093,10 @@ class _ExamDetailRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.only(top: JournalSpacing.xxs),
           child: Icon(_iconFor(line), size: 17, color: journal.muted),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: JournalSpacing.sm),
         Expanded(
           child: Text(
             line,
@@ -2004,22 +2119,23 @@ class _RawNoticeTile extends StatelessWidget {
     final journal = Journal.of(context);
     return JournalExpansionTile(
       key: tileKey,
-      tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      tilePadding: const EdgeInsets.symmetric(horizontal: JournalSpacing.lg),
+      childrenPadding: const EdgeInsets.fromLTRB(
+        JournalSpacing.lg,
+        0,
+        JournalSpacing.lg,
+        JournalSpacing.md,
+      ),
       title: Text(
         '查看通知原文',
-        style: journal.metadata.copyWith(
-          fontWeight: FontWeight.w500,
-        ),
+        style: journal.metadata.copyWith(fontWeight: FontWeight.w500),
       ),
       children: [
         Align(
           alignment: Alignment.centerLeft,
           child: SelectableText(
             rawText,
-            style: journal.metaCompact.copyWith(
-              height: 1.5,
-            ),
+            style: journal.metaCompact.copyWith(height: 1.5),
           ),
         ),
       ],
@@ -2052,14 +2168,11 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
     return Container(
       key: const ValueKey('assignment-detail-deadline-alert'),
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(11, 9, 8, 6),
+      padding: const EdgeInsets.fromLTRB(11, 9, JournalSpacing.sm, 6),
       decoration: BoxDecoration(
         color: journal.ochreBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: journal.ochreBorder,
-          width: 0.8,
-        ),
+        borderRadius: JournalRadii.smBorder,
+        border: Border.all(color: journal.ochreBorder, width: 0.8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2068,14 +2181,14 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 2),
+                padding: const EdgeInsets.only(top: JournalSpacing.xxs),
                 child: Icon(
                   Icons.update_rounded,
                   size: 16,
                   color: journal.ochre,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: JournalSpacing.sm),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2088,7 +2201,7 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
                         height: 1.35,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: JournalSpacing.xxs),
                     Text(
                       '原截止：$oldLabel → 新截止：$newLabel（北京时间）',
                       style: journal.metaCompact.copyWith(
@@ -2107,8 +2220,10 @@ class _DetailDeadlineAlertBanner extends StatelessWidget {
               key: const ValueKey('assignment-detail-deadline-alert-ack'),
               style: TextButton.styleFrom(
                 minimumSize: const Size(48, 40),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: JournalSpacing.md,
+                  vertical: 6,
+                ),
                 foregroundColor: journal.ochre,
               ),
               onPressed: acknowledging ? null : onAcknowledge,
@@ -2140,10 +2255,7 @@ class _DetailAcknowledgedChangeSummary extends StatelessWidget {
     return Text(
       '已确认时间变更：原截止 $oldLabel → 新截止 $newLabel（北京时间）',
       key: const ValueKey('assignment-detail-deadline-history-summary'),
-      style: journal.caption.copyWith(
-        color: journal.subtle,
-        height: 1.4,
-      ),
+      style: journal.caption.copyWith(color: journal.subtle, height: 1.4),
     );
   }
 }
@@ -2167,18 +2279,21 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
       key: const ValueKey('assignment-detail-personal-preview'),
       color: journal.sheet,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: JournalRadii.mdBorder,
         side: BorderSide(color: journal.cardBorder, width: 0.8),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => GoRouter.maybeOf(context)?.push(
-          '/personal/${Uri.encodeComponent(targetAssignmentId)}',
-        ),
+        onTap: () => GoRouter.maybeOf(
+          context,
+        )?.push('/personal/${Uri.encodeComponent(targetAssignmentId)}'),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: JournalSpacing.md,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2215,7 +2330,7 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                               ),
                               decoration: BoxDecoration(
                                 color: journal.parchment,
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: JournalRadii.xsBorder,
                               ),
                               child: Text(
                                 '清单 $doneSteps/${steps.length}',
@@ -2228,18 +2343,19 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                         ],
                       ),
                       if (note.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: JournalSpacing.xs),
                         Text(
                           note,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: journal.dayHeading.copyWith(
-                              color: journal.ink,
-                              height: 1.45,
-                              fontWeight: FontWeight.w400),
+                            color: journal.ink,
+                            height: 1.45,
+                            fontWeight: FontWeight.w400,
+                          ),
                         ),
                       ] else if (steps.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: JournalSpacing.xs),
                         Text(
                           steps
                               .firstWhere(
@@ -2257,7 +2373,7 @@ class _DetailPersonalNotePreviewCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: JournalSpacing.xs),
                 Padding(
                   padding: const EdgeInsets.only(top: 1),
                   child: Icon(

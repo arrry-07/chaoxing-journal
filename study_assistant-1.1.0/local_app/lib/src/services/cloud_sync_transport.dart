@@ -2,8 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-import '../models/cloud_sync_state.dart';
-import 'cloud_sync_crypto.dart';
+import 'package:journal_core/journal_core.dart';
 import 'supabase_endpoint_config.dart';
 
 const cloudSyncPullLimit = 100;
@@ -26,14 +25,13 @@ class CloudSyncRemoteItem {
   final Object? envelope;
 
   factory CloudSyncRemoteItem._fromJson(Object? value) {
-    if (value
-        case {
-          'entry_id': final String id,
-          'version': final int version,
-          'seq': final int seq,
-          'deleted': final bool deleted,
-          'envelope': final Map<String, Object?> envelope,
-        } when isCloudSyncEntryId(id) && version > 0 && seq > 0) {
+    if (value case {
+      'entry_id': final String id,
+      'version': final int version,
+      'seq': final int seq,
+      'deleted': final bool deleted,
+      'envelope': final Map<String, Object?> envelope,
+    } when isCloudSyncEntryId(id) && version > 0 && seq > 0) {
       return CloudSyncRemoteItem(
         entryId: id,
         version: version,
@@ -72,11 +70,11 @@ class CloudSyncPushOperation {
   final Map<String, Object?> envelope;
 
   Map<String, Object?> toJson() => {
-        'entry_id': entryId,
-        'expected_version': expectedVersion,
-        'deleted': deleted,
-        'envelope': envelope,
-      };
+    'entry_id': entryId,
+    'expected_version': expectedVersion,
+    'deleted': deleted,
+    'envelope': envelope,
+  };
 }
 
 class CloudSyncPushAck {
@@ -114,8 +112,8 @@ class CloudSyncPushResult {
 class CloudSyncTransportException implements Exception {
   const CloudSyncTransportException(this.status) : courseworkCapacity = false;
   const CloudSyncTransportException.courseworkCapacity()
-      : status = CloudSyncStatus.capacityExceeded,
-        courseworkCapacity = true;
+    : status = CloudSyncStatus.capacityExceeded,
+      courseworkCapacity = true;
 
   final CloudSyncStatus status;
   final bool courseworkCapacity;
@@ -124,8 +122,9 @@ class CloudSyncTransportException implements Exception {
   String toString() => 'CloudSyncTransportException: ${status.name}';
 }
 
-const _invalidResponse =
-    CloudSyncTransportException(CloudSyncStatus.invalidRemoteData);
+const _invalidResponse = CloudSyncTransportException(
+  CloudSyncStatus.invalidRemoteData,
+);
 
 abstract interface class CloudSyncTransport {
   bool get isConfigured;
@@ -145,18 +144,16 @@ abstract interface class CloudSyncTransport {
 class SupabaseCloudSyncTransport implements CloudSyncTransport {
   SupabaseCloudSyncTransport({
     SupabaseEndpointConfig feedbackConfig = const SupabaseEndpointConfig(),
-    String baseUrl =
-        const String.fromEnvironment('CLOUD_SYNC_SUPABASE_BASE_URL'),
-    String publishableKey =
-        const String.fromEnvironment('CLOUD_SYNC_SUPABASE_PUBLISHABLE_KEY'),
+    String baseUrl = BuildEnvConfig.cloudSyncSupabaseBaseUrl,
+    String publishableKey = BuildEnvConfig.cloudSyncSupabasePublishableKey,
     HttpClientAdapter? adapter,
-  })  : _config = SupabaseEndpointConfig(
-          baseUrl: baseUrl.isEmpty ? feedbackConfig.baseUrl : baseUrl,
-          publishableKey: publishableKey.isEmpty
-              ? feedbackConfig.publishableKey
-              : publishableKey,
-        ),
-        _dio = SupabaseEndpointConfig.createDioClient(adapter: adapter);
+  }) : _config = SupabaseEndpointConfig(
+         baseUrl: baseUrl.isEmpty ? feedbackConfig.baseUrl : baseUrl,
+         publishableKey: publishableKey.isEmpty
+             ? feedbackConfig.publishableKey
+             : publishableKey,
+       ),
+       _dio = SupabaseEndpointConfig.createDioClient(adapter: adapter);
 
   final SupabaseEndpointConfig _config;
   final Dio _dio;
@@ -174,12 +171,11 @@ class SupabaseCloudSyncTransport implements CloudSyncTransport {
       'p_since_seq': sinceSeq,
       'p_limit': limit,
     });
-    if (body
-        case {
-          'items': final List<Object?> items,
-          'next_since_seq': final int next,
-          'has_more': final bool hasMore,
-        }) {
+    if (body case {
+      'items': final List<Object?> items,
+      'next_since_seq': final int next,
+      'has_more': final bool hasMore,
+    }) {
       return CloudSyncPullPage(
         items: items.map(CloudSyncRemoteItem._fromJson).toList(),
         nextSinceSeq: next,
@@ -194,40 +190,34 @@ class SupabaseCloudSyncTransport implements CloudSyncTransport {
     required CloudSyncKeyMaterial keys,
     required List<CloudSyncPushOperation> operations,
   }) async {
-    final (status, body) = await _post(
-        'cloud_sync_push',
-        keys,
-        {
-          'p_ops': operations.map((op) => op.toJson()).toList(),
-        },
-        allowsConflict: true);
-    if (body
-        case {
-          'applied': final List<Object?> applied,
-          'conflicts': final List<Object?> conflicts,
-        } when conflicts.isNotEmpty == (status == 409)) {
+    final (status, body) = await _post('cloud_sync_push', keys, {
+      'p_ops': operations.map((op) => op.toJson()).toList(),
+    }, allowsConflict: true);
+    if (body case {
+      'applied': final List<Object?> applied,
+      'conflicts': final List<Object?> conflicts,
+    } when conflicts.isNotEmpty == (status == 409)) {
       final acks = <CloudSyncPushAck>[];
       final rejected = <CloudSyncPushConflict>[];
       for (final ack in applied) {
-        if (ack
-            case {
-              'entry_id': final String id,
-              'version': final int version,
-              'seq': final int seq,
-            } when isCloudSyncEntryId(id) && version > 0 && seq > 0) {
+        if (ack case {
+          'entry_id': final String id,
+          'version': final int version,
+          'seq': final int seq,
+        } when isCloudSyncEntryId(id) && version > 0 && seq > 0) {
           acks.add(CloudSyncPushAck(entryId: id, version: version, seq: seq));
         } else {
           throw _invalidResponse;
         }
       }
       for (final conflict in conflicts) {
-        if (conflict
-            case {
-              'entry_id': final String id,
-              'current': final Object? raw,
-            } when isCloudSyncEntryId(id)) {
-          final current =
-              raw == null ? null : CloudSyncRemoteItem._fromJson(raw);
+        if (conflict case {
+          'entry_id': final String id,
+          'current': final Object? raw,
+        } when isCloudSyncEntryId(id)) {
+          final current = raw == null
+              ? null
+              : CloudSyncRemoteItem._fromJson(raw);
           if (current != null && current.entryId != id) throw _invalidResponse;
           rejected.add(CloudSyncPushConflict(entryId: id, current: current));
         } else {
@@ -269,23 +259,27 @@ class SupabaseCloudSyncTransport implements CloudSyncTransport {
     switch (status) {
       case 401 || 403:
         throw const CloudSyncTransportException(
-            CloudSyncStatus.authenticationFailed);
+          CloudSyncStatus.authenticationFailed,
+        );
       case 429:
         throw const CloudSyncTransportException(CloudSyncStatus.rateLimited);
       case 413:
         throw const CloudSyncTransportException(
-            CloudSyncStatus.invalidLocalData);
+          CloudSyncStatus.invalidLocalData,
+        );
       case 422:
         switch (_decodeResponse(response.data)) {
           case {'error': 'cloud_sync_vault_capacity'}:
             throw const CloudSyncTransportException(
-                CloudSyncStatus.capacityExceeded);
+              CloudSyncStatus.capacityExceeded,
+            );
           case {'error': 'cloud_sync_coursework_capacity'}
               when rpc == 'cloud_sync_settings_push':
             throw const CloudSyncTransportException.courseworkCapacity();
         }
         throw const CloudSyncTransportException(
-            CloudSyncStatus.invalidLocalData);
+          CloudSyncStatus.invalidLocalData,
+        );
       case 200:
       case 409 when allowsConflict:
         return (status!, _decodeResponse(response.data));
@@ -309,8 +303,9 @@ class SupabaseCloudSyncTransport implements CloudSyncTransport {
 const cloudSettingsPinShardCount = 39;
 String cloudSettingsPinId(int slot) => slot == 0 ? 'pins' : 'pins-$slot';
 
-final _settingsId =
-    RegExp(r'^(?:pins(?:-[1-9]|-[12][0-9]|-3[0-8])?|[cw]-[0-9a-f]{40})$');
+final _settingsId = RegExp(
+  r'^(?:pins(?:-[1-9]|-[12][0-9]|-3[0-8])?|[cw]-[0-9a-f]{40})$',
+);
 bool isCloudSettingsEntryId(String id) => _settingsId.hasMatch(id);
 
 enum CloudSettingsEntryKind {
@@ -337,14 +332,13 @@ class SupabaseCloudSettingsTransport extends SupabaseCloudSyncTransport {
   });
 
   static CloudSyncRemoteItem _readRow(Object? value) {
-    if (value
-        case {
-          'entry_id': final String id,
-          'version': final int version,
-          'seq': final int seq,
-          'deleted': false,
-          'envelope': final Map<String, Object?> envelope,
-        } when isCloudSettingsEntryId(id) && version > 0 && seq > 0) {
+    if (value case {
+      'entry_id': final String id,
+      'version': final int version,
+      'seq': final int seq,
+      'deleted': false,
+      'envelope': final Map<String, Object?> envelope,
+    } when isCloudSettingsEntryId(id) && version > 0 && seq > 0) {
       return CloudSyncRemoteItem(
         entryId: id,
         version: version,
@@ -366,12 +360,11 @@ class SupabaseCloudSettingsTransport extends SupabaseCloudSyncTransport {
       'p_since_seq': sinceSeq,
       'p_limit': limit,
     });
-    if (body
-        case {
-          'items': final List<Object?> items,
-          'next_since_seq': final int next,
-          'has_more': final bool hasMore,
-        } when items.length <= limit && (!hasMore || items.length == limit)) {
+    if (body case {
+      'items': final List<Object?> items,
+      'next_since_seq': final int next,
+      'has_more': final bool hasMore,
+    } when items.length <= limit && (!hasMore || items.length == limit)) {
       var cursor = sinceSeq;
       final ids = <String>{};
       final rows = <CloudSyncRemoteItem>[];
@@ -383,7 +376,10 @@ class SupabaseCloudSettingsTransport extends SupabaseCloudSyncTransport {
       }
       if (next == cursor) {
         return CloudSyncPullPage(
-            items: rows, nextSinceSeq: next, hasMore: hasMore);
+          items: rows,
+          nextSinceSeq: next,
+          hasMore: hasMore,
+        );
       }
     }
     throw _invalidResponse;
@@ -394,19 +390,15 @@ class SupabaseCloudSettingsTransport extends SupabaseCloudSyncTransport {
     required CloudSyncKeyMaterial keys,
     required List<CloudSyncPushOperation> operations,
   }) async {
-    final (status, body) = await _post(
-      'cloud_sync_settings_push',
-      keys,
-      {'p_ops': operations.map((op) => op.toJson()).toList()},
-      allowsConflict: true,
-    );
-    if (body
-        case {
-          'applied': final List<Object?> applied,
-          'conflicts': final List<Object?> conflicts,
-        } when conflicts.isNotEmpty == (status == 409)) {
+    final (status, body) = await _post('cloud_sync_settings_push', keys, {
+      'p_ops': operations.map((op) => op.toJson()).toList(),
+    }, allowsConflict: true);
+    if (body case {
+      'applied': final List<Object?> applied,
+      'conflicts': final List<Object?> conflicts,
+    } when conflicts.isNotEmpty == (status == 409)) {
       final remaining = {
-        for (final op in operations) op.entryId: op.expectedVersion
+        for (final op in operations) op.entryId: op.expectedVersion,
       };
       final acks = <CloudSyncPushAck>[];
       final rejected = <CloudSyncPushConflict>[];
@@ -428,16 +420,19 @@ class SupabaseCloudSettingsTransport extends SupabaseCloudSyncTransport {
         }
       }
       for (final conflict in conflicts) {
-        if (conflict
-            case {'entry_id': final String id, 'current': final Object? raw}
-            when remaining.remove(id) != null) {
+        if (conflict case {
+          'entry_id': final String id,
+          'current': final Object? raw,
+        } when remaining.remove(id) != null) {
           final current = raw == null ? null : _readRow(raw);
           if (current != null && current.entryId != id) throw _invalidResponse;
-          rejected.add(CloudSyncPushConflict(
-            entryId: id,
-            current: current,
-            appliedEarlier: conflict['applied_earlier'] == true,
-          ));
+          rejected.add(
+            CloudSyncPushConflict(
+              entryId: id,
+              current: current,
+              appliedEarlier: conflict['applied_earlier'] == true,
+            ),
+          );
         } else {
           throw _invalidResponse;
         }

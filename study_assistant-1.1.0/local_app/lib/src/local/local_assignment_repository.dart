@@ -1,37 +1,32 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'package:flutter/foundation.dart' show debugPrint, listEquals;
+import 'package:flutter/foundation.dart'
+    show debugPrint, listEquals, visibleForTesting;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models/account_identity.dart';
-import '../models/assignment.dart';
-import '../models/deadline_channel_ids.dart';
-import '../models/course.dart';
-import '../models/course_chapter_progress.dart';
-import '../models/course_notice.dart';
-import '../models/course_term_preferences.dart';
-import '../models/backup_snapshot.dart';
-import '../models/cloud_sync_state.dart';
-import '../models/checkpoint_recovery_copy.dart';
-import '../models/local_coursework_state.dart';
-import '../models/personal_workspace.dart';
-import '../models/pinned_assignments.dart';
-import '../models/study_notebook.dart';
-import '../models/sync_watermark_state.dart';
-import '../models/home_filters.dart';
+import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 import '../services/reminder_rule_store.dart';
 import '../services/background_reminder_gateway.dart';
 import '../services/background_check_settings.dart';
-import '../services/coursework_deadline.dart';
-import '../services/manual_cloud_sync_engine.dart';
-import 'sync_timing_recorder.dart';
+import 'package:chaoxing_client/chaoxing_client.dart';
+
+export 'package:journal_data/journal_data.dart'
+    show
+        CloudSyncSettings,
+        LocalPinMirrorWriteException,
+        LocalStorageLeaseReleaseException,
+        LocalStorageWriteException,
+        StaleSessionWriteException;
 
 const int _kRepoIsolateJsonThreshold = 32 * 1024;
 
-int _estimateJsonChars(Object? node,
-    {int limit = _kRepoIsolateJsonThreshold + 1}) {
+int _estimateJsonChars(
+  Object? node, {
+  int limit = _kRepoIsolateJsonThreshold + 1,
+}) {
   var total = 0;
   void visit(Object? value) {
     if (total >= limit) return;
@@ -122,45 +117,8 @@ Future<String> _encodeVerifiedPayload(
   return Future<String>.value(encodeAndVerify(payload));
 }
 
-/// A journal or course write could not be confirmed against durable storage.
-///
-/// The preference plugin updates its in-process cache before the platform
-/// write completes, so a failed write must be verified with
-/// [SharedPreferences.reload] before callers decide that nothing was stored.
-class LocalStorageWriteException implements Exception {
-  const LocalStorageWriteException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}
-
-/// The operation succeeded, but lease cleanup was not confirmed.
-class LocalStorageLeaseReleaseException extends StateError {
-  LocalStorageLeaseReleaseException(Object error)
-      : super('本机数据已写入，但写租约释放未确认：$error');
-}
-
-/// The ordered v2 pins are durable, but their legacy mirror was not saved.
-class LocalPinMirrorWriteException extends StateError {
-  LocalPinMirrorWriteException(Object error)
-      : super('置顶已保存，但旧版兼容记录写入未确认：$error');
-}
-
-/// A serialized write was aborted because the active account or native session
-/// changed before the transaction could commit.
-class StaleSessionWriteException extends StateError {
-  StaleSessionWriteException(super.message);
-}
-
-typedef CloudSyncSettings = ({
-  CloudSyncMetadata? metadata,
-  bool alternateKey,
-});
-
 /// A notebook and its synchronization state as observed under the write lock.
-class CloudSyncLocalSnapshot {
+class CloudSyncLocalSnapshot implements CloudSyncSnapshot {
   const CloudSyncLocalSnapshot._(
     this.notebook,
     this.settings,
@@ -168,33 +126,45 @@ class CloudSyncLocalSnapshot {
     this._settingsRaw,
   );
 
+  @override
   final StudyNotebook notebook;
+  @override
   final CloudSyncSettings settings;
   final String? _notebookRaw;
   final String? _settingsRaw;
 }
 
-class CloudSettingsLocalSnapshot {
+class CloudSettingsLocalSnapshot implements CloudSettingsSnapshot {
   const CloudSettingsLocalSnapshot._(this.pins, this.courses, this._values);
 
+  @override
   final PinnedAssignments pins;
+  @override
   final CourseTermPreferences courses;
   final Map<String, Object?> _values;
+  @override
   String? get metadataRaw =>
       _values[LocalAssignmentRepository._cloudSettingsMetaKey] as String?;
 }
 
-class LocalAssignmentRepository {
+class LocalAssignmentRepository
+    implements
+        AccountSessionRepository,
+        CourseworkRepository,
+        PersonalStateRepository,
+        CloudSyncRepository,
+        ReminderSettingsRepository {
   LocalAssignmentRepository({
     BackgroundReminderGateway backgroundReminderGateway =
         const BackgroundReminderGateway(),
     String? writeLeaseOwner,
     DateTime Function()? clock,
-  })  : _backgroundReminderGateway = backgroundReminderGateway,
-        _clock = clock ?? DateTime.now,
-        _writeOwner = writeLeaseOwner ??
-            'repository-${(clock ?? DateTime.now)().microsecondsSinceEpoch}-'
-                '${Random().nextInt(1 << 31)}';
+  }) : _backgroundReminderGateway = backgroundReminderGateway,
+       _clock = clock ?? DateTime.now,
+       _writeOwner =
+           writeLeaseOwner ??
+           'repository-${(clock ?? DateTime.now)().microsecondsSinceEpoch}-'
+               '${Random().nextInt(1 << 31)}';
 
   final BackgroundReminderGateway _backgroundReminderGateway;
   final DateTime Function() _clock;
@@ -202,13 +172,16 @@ class LocalAssignmentRepository {
 
   DateTime _now() => _clock();
 
+  @override
   bool crossEngineLockEnabled = false;
   int _identityConflictCount = 0;
   Set<String> _identityConflictSources = {};
   final Map<String, String> _lastVerifiedRawByKey = <String, String>{};
 
   /// Ambiguous identities retained by the most recent successful merge.
+  @override
   int get identityConflictCount => _identityConflictCount;
+  @override
   Set<String> get identityConflictSources =>
       Set.unmodifiable(_identityConflictSources);
   static const _key = 'chaoxing_journal_v2';
@@ -327,11 +300,12 @@ class LocalAssignmentRepository {
 
   static String _owner(String account) => AccountIdentity.hash(account);
 
+  @override
   Future<HomeFilters> loadHomeFilters() => _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        final raw = prefs.get(_homeFiltersKey);
-        return HomeFilters.decode(raw is String ? raw : null);
-      });
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.get(_homeFiltersKey);
+    return HomeFilters.decode(raw is String ? raw : null);
+  });
 
   Future<void> writeHomeFiltersInPrefs(
     SharedPreferences prefs,
@@ -340,6 +314,7 @@ class LocalAssignmentRepository {
     await _require(prefs.setString(_homeFiltersKey, filters.encode()));
   }
 
+  @override
   Future<void> saveHomeFilters(HomeFilters filters, String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -355,7 +330,8 @@ class LocalAssignmentRepository {
       });
 
   Future<PinnedAssignments> _readPinnedAssignments(
-      SharedPreferences prefs) async {
+    SharedPreferences prefs,
+  ) async {
     if (prefs.containsKey(_pinnedV2Key)) {
       return _readProtected(
         prefs,
@@ -397,9 +373,11 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<PinnedAssignments> loadPinnedAssignments(String account) =>
       runScopedWrite(_readPinnedAssignments, account: account);
 
+  @override
   Future<void> savePinnedAssignments(
     PinnedAssignments pins,
     String account, {
@@ -418,9 +396,11 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<Set<String>> loadPinnedIds(String account) async =>
       (await loadPinnedAssignments(account)).keys.toSet();
 
+  @override
   Future<void> savePinnedIds(Set<String> ids, String account) =>
       savePinnedAssignments(PinnedAssignments.fromLegacyV1(ids), account);
 
@@ -448,51 +428,58 @@ class LocalAssignmentRepository {
     await _writeVerified(prefs, _courseworkStateKey, raw, '个人课业状态保存失败');
   }
 
-  Future<LocalCourseworkState> loadCourseworkState(String account,
-          {Future<bool> Function()? canCommit}) =>
-      runScopedWrite(
-        _readCourseworkState,
-        account: account,
-        canCommit: canCommit,
-      );
+  @override
+  Future<LocalCourseworkState> loadCourseworkState(
+    String account, {
+    Future<bool> Function()? canCommit,
+  }) => runScopedWrite(
+    _readCourseworkState,
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<void> saveCourseworkState(
     LocalCourseworkState state,
     String account,
-  ) =>
-      runScopedWrite(
-        (prefs) => writeCourseworkStateInPrefs(prefs, state),
-        account: account,
-      );
+  ) => runScopedWrite(
+    (prefs) => writeCourseworkStateInPrefs(prefs, state),
+    account: account,
+  );
 
+  @override
   Future<LocalCourseworkState> mutateCourseworkState(
     String account, {
     required Future<bool> Function() canCommit,
     required Future<LocalCourseworkState> Function(
       LocalCourseworkState current,
       Object? settingsMetadata,
-    ) transform,
-  }) =>
-      runScopedWrite((prefs) async {
-        final current = await _readCourseworkState(prefs);
-        final raw = prefs.get(_cloudSettingsMetaKey);
-        final updated = await transform(current, raw);
-        if (updated != current) {
-          if (!await canCommit()) throw StaleSessionWriteException('课业状态会话已变化');
-          await writeCourseworkStateInPrefs(prefs, updated);
-        }
-        return updated;
-      }, account: account, canCommit: canCommit);
+    )
+    transform,
+  }) => runScopedWrite(
+    (prefs) async {
+      final current = await _readCourseworkState(prefs);
+      final raw = prefs.get(_cloudSettingsMetaKey);
+      final updated = await transform(current, raw);
+      if (updated != current) {
+        if (!await canCommit()) throw StaleSessionWriteException('课业状态会话已变化');
+        await writeCourseworkStateInPrefs(prefs, updated);
+      }
+      return updated;
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
   Future<CourseTermPreferences> _readCourseTermPreferences(
-          SharedPreferences prefs) =>
-      _readProtected(
-        prefs,
-        _courseTermPreferencesKey,
-        CourseTermPreferences.decode,
-        CourseTermPreferences.empty,
-        _courseTermRecoveryWarning,
-      );
+    SharedPreferences prefs,
+  ) => _readProtected(
+    prefs,
+    _courseTermPreferencesKey,
+    CourseTermPreferences.decode,
+    CourseTermPreferences.empty,
+    _courseTermRecoveryWarning,
+  );
 
   Future<void> writeCourseTermPreferencesInPrefs(
     SharedPreferences prefs,
@@ -514,18 +501,19 @@ class LocalAssignmentRepository {
     );
   }
 
+  @override
   Future<CourseTermPreferences> loadCourseTermPreferences(String account) =>
       runScopedWrite(_readCourseTermPreferences, account: account);
 
+  @override
   Future<void> saveCourseTermPreferences(
     CourseTermPreferences value,
     String account,
-  ) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        _checkOwner(prefs, account);
-        await writeCourseTermPreferencesInPrefs(prefs, value);
-      });
+  ) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    _checkOwner(prefs, account);
+    await writeCourseTermPreferencesInPrefs(prefs, value);
+  });
 
   SyncWatermarkState _readSyncWatermarks(SharedPreferences prefs) {
     final raw = prefs.get(_syncWatermarkKey);
@@ -538,30 +526,35 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<SyncWatermarkState> loadSyncWatermarks(String account) =>
-      runScopedWrite((prefs) async => _readSyncWatermarks(prefs),
-          account: account);
+      runScopedWrite(
+        (prefs) async => _readSyncWatermarks(prefs),
+        account: account,
+      );
 
+  @override
   Future<void> saveSyncWatermarks(
     SyncWatermarkState updates,
     String account, {
     Future<bool> Function()? canCommit,
-  }) =>
-      runScopedWrite((prefs) async {
-        final current = _readSyncWatermarks(prefs);
-        final raw = SyncWatermarkState(
-          {
-            ...current.courses,
-            ...updates.courses,
-          },
-          v3FormalConfirmedAtUtc: updates.v3FormalHintUpdated
-              ? updates.v3FormalConfirmedAtUtc
-              : current.v3FormalConfirmedAtUtc,
-        ).encode();
-        SyncWatermarkState.decode(raw);
-        await _writeVerified(prefs, _syncWatermarkKey, raw, '增量同步缓存保存失败');
-      }, account: account, canCommit: canCommit);
+  }) => runScopedWrite(
+    (prefs) async {
+      final current = _readSyncWatermarks(prefs);
+      final raw = SyncWatermarkState(
+        {...current.courses, ...updates.courses},
+        v3FormalConfirmedAtUtc: updates.v3FormalHintUpdated
+            ? updates.v3FormalConfirmedAtUtc
+            : current.v3FormalConfirmedAtUtc,
+      ).encode();
+      SyncWatermarkState.decode(raw);
+      await _writeVerified(prefs, _syncWatermarkKey, raw, '增量同步缓存保存失败');
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<void> purgeLegacyHistoricalSweepKeys(String account) =>
       runScopedWrite((prefs) async {
         for (final key in _legacyHistoricalSweepKeys) {
@@ -585,7 +578,8 @@ class LocalAssignmentRepository {
   }
 
   static String _encodeAcknowledgedDeadlineChanges(
-      Iterable<String> orderedIds) {
+    Iterable<String> orderedIds,
+  ) {
     final unique = <String>[];
     final seen = <String>{};
     for (final raw in orderedIds) {
@@ -599,15 +593,15 @@ class LocalAssignmentRepository {
 
   Future<Set<String>> readAcknowledgedDeadlineChangeIdsInPrefs(
     SharedPreferences prefs,
-  ) =>
-      _readProtected(
-        prefs,
-        _acknowledgedDeadlineChangesKey,
-        _decodeAcknowledgedDeadlineChanges,
-        () => <String>{},
-        _acknowledgedDeadlineRecoveryWarning,
-      );
+  ) => _readProtected(
+    prefs,
+    _acknowledgedDeadlineChangesKey,
+    _decodeAcknowledgedDeadlineChanges,
+    () => <String>{},
+    _acknowledgedDeadlineRecoveryWarning,
+  );
 
+  @override
   Future<Set<String>> loadAcknowledgedDeadlineChangeIds(String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -635,6 +629,7 @@ class LocalAssignmentRepository {
     );
   }
 
+  @override
   Future<bool> loadAllowUrgentNightBreakthrough(String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -666,6 +661,7 @@ class LocalAssignmentRepository {
   static String? normalizeDeadlineChannelId(String? raw) =>
       DeadlineChannelIds.normalizeDeadlineChannelId(raw);
 
+  @override
   Future<String?> loadDeadlineChannelId(String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -700,17 +696,19 @@ class LocalAssignmentRepository {
     throw LocalStorageWriteException('截止通知渠道保存失败：$writeError');
   }
 
+  @override
   Future<StudyNotebook> loadNotebook() => _serialized(() async {
-        final p = await SharedPreferences.getInstance();
-        await _recoverNotebookCheckpoint(p);
-        return _readProtected(
-          p,
-          _notebookKey,
-          StudyNotebook.decode,
-          StudyNotebook.new,
-          _notebookRecoveryWarning,
-        );
-      });
+    final p = await SharedPreferences.getInstance();
+    await _recoverNotebookCheckpoint(p);
+    return _readProtected(
+      p,
+      _notebookKey,
+      StudyNotebook.decode,
+      StudyNotebook.new,
+      _notebookRecoveryWarning,
+    );
+  });
+  @override
   Future<void> saveNotebook(StudyNotebook value, String account) =>
       _serialized(() async {
         final p = await SharedPreferences.getInstance();
@@ -766,98 +764,108 @@ class LocalAssignmentRepository {
     );
   }
 
+  @override
   Future<CloudSyncSettings> loadCloudSyncSettings(
     String account, {
     required Future<bool> Function() canCommit,
-  }) =>
-      runScopedWrite(
-        (p) async => _decodeCloudSyncSettings(
-            _readCloudSyncString(p, _cloudSyncMetaKey)),
-        account: account,
-        canCommit: canCommit,
-      );
+  }) => runScopedWrite(
+    (p) async =>
+        _decodeCloudSyncSettings(_readCloudSyncString(p, _cloudSyncMetaKey)),
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<CloudSyncLocalSnapshot> loadCloudSyncSnapshot(
     String account, {
     required Future<bool> Function() canCommit,
-  }) =>
-      runScopedWrite(
-        (p) async => _readCloudSyncSnapshot(p),
-        account: account,
-        canCommit: canCommit,
-      );
+  }) => runScopedWrite(
+    (p) async => _readCloudSyncSnapshot(p),
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<
-      ({
-        CloudSyncLocalSnapshot cloud,
-        PinnedAssignments pins,
-        CourseTermPreferences courses,
-        LocalCourseworkState coursework,
-      })> loadCloudPublication(
+    ({
+      CloudSyncLocalSnapshot cloud,
+      PinnedAssignments pins,
+      CourseTermPreferences courses,
+      LocalCourseworkState coursework,
+    })
+  >
+  loadCloudPublication(
     String account, {
     required Future<bool> Function() canCommit,
-  }) =>
-      runScopedWrite((prefs) async {
-        final cloud = _readCloudSyncSnapshot(prefs);
-        final pins = await _readPinnedAssignments(prefs);
-        final courses = await _readCourseTermPreferences(prefs);
-        final coursework = await _readCourseworkState(prefs);
-        if (_publicationKeys.any(_recoveryStatusByKey.containsKey)) {
-          throw const LocalStorageWriteException('本机记录待恢复，已跳过云同步状态重载');
-        }
-        return (
-          cloud: cloud,
-          pins: pins,
-          courses: courses,
-          coursework: coursework
-        );
-      }, account: account, canCommit: canCommit);
+  }) => runScopedWrite(
+    (prefs) async {
+      final cloud = _readCloudSyncSnapshot(prefs);
+      final pins = await _readPinnedAssignments(prefs);
+      final courses = await _readCourseTermPreferences(prefs);
+      final coursework = await _readCourseworkState(prefs);
+      if (_publicationKeys.any(_recoveryStatusByKey.containsKey)) {
+        throw const LocalStorageWriteException('本机记录待恢复，已跳过云同步状态重载');
+      }
+      return (
+        cloud: cloud,
+        pins: pins,
+        courses: courses,
+        coursework: coursework,
+      );
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<(StudyNotebook, CloudSyncSettings)> saveTrackedNotebook(
     String account,
     StudyNotebook Function(StudyNotebook) update, {
     required DateTime now,
     required Future<bool> Function() canCommit,
-  }) =>
-      runScopedWrite(
-        (p) async {
-          if (!p.containsKey(_cloudSyncMetaKey)) {
-            final current = await _readProtected(
-              p,
-              _notebookKey,
-              StudyNotebook.decode,
-              StudyNotebook.new,
-              _notebookRecoveryWarning,
-            );
-            await _checkSyncCommit(canCommit);
-            final raw = await _encodeVerifiedPayload(
-              update(current).toJson(),
-              _encodeAndVerifyNotebookStatic,
-            );
-            await _checkSyncCommit(canCommit);
-            _checkOwner(p, account);
-            await _writeVerified(p, _notebookKey, raw, '个人待办与学期归档保存失败');
-            return (
-              StudyNotebook.decode(raw),
-              (metadata: null, alternateKey: false)
-            );
-          }
-          final current = _readCloudSyncSnapshot(p);
-          await _checkSyncCommit(canCommit);
-          final (next, settings) =
-              _trackManualChanges(current, update(current.notebook), now);
-          final saved = await _writeCloudPair(
-            p,
-            next,
-            settings,
-            canCommit: canCommit,
-          );
-          return (StudyNotebook.decode(saved), settings);
-        },
-        account: account,
+  }) => runScopedWrite(
+    (p) async {
+      if (!p.containsKey(_cloudSyncMetaKey)) {
+        final current = await _readProtected(
+          p,
+          _notebookKey,
+          StudyNotebook.decode,
+          StudyNotebook.new,
+          _notebookRecoveryWarning,
+        );
+        await _checkSyncCommit(canCommit);
+        final raw = await _encodeVerifiedPayload(
+          update(current).toJson(),
+          _encodeAndVerifyNotebookStatic,
+        );
+        await _checkSyncCommit(canCommit);
+        _checkOwner(p, account);
+        await _writeVerified(p, _notebookKey, raw, '个人待办与学期归档保存失败');
+        return (
+          StudyNotebook.decode(raw),
+          (metadata: null, alternateKey: false),
+        );
+      }
+      final current = _readCloudSyncSnapshot(p);
+      await _checkSyncCommit(canCommit);
+      final (next, settings) = _trackManualChanges(
+        current,
+        update(current.notebook),
+        now,
+      );
+      final saved = await _writeCloudPair(
+        p,
+        next,
+        settings,
         canCommit: canCommit,
       );
+      return (StudyNotebook.decode(saved), settings);
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<void> commitCloudSyncSnapshot(
     String account,
     CloudSyncLocalSnapshot expected,
@@ -866,59 +874,71 @@ class LocalAssignmentRepository {
     required Future<bool> Function() canCommit,
     Future<void> Function()? stageKey,
     void Function()? didCommit,
-  }) =>
-      runScopedWrite(
-        (p) async {
-          if (p.get(_notebookKey) != expected._notebookRaw ||
-              p.get(_cloudSyncMetaKey) != expected._settingsRaw) {
-            throw StaleSessionWriteException('同步期间本机待办或设置已变化');
-          }
-          await _writeCloudPair(
-            p,
-            notebook,
-            settings,
-            canCommit: canCommit,
-            stageKey: stageKey,
-          );
-          didCommit?.call();
-        },
-        account: account,
+  }) => runScopedWrite(
+    (p) async {
+      if (p.get(_notebookKey) != expected._notebookRaw ||
+          p.get(_cloudSyncMetaKey) != expected._settingsRaw) {
+        throw StaleSessionWriteException('同步期间本机待办或设置已变化');
+      }
+      await _writeCloudPair(
+        p,
+        notebook,
+        settings,
         canCommit: canCommit,
+        stageKey: stageKey,
       );
+      didCommit?.call();
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<CloudSettingsLocalSnapshot> loadCloudSettingsSnapshot(
     String account, {
     required Future<bool> Function() canCommit,
-  }) =>
-      runScopedWrite((prefs) async {
-        final pins = await _readPinnedAssignments(prefs);
-        final courses = await _readCourseTermPreferences(prefs);
-        if (recoveryWarning != null) {
-          throw const LocalStorageWriteException('本机记录待恢复，已跳过设置同步');
-        }
-        _readCloudSyncString(prefs, _cloudSettingsMetaKey);
-        return CloudSettingsLocalSnapshot._(pins, courses, {
-          for (final key in _settingsCheckpointKeys)
-            key: key == _pinnedKey ? prefs.getStringList(key) : prefs.get(key),
-        });
-      }, account: account, canCommit: canCommit);
+  }) => runScopedWrite(
+    (prefs) async {
+      final pins = await _readPinnedAssignments(prefs);
+      final courses = await _readCourseTermPreferences(prefs);
+      if (recoveryWarning != null) {
+        throw const LocalStorageWriteException('本机记录待恢复，已跳过设置同步');
+      }
+      _readCloudSyncString(prefs, _cloudSettingsMetaKey);
+      return CloudSettingsLocalSnapshot._(pins, courses, {
+        for (final key in _settingsCheckpointKeys)
+          key: key == _pinnedKey ? prefs.getStringList(key) : prefs.get(key),
+      });
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<CloudSettingsLocalSnapshot> saveCloudSettingsProgress(
     String account,
     CloudSettingsLocalSnapshot expected,
     String metadata, {
     required Future<bool> Function() canCommit,
-  }) =>
-      runScopedWrite((prefs) async {
-        _checkSettingsSnapshot(prefs, expected);
-        await _writeVerified(
-            prefs, _cloudSettingsMetaKey, metadata, '设置同步发件箱保存失败');
-        return CloudSettingsLocalSnapshot._(expected.pins, expected.courses, {
-          ...expected._values,
-          _cloudSettingsMetaKey: metadata,
-        });
-      }, account: account, canCommit: canCommit);
+  }) => runScopedWrite(
+    (prefs) async {
+      _checkSettingsSnapshot(prefs, expected);
+      await _writeVerified(
+        prefs,
+        _cloudSettingsMetaKey,
+        metadata,
+        '设置同步发件箱保存失败',
+      );
+      return CloudSettingsLocalSnapshot._(expected.pins, expected.courses, {
+        ...expected._values,
+        _cloudSettingsMetaKey: metadata,
+      });
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<bool> commitCloudSettingsSnapshot(
     String account,
     CloudSettingsLocalSnapshot expected,
@@ -928,80 +948,84 @@ class LocalAssignmentRepository {
     required Future<bool> Function() canCommit,
     Map<String, CourseworkSyncChange> courseworkChanges = const {},
     void Function(LocalCourseworkState)? didCommit,
-  }) =>
-      runScopedWrite((prefs) async {
-        _checkSettingsSnapshot(prefs, expected);
-        final coursework = await _readCourseworkState(prefs);
-        if (recoveryWarning != null) {
-          throw const LocalStorageWriteException('本机记录待恢复，已跳过设置同步');
+  }) => runScopedWrite(
+    (prefs) async {
+      _checkSettingsSnapshot(prefs, expected);
+      final coursework = await _readCourseworkState(prefs);
+      if (recoveryWarning != null) {
+        throw const LocalStorageWriteException('本机记录待恢复，已跳过设置同步');
+      }
+      final workEntries = {...coursework.entries};
+      for (final change in courseworkChanges.entries) {
+        if (workEntries[change.key] != change.value.before) return false;
+        if (change.value.after case final row?) {
+          workEntries[change.key] = row;
+        } else {
+          workEntries.remove(change.key);
         }
-        final workEntries = {...coursework.entries};
-        for (final change in courseworkChanges.entries) {
-          if (workEntries[change.key] != change.value.before) return false;
-          if (change.value.after case final row?) {
-            workEntries[change.key] = row;
-          } else {
-            workEntries.remove(change.key);
-          }
-        }
-        if (workEntries.length > LocalCourseworkState.maxEntries) return false;
-        final nextWork = LocalCourseworkState(entries: workEntries);
-        final pinRaw = pins.encode();
-        final courseRaw = courses.encode();
-        final mirror = pins.keys.toList()..sort();
-        PinnedAssignments.decode(pinRaw);
-        CourseTermPreferences.decode(courseRaw);
-        final values = {
-          _pinnedV2Key: pinRaw,
-          _pinnedKey: mirror,
-          _courseTermPreferencesKey: courseRaw,
-          _cloudSettingsMetaKey: metadata,
-          if (nextWork != coursework) _courseworkStateKey: nextWork.encode(),
-        };
-        bool changed(String key) =>
-            !_samePreference(prefs.get(key), values[key]);
-        final keys = [
-          ..._settingsCheckpointKeys,
-          if (nextWork != coursework) _courseworkStateKey,
-        ];
-        if (keys.any(changed)) {
-          await _writeSyncCheckpoint(prefs, keys, canCommit, settings: true,
-              (check) async {
-            for (final key in keys.where(changed)) {
-              await check();
-              if (key == _courseworkStateKey) {
-                await writeCourseworkStateInPrefs(prefs, nextWork);
-                continue;
-              }
-              final value = values[key]!;
-              if (value is String) {
-                await _writeVerified(prefs, key, value, '设置同步本机记录保存失败');
-              } else if (!await prefs.setStringList(
-                  key, value as List<String>)) {
-                throw const LocalStorageWriteException('设置同步旧版置顶镜像保存失败');
-              }
+      }
+      if (workEntries.length > LocalCourseworkState.maxEntries) return false;
+      final nextWork = LocalCourseworkState(entries: workEntries);
+      final pinRaw = pins.encode();
+      final courseRaw = courses.encode();
+      final mirror = pins.keys.toList()..sort();
+      PinnedAssignments.decode(pinRaw);
+      CourseTermPreferences.decode(courseRaw);
+      final values = {
+        _pinnedV2Key: pinRaw,
+        _pinnedKey: mirror,
+        _courseTermPreferencesKey: courseRaw,
+        _cloudSettingsMetaKey: metadata,
+        if (nextWork != coursework) _courseworkStateKey: nextWork.encode(),
+      };
+      bool changed(String key) => !_samePreference(prefs.get(key), values[key]);
+      final keys = [
+        ..._settingsCheckpointKeys,
+        if (nextWork != coursework) _courseworkStateKey,
+      ];
+      if (keys.any(changed)) {
+        await _writeSyncCheckpoint(prefs, keys, canCommit, settings: true, (
+          check,
+        ) async {
+          for (final key in keys.where(changed)) {
+            await check();
+            if (key == _courseworkStateKey) {
+              await writeCourseworkStateInPrefs(prefs, nextWork);
+              continue;
             }
-          });
-        }
-        didCommit?.call(nextWork);
-        return true;
-      }, account: account, canCommit: canCommit);
+            final value = values[key]!;
+            if (value is String) {
+              await _writeVerified(prefs, key, value, '设置同步本机记录保存失败');
+            } else if (!await prefs.setStringList(key, value as List<String>)) {
+              throw const LocalStorageWriteException('设置同步旧版置顶镜像保存失败');
+            }
+          }
+        });
+      }
+      didCommit?.call(nextWork);
+      return true;
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<void> clearCloudSettingsMetadata(
     String account, {
     required Future<bool> Function() canCommit,
-  }) =>
-      runScopedWrite(
-        (prefs) => _removeVerified(prefs, _cloudSettingsMetaKey),
-        account: account,
-        canCommit: canCommit,
-      );
+  }) => runScopedWrite(
+    (prefs) => _removeVerified(prefs, _cloudSettingsMetaKey),
+    account: account,
+    canCommit: canCommit,
+  );
 
   static bool _samePreference(Object? a, Object? b) =>
       a is List && b is List ? listEquals(a, b) : a == b;
 
   static void _checkSettingsSnapshot(
-      SharedPreferences prefs, CloudSettingsLocalSnapshot expected) {
+    SharedPreferences prefs,
+    CloudSettingsLocalSnapshot expected,
+  ) {
     for (final key in _settingsCheckpointKeys) {
       if (!_samePreference(prefs.get(key), expected._values[key])) {
         throw StaleSessionWriteException('设置同步期间本机记录已变化');
@@ -1017,7 +1041,7 @@ class LocalAssignmentRepository {
     final metadata = current.settings.metadata;
     if (metadata == null) return (next, current.settings);
     final previous = {
-      for (final entry in current.notebook.entries) entry.id: entry
+      for (final entry in current.notebook.entries) entry.id: entry,
     };
     final dirty = {...metadata.dirtyEntryIds};
     final tombstones = {...metadata.tombstones};
@@ -1026,14 +1050,16 @@ class LocalAssignmentRepository {
     for (final entry in next.entries) {
       final old = previous.remove(entry.id);
       if (old != null &&
-          ManualCloudSyncEngine.payloadHash(old) ==
-              ManualCloudSyncEngine.payloadHash(entry)) {
+          ManualEntryHash.payloadHash(old) ==
+              ManualEntryHash.payloadHash(entry)) {
         final previousTime = old.updatedAt;
         final nextTime = entry.updatedAt;
-        entries.add(previousTime != null &&
-                (nextTime == null || nextTime.isBefore(previousTime))
-            ? entry.copyWith(updatedAt: previousTime)
-            : entry);
+        entries.add(
+          previousTime != null &&
+                  (nextTime == null || nextTime.isBefore(previousTime))
+              ? entry.copyWith(updatedAt: previousTime)
+              : entry,
+        );
         continue;
       }
       if (isCloudSyncEntryId(entry.id)) {
@@ -1063,8 +1089,10 @@ class LocalAssignmentRepository {
     return (
       next.withEntries(entries),
       (
-        metadata:
-            metadata.copyWith(dirtyEntryIds: dirty, tombstones: tombstones),
+        metadata: metadata.copyWith(
+          dirtyEntryIds: dirty,
+          tombstones: tombstones,
+        ),
         alternateKey: current.settings.alternateKey,
       ),
     );
@@ -1074,8 +1102,10 @@ class LocalAssignmentRepository {
     final metadata = settings.metadata;
     return metadata == null
         ? null
-        : jsonEncode(
-            {...metadata.toJson(), 'alternateKey': settings.alternateKey});
+        : jsonEncode({
+            ...metadata.toJson(),
+            'alternateKey': settings.alternateKey,
+          });
   }
 
   static const _notebookCheckpointKeys = [_notebookKey, _cloudSyncMetaKey];
@@ -1104,8 +1134,9 @@ class LocalAssignmentRepository {
       await _checkSyncCommit(canCommit);
       await stageKey();
     }
-    await _writeSyncCheckpoint(p, _notebookCheckpointKeys, canCommit,
-        (check) async {
+    await _writeSyncCheckpoint(p, _notebookCheckpointKeys, canCommit, (
+      check,
+    ) async {
       await check();
       if (notebookRaw != p.getString(_notebookKey)) {
         await _writeVerified(p, _notebookKey, notebookRaw, '个人待办与学期归档保存失败');
@@ -1116,7 +1147,11 @@ class LocalAssignmentRepository {
           await _removeVerified(p, _cloudSyncMetaKey);
         } else {
           await _writeVerified(
-              p, _cloudSyncMetaKey, settingsRaw, '待办同步元数据保存失败');
+            p,
+            _cloudSyncMetaKey,
+            settingsRaw,
+            '待办同步元数据保存失败',
+          );
         }
       }
     });
@@ -1124,7 +1159,8 @@ class LocalAssignmentRepository {
   }
 
   static Future<void> _checkSyncCommit(
-      Future<bool> Function()? canCommit) async {
+    Future<bool> Function()? canCommit,
+  ) async {
     if (canCommit != null && !await canCommit()) {
       throw StaleSessionWriteException('同步或账号会话已变化，旧写入已拒绝提交');
     }
@@ -1177,8 +1213,10 @@ class LocalAssignmentRepository {
     }
   }
 
-  Future<void> _recoverNotebookCheckpoint(SharedPreferences p,
-      {bool includeAccountSwitch = false}) async {
+  Future<void> _recoverNotebookCheckpoint(
+    SharedPreferences p, {
+    bool includeAccountSwitch = false,
+  }) async {
     _refreshCheckpointRecovery(p);
     final pending = p.get(_switchKey);
     if (pending == null) return;
@@ -1189,7 +1227,8 @@ class LocalAssignmentRepository {
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('本机检查点格式无效');
       }
-      recognizedSync = decoded[_notebookCheckpointMarker] == true &&
+      recognizedSync =
+          decoded[_notebookCheckpointMarker] == true &&
           (!decoded.containsKey(_settingsCheckpointMarker) ||
               decoded[_settingsCheckpointMarker] == true) &&
           decoded['owner'] is String &&
@@ -1228,7 +1267,11 @@ class LocalAssignmentRepository {
         if (!recognizedSync) {
           final owner = p.getString(_ownerKey) ?? _unclaimed;
           await _writeVerified(
-              p, _switchRecoveryOwnerKey, owner, '检查点恢复标记保存失败');
+            p,
+            _switchRecoveryOwnerKey,
+            owner,
+            '检查点恢复标记保存失败',
+          );
         }
       } catch (_) {
         // Keep the checkpoint as the durable fence if the marker cannot be written.
@@ -1257,16 +1300,18 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<PersonalWorkspace> loadPersonalWorkspace() => _serialized(() async {
-        final p = await SharedPreferences.getInstance();
-        return _readProtected(
-          p,
-          _personalKey,
-          PersonalWorkspace.decode,
-          PersonalWorkspace.new,
-          '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
-        );
-      });
+    final p = await SharedPreferences.getInstance();
+    return _readProtected(
+      p,
+      _personalKey,
+      PersonalWorkspace.decode,
+      PersonalWorkspace.new,
+      '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
+    );
+  });
+  @override
   Future<void> savePersonalWorkspace(PersonalWorkspace value, String account) =>
       _serialized(() async {
         final p = await SharedPreferences.getInstance();
@@ -1285,75 +1330,84 @@ class LocalAssignmentRepository {
         await _writeVerified(p, _personalKey, raw, '个人计划与记录保存失败');
       });
 
+  @override
   Future<({PersonalWorkspace previous, PersonalWorkspace next})>
-      updatePersonalWorkspace(
+  updatePersonalWorkspace(
     String account,
     PersonalWorkspace Function(PersonalWorkspace) update, {
     required Future<bool> Function() canCommit,
-  }) =>
-          runScopedWrite((prefs) async {
-            final previous = await _readProtected(
-              prefs,
-              _personalKey,
-              PersonalWorkspace.decode,
-              PersonalWorkspace.new,
-              '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
-            );
-            if (_recoveryStatusByKey.containsKey(_personalKey)) {
-              throw const LocalStorageWriteException('个人计划尚未恢复，已停止保存');
-            }
-            await _checkSyncCommit(canCommit);
-            final raw = await _encodeVerifiedPayload(
-              update(previous).toJson(),
-              _encodeAndVerifyPersonalStatic,
-            );
-            await _checkSyncCommit(canCommit);
-            _checkOwner(prefs, account);
-            await _writeVerified(prefs, _personalKey, raw, '个人计划与记录保存失败');
-            return (previous: previous, next: PersonalWorkspace.decode(raw));
-          }, account: account, canCommit: canCommit);
+  }) => runScopedWrite(
+    (prefs) async {
+      final previous = await _readProtected(
+        prefs,
+        _personalKey,
+        PersonalWorkspace.decode,
+        PersonalWorkspace.new,
+        '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
+      );
+      if (_recoveryStatusByKey.containsKey(_personalKey)) {
+        throw const LocalStorageWriteException('个人计划尚未恢复，已停止保存');
+      }
+      await _checkSyncCommit(canCommit);
+      final raw = await _encodeVerifiedPayload(
+        update(previous).toJson(),
+        _encodeAndVerifyPersonalStatic,
+      );
+      await _checkSyncCommit(canCommit);
+      _checkOwner(prefs, account);
+      await _writeVerified(prefs, _personalKey, raw, '个人计划与记录保存失败');
+      return (previous: previous, next: PersonalWorkspace.decode(raw));
+    },
+    account: account,
+    canCommit: canCommit,
+  );
 
+  @override
   Future<CourseNoticeCollection> loadCourseNotices() => _serialized(() async {
-        final p = await SharedPreferences.getInstance();
-        return _readProtected(
-          p,
-          _noticesKey,
-          CourseNoticeCollection.decode,
-          CourseNoticeCollection.new,
-          '部分课程通知缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新同步获取。',
-        );
-      });
+    final p = await SharedPreferences.getInstance();
+    return _readProtected(
+      p,
+      _noticesKey,
+      CourseNoticeCollection.decode,
+      CourseNoticeCollection.new,
+      '部分课程通知缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新同步获取。',
+    );
+  });
 
+  @override
   Future<void> saveCourseNotices(
-          CourseNoticeCollection value, String account) =>
-      _serialized(() async {
-        final p = await SharedPreferences.getInstance();
-        _checkOwner(p, account);
-        await _protectExisting(
-          p,
-          _noticesKey,
-          CourseNoticeCollection.decode,
-          '部分课程通知缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新同步获取。',
-        );
-        final raw = await _encodeVerifiedPayload(
-          value.toJson(),
-          _encodeAndVerifyNoticesStatic,
-        );
-        _checkOwner(p, account);
-        await _writeVerified(p, _noticesKey, raw, '课程通知保存失败');
-      });
+    CourseNoticeCollection value,
+    String account,
+  ) => _serialized(() async {
+    final p = await SharedPreferences.getInstance();
+    _checkOwner(p, account);
+    await _protectExisting(
+      p,
+      _noticesKey,
+      CourseNoticeCollection.decode,
+      '部分课程通知缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新同步获取。',
+    );
+    final raw = await _encodeVerifiedPayload(
+      value.toJson(),
+      _encodeAndVerifyNoticesStatic,
+    );
+    _checkOwner(p, account);
+    await _writeVerified(p, _noticesKey, raw, '课程通知保存失败');
+  });
 
+  @override
   Future<CourseChapterCatalog> loadCourseChapters() => _serialized(() async {
-        final p = await SharedPreferences.getInstance();
-        return _readProtected(
-          p,
-          _chaptersKey,
-          CourseChapterCatalog.decode,
-          CourseChapterCatalog.new,
-          '部分章节进度缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新手动读取。',
-        );
-      });
+    final p = await SharedPreferences.getInstance();
+    return _readProtected(
+      p,
+      _chaptersKey,
+      CourseChapterCatalog.decode,
+      CourseChapterCatalog.new,
+      '部分章节进度缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新手动读取。',
+    );
+  });
 
+  @override
   Future<void> saveCourseChapters(CourseChapterCatalog value, String account) =>
       _serialized(() async {
         final p = await SharedPreferences.getInstance();
@@ -1443,24 +1497,37 @@ class LocalAssignmentRepository {
     String? account,
     Future<bool> Function()? canCommit,
     String rejectedMessage = '账号会话已变化，旧写入已拒绝提交',
-  }) =>
-      _serialized(() async {
-        if (canCommit != null && !await canCommit()) {
-          throw StaleSessionWriteException(rejectedMessage);
-        }
-        final prefs = await SharedPreferences.getInstance();
-        if (!crossEngineLockEnabled) {
-          await prefs.reload();
-        }
-        await _recoverNotebookCheckpoint(prefs);
-        if (account != null) {
-          _checkOwner(prefs, account, message: rejectedMessage);
-        } else if (prefs.containsKey(_switchKey)) {
-          throw StaleSessionWriteException('账号本机记录切换未完成，请重新登录后恢复');
-        }
-        return action(prefs);
-      });
+  }) => _serialized(() async {
+    if (canCommit != null && !await canCommit()) {
+      throw StaleSessionWriteException(rejectedMessage);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (!crossEngineLockEnabled) {
+      await prefs.reload();
+    }
+    await _recoverNotebookCheckpoint(prefs);
+    if (account != null) {
+      _checkOwner(prefs, account, message: rejectedMessage);
+    } else if (prefs.containsKey(_switchKey)) {
+      throw StaleSessionWriteException('账号本机记录切换未完成，请重新登录后恢复');
+    }
+    return action(prefs);
+  });
 
+  @override
+  Future<T> runSerializedSideEffect<T>(
+    Future<T> Function() action, {
+    String? account,
+    Future<bool> Function()? canCommit,
+    String rejectedMessage = '账号会话已变化，旧写入已拒绝提交',
+  }) => runScopedWrite(
+    (_) => action(),
+    account: account,
+    canCommit: canCommit,
+    rejectedMessage: rejectedMessage,
+  );
+
+  @override
   Future<void> validateBackupOwner(BackupSnapshot snapshot, String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -1468,6 +1535,7 @@ class LocalAssignmentRepository {
         if (snapshot.owner != _owner(account)) throw StateError('此备份不属于当前账号');
       });
 
+  @override
   Future<BackupSnapshot> createBackupSnapshot(String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
@@ -1477,52 +1545,52 @@ class LocalAssignmentRepository {
           throw StateError('检测到本机数据恢复警告，当前数据不完整，已阻止导出。原始损坏数据仍保留在本机。');
         }
         final state = await _read();
-        final backgroundSettings =
-            await const BackgroundCheckSettingsStore().loadAndMigrate();
+        final backgroundSettings = await const BackgroundCheckSettingsStore()
+            .loadAndMigrate();
         final snapshot = BackupSnapshot.create(
-            owner: _owner(account),
-            createdAt: _now(),
-            records: state.byId.values.toList(),
-            courseTaskKeys: state.courseTaskKeys,
-            hidden: state.hidden.intersection(state.byId.keys.toSet()),
-            courses: await _loadCourses(account: account),
-            unfollowed:
-                (prefs.getStringList('unfollowed_courses') ?? []).toSet(),
-            reminderOffsets: await ReminderRuleStore().loadOffsetsMinutes(),
-            autoSyncIntervalMinutes: backgroundSettings.enabled
-                ? backgroundSettings.intervalMinutes
-                : 0,
-            notebook: await _readProtected(
-              prefs,
-              _notebookKey,
-              StudyNotebook.decode,
-              StudyNotebook.new,
-              '部分个人待办与学期归档无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
-            ),
-            personal: await _readProtected(
-              prefs,
-              _personalKey,
-              PersonalWorkspace.decode,
-              PersonalWorkspace.new,
-              '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
-            ),
-            notices: await _readProtected(
-              prefs,
-              _noticesKey,
-              CourseNoticeCollection.decode,
-              CourseNoticeCollection.new,
-              '部分课程通知缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新同步获取。',
-            ),
-            chapters: await _readProtected(
-              prefs,
-              _chaptersKey,
-              CourseChapterCatalog.decode,
-              CourseChapterCatalog.new,
-              '部分章节进度缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新手动读取。',
-            ),
-            pinned: await _readPinnedAssignments(prefs),
-            courseworkState: await _readCourseworkState(prefs),
-            courseTermPreferences: await _readCourseTermPreferences(prefs));
+          owner: _owner(account),
+          createdAt: _now(),
+          records: state.byId.values.toList(),
+          courseTaskKeys: state.courseTaskKeys,
+          hidden: state.hidden.intersection(state.byId.keys.toSet()),
+          courses: await _loadCourses(account: account),
+          unfollowed: (prefs.getStringList('unfollowed_courses') ?? []).toSet(),
+          reminderOffsets: await ReminderRuleStore().loadOffsetsMinutes(),
+          autoSyncIntervalMinutes: backgroundSettings.enabled
+              ? backgroundSettings.intervalMinutes
+              : 0,
+          notebook: await _readProtected(
+            prefs,
+            _notebookKey,
+            StudyNotebook.decode,
+            StudyNotebook.new,
+            '部分个人待办与学期归档无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
+          ),
+          personal: await _readProtected(
+            prefs,
+            _personalKey,
+            PersonalWorkspace.decode,
+            PersonalWorkspace.new,
+            '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
+          ),
+          notices: await _readProtected(
+            prefs,
+            _noticesKey,
+            CourseNoticeCollection.decode,
+            CourseNoticeCollection.new,
+            '部分课程通知缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新同步获取。',
+          ),
+          chapters: await _readProtected(
+            prefs,
+            _chaptersKey,
+            CourseChapterCatalog.decode,
+            CourseChapterCatalog.new,
+            '部分章节进度缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新手动读取。',
+          ),
+          pinned: await _readPinnedAssignments(prefs),
+          courseworkState: await _readCourseworkState(prefs),
+          courseTermPreferences: await _readCourseTermPreferences(prefs),
+        );
         if (recoveryWarning != null) {
           throw StateError('检测到本机数据恢复警告，当前数据不完整，已阻止导出。原始损坏数据仍保留在本机。');
         }
@@ -1531,219 +1599,237 @@ class LocalAssignmentRepository {
 
   /// Restore only absent records/preferences. Imported observations must be
   /// confirmed by a real sync before they can drive submission UI or reminders.
+  @override
   Future<bool> restoreBackupSnapshot(
     BackupSnapshot snapshot,
     String account, {
     Future<Set<String>?> Function(Object? metadata)? syncedCourseworkKeys,
     Future<bool> Function()? canCommit,
-  }) =>
-      runScopedWrite((prefs) async {
-        if (snapshot.owner != _owner(account)) throw StateError('此备份不属于当前账号');
-        // Validate again at the trust boundary even for in-memory callers.
-        final validated = BackupSnapshot.decode(snapshot.encode());
-        final state = await _read();
-        for (final a in validated.records) {
-          if (state.byId.containsKey(a.id)) continue;
-          state.byId[a.id] = Assignment(
-              id: a.id,
-              source: a.source,
-              exam: a.exam,
-              activityType: a.activityType,
-              availability: a.availability,
-              courseName: a.courseName,
-              title: a.title,
-              deadlineAt: a.deadlineAt,
-              requirementsText: a.requirementsText,
-              status: 'unknown',
-              // A backup's device clock is not a new server observation. A
-              // future source clock must never outrank the next real sync.
-              lastSyncedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-              deadlineTrusted: false,
-              deadlineRawText: '备份记录，待同步确认',
-              publishedAt: a.publishedAt,
-              availableFromAt: a.availableFromAt,
-              availableFromText: a.availableFromText);
-          final taskKey = validated.courseTaskKeys[a.id];
-          if (taskKey != null) state.courseTaskKeys[a.id] = taskKey;
-          if (validated.hidden.contains(a.id)) state.hidden.add(a.id);
-        }
-        final courses = {
-          for (final c in await _loadCourses(account: account)) c.key: c
-        };
-        for (final c in validated.courses) {
-          final existing = courses[c.key];
-          courses[c.key] =
-              existing == null ? c : existing.mergeMissingMetadata(c);
-        }
-        final before = <String, dynamic>{
-          'owner': prefs.getString(_ownerKey),
-          'values': {
-            for (final key in _scopedKeys)
-              if (prefs.containsKey(key)) key: prefs.get(key)
-          }
-        };
-        // The same durable checkpoint as account activation. On restart activation
-        // repairs an interrupted restore before exposing any records.
+  }) => runScopedWrite(
+    (prefs) async {
+      if (snapshot.owner != _owner(account)) throw StateError('此备份不属于当前账号');
+      // Validate again at the trust boundary even for in-memory callers.
+      final validated = BackupSnapshot.decode(snapshot.encode());
+      final state = await _read();
+      for (final a in validated.records) {
+        if (state.byId.containsKey(a.id)) continue;
+        state.byId[a.id] = Assignment(
+          id: a.id,
+          source: a.source,
+          exam: a.exam,
+          activityType: a.activityType,
+          availability: a.availability,
+          courseName: a.courseName,
+          title: a.title,
+          deadlineAt: a.deadlineAt,
+          requirementsText: a.requirementsText,
+          status: 'unknown',
+          // A backup's device clock is not a new server observation. A
+          // future source clock must never outrank the next real sync.
+          lastSyncedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+          deadlineTrusted: false,
+          deadlineRawText: '备份记录，待同步确认',
+          publishedAt: a.publishedAt,
+          availableFromAt: a.availableFromAt,
+          availableFromText: a.availableFromText,
+        );
+        final taskKey = validated.courseTaskKeys[a.id];
+        if (taskKey != null) state.courseTaskKeys[a.id] = taskKey;
+        if (validated.hidden.contains(a.id)) state.hidden.add(a.id);
+      }
+      final courses = {
+        for (final c in await _loadCourses(account: account)) c.key: c,
+      };
+      for (final c in validated.courses) {
+        final existing = courses[c.key];
+        courses[c.key] = existing == null
+            ? c
+            : existing.mergeMissingMetadata(c);
+      }
+      final before = <String, dynamic>{
+        'owner': prefs.getString(_ownerKey),
+        'values': {
+          for (final key in _scopedKeys)
+            if (prefs.containsKey(key)) key: prefs.get(key),
+        },
+      };
+      // The same durable checkpoint as account activation. On restart activation
+      // repairs an interrupted restore before exposing any records.
+      await _checkSyncCommit(canCommit);
+      await _require(prefs.setString(_switchKey, jsonEncode(before)));
+      try {
+        await _save(state, canCommit: canCommit);
         await _checkSyncCommit(canCommit);
-        await _require(prefs.setString(_switchKey, jsonEncode(before)));
-        try {
-          await _save(state, canCommit: canCommit);
-          await _checkSyncCommit(canCommit);
-          await _require(prefs.setString('course_refs',
-              jsonEncode(courses.values.map((c) => c.toJson()).toList())));
-          await _checkSyncCommit(canCommit);
-          if (!prefs.containsKey('unfollowed_courses')) {
-            await _require(prefs.setStringList(
-                'unfollowed_courses', validated.unfollowed.toList()));
-          }
-          if (!prefs.containsKey('reminder_offsets_minutes')) {
-            await _require(prefs.setStringList('reminder_offsets_minutes',
-                validated.reminderOffsets.map((v) => '$v').toList()));
-          }
-          // Sync interval is global: a historical account backup must not alter it.
-          final local = await _readProtected(
-            prefs,
-            _personalKey,
-            PersonalWorkspace.decode,
-            PersonalWorkspace.new,
-            '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
-          );
-          final imported = validated.personal;
-          final keys =
-              local.plans.map((p) => '${p.day}:${p.assignmentId}').toSet();
-          final merged = PersonalWorkspace(
-              work: {
-                ...imported.work,
-                ...local.work
-              },
-              plans: [
-                ...local.plans,
-                ...imported.plans
-                    .where((p) => !keys.contains('${p.day}:${p.assignmentId}'))
-              ],
-              summaryEnabled: local.summaryEnabled,
-              summaryHour: local.summaryHour,
-              summaryMinute: local.summaryMinute);
-          final encoded = merged.encode();
-          PersonalWorkspace.decode(encoded);
-          await _checkSyncCommit(canCommit);
-          await _require(prefs.setString(_personalKey, encoded));
-          final previousNotebook = await _readProtected(
-            prefs,
-            _notebookKey,
-            StudyNotebook.decode,
-            StudyNotebook.new,
-            _notebookRecoveryWarning,
-          );
-          final rawSettings = prefs.getString(_cloudSyncMetaKey);
-          final (notebook, settings) = _trackManualChanges(
-            CloudSyncLocalSnapshot._(
-              previousNotebook,
-              _decodeCloudSyncSettings(rawSettings),
-              prefs.getString(_notebookKey),
-              rawSettings,
+        await _require(
+          prefs.setString(
+            'course_refs',
+            jsonEncode(courses.values.map((c) => c.toJson()).toList()),
+          ),
+        );
+        await _checkSyncCommit(canCommit);
+        if (!prefs.containsKey('unfollowed_courses')) {
+          await _require(
+            prefs.setStringList(
+              'unfollowed_courses',
+              validated.unfollowed.toList(),
             ),
-            previousNotebook.mergeMissing(validated.notebook),
-            _now(),
           );
-          final notebookRaw = notebook.encode();
-          StudyNotebook.decode(notebookRaw);
-          await _checkSyncCommit(canCommit);
-          await _require(prefs.setString(_notebookKey, notebookRaw));
-          await _checkSyncCommit(canCommit);
-          final nextSettings = _encodeCloudSyncSettings(settings);
-          if (nextSettings != null && nextSettings != rawSettings) {
-            await _writeVerified(
-                prefs, _cloudSyncMetaKey, nextSettings, '待办同步元数据保存失败');
-          }
-          final validEntryIds = {for (final e in notebook.entries) e.id};
-          await _checkSyncCommit(canCommit);
-          if (validated.notices.items.isNotEmpty) {
-            final notices = (await _readProtected(
-              prefs,
-              _noticesKey,
-              CourseNoticeCollection.decode,
-              CourseNoticeCollection.new,
-              '部分课程通知缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新同步获取。',
-            ))
-                .mergeImported(validated.notices, validEntryIds: validEntryIds);
-            final noticesRaw = notices.encode();
-            CourseNoticeCollection.decode(noticesRaw);
-            await _require(prefs.setString(_noticesKey, noticesRaw));
-          }
-          if (validated.chapters.byCourse.isNotEmpty) {
-            final chapters = (await _readProtected(
-              prefs,
-              _chaptersKey,
-              CourseChapterCatalog.decode,
-              CourseChapterCatalog.new,
-              '部分章节进度缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新手动读取。',
-            ))
-                .mergeImported(validated.chapters,
-                    validEntryIds: validEntryIds);
-            final chaptersRaw = chapters.encode();
-            CourseChapterCatalog.decode(chaptersRaw);
-            await _require(prefs.setString(_chaptersKey, chaptersRaw));
-          }
-          if (validated.pinned.isNotEmpty || validated.pinned.manuallyOrdered) {
-            final localPins = await _readPinnedAssignments(prefs);
-            final mergedPins = localPins.mergeBackup(validated.pinned);
-            final mirrorFailure =
-                await _writePinnedAssignments(prefs, mergedPins);
-            if (mirrorFailure != null) {
-              Error.throwWithStackTrace(
-                  mirrorFailure.error, mirrorFailure.stack);
-            }
-          }
-          if (validated.courseworkState.isNotEmpty) {
-            final localCoursework = await _readCourseworkState(prefs);
-            final raw = prefs.get(_cloudSettingsMetaKey);
-            final known = raw == null
-                ? const <String>{}
-                : await syncedCourseworkKeys?.call(raw);
-            final mergedCoursework =
-                CourseworkDeadline.reconcileWithAssignments(
-              localCoursework.mergeBackup(
-                validated.courseworkState,
-                syncedCanonicalKeys: known ??
-                    {
-                      for (final key in localCoursework.entries.keys)
-                        if (LocalCourseworkState.isSyncedKey(key)) key,
-                    },
-              ),
-              state.byId.values,
-              syncedCanonicalKeys: known,
-              onAliasConflict: (_) => debugPrint(
-                '[Coursework] Conflicting backup aliases retained',
-              ),
-            );
-            await _checkSyncCommit(canCommit);
-            await writeCourseworkStateInPrefs(prefs, mergedCoursework);
-          }
-          if (validated.courseTermPreferences.isNotEmpty) {
-            final localTerms = await _readCourseTermPreferences(prefs);
-            final mergedTerms = localTerms.mergeBackup(
-              validated.courseTermPreferences,
-            );
-            await writeCourseTermPreferencesInPrefs(prefs, mergedTerms);
-          }
-          await _checkSyncCommit(canCommit);
-          await _removeVerified(prefs, _switchKey);
-          _lastVerifiedRawByKey.clear();
-          return true;
-        } catch (_) {
-          _lastVerifiedRawByKey.clear();
-          await _restoreScope(prefs, before);
-          await _require(prefs.remove(_switchKey));
-          rethrow;
         }
-      },
-          account: account,
-          canCommit: canCommit,
-          rejectedMessage: '当前账号已变化，请重新打开备份页面');
+        if (!prefs.containsKey('reminder_offsets_minutes')) {
+          await _require(
+            prefs.setStringList(
+              'reminder_offsets_minutes',
+              validated.reminderOffsets.map((v) => '$v').toList(),
+            ),
+          );
+        }
+        // Sync interval is global: a historical account backup must not alter it.
+        final local = await _readProtected(
+          prefs,
+          _personalKey,
+          PersonalWorkspace.decode,
+          PersonalWorkspace.new,
+          '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
+        );
+        final imported = validated.personal;
+        final keys = local.plans
+            .map((p) => '${p.day}:${p.assignmentId}')
+            .toSet();
+        final merged = PersonalWorkspace(
+          work: {...imported.work, ...local.work},
+          plans: [
+            ...local.plans,
+            ...imported.plans.where(
+              (p) => !keys.contains('${p.day}:${p.assignmentId}'),
+            ),
+          ],
+          summaryEnabled: local.summaryEnabled,
+          summaryHour: local.summaryHour,
+          summaryMinute: local.summaryMinute,
+        );
+        final encoded = merged.encode();
+        PersonalWorkspace.decode(encoded);
+        await _checkSyncCommit(canCommit);
+        await _require(prefs.setString(_personalKey, encoded));
+        final previousNotebook = await _readProtected(
+          prefs,
+          _notebookKey,
+          StudyNotebook.decode,
+          StudyNotebook.new,
+          _notebookRecoveryWarning,
+        );
+        final rawSettings = prefs.getString(_cloudSyncMetaKey);
+        final (notebook, settings) = _trackManualChanges(
+          CloudSyncLocalSnapshot._(
+            previousNotebook,
+            _decodeCloudSyncSettings(rawSettings),
+            prefs.getString(_notebookKey),
+            rawSettings,
+          ),
+          previousNotebook.mergeMissing(validated.notebook),
+          _now(),
+        );
+        final notebookRaw = notebook.encode();
+        StudyNotebook.decode(notebookRaw);
+        await _checkSyncCommit(canCommit);
+        await _require(prefs.setString(_notebookKey, notebookRaw));
+        await _checkSyncCommit(canCommit);
+        final nextSettings = _encodeCloudSyncSettings(settings);
+        if (nextSettings != null && nextSettings != rawSettings) {
+          await _writeVerified(
+            prefs,
+            _cloudSyncMetaKey,
+            nextSettings,
+            '待办同步元数据保存失败',
+          );
+        }
+        final validEntryIds = {for (final e in notebook.entries) e.id};
+        await _checkSyncCommit(canCommit);
+        if (validated.notices.items.isNotEmpty) {
+          final notices = (await _readProtected(
+            prefs,
+            _noticesKey,
+            CourseNoticeCollection.decode,
+            CourseNoticeCollection.new,
+            '部分课程通知缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新同步获取。',
+          )).mergeImported(validated.notices, validEntryIds: validEntryIds);
+          final noticesRaw = notices.encode();
+          CourseNoticeCollection.decode(noticesRaw);
+          await _require(prefs.setString(_noticesKey, noticesRaw));
+        }
+        if (validated.chapters.byCourse.isNotEmpty) {
+          final chapters = (await _readProtected(
+            prefs,
+            _chaptersKey,
+            CourseChapterCatalog.decode,
+            CourseChapterCatalog.new,
+            '部分章节进度缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新手动读取。',
+          )).mergeImported(validated.chapters, validEntryIds: validEntryIds);
+          final chaptersRaw = chapters.encode();
+          CourseChapterCatalog.decode(chaptersRaw);
+          await _require(prefs.setString(_chaptersKey, chaptersRaw));
+        }
+        if (validated.pinned.isNotEmpty || validated.pinned.manuallyOrdered) {
+          final localPins = await _readPinnedAssignments(prefs);
+          final mergedPins = localPins.mergeBackup(validated.pinned);
+          final mirrorFailure = await _writePinnedAssignments(
+            prefs,
+            mergedPins,
+          );
+          if (mirrorFailure != null) {
+            Error.throwWithStackTrace(mirrorFailure.error, mirrorFailure.stack);
+          }
+        }
+        if (validated.courseworkState.isNotEmpty) {
+          final localCoursework = await _readCourseworkState(prefs);
+          final raw = prefs.get(_cloudSettingsMetaKey);
+          final known = raw == null
+              ? const <String>{}
+              : await syncedCourseworkKeys?.call(raw);
+          final mergedCoursework = CourseworkDeadline.reconcileWithAssignments(
+            localCoursework.mergeBackup(
+              validated.courseworkState,
+              syncedCanonicalKeys:
+                  known ??
+                  {
+                    for (final key in localCoursework.entries.keys)
+                      if (LocalCourseworkState.isSyncedKey(key)) key,
+                  },
+            ),
+            state.byId.values,
+            syncedCanonicalKeys: known,
+            onAliasConflict: (_) =>
+                debugPrint('[Coursework] Conflicting backup aliases retained'),
+          );
+          await _checkSyncCommit(canCommit);
+          await writeCourseworkStateInPrefs(prefs, mergedCoursework);
+        }
+        if (validated.courseTermPreferences.isNotEmpty) {
+          final localTerms = await _readCourseTermPreferences(prefs);
+          final mergedTerms = localTerms.mergeBackup(
+            validated.courseTermPreferences,
+          );
+          await writeCourseTermPreferencesInPrefs(prefs, mergedTerms);
+        }
+        await _checkSyncCommit(canCommit);
+        await _removeVerified(prefs, _switchKey);
+        _lastVerifiedRawByKey.clear();
+        return true;
+      } catch (_) {
+        _lastVerifiedRawByKey.clear();
+        await _restoreScope(prefs, before);
+        await _require(prefs.remove(_switchKey));
+        rethrow;
+      }
+    },
+    account: account,
+    canCommit: canCommit,
+    rejectedMessage: '当前账号已变化，请重新打开备份页面',
+  );
 
   // Archive before switching. A durable checkpoint restores the old active
   // scope if the process stops between individual SharedPreferences writes.
+  @override
   Future<void> activateAccount(String account, {String? previousAccount}) =>
       _serialized(() async {
         recoveryWarning = null;
@@ -1760,19 +1846,24 @@ class LocalAssignmentRepository {
         if (current == null && previousAccount?.trim() == account.trim()) {
           if (recoveryOwner == _unclaimed) {
             await _writeVerified(
-                prefs, _switchRecoveryOwnerKey, target, '检查点恢复标记保存失败');
+              prefs,
+              _switchRecoveryOwnerKey,
+              target,
+              '检查点恢复标记保存失败',
+            );
           }
           await _require(prefs.setString(_ownerKey, target));
           return;
         }
         final before = <String, dynamic>{
-          'owner': current ??
+          'owner':
+              current ??
               (previousAccount == null ? null : _owner(previousAccount)),
           'values': {
             for (final key in _scopedKeys)
               if (!_legacyHistoricalSweepKeys.contains(key) &&
                   prefs.containsKey(key))
-                key: prefs.get(key)
+                key: prefs.get(key),
           },
         };
         final archived = prefs.getString('$_archivePrefix$target');
@@ -1781,21 +1872,25 @@ class LocalAssignmentRepository {
             : jsonDecode(archived) as Map<String, dynamic>;
         if (after['owner'] != target) throw StateError('账号本机记录归属不一致');
         final checkpoint = jsonEncode(before);
-        final archivedValues =
-            Map<String, dynamic>.of(before['values'] as Map<String, dynamic>)
-              ..remove(_syncWatermarkKey);
+        final archivedValues = Map<String, dynamic>.of(
+          before['values'] as Map<String, dynamic>,
+        )..remove(_syncWatermarkKey);
         final source = before['owner'] ?? _unclaimed;
         final archiveKey = '$_archivePrefix$source';
         final archive = prefs.getString(archiveKey);
-        final unverifiedScope = recoveryOwner == source ||
+        final unverifiedScope =
+            recoveryOwner == source ||
             (current == null && recoveryOwner == _unclaimed);
-        final archiveValue =
-            jsonEncode({'owner': before['owner'], 'values': archivedValues});
+        final archiveValue = jsonEncode({
+          'owner': before['owner'],
+          'values': archivedValues,
+        });
         if (!unverifiedScope || archive == null) {
           await _require(prefs.setString(archiveKey, archiveValue));
         } else if (archive != archiveValue) {
           await _require(
-              prefs.setString('$_unverifiedActivePrefix$source', checkpoint));
+            prefs.setString('$_unverifiedActivePrefix$source', checkpoint),
+          );
         }
         await _require(prefs.setString(_switchKey, checkpoint));
         try {
@@ -1853,7 +1948,8 @@ class LocalAssignmentRepository {
       await prefs.reload();
     } catch (reloadError) {
       throw LocalStorageWriteException(
-          '$failureMessage，写入结果未确认；重新读取也失败：$reloadError');
+        '$failureMessage，写入结果未确认；重新读取也失败：$reloadError',
+      );
     }
     String? durable;
     try {
@@ -1873,7 +1969,9 @@ class LocalAssignmentRepository {
   }
 
   static ({bool sync, Map<String, dynamic> values}) _validateScope(
-      SharedPreferences prefs, Map<String, dynamic> snapshot) {
+    SharedPreferences prefs,
+    Map<String, dynamic> snapshot,
+  ) {
     final settings = snapshot.containsKey(_settingsCheckpointMarker);
     final sync = settings || snapshot.containsKey(_notebookCheckpointMarker);
     if (sync &&
@@ -1925,7 +2023,9 @@ class LocalAssignmentRepository {
   }
 
   static Future<void> _restoreScope(
-      SharedPreferences prefs, Map<String, dynamic> snapshot) async {
+    SharedPreferences prefs,
+    Map<String, dynamic> snapshot,
+  ) async {
     final (sync: sync, values: raw) = _validateScope(prefs, snapshot);
     final keys = sync ? raw.keys : _scopedKeys;
     for (final key in keys) {
@@ -1951,9 +2051,11 @@ class LocalAssignmentRepository {
     }
     if (sync) return;
     final owner = snapshot['owner'] as String?;
-    await _require(owner == null
-        ? prefs.remove(_ownerKey)
-        : prefs.setString(_ownerKey, owner));
+    await _require(
+      owner == null
+          ? prefs.remove(_ownerKey)
+          : prefs.setString(_ownerKey, owner),
+    );
   }
 
   final Map<String, String> _recoveryStatusByKey = {};
@@ -1972,42 +2074,66 @@ class LocalAssignmentRepository {
     _key,
     'course_refs',
   };
+
+  @visibleForTesting
+  static ({
+    List<String> scopedKeys,
+    List<String> notebookCheckpointKeys,
+    List<String> settingsCheckpointKeys,
+    Set<String> publicationKeys,
+    Set<String> accountReloadKeys,
+  })
+  get storageKeyListsForTest => (
+    scopedKeys: _scopedKeys,
+    notebookCheckpointKeys: _notebookCheckpointKeys,
+    settingsCheckpointKeys: _settingsCheckpointKeys,
+    publicationKeys: _publicationKeys,
+    accountReloadKeys: _accountReloadKeys,
+  );
+  @override
   bool get accountReloadDataNeedsRecovery =>
       _accountReloadKeys.any(_recoveryStatusByKey.containsKey);
   int _accountReloadRecoveryRevision = 0;
+  @override
   int get accountReloadRecoveryRevision => _accountReloadRecoveryRevision;
+  @override
   bool get syncCheckpointNeedsRecovery =>
       _recoveryStatusByKey.containsKey(_switchRecoveryKey);
   String? _checkpointRecoveryFingerprint;
+  @override
   String? get checkpointRecoveryFingerprint => _checkpointRecoveryFingerprint;
   String? _unverifiedRecoveryAccount;
 
+  @override
   bool hasUnverifiedCheckpointCopy(String account) =>
       _unverifiedRecoveryAccount == _owner(account);
 
+  @override
   Future<bool> cloudPushIsAllowed(
     String account, {
     required Future<bool> Function() canCommit,
-  }) =>
-      runScopedWrite((_) async => !syncCheckpointNeedsRecovery,
-          account: account, canCommit: canCommit);
+  }) => runScopedWrite(
+    (_) async => !syncCheckpointNeedsRecovery,
+    account: account,
+    canCommit: canCommit,
+  );
 
-  void _refreshCheckpointRecovery(SharedPreferences prefs,
-      {bool includePending = false}) {
+  void _refreshCheckpointRecovery(
+    SharedPreferences prefs, {
+    bool includePending = false,
+  }) {
     final owner = prefs.get(_ownerKey);
     _unverifiedRecoveryAccount =
         owner is String && prefs.containsKey('$_unverifiedActivePrefix$owner')
-            ? owner
-            : null;
+        ? owner
+        : null;
     final backup = prefs.get(_switchRecoveryKey);
     final pending = includePending ? prefs.get(_switchKey) : null;
     _checkpointRecoveryFingerprint = backup == null && pending == null
         ? null
-        : AccountIdentity.hash(jsonEncode([
-            backup,
-            prefs.get(_switchRecoveryHistoryKey),
-            pending,
-          ]));
+        : AccountIdentity.hash(
+            jsonEncode([backup, prefs.get(_switchRecoveryHistoryKey), pending]),
+          );
     if (_checkpointRecoveryFingerprint != null) {
       _recoveryStatusByKey[_switchRecoveryKey] = _switchRecoveryWarning;
     } else {
@@ -2015,50 +2141,62 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies(
     String account, {
     required Future<bool> Function() canCommit,
-  }) =>
-      _serialized(() async {
-        if (!await canCommit()) return null;
-        final prefs = await SharedPreferences.getInstance();
-        if (!crossEngineLockEnabled) await prefs.reload();
-        final owner = _owner(account);
-        if (!await canCommit() || prefs.get(_ownerKey) != owner) return null;
-        final primary = prefs.get(_switchRecoveryKey);
-        final history = prefs.get(_switchRecoveryHistoryKey);
-        final active = prefs.get('$_unverifiedActivePrefix$owner');
-        final archived =
-            active == null ? null : prefs.get('$_archivePrefix$owner');
-        final pending = prefs.get(_switchKey);
-        if (primary == null &&
-            history == null &&
-            active == null &&
-            pending == null) {
-          return null;
-        }
-        final verifiedArchive = _checkpointValues(archived, owner);
-        final slots = history is List
-            ? history.take(_maxAdditionalRecoveryBackups).toList()
-            : const [];
-        final copies = <CheckpointRecoveryCopy>[
-          if (primary != null || pending != null)
-            _exportRecoveryCopy(
-                primary, owner, CheckpointRecoverySource.primary, 0),
-          for (var index = 0; index < slots.length; index++)
-            _exportRecoveryCopy(
-                slots[index], owner, CheckpointRecoverySource.history, index),
-          if (active != null)
-            _exportRecoveryCopy(
-                active, owner, CheckpointRecoverySource.unverifiedActive, 0,
-                corroboratedBy: verifiedArchive ?? const {}),
-        ];
-        return (
-          fingerprint: AccountIdentity.hash(
-              jsonEncode([owner, primary, history, active, archived, pending])),
-          copies: List<CheckpointRecoveryCopy>.unmodifiable(copies),
-        );
-      });
+  }) => _serialized(() async {
+    if (!await canCommit()) return null;
+    final prefs = await SharedPreferences.getInstance();
+    if (!crossEngineLockEnabled) await prefs.reload();
+    final owner = _owner(account);
+    if (!await canCommit() || prefs.get(_ownerKey) != owner) return null;
+    final primary = prefs.get(_switchRecoveryKey);
+    final history = prefs.get(_switchRecoveryHistoryKey);
+    final active = prefs.get('$_unverifiedActivePrefix$owner');
+    final archived = active == null ? null : prefs.get('$_archivePrefix$owner');
+    final pending = prefs.get(_switchKey);
+    if (primary == null &&
+        history == null &&
+        active == null &&
+        pending == null) {
+      return null;
+    }
+    final verifiedArchive = _checkpointValues(archived, owner);
+    final slots = history is List
+        ? history.take(_maxAdditionalRecoveryBackups).toList()
+        : const [];
+    final copies = <CheckpointRecoveryCopy>[
+      if (primary != null || pending != null)
+        _exportRecoveryCopy(
+          primary,
+          owner,
+          CheckpointRecoverySource.primary,
+          0,
+        ),
+      for (var index = 0; index < slots.length; index++)
+        _exportRecoveryCopy(
+          slots[index],
+          owner,
+          CheckpointRecoverySource.history,
+          index,
+        ),
+      if (active != null)
+        _exportRecoveryCopy(
+          active,
+          owner,
+          CheckpointRecoverySource.unverifiedActive,
+          0,
+          corroboratedBy: verifiedArchive ?? const {},
+        ),
+    ];
+    return (
+      fingerprint: AccountIdentity.hash(
+        jsonEncode([owner, primary, history, active, archived, pending]),
+      ),
+      copies: List<CheckpointRecoveryCopy>.unmodifiable(copies),
+    );
+  });
 
   static Map<String, dynamic>? _checkpointValues(Object? raw, String owner) {
     if (raw is! String ||
@@ -2087,7 +2225,8 @@ class LocalAssignmentRepository {
   }) {
     final values = _checkpointValues(raw, owner);
     final data = <String, Object?>{};
-    var state = raw == null ||
+    var state =
+        raw == null ||
             (raw is String &&
                 raw.length < 128 &&
                 raw.startsWith('{"type":"checkpoint_backup_unavailable"'))
@@ -2098,7 +2237,7 @@ class LocalAssignmentRepository {
         _notebookKey,
         _pinnedV2Key,
         _courseworkStateKey,
-        _courseTermPreferencesKey
+        _courseTermPreferencesKey,
       };
       var skipped = false;
       for (final key in exportKeys) {
@@ -2139,30 +2278,32 @@ class LocalAssignmentRepository {
     );
   }
 
+  @override
   Future<bool> clearCloudCheckpointRecoveryBackup(
     String account, {
     required String fingerprint,
     required Future<bool> Function() canCommit,
-  }) =>
-      _serialized(() async {
-        await _checkSyncCommit(canCommit);
-        final prefs = await SharedPreferences.getInstance();
-        if (!crossEngineLockEnabled) await prefs.reload();
-        if (prefs.getString(_ownerKey) != _owner(account)) {
-          throw StaleSessionWriteException('当前账号已变化，请重新打开备份页面');
-        }
-        _refreshCheckpointRecovery(prefs, includePending: true);
-        if (checkpointRecoveryFingerprint != fingerprint) return false;
-        await _checkSyncCommit(canCommit);
-        for (final key in [_switchRecoveryHistoryKey, _switchRecoveryKey]) {
-          if (prefs.containsKey(key)) await _removeVerified(prefs, key);
-        }
-        _refreshCheckpointRecovery(prefs, includePending: true);
-        return !syncCheckpointNeedsRecovery;
-      });
+  }) => _serialized(() async {
+    await _checkSyncCommit(canCommit);
+    final prefs = await SharedPreferences.getInstance();
+    if (!crossEngineLockEnabled) await prefs.reload();
+    if (prefs.getString(_ownerKey) != _owner(account)) {
+      throw StaleSessionWriteException('当前账号已变化，请重新打开备份页面');
+    }
+    _refreshCheckpointRecovery(prefs, includePending: true);
+    if (checkpointRecoveryFingerprint != fingerprint) return false;
+    await _checkSyncCommit(canCommit);
+    for (final key in [_switchRecoveryHistoryKey, _switchRecoveryKey]) {
+      if (prefs.containsKey(key)) await _removeVerified(prefs, key);
+    }
+    _refreshCheckpointRecovery(prefs, includePending: true);
+    return !syncCheckpointNeedsRecovery;
+  });
+  @override
   String? get recoveryWarning => _recoveryStatusByKey.isEmpty
       ? null
       : _recoveryStatusByKey.values.join('；');
+  @override
   set recoveryWarning(String? value) {
     _recoveryStatusByKey.clear();
     if (value != null && value.isNotEmpty) {
@@ -2170,6 +2311,7 @@ class LocalAssignmentRepository {
     }
   }
 
+  @override
   Future<List<CourseRef>> loadCourses({String? account}) =>
       _serialized(() => _loadCourses(account: account));
 
@@ -2196,50 +2338,50 @@ class LocalAssignmentRepository {
     }
     if (damaged) {
       if (!p.containsKey('course_refs_recovery_backup')) {
-        await _require(p.setString('course_refs_recovery_backup',
-            raw is String ? raw : jsonEncode(raw)));
+        await _require(
+          p.setString(
+            'course_refs_recovery_backup',
+            raw is String ? raw : jsonEncode(raw),
+          ),
+        );
       }
-      _setRecoveryStatus(
-        'course_refs',
-        '部分课程资料无法读取，原始资料已备份；已保留可读取的作业，请重新同步。',
-      );
+      _setRecoveryStatus('course_refs', '部分课程资料无法读取，原始资料已备份；已保留可读取的作业，请重新同步。');
     }
     return valid;
   }
 
+  @override
   Future<void> saveCourses(
     List<CourseRef> courses, {
     String? account,
     Future<bool> Function()? canCommit,
-  }) =>
-      _serialized(() async {
-        final p = await SharedPreferences.getInstance();
-        if (!crossEngineLockEnabled) {
-          await p.reload();
-        }
-        if (canCommit != null && !await canCommit()) {
-          throw StaleSessionWriteException('账号会话已变化，旧课程结果已拒绝提交');
-        }
-        if (account != null) {
-          _checkOwner(p, account);
-        } else if (p.containsKey(_switchKey)) {
-          throw StaleSessionWriteException('账号本机记录切换未完成，请重新登录后恢复');
-        }
-        await _writeVerified(
-          p,
-          'course_refs',
-          jsonEncode(courses.map((c) => c.toJson()).toList()),
-          '课程保存失败',
-        );
-      });
+  }) => _serialized(() async {
+    final p = await SharedPreferences.getInstance();
+    if (!crossEngineLockEnabled) {
+      await p.reload();
+    }
+    if (canCommit != null && !await canCommit()) {
+      throw StaleSessionWriteException('账号会话已变化，旧课程结果已拒绝提交');
+    }
+    if (account != null) {
+      _checkOwner(p, account);
+    } else if (p.containsKey(_switchKey)) {
+      throw StaleSessionWriteException('账号本机记录切换未完成，请重新登录后恢复');
+    }
+    await _writeVerified(
+      p,
+      'course_refs',
+      jsonEncode(courses.map((c) => c.toJson()).toList()),
+      '课程保存失败',
+    );
+  });
 
+  @override
   Future<List<Assignment>> loadHiddenAssignments() => _serialized(() async {
-        final state = await _read();
-        return state.byId.values
-            .where((a) => state.hidden.contains(a.id))
-            .toList()
-          ..sort(Assignment.compareByDeadline);
-      });
+    final state = await _read();
+    return state.byId.values.where((a) => state.hidden.contains(a.id)).toList()
+      ..sort(Assignment.compareByDeadline);
+  });
 
   Future<void>? _tail;
 
@@ -2247,8 +2389,9 @@ class LocalAssignmentRepository {
     // Seed lazily in the caller's zone, including WidgetTester's fake clock.
     final result = (_tail ?? Future<void>.value()).then((_) async {
       if (!crossEngineLockEnabled) return action();
-      final acquired =
-          await _backgroundReminderGateway.acquireWriteLease(_writeOwner);
+      final acquired = await _backgroundReminderGateway.acquireWriteLease(
+        _writeOwner,
+      );
       if (!acquired) {
         throw StateError('本机数据正在被另一后台任务更新，请稍后重试');
       }
@@ -2266,8 +2409,9 @@ class LocalAssignmentRepository {
         try {
           await _backgroundReminderGateway.releaseWriteLease(_writeOwner);
         } catch (releaseError, releaseStack) {
-          _backgroundReminderGateway
-              .schedulePendingWriteReleaseRetry(_writeOwner);
+          _backgroundReminderGateway.schedulePendingWriteReleaseRetry(
+            _writeOwner,
+          );
           // Never let a release failure hide the real persistence error; when
           // the action succeeded, the unconfirmed release is the only failure.
           if (primaryError == null) {
@@ -2287,40 +2431,48 @@ class LocalAssignmentRepository {
     return result;
   }
 
+  @override
   void dispose() {
     _backgroundReminderGateway.cancelPendingWriteReleaseRetry(_writeOwner);
   }
 
+  @override
   Future<List<Assignment>> loadJournal() =>
       _serialized(() async => (await _read()).journal);
 
+  @override
   Future<List<Assignment>> loadAssignments() =>
       _serialized(() async => (await _read()).pending);
 
+  @override
   Future<DateTime?> lastSyncAt() =>
       _serialized(() async => (await _read()).lastSync);
 
-  Future<List<Assignment>> mergeAndSave(List<Assignment> incoming,
-          {bool completeSync = true, Future<bool> Function()? canCommit}) =>
-      _serialized(() async {
-        if (canCommit != null && !await canCommit()) {
-          throw StaleSessionWriteException('账号会话已变化，旧同步结果已拒绝提交');
-        }
-        final state = await _read();
-        state.merge(incoming);
-        if (completeSync && state.identityConflictCount == 0) {
-          state.lastSync = _now();
-        }
-        await _save(
-          state,
-          canCommit: canCommit,
-          rejectedMessage: '账号会话已变化，旧同步结果已拒绝提交',
-        );
-        _identityConflictCount = state.identityConflictCount;
-        _identityConflictSources = {...state.identityConflictSources};
-        return state.pending;
-      });
+  @override
+  Future<List<Assignment>> mergeAndSave(
+    List<Assignment> incoming, {
+    bool completeSync = true,
+    Future<bool> Function()? canCommit,
+  }) => _serialized(() async {
+    if (canCommit != null && !await canCommit()) {
+      throw StaleSessionWriteException('账号会话已变化，旧同步结果已拒绝提交');
+    }
+    final state = await _read();
+    state.merge(incoming);
+    if (completeSync && state.identityConflictCount == 0) {
+      state.lastSync = _now();
+    }
+    await _save(
+      state,
+      canCommit: canCommit,
+      rejectedMessage: '账号会话已变化，旧同步结果已拒绝提交',
+    );
+    _identityConflictCount = state.identityConflictCount;
+    _identityConflictSources = {...state.identityConflictSources};
+    return state.pending;
+  });
 
+  @override
   Future<List<Assignment>> updateCompletion(String id, bool hidden) =>
       _serialized(() async {
         final state = await _read();
@@ -2336,76 +2488,81 @@ class LocalAssignmentRepository {
   /// Applies one hide/restore operation to every source in a coursework group.
   /// The optional commit gate runs inside the serialized write transaction so
   /// an account/session change cannot partially hide a stale group.
+  @override
   Future<List<Assignment>> updateCompletionMany(
     Iterable<String> ids,
     bool hidden, {
     Future<bool> Function()? canCommit,
-  }) =>
-      _serialized(() async {
-        if (canCommit != null && !await canCommit()) {
-          throw StaleSessionWriteException('账号会话已变化，旧隐藏结果已拒绝提交');
-        }
-        final state = await _read();
-        final existing = ids.where(state.byId.containsKey).toSet();
-        if (hidden) {
-          state.hidden.addAll(existing);
-        } else {
-          state.hidden.removeAll(existing);
-        }
-        await _save(
-          state,
-          canCommit: canCommit,
-          rejectedMessage: '账号会话已变化，旧隐藏结果已拒绝提交',
-        );
-        return state.pending;
-      });
+  }) => _serialized(() async {
+    if (canCommit != null && !await canCommit()) {
+      throw StaleSessionWriteException('账号会话已变化，旧隐藏结果已拒绝提交');
+    }
+    final state = await _read();
+    final existing = ids.where(state.byId.containsKey).toSet();
+    if (hidden) {
+      state.hidden.addAll(existing);
+    } else {
+      state.hidden.removeAll(existing);
+    }
+    await _save(
+      state,
+      canCommit: canCommit,
+      rejectedMessage: '账号会话已变化，旧隐藏结果已拒绝提交',
+    );
+    return state.pending;
+  });
 
   static List<Assignment> mergeAssignments(
-      List<Assignment> existing, List<Assignment> incoming,
-      {Set<String> hiddenCompletedIds = const {},
-      bool includeCompleted = false}) {
+    List<Assignment> existing,
+    List<Assignment> incoming, {
+    Set<String> hiddenCompletedIds = const {},
+    bool includeCompleted = false,
+  }) {
     final state = _Journal(existing, {...hiddenCompletedIds}, null);
     state.merge(incoming);
     return includeCompleted ? state.journal : state.pending;
   }
 
+  @override
   Future<void> clear() => _serialized(() async {
-        _lastVerifiedRawByKey.clear();
-        final prefs = await SharedPreferences.getInstance();
-        var failures = 0;
-        for (final key in {
-          'sync_attempt_at',
-          'sync_data_at',
-          'course_refs',
-          'unfollowed_courses',
-          _oldItems,
-          _oldHidden,
-          _oldSync,
-          _key,
-          '${_key}_recovery_backup',
-          '${_key}_recovery_backups',
-          ..._scopedKeys,
-          _ownerKey,
-          _switchKey,
-          _switchRecoveryKey,
-          _switchRecoveryHistoryKey,
-          _switchRecoveryOwnerKey,
-          '${_switchKey}_recovery_scopes',
-          ...prefs.getKeys().where((key) =>
-              key.startsWith(_archivePrefix) ||
-              key.startsWith(_unverifiedActivePrefix)),
-        }) {
-          try {
-            await _removeVerified(prefs, key);
-          } catch (_) {
-            failures++;
-          }
-        }
-        if (failures != 0) {
-          debugPrint('[JournalRecovery] logout_cleanup_failed=$failures');
-          throw const LocalStorageWriteException('待办同步本机记录删除失败');
-        }
-      });
+    _lastVerifiedRawByKey.clear();
+    final prefs = await SharedPreferences.getInstance();
+    var failures = 0;
+    for (final key in {
+      'sync_attempt_at',
+      'sync_data_at',
+      'course_refs',
+      'unfollowed_courses',
+      _oldItems,
+      _oldHidden,
+      _oldSync,
+      _key,
+      '${_key}_recovery_backup',
+      '${_key}_recovery_backups',
+      ..._scopedKeys,
+      _ownerKey,
+      _switchKey,
+      _switchRecoveryKey,
+      _switchRecoveryHistoryKey,
+      _switchRecoveryOwnerKey,
+      '${_switchKey}_recovery_scopes',
+      ...prefs.getKeys().where(
+        (key) =>
+            key.startsWith(_archivePrefix) ||
+            key.startsWith(_unverifiedActivePrefix),
+      ),
+    }) {
+      try {
+        await _removeVerified(prefs, key);
+      } catch (_) {
+        failures++;
+      }
+    }
+    if (failures != 0) {
+      debugPrint('[JournalRecovery] logout_cleanup_failed=$failures');
+      throw const LocalStorageWriteException('待办同步本机记录删除失败');
+    }
+  });
 
   Future<_Journal> _read() async {
     final prefs = await SharedPreferences.getInstance();
@@ -2422,11 +2579,18 @@ class LocalAssignmentRepository {
         }
         final records = decoded['records'] as List;
         final courseTaskKeys = <String, String>{};
-        final valid = await _readRecords(records, prefs, encoded,
-            courseTaskKeys: courseTaskKeys);
-        return _Journal(valid, Set<String>.from(decoded['hidden'] as List),
-            DateTime.tryParse(decoded['lastSync'] as String? ?? '')?.toLocal(),
-            courseTaskKeys: courseTaskKeys);
+        final valid = await _readRecords(
+          records,
+          prefs,
+          encoded,
+          courseTaskKeys: courseTaskKeys,
+        );
+        return _Journal(
+          valid,
+          Set<String>.from(decoded['hidden'] as List),
+          DateTime.tryParse(decoded['lastSync'] as String? ?? '')?.toLocal(),
+          courseTaskKeys: courseTaskKeys,
+        );
       } on FormatException {
         await _backupDamaged(prefs, encoded);
         return _Journal([], {}, null);
@@ -2438,8 +2602,11 @@ class LocalAssignmentRepository {
     final rawLegacy = prefs.getString(_oldItems) ?? '[]';
     List<Assignment> items;
     try {
-      items =
-          await _readRecords(jsonDecode(rawLegacy) as List, prefs, rawLegacy);
+      items = await _readRecords(
+        jsonDecode(rawLegacy) as List,
+        prefs,
+        rawLegacy,
+      );
     } on FormatException {
       await _backupDamaged(prefs, rawLegacy);
       items = [];
@@ -2464,11 +2631,12 @@ class LocalAssignmentRepository {
     final foreignOnly =
         retained.isEmpty && items.any((item) => obsolete(item.id));
     final state = _Journal(
-        retained,
-        hidden,
-        foreignOnly
-            ? null
-            : DateTime.tryParse(prefs.getString(_oldSync) ?? '')?.toLocal());
+      retained,
+      hidden,
+      foreignOnly
+          ? null
+          : DateTime.tryParse(prefs.getString(_oldSync) ?? '')?.toLocal(),
+    );
     await _save(state);
     for (final key in [_oldItems, _oldHidden, _oldSync]) {
       await prefs.remove(key);
@@ -2477,8 +2645,11 @@ class LocalAssignmentRepository {
   }
 
   Future<List<Assignment>> _readRecords(
-      List<Object?> records, SharedPreferences prefs, String raw,
-      {Map<String, String>? courseTaskKeys}) async {
+    List<Object?> records,
+    SharedPreferences prefs,
+    String raw, {
+    Map<String, String>? courseTaskKeys,
+  }) async {
     final valid = <Assignment>[];
     for (final record in records) {
       try {
@@ -2575,33 +2746,32 @@ class LocalAssignmentRepository {
     }
     final timing = SyncTimingRecorder.current;
     final changed = timing != null && prefs.get(_key) != raw;
-    await _writeVerified(
-      prefs,
-      _key,
-      raw,
-      '未能保存本机作业记录',
-    );
+    await _writeVerified(prefs, _key, raw, '未能保存本机作业记录');
     if (changed) timing.journalChanged = true;
   }
 }
 
 class _Journal {
-  _Journal(List<Assignment> records, this.hidden, this.lastSync,
-      {Map<String, String> courseTaskKeys = const {}})
-      : byId = {
-          // The UI reads the full journal, so migrate legacy completion labels
-          // into status instead of filtering them only from the pending getter.
-          for (final a in records)
-            a.id:
-                _oldCompletedPeerReview(a) ? a.copyWith(status: 'submitted') : a
-        },
-        courseTaskKeys = {
-          ...courseTaskKeys,
-          for (final a in records)
-            if (a.source == AssignmentSource.classroomActivity &&
-                a.courseTaskKey != null)
-              a.id: a.courseTaskKey!,
-        };
+  _Journal(
+    List<Assignment> records,
+    this.hidden,
+    this.lastSync, {
+    Map<String, String> courseTaskKeys = const {},
+  }) : byId = {
+         // The UI reads the full journal, so migrate legacy completion labels
+         // into status instead of filtering them only from the pending getter.
+         for (final a in records)
+           a.id: _oldCompletedPeerReview(a)
+               ? a.copyWith(status: 'submitted')
+               : a,
+       },
+       courseTaskKeys = {
+         ...courseTaskKeys,
+         for (final a in records)
+           if (a.source == AssignmentSource.classroomActivity &&
+               a.courseTaskKey != null)
+             a.id: a.courseTaskKey!,
+       };
   final Map<String, Assignment> byId;
   final Map<String, String> courseTaskKeys;
   final Set<String> hidden;
@@ -2610,17 +2780,19 @@ class _Journal {
   final identityConflictSources = <String>{};
 
   Map<String, dynamic> toJson() => {
-        'schemaVersion': 2,
-        'records': byId.values
-            .map((a) => {
-                  ...a.toJson(),
-                  if (courseTaskKeys[a.id] != null)
-                    'courseTaskKey': courseTaskKeys[a.id],
-                })
-            .toList(),
-        'hidden': hidden.toList()..sort(),
-        'lastSync': lastSync?.toUtc().toIso8601String(),
-      };
+    'schemaVersion': 2,
+    'records': byId.values
+        .map(
+          (a) => {
+            ...a.toJson(),
+            if (courseTaskKeys[a.id] != null)
+              'courseTaskKey': courseTaskKeys[a.id],
+          },
+        )
+        .toList(),
+    'hidden': hidden.toList()..sort(),
+    'lastSync': lastSync?.toUtc().toIso8601String(),
+  };
   List<Assignment> get journal =>
       byId.values.where((a) => !hidden.contains(a.id)).toList()
         ..sort(Assignment.compareByDeadline);
@@ -2632,8 +2804,9 @@ class _Journal {
   static bool _oldCompletedPeerReview(Assignment a) =>
       !_isTypedClassroomTask(a) &&
       a.status == 'pending' &&
-      RegExp(r'^互评作业\s+(已互评|已完成|已提交|已评价|评价完成|互评完成)$')
-          .hasMatch(a.requirementsText.trim());
+      RegExp(
+        r'^互评作业\s+(已互评|已完成|已提交|已评价|评价完成|互评完成)$',
+      ).hasMatch(a.requirementsText.trim());
 
   static bool _isTypedClassroomTask(Assignment a) =>
       a.source == AssignmentSource.classroomActivity &&
@@ -2695,7 +2868,8 @@ class _Journal {
         .where((a) => (_classroomTaskKey(a) ?? courseTaskKeys[a.id]) == key)
         .toList();
     final incompatible = matches.any(
-        (a) => a.activityType != null && a.activityType != item.activityType);
+      (a) => a.activityType != null && a.activityType != item.activityType,
+    );
     Assignment? prior;
     if (matches.length > 1 || incompatible) {
       // Never choose one alias and delete the others. Their IDs may each own
@@ -2705,9 +2879,10 @@ class _Journal {
       for (final alias in matches) {
         if (alias.id == item.id) continue;
         byId[alias.id] = alias.copyWith(
-            status: 'unknown',
-            availability: AssignmentAvailability.unknown,
-            clearCompletedAt: true);
+          status: 'unknown',
+          availability: AssignmentAvailability.unknown,
+          clearCompletedAt: true,
+        );
       }
       prior = byId[item.id];
       if (prior != null &&
@@ -2727,19 +2902,21 @@ class _Journal {
     if (prior != null) {
       if (item.lastSyncedAt.isBefore(prior.lastSyncedAt)) return;
       item = item.copyWith(
-          id: prior.id,
-          submitUrl: item.submitUrl ?? prior.submitUrl,
-          aiPracticePublishUuid: item.submitUrl == null
-              ? prior.aiPracticePublishUuid
-              : item.aiPracticePublishUuid);
+        id: prior.id,
+        submitUrl: item.submitUrl ?? prior.submitUrl,
+        aiPracticePublishUuid: item.submitUrl == null
+            ? prior.aiPracticePublishUuid
+            : item.aiPracticePublishUuid,
+      );
       // An opaque legacy ID depends on its verified activity URL. A work URL
       // or a URL for another activity must not change that retained identity.
       if (item.submitUrl != null && item.linkedActivityKey != key) {
         item = item.copyWith(
-            submitUrl: prior.submitUrl,
-            aiPracticePublishUuid: prior.aiPracticePublishUuid,
-            clearAiPracticePublishUuid: prior.aiPracticePublishUuid == null,
-            clearSubmitUrl: prior.submitUrl == null);
+          submitUrl: prior.submitUrl,
+          aiPracticePublishUuid: prior.aiPracticePublishUuid,
+          clearAiPracticePublishUuid: prior.aiPracticePublishUuid == null,
+          clearSubmitUrl: prior.submitUrl == null,
+        );
       }
       item = _preserveFailedDeadline(item, prior);
     }
@@ -2771,17 +2948,19 @@ class _Journal {
     }
     // Completed work sometimes stops exposing its deadline in a refreshed
     // list. That absence is not evidence that the previous time was wrong.
-    final preserveCompleted = next.isCompleted &&
+    final preserveCompleted =
+        next.isCompleted &&
         !next.deadlineTrusted &&
         prior.deadlineTrusted &&
         prior.deadlineAt != null;
     if (!next.deadlineReadFailed && !preserveCompleted) return next;
     return next.copyWith(
-        deadlineAt: prior.deadlineAt,
-        deadlineTrusted: prior.deadlineTrusted,
-        deadlineRawText: prior.deadlineRawText,
-        clearDeadlineRawText: prior.deadlineRawText == null,
-        clearDeadlineAt: prior.deadlineAt == null);
+      deadlineAt: prior.deadlineAt,
+      deadlineTrusted: prior.deadlineTrusted,
+      deadlineRawText: prior.deadlineRawText,
+      clearDeadlineRawText: prior.deadlineRawText == null,
+      clearDeadlineAt: prior.deadlineAt == null,
+    );
   }
 
   void merge(List<Assignment> incoming) {
@@ -2799,13 +2978,15 @@ class _Journal {
           if (prior?.hasExamIdentity == true) {
             final info = item.exam!.retainingHistoricalTimes(prior!.exam!);
             item = item.copyWith(
-                exam: info,
-                deadlineAt: info.endAt,
-                deadlineTrusted: info.endTrusted,
-                clearDeadlineAt: info.endAt == null);
+              exam: info,
+              deadlineAt: info.endAt,
+              deadlineTrusted: info.endTrusted,
+              clearDeadlineAt: info.endAt == null,
+            );
           }
-          byId[item.id] =
-              item.isCompleted ? item : item.copyWith(clearCompletedAt: true);
+          byId[item.id] = item.isCompleted
+              ? item
+              : item.copyWith(clearCompletedAt: true);
         }
         continue;
       }
@@ -2817,19 +2998,23 @@ class _Journal {
       // even when an earlier upgrade retained an opaque journal ID.
       final classroomKey = _classroomTaskKey(item);
       if (classroomKey != null &&
-          byId.values.any((a) =>
-              _isTypedClassroomTask(a) &&
-              (_classroomTaskKey(a) ?? courseTaskKeys[a.id]) == classroomKey)) {
+          byId.values.any(
+            (a) =>
+                _isTypedClassroomTask(a) &&
+                (_classroomTaskKey(a) ?? courseTaskKeys[a.id]) == classroomKey,
+          )) {
         continue;
       }
       final key = _workKey(item) ?? _activityKey(item) ?? item.id;
       var prior = byId[key];
       if (prior != null && _isTypedClassroomTask(prior)) continue;
-      final aliases = <String>{
-        ...oldIds.remove(key) ?? const <String>[],
-        ...oldIds.remove(_activityKey(item)) ?? const <String>[]
-      }..removeWhere(
-          (id) => byId[id] != null && _isTypedClassroomTask(byId[id]!));
+      final aliases =
+          <String>{
+            ...oldIds.remove(key) ?? const <String>[],
+            ...oldIds.remove(_activityKey(item)) ?? const <String>[],
+          }..removeWhere(
+            (id) => byId[id] != null && _isTypedClassroomTask(byId[id]!),
+          );
       final candidates = {if (prior != null) key, ...aliases};
       if (candidates.length > 1) {
         identityConflictCount++;
@@ -2855,7 +3040,9 @@ class _Journal {
             !item.isCompleted &&
             item.status != 'returned') {
           item = item.copyWith(
-              status: prior.status, completedAt: prior.completedAt);
+            status: prior.status,
+            completedAt: prior.completedAt,
+          );
         }
       }
       if (_oldCompletedPeerReview(item)) {

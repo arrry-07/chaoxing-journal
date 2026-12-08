@@ -33,7 +33,12 @@ class JournalEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     return JournalGroupedCard(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
+      padding: const EdgeInsets.fromLTRB(
+        JournalSpacing.xl,
+        JournalSpacing.xxl,
+        JournalSpacing.xl,
+        22,
+      ),
       children: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -46,18 +51,10 @@ class JournalEmptyState extends StatelessWidget {
                 color: journal.parchment,
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                icon,
-                size: 24,
-                color: iconColor ?? journal.accent,
-              ),
+              child: Icon(icon, size: 24, color: iconColor ?? journal.accent),
             ),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: journal.section,
-            ),
+            const SizedBox(height: JournalSpacing.md),
+            Text(title, textAlign: TextAlign.center, style: journal.section),
             if (subtitle != null && subtitle!.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
@@ -67,7 +64,7 @@ class JournalEmptyState extends StatelessWidget {
               ),
             ],
             if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: JournalSpacing.lg),
               JournalSecondaryButton(
                 buttonKey: actionKey,
                 label: actionLabel!,
@@ -77,11 +74,8 @@ class JournalEmptyState extends StatelessWidget {
               ),
             ],
             if (secondaryLabel != null && onSecondary != null) ...[
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: onSecondary,
-                child: Text(secondaryLabel!),
-              ),
+              const SizedBox(height: JournalSpacing.sm),
+              TextButton(onPressed: onSecondary, child: Text(secondaryLabel!)),
             ],
           ],
         ),

@@ -1,17 +1,26 @@
 name: study_assistant_mobile
 description: 学习通作业提醒本地版 App。
 publish_to: "none"
-version: 2.4.0+175
-# formal-release: 2.4.0+175
+resolution: workspace
+version: 2.5.0+176
+# formal-release: 2.5.0+176
 
 environment:
-  sdk: ">=3.4.0 <4.0.0"
+  sdk: ^3.11.0
 
 dependencies:
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  campus_client:
+    path: ../packages/campus_client
+  chaoxing_client:
+    path: ../packages/chaoxing_client
+  journal_core:
+    path: ../packages/journal_core
+  journal_data:
+    path: ../packages/journal_data
   crypto: ^3.0.7
   cryptography: ^2.7.0
   dio: ^5.7.0

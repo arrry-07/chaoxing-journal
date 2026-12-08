@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../models/platform_channels.dart';
+import 'package:journal_core/journal_core.dart';
 
-import '../models/reminder_history.dart';
-import 'assignment_reminder_planner.dart';
-import 'background_check_settings.dart';
+export 'package:journal_core/journal_core.dart'
+    show
+        ReminderPlanState,
+        TestDeadlineNotificationOutcome,
+        TestDeadlineNotificationStatus;
 
 /// A native reminder operation failed after the bridge was reported available.
 /// Critical callers must surface this instead of treating a missing result as
@@ -30,36 +32,7 @@ enum BackgroundSyncTrigger {
   foregroundDue,
 }
 
-enum NotificationRemoteAuthorization {
-  granted,
-  outsideWindow,
-  stale,
-}
-
-enum TestDeadlineNotificationStatus {
-  posted,
-  scheduled,
-  quietHours,
-  blocked,
-}
-
-class TestDeadlineNotificationOutcome {
-  const TestDeadlineNotificationOutcome({
-    required this.status,
-    this.channelId,
-    this.warning,
-    this.retryAfterAt,
-  });
-
-  final TestDeadlineNotificationStatus status;
-  final String? channelId;
-  final String? warning;
-  final DateTime? retryAfterAt;
-
-  bool get accepted =>
-      status == TestDeadlineNotificationStatus.posted ||
-      status == TestDeadlineNotificationStatus.scheduled;
-}
+enum NotificationRemoteAuthorization { granted, outsideWindow, stale }
 
 class NotificationRemoteStartContext {
   const NotificationRemoteStartContext({
@@ -87,33 +60,6 @@ class SyncLeaseResult {
   final bool waited;
   final DateTime? lastAttemptAt;
   final DateTime? lastFullSuccessAt;
-}
-
-class ReminderPlanState {
-  const ReminderPlanState({
-    required this.accountHash,
-    required this.sessionEpoch,
-    required this.baselineCompleted,
-    required this.knownAssignmentIds,
-    required this.sentNewAssignmentIds,
-    required this.lastAttemptAt,
-    required this.lastFullSuccessAt,
-    required this.pendingUpdate,
-    required this.mutationVersion,
-    Set<String>? baselinedSources,
-  }) : baselinedSources = baselinedSources ??
-            (baselineCompleted ? const {'courseWork'} : const {});
-
-  final String accountHash;
-  final int sessionEpoch;
-  final bool baselineCompleted;
-  final Set<String> baselinedSources;
-  final Set<String> knownAssignmentIds;
-  final Set<String> sentNewAssignmentIds;
-  final DateTime? lastAttemptAt;
-  final DateTime? lastFullSuccessAt;
-  final bool pendingUpdate;
-  final int mutationVersion;
 }
 
 class ReminderPlanApplyResult {
@@ -162,8 +108,9 @@ class BackgroundReminderHealth {
 
 class BackgroundReminderGateway {
   const BackgroundReminderGateway({
-    MethodChannel channel =
-        const MethodChannel(PlatformChannels.backgroundReminders),
+    MethodChannel channel = const MethodChannel(
+      PlatformChannels.backgroundReminders,
+    ),
     this.operationTimeout = const Duration(seconds: 10),
     this.syncLeaseTimeout = const Duration(seconds: 130),
     this.writeLeaseTimeout = const Duration(seconds: 65),
@@ -206,11 +153,10 @@ class BackgroundReminderGateway {
   Future<int> switchAccount({
     required String? previousAccountHash,
     required String accountHash,
-  }) =>
-      _epoch('switchAccount', {
-        'previousAccountHash': previousAccountHash,
-        'accountHash': accountHash,
-      });
+  }) => _epoch('switchAccount', {
+    'previousAccountHash': previousAccountHash,
+    'accountHash': accountHash,
+  });
 
   Future<int> rotateSessionEpoch(String accountHash) =>
       _epoch('rotateSessionEpoch', {'accountHash': accountHash});
@@ -226,10 +172,7 @@ class BackgroundReminderGateway {
     return epoch;
   }
 
-  Future<bool> isSessionCurrent(
-    String accountHash,
-    int sessionEpoch,
-  ) async =>
+  Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>
       await _invoke<bool>('isSessionCurrent', {
         'accountHash': accountHash,
         'sessionEpoch': sessionEpoch,
@@ -286,12 +229,16 @@ class BackgroundReminderGateway {
       );
       if (value['acquired'] is! bool || value['waited'] is! bool) {
         throw const BackgroundReminderGatewayException(
-            'acquireSyncLease', '原生租约结果无效');
+          'acquireSyncLease',
+          '原生租约结果无效',
+        );
       }
       if (value['acquired'] == true &&
           !await _invokeStrict<bool>('confirmSyncLease', arguments)) {
         throw const BackgroundReminderGatewayException(
-            'confirmSyncLease', '原生租约未确认');
+          'confirmSyncLease',
+          '原生租约未确认',
+        );
       }
       return SyncLeaseResult(
         acquired: value['acquired'] == true,
@@ -301,7 +248,10 @@ class BackgroundReminderGateway {
       );
     } catch (error, stack) {
       await _cancelUncertainAcquisition(
-          'cancelSyncLeaseAcquisition', arguments, error);
+        'cancelSyncLeaseAcquisition',
+        arguments,
+        error,
+      );
       Error.throwWithStackTrace(error, stack);
     }
   }
@@ -317,7 +267,8 @@ class BackgroundReminderGateway {
   }
 
   Future<bool> acquireWriteLease(String owner) async {
-    final requestId = 'dart-${DateTime.now().microsecondsSinceEpoch}-'
+    final requestId =
+        'dart-${DateTime.now().microsecondsSinceEpoch}-'
         '${_requestSequence++}';
     final arguments = <String, Object?>{'owner': owner, 'requestId': requestId};
     try {
@@ -329,13 +280,18 @@ class BackgroundReminderGateway {
       if (!acquired) return false;
       if (!await _invokeStrict<bool>('confirmWriteLease', arguments)) {
         throw const BackgroundReminderGatewayException(
-            'confirmWriteLease', '原生租约未确认');
+          'confirmWriteLease',
+          '原生租约未确认',
+        );
       }
       (_confirmedWrites[owner] ??= []).add(requestId);
       return true;
     } catch (error, stack) {
       await _cancelUncertainAcquisition(
-          'cancelWriteLeaseAcquisition', arguments, error);
+        'cancelWriteLeaseAcquisition',
+        arguments,
+        error,
+      );
       Error.throwWithStackTrace(error, stack);
     }
   }
@@ -347,7 +303,9 @@ class BackgroundReminderGateway {
     final hasPending = pending != null && pending.isNotEmpty;
     if (!hasActive && !hasPending) {
       throw const BackgroundReminderGatewayException(
-          'releaseWriteLease', '没有可释放的已确认写租约');
+        'releaseWriteLease',
+        '没有可释放的已确认写租约',
+      );
     }
     final queue = _pendingReleases.putIfAbsent(owner, () => <String>[]);
     if (hasActive) {
@@ -417,16 +375,20 @@ class BackgroundReminderGateway {
       }
       _retryAttempts[owner] = attempts + 1;
       unawaited(
-          releaseWriteLease(owner).then<void>((_) {}, onError: (Object _) {
-        final stillPending = _pendingReleases[owner];
-        if (stillPending != null && stillPending.isNotEmpty) {
-          schedulePendingWriteReleaseRetry(
-            owner,
-            delay: delay,
-            maxAttempts: maxAttempts,
-          );
-        }
-      }));
+        releaseWriteLease(owner).then<void>(
+          (_) {},
+          onError: (Object _) {
+            final stillPending = _pendingReleases[owner];
+            if (stillPending != null && stillPending.isNotEmpty) {
+              schedulePendingWriteReleaseRetry(
+                owner,
+                delay: delay,
+                maxAttempts: maxAttempts,
+              );
+            }
+          },
+        ),
+      );
     });
   }
 
@@ -444,7 +406,9 @@ class BackgroundReminderGateway {
       await _invokeStrictVoid(method, arguments);
     } catch (cleanupError) {
       throw BackgroundReminderGatewayException(
-          method, '租约状态未确认；取得失败：$primaryError；取消失败：$cleanupError');
+        method,
+        '租约状态未确认；取得失败：$primaryError；取消失败：$cleanupError',
+      );
     }
   }
 
@@ -485,21 +449,21 @@ class BackgroundReminderGateway {
   Future<NotificationRemoteAuthorization> authorizeNotificationRemoteStart(
     NotificationRemoteStartContext context,
   ) async {
-    final value = await _invokeStrict<String>(
-      'authorizeNotificationRemoteStart',
-      {
-        'accountHash': context.accountHash,
-        'sessionEpoch': context.sessionEpoch,
-        'claimToken': context.claimToken,
-        'workerId': context.workerId,
-      },
-    );
+    final value =
+        await _invokeStrict<String>('authorizeNotificationRemoteStart', {
+          'accountHash': context.accountHash,
+          'sessionEpoch': context.sessionEpoch,
+          'claimToken': context.claimToken,
+          'workerId': context.workerId,
+        });
     return switch (value) {
       'granted' => NotificationRemoteAuthorization.granted,
       'outsideWindow' => NotificationRemoteAuthorization.outsideWindow,
       'stale' => NotificationRemoteAuthorization.stale,
       _ => throw const BackgroundReminderGatewayException(
-          'authorizeNotificationRemoteStart', '原生授权结果无效'),
+        'authorizeNotificationRemoteStart',
+        '原生授权结果无效',
+      ),
     };
   }
 
@@ -551,15 +515,17 @@ class BackgroundReminderGateway {
     required ReminderObservationContext context,
     required ReminderObservation observation,
   }) async {
-    final value = await _invokeHistory<String>(
-      'appendReminderObservation',
-      {
-        'context': context.toJson(),
-        'observation': observation.toJson(),
-      },
-    );
-    if (!const {'inserted', 'duplicate', 'expired', 'stale', 'unavailable'}
-        .contains(value)) {
+    final value = await _invokeHistory<String>('appendReminderObservation', {
+      'context': context.toJson(),
+      'observation': observation.toJson(),
+    });
+    if (!const {
+      'inserted',
+      'duplicate',
+      'expired',
+      'stale',
+      'unavailable',
+    }.contains(value)) {
       throw const ReminderHistoryException(
         'invalid_history_argument',
         '原生提醒记录写入结果无效',
@@ -613,10 +579,12 @@ class BackgroundReminderGateway {
         if (category != null) 'category': category,
         if (subjectRefs.isNotEmpty)
           'subjectRefs': subjectRefs
-              .map((item) => {
-                    'kind': item.kind,
-                    if (item.id != null) 'id': item.id,
-                  })
+              .map(
+                (item) => {
+                  'kind': item.kind,
+                  if (item.id != null) 'id': item.id,
+                },
+              )
               .toList(),
       },
     );
@@ -632,12 +600,16 @@ class BackgroundReminderGateway {
           .whereType<Map<Object?, Object?>>()
           .map(_readHistoryItem)
           .toList(),
-      snapshotMaxId:
-          _requiredNonNegativeInt(value['snapshotMaxId'], 'snapshotMaxId'),
+      snapshotMaxId: _requiredNonNegativeInt(
+        value['snapshotMaxId'],
+        'snapshotMaxId',
+      ),
       nextBeforeId: (value['nextBeforeId'] as num?)?.toInt(),
       checkedAt: _requiredDate(value['checkedAt'], 'checkedAt'),
       historyGeneration: _requiredNonNegativeInt(
-          value['historyGeneration'], 'historyGeneration'),
+        value['historyGeneration'],
+        'historyGeneration',
+      ),
     );
   }
 
@@ -650,10 +622,9 @@ class BackgroundReminderGateway {
       {
         'context': context.toJson(),
         'subjectRefs': subjectRefs
-            .map((item) => {
-                  'kind': item.kind,
-                  if (item.id != null) 'id': item.id,
-                })
+            .map(
+              (item) => {'kind': item.kind, if (item.id != null) 'id': item.id},
+            )
             .toList(),
       },
     );
@@ -677,9 +648,11 @@ class BackgroundReminderGateway {
           .toList(),
       queryWarnings:
           (value['queryWarnings'] as List?)?.whereType<String>().toList() ??
-              const [],
+          const [],
       historyGeneration: _requiredNonNegativeInt(
-          value['historyGeneration'], 'historyGeneration'),
+        value['historyGeneration'],
+        'historyGeneration',
+      ),
     );
   }
 
@@ -708,7 +681,9 @@ class BackgroundReminderGateway {
     }
     return ReminderHistoryLogoutStart(
       historyGeneration: _requiredNonNegativeInt(
-          value['historyGeneration'], 'historyGeneration'),
+        value['historyGeneration'],
+        'historyGeneration',
+      ),
       purgeToken: token,
     );
   }
@@ -729,7 +704,9 @@ class BackgroundReminderGateway {
     return ReminderHistoryLogoutFinish(
       cleared: true,
       historyGeneration: _requiredNonNegativeInt(
-          value['historyGeneration'], 'historyGeneration'),
+        value['historyGeneration'],
+        'historyGeneration',
+      ),
     );
   }
 
@@ -823,18 +800,22 @@ class BackgroundReminderGateway {
     ]) {
       if (value[key] is! bool) {
         throw const BackgroundReminderGatewayException(
-            'inspectHealth', '原生体检结果不完整');
+          'inspectHealth',
+          '原生体检结果不完整',
+        );
       }
     }
     for (final key in [
       'intervalMinutes',
       'pendingNewCount',
       'pendingDeadlineCount',
-      'pendingSignalCount'
+      'pendingSignalCount',
     ]) {
       if (value[key] is! int || (value[key] as int) < 0) {
         throw const BackgroundReminderGatewayException(
-            'inspectHealth', '原生体检计数无效');
+          'inspectHealth',
+          '原生体检计数无效',
+        );
       }
     }
     return BackgroundReminderHealth(
@@ -859,15 +840,15 @@ class BackgroundReminderGateway {
   }
 
   Future<void> cancelAssignmentReminders(String accountHash) async {
-    await _invokeStrictVoid(
-        'cancelAssignmentReminders', {'accountHash': accountHash});
+    await _invokeStrictVoid('cancelAssignmentReminders', {
+      'accountHash': accountHash,
+    });
   }
 
   Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {
-    await _invokeStrictVoid(
-      'cancelAssignmentDeliveryKeepEvents',
-      {'accountHash': accountHash},
-    );
+    await _invokeStrictVoid('cancelAssignmentDeliveryKeepEvents', {
+      'accountHash': accountHash,
+    });
   }
 
   Future<TestDeadlineNotificationOutcome> sendTestDeadlineNotification({
@@ -890,7 +871,9 @@ class BackgroundReminderGateway {
       'quietHours' => TestDeadlineNotificationStatus.quietHours,
       'blocked' => TestDeadlineNotificationStatus.blocked,
       _ => throw const BackgroundReminderGatewayException(
-          'sendTestDeadlineNotification', '原生测试提醒结果无效'),
+        'sendTestDeadlineNotification',
+        '原生测试提醒结果无效',
+      ),
     };
     return TestDeadlineNotificationOutcome(
       status: status,
@@ -926,7 +909,9 @@ class BackgroundReminderGateway {
       throw BackgroundReminderGatewayException(method, error);
     } on PlatformException catch (error) {
       throw BackgroundReminderGatewayException(
-          method, error.message ?? error.code);
+        method,
+        error.message ?? error.code,
+      );
     } on TimeoutException catch (error) {
       throw BackgroundReminderGatewayException(method, error);
     } catch (error) {
@@ -992,10 +977,7 @@ class BackgroundReminderGateway {
     } on MissingPluginException catch (error) {
       throw ReminderHistoryException('history_unavailable', '$error');
     } on PlatformException catch (error) {
-      throw ReminderHistoryException(
-        error.code,
-        error.message ?? error.code,
-      );
+      throw ReminderHistoryException(error.code, error.message ?? error.code);
     } on TimeoutException catch (error) {
       throw ReminderHistoryException('history_unavailable', '$error');
     } catch (error) {
@@ -1015,12 +997,18 @@ class BackgroundReminderGateway {
     }
     return ReminderObservationContext(
       accountHash: accountHash,
-      sessionEpoch:
-          _requiredNonNegativeInt(value['sessionEpoch'], 'sessionEpoch'),
+      sessionEpoch: _requiredNonNegativeInt(
+        value['sessionEpoch'],
+        'sessionEpoch',
+      ),
       historyGeneration: _requiredNonNegativeInt(
-          value['historyGeneration'], 'historyGeneration'),
+        value['historyGeneration'],
+        'historyGeneration',
+      ),
       operationSequence: _requiredNonNegativeInt(
-          value['operationSequence'], 'operationSequence'),
+        value['operationSequence'],
+        'operationSequence',
+      ),
     );
   }
 
@@ -1044,7 +1032,9 @@ class BackgroundReminderGateway {
       id: _requiredNonNegativeInt(value['id'], 'id'),
       observationId: observationId,
       operationSequence: _requiredNonNegativeInt(
-          value['operationSequence'], 'operationSequence'),
+        value['operationSequence'],
+        'operationSequence',
+      ),
       subjectKind: subjectKind,
       subjectId: value['subjectId'] as String?,
       logicalKey: logicalKey,
@@ -1144,8 +1134,10 @@ class BackgroundReminderGateway {
 
   static DateTime? _optionalDate(Object? value) {
     if (value is num) {
-      return DateTime.fromMillisecondsSinceEpoch(value.toInt(), isUtc: true)
-          .toLocal();
+      return DateTime.fromMillisecondsSinceEpoch(
+        value.toInt(),
+        isUtc: true,
+      ).toLocal();
     }
     if (value is String) {
       return DateTime.tryParse(value)?.toLocal();

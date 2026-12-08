@@ -10,26 +10,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../models/assignment.dart';
-import '../../models/app_deep_links.dart';
-import '../../models/campus/campus_data.dart';
-import '../../models/assignment_sync_progress.dart';
-import '../../models/course.dart';
-import '../../models/local_coursework_state.dart';
-import '../../models/personal_workspace.dart';
-import '../../models/pinned_assignments.dart';
-import '../../models/study_notebook.dart';
-import '../../models/sync_report.dart';
-import '../../services/assignment_personal_state_coordinator.dart';
-import '../../services/assignment_query.dart';
+import 'package:journal_core/journal_core.dart';
 import '../../services/assignment_store.dart';
 import '../../services/campus_store.dart';
-import '../../services/assignment_web_link.dart';
 import '../../services/clawd_companion_controller.dart';
-import '../../services/home_course_filter.dart';
-import '../../services/home_manual_timeline.dart';
-import '../../services/home_sync_presentation.dart';
-import '../../services/home_upcoming_exam.dart';
 import '../../services/interaction_feedback_service.dart';
 import 'assignment_card.dart';
 import 'campus_agenda_tile.dart';
@@ -246,7 +230,7 @@ HomeViewData prepareHomeViewData({
   final campusKey = (
     campusStore,
     campusStore?.campusBindingEpoch,
-    campusStore?.campusRevision
+    campusStore?.campusRevision,
   );
   final campusEntries = recoveryActive
       ? const <CampusEntry>[]
@@ -296,7 +280,8 @@ HomeViewData prepareHomeViewData({
     followedCourses = cached.followedCourses;
     activeAgenda = cached.activeAgenda;
   } else {
-    filtersActive = query.trim().isNotEmpty ||
+    filtersActive =
+        query.trim().isNotEmpty ||
         typeFilter != AssignmentTypeFilter.all ||
         courseKey != null ||
         deadlineFilter != AssignmentDeadlineFilter.all;
@@ -332,14 +317,14 @@ HomeViewData prepareHomeViewData({
             coursework: coursework,
           )
         : displayAssignments
-            .where((assignment) => recoveryMatches?.call(assignment) ?? false)
-            .toList();
+              .where((assignment) => recoveryMatches?.call(assignment) ?? false)
+              .toList();
     final selectedCourseName = courseKey == null
         ? null
         : options
-            .where((option) => option.courseKey == courseKey)
-            .firstOrNull
-            ?.name;
+              .where((option) => option.courseKey == courseKey)
+              .firstOrNull
+              ?.name;
     final manualItems = !recoveryActive
         ? HomeManualTimeline.filterManualEntries(
             store.isAuthenticated
@@ -354,7 +339,8 @@ HomeViewData prepareHomeViewData({
           )
         : const <ManualEntry>[];
     hasManualItems = manualItems.isNotEmpty;
-    selectedCourseIdle = !recoveryActive &&
+    selectedCourseIdle =
+        !recoveryActive &&
         courseKey != null &&
         query.trim().isEmpty &&
         deadlineFilter == AssignmentDeadlineFilter.all &&
@@ -387,10 +373,10 @@ HomeViewData prepareHomeViewData({
     final planAssignmentsById = store.dailyPlanAssignmentLookup;
     completedPlanCount =
         AssignmentPersonalStateCoordinator.countCompletedDailyPlans(
-      plans,
-      assignmentsById: planAssignmentsById,
-      isEffectivelyCompleted: store.isEffectivelyCompleted,
-    );
+          plans,
+          assignmentsById: planAssignmentsById,
+          isEffectivelyCompleted: store.isEffectivelyCompleted,
+        );
     dueSummary = HomeDueSummary.from(
       catalogAssignments,
       now: now,
@@ -457,14 +443,17 @@ HomeViewData prepareHomeViewData({
     hasPreviousData: store.hadCacheBeforeLastSync,
     now: now,
     successAt: store.lastSyncAt,
-    serviceWarning: (store.hasNonQuietServiceWarning ||
+    serviceWarning:
+        (store.hasNonQuietServiceWarning ||
             store.recoveryWarning != null ||
             store.operationError != null) &&
         store.syncReport.phase == SyncPhase.success,
-    widgetWarning: store.serviceWarnings.any((w) => w.contains('小组件')) &&
+    widgetWarning:
+        store.serviceWarnings.any((w) => w.contains('小组件')) &&
         store.syncReport.phase == SyncPhase.success,
   );
-  final showDueSummary = !recoveryActive &&
+  final showDueSummary =
+      !recoveryActive &&
       (catalogAssignments.isNotEmpty ||
           displayAssignments.isNotEmpty ||
           campusEntries.isNotEmpty ||
@@ -475,18 +464,17 @@ HomeViewData prepareHomeViewData({
   final statusText = sync.gentle && sync.action == HomeSyncAction.retry
       ? '${sync.summary} · 重试'
       : sync.showCached
-          ? '${sync.summary} · 显示上次记录'
-          : sync.summary;
+      ? '${sync.summary} · 显示上次记录'
+      : sync.summary;
   final buddyMood = busy
       ? JournalPixelBuddyMood.syncing
       : dueSummary.dueToday > 0
-          ? JournalPixelBuddyMood.dueToday
-          : (showDueSummary &&
-                  dueSummary.dueToday == 0 &&
-                  (dueSummary.completedToday > 0 ||
-                      sortedTimelineItems.isEmpty))
-              ? JournalPixelBuddyMood.allClear
-              : JournalPixelBuddyMood.idle;
+      ? JournalPixelBuddyMood.dueToday
+      : (showDueSummary &&
+            dueSummary.dueToday == 0 &&
+            (dueSummary.completedToday > 0 || sortedTimelineItems.isEmpty))
+      ? JournalPixelBuddyMood.allClear
+      : JournalPixelBuddyMood.idle;
   final homeSnapshot = _buildClawdSnapshot(
     store,
     now,
@@ -520,7 +508,7 @@ HomeViewData prepareHomeViewData({
 }
 
 ({JournalPixelBuddyMood mood, ClawdPageContextSnapshot snapshot})
-    prepareHomeClawdState({
+prepareHomeClawdState({
   required AssignmentStore store,
   required DateTime now,
   required bool isBusy,
@@ -561,8 +549,9 @@ ClawdPageContextSnapshot _buildClawdSnapshot(
   final horizon = now.add(const Duration(hours: 2));
   for (final row in assignments) {
     if (row.isExam && (!row.timelineTrusted || row.exam!.noticeOnly)) continue;
-    final at =
-        row.isExam ? row.exam!.startAt : store.effectiveDeadlineFor(row)?.at;
+    final at = row.isExam
+        ? row.exam!.startAt
+        : store.effectiveDeadlineFor(row)?.at;
     if (at != null &&
         at.isAfter(now) &&
         !at.isAfter(horizon) &&
@@ -610,8 +599,9 @@ ValueNotifier<int?> _overdueExpandedNotifierFor(AssignmentStore store) =>
 /// Resets [HomeTimelineList]'s overdue group to its default collapsed state.
 @visibleForTesting
 void resetHomeOverdueGroupExpandedForTesting() {
-  _overdueExpandedEpochByStore =
-      Expando<ValueNotifier<int?>>('homeOverdueExpandedEpoch');
+  _overdueExpandedEpochByStore = Expando<ValueNotifier<int?>>(
+    'homeOverdueExpandedEpoch',
+  );
 }
 
 class HomeTimelineList extends StatelessWidget {
@@ -692,7 +682,8 @@ class HomeTimelineList extends StatelessWidget {
     required bool inTodayPlan,
     bool pinned,
     List<String> pinnedVisibleKeys,
-  }) onOpenContextMenu;
+  })
+  onOpenContextMenu;
   final Future<void> Function()? onPullRefresh;
 
   @override
@@ -708,46 +699,47 @@ class HomeTimelineList extends StatelessWidget {
       bool previewOnly = false,
       Widget? dragHandle,
       VoidCallback? onLongPress,
-    }) =>
-        AssignmentCard(
-          key: preview ? null : ValueKey('assignment-${a.id}'),
-          assignment: a,
-          examSources: catalogAssignments,
-          displayIndex: displayIndex,
-          courseworkEntry: store.courseworkEntryFor(a),
-          now: now,
-          showFullDeadline:
-              pinned || isRecovery || sortOrder == HomeSortOrder.courseName,
-          showDivider: false,
-          enableTapFeedback: false,
-          inPinnedSection: pinned,
-          homeTimelineBar: true,
-          dragHandle: preview ? null : dragHandle,
-          compact: compactDensity,
-          countdown: store.display.countdown,
-          deadlinePending: preview ? false : store.isHomeDeadlinePending(a.id),
-          hasDeadlineAlert:
-              preview ? false : store.activeDeadlineAlertFor(a) != null,
-          previewOnly: preview ? false : previewOnly,
-          previewSaving: !preview &&
-              store.homeSyncProgress?.stage == AssignmentSyncStage.saving,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-          onOpenAssignment: preview || AssignmentWebLink.validatedUrl(a) == null
-              ? null
-              : () => onOpenAssignment(a.id),
-          opening: !preview && openingAssignments.contains(a.id),
-          onLongPress: preview ? null : onLongPress,
-          onTap: preview
-              ? () {}
-              : () {
-                  InteractionFeedback.trigger(store.display);
-                  final path = '/assignments/${Uri.encodeComponent(a.id)}';
-                  final scope = !isRecovery
-                      ? ''
-                      : '?$recoveryQueryParameter=$recoveryQueryValue';
-                  context.push('$path$scope');
-                },
-        );
+    }) => AssignmentCard(
+      key: preview ? null : ValueKey('assignment-${a.id}'),
+      assignment: a,
+      examSources: catalogAssignments,
+      displayIndex: displayIndex,
+      courseworkEntry: store.courseworkEntryFor(a),
+      now: now,
+      showFullDeadline:
+          pinned || isRecovery || sortOrder == HomeSortOrder.courseName,
+      showDivider: false,
+      enableTapFeedback: false,
+      inPinnedSection: pinned,
+      homeTimelineBar: true,
+      dragHandle: preview ? null : dragHandle,
+      compact: compactDensity,
+      countdown: store.display.countdown,
+      deadlinePending: preview ? false : store.isHomeDeadlinePending(a.id),
+      hasDeadlineAlert: preview
+          ? false
+          : store.activeDeadlineAlertFor(a) != null,
+      previewOnly: preview ? false : previewOnly,
+      previewSaving:
+          !preview &&
+          store.homeSyncProgress?.stage == AssignmentSyncStage.saving,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+      onOpenAssignment: preview || AssignmentWebLink.validatedUrl(a) == null
+          ? null
+          : () => onOpenAssignment(a.id),
+      opening: !preview && openingAssignments.contains(a.id),
+      onLongPress: preview ? null : onLongPress,
+      onTap: preview
+          ? () {}
+          : () {
+              InteractionFeedback.trigger(store.display);
+              final path = '/assignments/${Uri.encodeComponent(a.id)}';
+              final scope = !isRecovery
+                  ? ''
+                  : '?$recoveryQueryParameter=$recoveryQueryValue';
+              context.push('$path$scope');
+            },
+    );
 
     Widget card(
       Assignment a, {
@@ -836,15 +828,19 @@ class HomeTimelineList extends StatelessWidget {
         );
       }
       if (item.assignment case final assignment?) {
-        return card(assignment,
-            pinned: pinned,
-            dragHandle: dragHandle,
-            pinnedVisibleKeys: pinnedVisibleKeys);
+        return card(
+          assignment,
+          pinned: pinned,
+          dragHandle: dragHandle,
+          pinnedVisibleKeys: pinnedVisibleKeys,
+        );
       }
       final event = item.campus!;
       final payload = event.deepLinkId!;
-      final location = AppDeepLinks.campusNotificationLocation(payload,
-          contains: (_) => true);
+      final location = AppDeepLinks.campusNotificationLocation(
+        payload,
+        contains: (_) => true,
+      );
       final instant = event.alertAt;
       return CampusAgendaTile(
         key: ValueKey(payload),
@@ -884,8 +880,9 @@ class HomeTimelineList extends StatelessWidget {
       inPinnedSection: true,
       showCountdown: false,
     );
-    final pinnedDividerIndent =
-        largeText ? 14.0 : 14.0 + pinnedBaseWidth + 10.0;
+    final pinnedDividerIndent = largeText
+        ? 14.0
+        : 14.0 + pinnedBaseWidth + 10.0;
 
     Widget buildEmptyState() {
       if (isRecovery) {
@@ -895,7 +892,8 @@ class HomeTimelineList extends StatelessWidget {
         );
       }
       if (selectedCourseIdle) {
-        final courseName = store.courses
+        final courseName =
+            store.courses
                 .where((course) => course.key == courseKey)
                 .firstOrNull
                 ?.name ??
@@ -911,10 +909,8 @@ class HomeTimelineList extends StatelessWidget {
               key: const ValueKey('home-course-empty-add'),
               expanded: false,
               label: '为这门课添加待办',
-              onPressed: () => manualActions.openEditor(
-                context,
-                initialCourse: courseName,
-              ),
+              onPressed: () =>
+                  manualActions.openEditor(context, initialCourse: courseName),
             ),
             JournalSecondaryButton(
               expanded: false,
@@ -975,15 +971,15 @@ class HomeTimelineList extends StatelessWidget {
         icon: busy
             ? Icons.hourglass_top_rounded
             : store.syncReport.phase == SyncPhase.success
-                ? Icons.task_alt_rounded
-                : Icons.menu_book_rounded,
+            ? Icons.task_alt_rounded
+            : Icons.menu_book_rounded,
         message: store.isLoading || store.syncReport.phase == SyncPhase.running
             ? '正在读取课程与作业，请稍候。'
             : store.syncReport.phase == SyncPhase.success
-                ? '暂无待办，已读取的作业、任务与考试会显示在这里。'
-                : store.syncReport.phase == SyncPhase.failed
-                    ? '本次尚未取得作业，请刷新后继续。'
-                    : '刷新后即可开始整理这本课业手记。',
+            ? '暂无待办，已读取的作业、任务与考试会显示在这里。'
+            : store.syncReport.phase == SyncPhase.failed
+            ? '本次尚未取得作业，请刷新后继续。'
+            : '刷新后即可开始整理这本课业手记。',
         actions: [
           if (!busy &&
               store.syncReport.phase != SyncPhase.running &&
@@ -1040,9 +1036,9 @@ class HomeTimelineList extends StatelessWidget {
       builder: (context, constraints) {
         final horizontal = math.max(16.0, (constraints.maxWidth - 720.0) / 2.0);
         Widget padSliver(Widget sliver) => SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: horizontal),
-              sliver: sliver,
-            );
+          padding: EdgeInsets.symmetric(horizontal: horizontal),
+          sliver: sliver,
+        );
 
         Widget buildReorderablePinnedCard(HomeTimelineSection section) {
           final sectionItems = section.items;
@@ -1099,88 +1095,89 @@ class HomeTimelineList extends StatelessWidget {
                     itemCount: sectionItems.length,
                     itemBuilder: (context, itemIndex) {
                       final item = sectionItems[itemIndex];
-                      final isCompletingItem =
-                          completingPinnedKeys.contains(item.pinKey);
+                      final isCompletingItem = completingPinnedKeys.contains(
+                        item.pinKey,
+                      );
                       final activeIndex = activePinnedKeys.indexOf(item.pinKey);
                       final dragCustomActions =
                           <CustomSemanticsAction, VoidCallback>{
-                        if (activeIndex > 0)
-                          const CustomSemanticsAction(label: '置顶上移'): () {
-                            if (store.accountEpoch != accountEpoch) return;
-                            final next = List<String>.of(activePinnedKeys);
-                            final moved = next.removeAt(activeIndex);
-                            next.insert(activeIndex - 1, moved);
-                            JournalMotion.selectionTick(store.display);
-                            unawaited(store.reorderPinned(next));
-                          },
-                        if (activeIndex >= 0 &&
-                            activeIndex < activePinnedKeys.length - 1)
-                          const CustomSemanticsAction(label: '置顶下移'): () {
-                            if (store.accountEpoch != accountEpoch) return;
-                            final next = List<String>.of(activePinnedKeys);
-                            final moved = next.removeAt(activeIndex);
-                            next.insert(activeIndex + 1, moved);
-                            JournalMotion.selectionTick(store.display);
-                            unawaited(store.reorderPinned(next));
-                          },
-                      };
+                            if (activeIndex > 0)
+                              const CustomSemanticsAction(label: '置顶上移'): () {
+                                if (store.accountEpoch != accountEpoch) return;
+                                final next = List<String>.of(activePinnedKeys);
+                                final moved = next.removeAt(activeIndex);
+                                next.insert(activeIndex - 1, moved);
+                                JournalMotion.selectionTick(store.display);
+                                unawaited(store.reorderPinned(next));
+                              },
+                            if (activeIndex >= 0 &&
+                                activeIndex < activePinnedKeys.length - 1)
+                              const CustomSemanticsAction(label: '置顶下移'): () {
+                                if (store.accountEpoch != accountEpoch) return;
+                                final next = List<String>.of(activePinnedKeys);
+                                final moved = next.removeAt(activeIndex);
+                                next.insert(activeIndex + 1, moved);
+                                JournalMotion.selectionTick(store.display);
+                                unawaited(store.reorderPinned(next));
+                              },
+                          };
                       final dragHandle =
                           isCompletingItem || activePinnedKeys.length < 2
-                              ? null
-                              : Semantics(
-                                  container: true,
-                                  label: '拖动调整置顶顺序',
-                                  hint: '上下拖动调整置顶卡片顺序',
-                                  customSemanticsActions: dragCustomActions,
-                                  excludeSemantics: true,
-                                  child: ReorderableDragStartListener(
-                                    key: ValueKey(
-                                      'pinned-drag-handle-${item.pinKey}',
-                                    ),
-                                    index: itemIndex,
-                                    child: Builder(
-                                      builder: (handleContext) => Listener(
-                                        behavior: HitTestBehavior.opaque,
-                                        onPointerDown: (event) {
-                                          JournalSwipeExclusionNotification(
-                                            pointer: event.pointer,
-                                            excluded: true,
-                                          ).dispatch(handleContext);
-                                        },
-                                        onPointerUp: (event) {
-                                          JournalSwipeExclusionNotification(
-                                            pointer: event.pointer,
-                                            excluded: false,
-                                          ).dispatch(handleContext);
-                                        },
-                                        onPointerCancel: (event) {
-                                          JournalSwipeExclusionNotification(
-                                            pointer: event.pointer,
-                                            excluded: false,
-                                          ).dispatch(handleContext);
-                                        },
-                                        child: MouseRegion(
-                                          cursor: SystemMouseCursors.grab,
-                                          opaque: true,
-                                          child: SizedBox(
-                                            width: 48,
-                                            height: 48,
-                                            child: ColoredBox(
-                                              color: Colors.transparent,
-                                              child: Center(
-                                                child: Icon(
-                                                  Icons.drag_indicator_rounded,
-                                                  size: 18,
-                                                  color: journal.muted,
-                                                ),
-                                              ),
+                          ? null
+                          : Semantics(
+                              container: true,
+                              label: '拖动调整置顶顺序',
+                              hint: '上下拖动调整置顶卡片顺序',
+                              customSemanticsActions: dragCustomActions,
+                              excludeSemantics: true,
+                              child: ReorderableDragStartListener(
+                                key: ValueKey(
+                                  'pinned-drag-handle-${item.pinKey}',
+                                ),
+                                index: itemIndex,
+                                child: Builder(
+                                  builder: (handleContext) => Listener(
+                                    behavior: HitTestBehavior.opaque,
+                                    onPointerDown: (event) {
+                                      JournalSwipeExclusionNotification(
+                                        pointer: event.pointer,
+                                        excluded: true,
+                                      ).dispatch(handleContext);
+                                    },
+                                    onPointerUp: (event) {
+                                      JournalSwipeExclusionNotification(
+                                        pointer: event.pointer,
+                                        excluded: false,
+                                      ).dispatch(handleContext);
+                                    },
+                                    onPointerCancel: (event) {
+                                      JournalSwipeExclusionNotification(
+                                        pointer: event.pointer,
+                                        excluded: false,
+                                      ).dispatch(handleContext);
+                                    },
+                                    child: MouseRegion(
+                                      cursor: SystemMouseCursors.grab,
+                                      opaque: true,
+                                      child: SizedBox(
+                                        width: 48,
+                                        height: 48,
+                                        child: ColoredBox(
+                                          color: Colors.transparent,
+                                          child: Center(
+                                            child: Icon(
+                                              Icons.drag_indicator_rounded,
+                                              size: 18,
+                                              color: journal.muted,
                                             ),
                                           ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                );
+                                ),
+                              ),
+                            );
                       return Column(
                         key: ValueKey('pinned-reorder-${item.pinKey}'),
                         mainAxisSize: MainAxisSize.min,
@@ -1239,23 +1236,23 @@ class HomeTimelineList extends StatelessWidget {
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
-                            children: [
-                              headerBlock,
-                              campusSlot!,
-                            ],
+                            children: [headerBlock, campusSlot!],
                           ),
                   ),
                 ),
                 if (timelineSections.isEmpty && overdueGroup == null)
                   padSliver(SliverToBoxAdapter(child: buildEmptyState()))
                 else ...[
-                  for (var sectionIndex = 0;
-                      sectionIndex < timelineSections.length;
-                      sectionIndex++)
+                  for (
+                    var sectionIndex = 0;
+                    sectionIndex < timelineSections.length;
+                    sectionIndex++
+                  )
                     ...() {
                       final section = timelineSections[sectionIndex];
                       final sectionItems = section.items;
-                      final useReorderablePinned = section.pinned &&
+                      final useReorderablePinned =
+                          section.pinned &&
                           (sectionItems.length >= 2 ||
                               (completingPinnedKeys.isNotEmpty &&
                                   (completingPinnedSnapshot?.keys.length ??
@@ -1312,16 +1309,18 @@ class HomeTimelineList extends StatelessWidget {
                             final tapEpoch = store.accountEpoch;
                             expandedEpoch.value =
                                 expandedEpoch.value == tapEpoch
-                                    ? null
-                                    : tapEpoch;
+                                ? null
+                                : tapEpoch;
                           },
                         ),
                       ),
                     ),
                     if (overdueExpanded)
-                      for (var sectionIndex = 0;
-                          sectionIndex < overdueGroup.sections.length;
-                          sectionIndex++)
+                      for (
+                        var sectionIndex = 0;
+                        sectionIndex < overdueGroup.sections.length;
+                        sectionIndex++
+                      )
                         ...() {
                           final section = overdueGroup.sections[sectionIndex];
                           return <Widget>[

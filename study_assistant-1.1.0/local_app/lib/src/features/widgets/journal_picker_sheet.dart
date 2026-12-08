@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../models/display_preferences.dart';
+import 'package:journal_core/journal_core.dart';
 import 'journal_buttons.dart';
 import 'journal_modal_sheet.dart';
 import 'journal_search_field.dart';
@@ -14,10 +14,7 @@ export 'journal_modal_sheet.dart'
 
 @immutable
 class JournalPickerFilterOption {
-  const JournalPickerFilterOption({
-    required this.id,
-    required this.label,
-  });
+  const JournalPickerFilterOption({required this.id, required this.label});
 
   final String id;
   final String label;
@@ -58,10 +55,12 @@ class JournalPickerLiveSnapshot<T> {
 
   final List<JournalPickerOption<T>> options;
   final bool Function(JournalPickerOption<T> option, String filterId)?
-      filterPredicate;
+  filterPredicate;
   final String? Function(
-          String? activeFilterId, List<JournalPickerOption<T>> filtered)?
-      filterNoticeBuilder;
+    String? activeFilterId,
+    List<JournalPickerOption<T>> filtered,
+  )?
+  filterNoticeBuilder;
 }
 
 Future<T?> showJournalPickerSheet<T>(
@@ -76,10 +75,12 @@ Future<T?> showJournalPickerSheet<T>(
   List<JournalPickerFilterOption> filterOptions = const [],
   String? initialFilterId,
   bool Function(JournalPickerOption<T> option, String filterId)?
-      filterPredicate,
+  filterPredicate,
   String? Function(
-          String? activeFilterId, List<JournalPickerOption<T>> filtered)?
-      filterNoticeBuilder,
+    String? activeFilterId,
+    List<JournalPickerOption<T>> filtered,
+  )?
+  filterNoticeBuilder,
   Listenable? refreshListenable,
   JournalPickerLiveSnapshot<T> Function()? liveBuilder,
 }) {
@@ -143,10 +144,12 @@ class _JournalPickerSheetBody<T> extends StatefulWidget {
   final List<JournalPickerFilterOption> filterOptions;
   final String? initialFilterId;
   final bool Function(JournalPickerOption<T> option, String filterId)?
-      filterPredicate;
+  filterPredicate;
   final String? Function(
-          String? activeFilterId, List<JournalPickerOption<T>> filtered)?
-      filterNoticeBuilder;
+    String? activeFilterId,
+    List<JournalPickerOption<T>> filtered,
+  )?
+  filterNoticeBuilder;
 
   @override
   State<_JournalPickerSheetBody<T>> createState() =>
@@ -195,28 +198,33 @@ class _JournalPickerSheetBodyState<T>
 
   List<JournalPickerOption<T>> get _filtered {
     final activeFilter = _activeFilterId;
-    final scoped = (widget.filterOptions.isNotEmpty &&
+    final scoped =
+        (widget.filterOptions.isNotEmpty &&
             activeFilter != null &&
             widget.filterPredicate != null)
         ? widget.options
-            .where((o) =>
-                (widget.selectedValue != null &&
-                    o.value == widget.selectedValue) ||
-                widget.filterPredicate!(o, activeFilter))
-            .toList(growable: false)
+              .where(
+                (o) =>
+                    (widget.selectedValue != null &&
+                        o.value == widget.selectedValue) ||
+                    widget.filterPredicate!(o, activeFilter),
+              )
+              .toList(growable: false)
         : widget.options;
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return scoped;
-    return scoped.where((o) {
-      if (o.label.toLowerCase().contains(q)) return true;
-      if (o.subtitle != null && o.subtitle!.toLowerCase().contains(q)) {
-        return true;
-      }
-      if (o.keywords != null && o.keywords!.toLowerCase().contains(q)) {
-        return true;
-      }
-      return false;
-    }).toList(growable: false);
+    return scoped
+        .where((o) {
+          if (o.label.toLowerCase().contains(q)) return true;
+          if (o.subtitle != null && o.subtitle!.toLowerCase().contains(q)) {
+            return true;
+          }
+          if (o.keywords != null && o.keywords!.toLowerCase().contains(q)) {
+            return true;
+          }
+          return false;
+        })
+        .toList(growable: false);
   }
 
   @override
@@ -258,17 +266,15 @@ class _JournalPickerSheetBodyState<T>
             ),
           if (showGroup) ...[
             if (index > 0)
-              Divider(
-                height: 0.6,
-                thickness: 0.6,
-                color: journal.divider,
-              ),
+              Divider(height: 0.6, thickness: 0.6, color: journal.divider),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-              child: Text(
-                opt.group!,
-                style: journal.dayHeading,
+              padding: const EdgeInsets.fromLTRB(
+                JournalSpacing.lg,
+                10,
+                JournalSpacing.lg,
+                JournalSpacing.xs,
               ),
+              child: Text(opt.group!, style: journal.dayHeading),
             ),
           ],
           Semantics(
@@ -319,7 +325,7 @@ class _JournalPickerSheetBodyState<T>
                             size: 20,
                             color: selected ? journal.accent : journal.ink,
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: JournalSpacing.md),
                         ],
                         Expanded(
                           child: Column(
@@ -328,8 +334,9 @@ class _JournalPickerSheetBodyState<T>
                             children: [
                               Text(
                                 opt.label,
-                                maxLines:
-                                    JournalLayout.isLargeText(context) ? 2 : 1,
+                                maxLines: JournalLayout.isLargeText(context)
+                                    ? 2
+                                    : 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: journal.entryTitle.copyWith(
                                   color: journal.ink,
@@ -340,7 +347,7 @@ class _JournalPickerSheetBodyState<T>
                               ),
                               if (opt.subtitle != null &&
                                   opt.subtitle!.isNotEmpty) ...[
-                                const SizedBox(height: 2),
+                                const SizedBox(height: JournalSpacing.xxs),
                                 Text(
                                   opt.subtitle!,
                                   maxLines: 2,
@@ -364,7 +371,9 @@ class _JournalPickerSheetBodyState<T>
                         ],
                         if (selected)
                           Padding(
-                            padding: const EdgeInsets.only(left: 8),
+                            padding: const EdgeInsets.only(
+                              left: JournalSpacing.sm,
+                            ),
                             child: Icon(
                               Icons.check_rounded,
                               size: 20,
@@ -387,24 +396,26 @@ class _JournalPickerSheetBodyState<T>
         key: ValueKey(_activeFilterId),
         child: filtered.isEmpty
             ? (scrollableFallback
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: Text(
-                      widget.emptyText,
-                      textAlign: TextAlign.center,
-                      style: journal.metadata,
-                    ),
-                  )
-                : Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 28),
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: JournalSpacing.xl,
+                      ),
                       child: Text(
                         widget.emptyText,
                         textAlign: TextAlign.center,
                         style: journal.metadata,
                       ),
-                    ),
-                  ))
+                    )
+                  : Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 28),
+                        child: Text(
+                          widget.emptyText,
+                          textAlign: TextAlign.center,
+                          style: journal.metadata,
+                        ),
+                      ),
+                    ))
             : Material(
                 color: journal.sheet,
                 shape: RoundedRectangleBorder(
@@ -440,57 +451,56 @@ class _JournalPickerSheetBodyState<T>
     }
 
     List<Widget> buildHeaderWidgets(JournalSheetGrabWrapper wrapGrabArea) => [
-          wrapGrabArea(
-            JournalModalSheetHeader(
-              title: widget.title,
-              handleKey: const ValueKey('journal-picker-drag-handle'),
-              onClose: _close,
-              trailingEndPadding: 12,
-            ),
-          ),
-          if (widget.filterOptions.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (var i = 0; i < widget.filterOptions.length; i++)
-                  ChoiceChip(
-                    key:
-                        ValueKey('picker-filter-${widget.filterOptions[i].id}'),
-                    selected: _activeFilterId == widget.filterOptions[i].id,
-                    onSelected: (_) {
-                      if (widget.displayPrefs != null) {
-                        JournalMotion.tap(widget.displayPrefs!);
-                      }
-                      setState(() {
-                        _activeFilterId = widget.filterOptions[i].id;
-                      });
-                    },
-                    label: Text(widget.filterOptions[i].label),
-                  ),
-              ],
-            ),
+      wrapGrabArea(
+        JournalModalSheetHeader(
+          title: widget.title,
+          handleKey: const ValueKey('journal-picker-drag-handle'),
+          onClose: _close,
+          trailingEndPadding: 12,
+        ),
+      ),
+      if (widget.filterOptions.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (var i = 0; i < widget.filterOptions.length; i++)
+              ChoiceChip(
+                key: ValueKey('picker-filter-${widget.filterOptions[i].id}'),
+                selected: _activeFilterId == widget.filterOptions[i].id,
+                onSelected: (_) {
+                  if (widget.displayPrefs != null) {
+                    JournalMotion.tap(widget.displayPrefs!);
+                  }
+                  setState(() {
+                    _activeFilterId = widget.filterOptions[i].id;
+                  });
+                },
+                label: Text(widget.filterOptions[i].label),
+              ),
           ],
-          if (widget.enableSearch) ...[
-            const SizedBox(height: 10),
-            JournalSearchField(
-              controller: _controller,
-              query: _query,
-              hintText: widget.searchHint,
-              clearTooltip: '清空',
-              onChanged: (value) => setState(() => _query = value),
-              onClear: () {
-                if (widget.displayPrefs != null) {
-                  JournalMotion.selectionTick(widget.displayPrefs!);
-                }
-                _controller.clear();
-                setState(() => _query = '');
-              },
-            ),
-          ],
-          const SizedBox(height: 12),
-        ];
+        ),
+      ],
+      if (widget.enableSearch) ...[
+        const SizedBox(height: 10),
+        JournalSearchField(
+          controller: _controller,
+          query: _query,
+          hintText: widget.searchHint,
+          clearTooltip: '清空',
+          onChanged: (value) => setState(() => _query = value),
+          onClear: () {
+            if (widget.displayPrefs != null) {
+              JournalMotion.selectionTick(widget.displayPrefs!);
+            }
+            _controller.clear();
+            setState(() => _query = '');
+          },
+        ),
+      ],
+      const SizedBox(height: JournalSpacing.md),
+    ];
 
     final noticeWidget = hasNotice
         ? Padding(
@@ -503,7 +513,8 @@ class _JournalPickerSheetBodyState<T>
           )
         : null;
 
-    final minChromeForFixed = 100.0 +
+    final minChromeForFixed =
+        100.0 +
         36.0 * scale +
         (widget.filterOptions.isNotEmpty ? 46.0 + 10.0 * scale : 0.0) +
         (widget.enableSearch ? 44.0 + 16.0 * scale : 0.0) +
@@ -522,12 +533,11 @@ class _JournalPickerSheetBodyState<T>
               // subtract bottomInset when falling back to full screenHeight.
               final availableHeight = outerConstraints.hasBoundedHeight
                   ? math.max(0.0, outerConstraints.maxHeight)
-                  : math.max(
-                      0.0,
-                      screenHeight - topSafe - bottomInset - 22.0,
-                    );
-              final targetHeight =
-                  math.min(screenHeight * 0.74, availableHeight);
+                  : math.max(0.0, screenHeight - topSafe - bottomInset - 22.0);
+              final targetHeight = math.min(
+                screenHeight * 0.74,
+                availableHeight,
+              );
               final maxHeight = useFixedHeight
                   ? targetHeight
                   : math.min(screenHeight * 0.78, availableHeight);
@@ -535,20 +545,28 @@ class _JournalPickerSheetBodyState<T>
               final sheetContainer = Container(
                 decoration: BoxDecoration(
                   color: journal.sheetElevated,
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(24)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: JournalRadii.xlRadius,
+                  ),
                   border: Border(
                     top: BorderSide(color: journal.cardBorder, width: 0.8),
                   ),
                 ),
-                padding: EdgeInsets.fromLTRB(18, 12, 18, bottomPad),
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  JournalSpacing.md,
+                  18,
+                  bottomPad,
+                ),
                 child: LayoutBuilder(
                   builder: (context, innerConstraints) {
                     final scrollableFallback =
                         innerConstraints.maxHeight < minChromeForFixed;
                     if (scrollableFallback) {
-                      final edge =
-                          BorderSide(color: journal.cardBorder, width: 0.8);
+                      final edge = BorderSide(
+                        color: journal.cardBorder,
+                        width: 0.8,
+                      );
                       const corner = Radius.circular(16);
                       return CustomScrollView(
                         shrinkWrap: !useFixedHeight,
@@ -563,8 +581,9 @@ class _JournalPickerSheetBodyState<T>
                           if (filtered.isEmpty)
                             SliverToBoxAdapter(
                               child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 20),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: JournalSpacing.xl,
+                                ),
                                 child: Text(
                                   widget.emptyText,
                                   textAlign: TextAlign.center,
@@ -611,8 +630,9 @@ class _JournalPickerSheetBodyState<T>
                       );
                     }
                     return Column(
-                      mainAxisSize:
-                          useFixedHeight ? MainAxisSize.max : MainAxisSize.min,
+                      mainAxisSize: useFixedHeight
+                          ? MainAxisSize.max
+                          : MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         ...headerWidgets,
@@ -690,8 +710,10 @@ class JournalFilterPill extends StatelessWidget {
               child: InkWell(
                 onTap: onTap,
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: JournalSpacing.md,
+                    vertical: JournalSpacing.sm,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -715,7 +737,7 @@ class JournalFilterPill extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: JournalSpacing.xxs),
                       Icon(
                         Icons.keyboard_arrow_down_rounded,
                         size: 17,

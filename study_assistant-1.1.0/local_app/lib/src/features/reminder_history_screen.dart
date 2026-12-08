@@ -4,7 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
-import '../models/reminder_history.dart';
+import 'package:journal_core/journal_core.dart';
 import '../services/assignment_store.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_sliver_grouped_card.dart';
@@ -103,11 +103,11 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
   int _historyGeneration = 0;
 
   (String?, int, int, int) _currentIdentity() => (
-        widget.store.accountHash,
-        widget.store.accountEpoch,
-        widget.store.nativeSessionEpoch,
-        widget.store.reminderHistoryGeneration,
-      );
+    widget.store.accountHash,
+    widget.store.accountEpoch,
+    widget.store.nativeSessionEpoch,
+    widget.store.reminderHistoryGeneration,
+  );
 
   @override
   void initState() {
@@ -176,8 +176,9 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
         final sameSchedule = oldScheduled == null
             ? newScheduled == null
             : newScheduled != null &&
-                oldScheduled.isAtSameMomentAs(newScheduled);
-        final same = previous != null &&
+                  oldScheduled.isAtSameMomentAs(newScheduled);
+        final same =
+            previous != null &&
             previous.logicalKey == item.logicalKey &&
             previous.category == item.category &&
             previous.stage == item.stage &&
@@ -199,7 +200,8 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
           startIdentity != _currentIdentity()) {
         return;
       }
-      final stale = error.code == 'stale_session' ||
+      final stale =
+          error.code == 'stale_session' ||
           error.code == 'stale_history_generation';
       setState(() {
         _error = switch (error.code) {
@@ -258,8 +260,9 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
       ].join(' · ');
     }
     if (item.subjectKind == 'manual') {
-      final entry =
-          widget.store.notebook.entries.where((entry) => entry.id == id);
+      final entry = widget.store.notebook.entries.where(
+        (entry) => entry.id == id,
+      );
       if (entry.isNotEmpty) return entry.first.title;
       return '已删除的个人安排';
     }
@@ -275,11 +278,7 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
     final at = item.scheduledAt == null
         ? null
         : '目标 ${DateFormat('M月d日 HH:mm').format(item.scheduledAt!.toLocal())}';
-    return [
-      stage,
-      if (at != null) at,
-      if (reason != null) reason,
-    ].join(' · ');
+    return [stage, if (at != null) at, if (reason != null) reason].join(' · ');
   }
 
   @override
@@ -302,7 +301,12 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
         children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+            padding: const EdgeInsets.fromLTRB(
+              JournalSpacing.lg,
+              JournalSpacing.sm,
+              JournalSpacing.lg,
+              6,
+            ),
             child: Row(
               children: [
                 _HistoryCategoryPill(
@@ -311,7 +315,7 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
                   onTap: () => _selectCategory(null),
                 ),
                 for (final entry in reminderCategoryLabels.entries) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: JournalSpacing.sm),
                   _HistoryCategoryPill(
                     label: entry.value,
                     selected: _category == entry.key,
@@ -323,7 +327,10 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
           ),
           if (_checkedAt != null)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JournalSpacing.xl,
+                vertical: JournalSpacing.xs,
+              ),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
@@ -334,10 +341,17 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
             ),
           if (_error != null && _items.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              padding: const EdgeInsets.fromLTRB(
+                JournalSpacing.lg,
+                JournalSpacing.sm,
+                JournalSpacing.lg,
+                JournalSpacing.xs,
+              ),
               child: JournalGroupedCard(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: JournalSpacing.sm,
+                ),
                 children: [
                   Row(
                     children: [
@@ -346,8 +360,9 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
                           liveRegion: true,
                           child: Text(
                             _error!,
-                            style:
-                                journal.metadata.copyWith(color: journal.berry),
+                            style: journal.metadata.copyWith(
+                              color: journal.berry,
+                            ),
                           ),
                         ),
                       ),
@@ -364,101 +379,99 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
             child: !_loadedOnce || (_loading && _items.isEmpty)
                 ? const Center(child: CircularProgressIndicator())
                 : _items.isEmpty && _error != null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: JournalGroupedCard(
-                            padding: const EdgeInsets.all(20),
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(JournalSpacing.xxl),
+                      child: JournalGroupedCard(
+                        padding: const EdgeInsets.all(JournalSpacing.xl),
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Semantics(
-                                    liveRegion: true,
-                                    child: Text(
-                                      _error!,
-                                      textAlign: TextAlign.center,
-                                      style: journal.metadata
-                                          .copyWith(color: journal.berry),
-                                    ),
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: journal.metadata.copyWith(
+                                    color: journal.berry,
                                   ),
-                                  const SizedBox(height: 12),
-                                  OutlinedButton(
-                                    onPressed: _loading
-                                        ? null
-                                        : () => _load(reset: true),
-                                    child: const Text('重试'),
-                                  ),
-                                ],
+                                ),
+                              ),
+                              const SizedBox(height: JournalSpacing.md),
+                              OutlinedButton(
+                                onPressed: _loading
+                                    ? null
+                                    : () => _load(reset: true),
+                                child: const Text('重试'),
                               ),
                             ],
                           ),
-                        ),
-                      )
-                    : _items.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Text(
-                                '最近 30 天没有符合条件的提醒记录',
-                                style: journal.metadata,
+                        ],
+                      ),
+                    ),
+                  )
+                : _items.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(JournalSpacing.xxl),
+                      child: Text(
+                        '最近 30 天没有符合条件的提醒记录',
+                        style: journal.metadata,
+                      ),
+                    ),
+                  )
+                : RefreshIndicator(
+                    onRefresh: () => _load(reset: true),
+                    child: Builder(
+                      builder: (context) {
+                        final pad = JournalLayout.subpagePadding(
+                          context,
+                          top: 8,
+                        );
+                        return CustomScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                pad.left,
+                                pad.top,
+                                pad.right,
+                                _nextBeforeId != null ? 0 : pad.bottom,
+                              ),
+                              sliver: JournalSliverGroupedCard(
+                                itemCount: _items.length,
+                                itemBuilder: (context, index) =>
+                                    _buildHistoryTile(
+                                      context,
+                                      journal,
+                                      _items[index],
+                                    ),
                               ),
                             ),
-                          )
-                        : RefreshIndicator(
-                            onRefresh: () => _load(reset: true),
-                            child: Builder(
-                              builder: (context) {
-                                final pad = JournalLayout.subpagePadding(
-                                  context,
-                                  top: 8,
-                                );
-                                return CustomScrollView(
-                                  physics:
-                                      const AlwaysScrollableScrollPhysics(),
-                                  slivers: [
-                                    SliverPadding(
-                                      padding: EdgeInsets.fromLTRB(
-                                        pad.left,
-                                        pad.top,
-                                        pad.right,
-                                        _nextBeforeId != null ? 0 : pad.bottom,
-                                      ),
-                                      sliver: JournalSliverGroupedCard(
-                                        itemCount: _items.length,
-                                        itemBuilder: (context, index) =>
-                                            _buildHistoryTile(
-                                          context,
-                                          journal,
-                                          _items[index],
-                                        ),
-                                      ),
-                                    ),
-                                    if (_nextBeforeId != null)
-                                      SliverPadding(
-                                        padding: EdgeInsets.fromLTRB(
-                                          pad.left,
-                                          12,
-                                          pad.right,
-                                          pad.bottom,
-                                        ),
-                                        sliver: SliverToBoxAdapter(
-                                          child: OutlinedButton(
-                                            onPressed: _loading
-                                                ? null
-                                                : () => _load(reset: false),
-                                            child: Text(
-                                              _loading ? '正在加载…' : '加载更多',
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                );
-                              },
-                            ),
-                          ),
+                            if (_nextBeforeId != null)
+                              SliverPadding(
+                                padding: EdgeInsets.fromLTRB(
+                                  pad.left,
+                                  JournalSpacing.md,
+                                  pad.right,
+                                  pad.bottom,
+                                ),
+                                sliver: SliverToBoxAdapter(
+                                  child: OutlinedButton(
+                                    onPressed: _loading
+                                        ? null
+                                        : () => _load(reset: false),
+                                    child: Text(_loading ? '正在加载…' : '加载更多'),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
           ),
         ],
       ),
@@ -470,10 +483,14 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
     JournalPalette journal,
     ReminderHistoryItem item,
   ) {
-    final canOpen = item.subjectKind != 'account' &&
+    final canOpen =
+        item.subjectKind != 'account' &&
         (item.subjectId != null || item.subjectKind == 'summary');
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: JournalSpacing.lg,
+        vertical: 6,
+      ),
       title: Text(_subjectTitle(item), style: journal.entryTitle),
       subtitle: Text(
         '${DateFormat('yyyy-MM-dd HH:mm:ss').format(item.observedAt.toLocal())}\n${_line(item)}',
@@ -485,9 +502,9 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
           : null,
       onTap: canOpen
           ? () => context.push(
-                '/reminder-status/${Uri.encodeComponent(item.subjectKind)}/'
-                '${Uri.encodeComponent(item.subjectId ?? '0')}',
-              )
+              '/reminder-status/${Uri.encodeComponent(item.subjectKind)}/'
+              '${Uri.encodeComponent(item.subjectId ?? '0')}',
+            )
           : null,
     );
   }
@@ -524,7 +541,10 @@ class _HistoryCategoryPill extends StatelessWidget {
             context,
             const Duration(milliseconds: 140),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: JournalSpacing.sm,
+          ),
           child: Text(
             label,
             style: journal.pillLabel.copyWith(
