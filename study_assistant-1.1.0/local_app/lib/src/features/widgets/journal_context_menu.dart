@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import 'package:journal_core/journal_core.dart';
+import '../../domain/scope/journal_scope.dart';
 import 'journal_grouped_card.dart';
 
 @immutable
@@ -40,6 +41,36 @@ Future<void> showJournalContextMenu({
   }
   final reduced = JournalMotion.isReducedMotion(context);
   final duration = reduced ? Duration.zero : const Duration(milliseconds: 190);
+  final openingScope = JournalScope.maybeReadOf(context);
+  final openingAuthenticated = openingScope?.session.isAuthenticated;
+  final openingEpoch = openingScope?.session.accountEpoch;
+  final openingAccountHash = openingScope?.session.accountHash;
+  final openingAccount = openingScope?.session.account;
+
+  bool isOpeningSessionCurrent() {
+    if (!context.mounted) return false;
+    final currentScope = JournalScope.maybeReadOf(context);
+    if (!identical(currentScope, openingScope)) return false;
+    if (currentScope == null) return true;
+    return currentScope.session.isAuthenticated == openingAuthenticated &&
+        currentScope.session.accountEpoch == openingEpoch &&
+        currentScope.session.accountHash == openingAccountHash &&
+        currentScope.session.account == openingAccount;
+  }
+
+  final guardedActions = <JournalContextMenuAction>[
+    for (final action in actions)
+      JournalContextMenuAction(
+        label: action.label,
+        icon: action.icon,
+        destructive: action.destructive,
+        selected: action.selected,
+        onSelected: () {
+          if (!isOpeningSessionCurrent()) return;
+          action.onSelected();
+        },
+      ),
+  ];
 
   await Navigator.of(context, rootNavigator: true).push<void>(
     PageRouteBuilder<void>(
@@ -55,7 +86,7 @@ Future<void> showJournalContextMenu({
             animation: animation,
             anchorRect: anchorRect,
             previewCard: previewCard,
-            actions: actions,
+            actions: guardedActions,
             displayPrefs: displayPrefs,
           ),
     ),

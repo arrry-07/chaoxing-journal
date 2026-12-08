@@ -1565,7 +1565,10 @@ class PersonalController extends ChangeNotifier {
       return false;
     }
     return _mutateCourseworkState(snap, (state) {
-      final current = _resolveFindAnyAssignment(assignment.id) ?? assignment;
+      final current = _hooks.findAnyAssignment != null
+          ? _resolveFindAnyAssignment(assignment.id)
+          : assignment;
+      if (current == null) return null;
       return AssignmentPersonalStateCoordinator.computeManualDeadlineState(
         currentState: state,
         target: current,
@@ -1581,7 +1584,10 @@ class PersonalController extends ChangeNotifier {
     final snap = _session.captureSnapshot();
     if (!snap.authenticated || snap.account == null) return false;
     return _mutateCourseworkState(snap, (state) {
-      final current = _resolveFindAnyAssignment(assignment.id) ?? assignment;
+      final current = _hooks.findAnyAssignment != null
+          ? _resolveFindAnyAssignment(assignment.id)
+          : assignment;
+      if (current == null) return null;
       return AssignmentPersonalStateCoordinator.computeLocallyCompletedState(
         currentState: state,
         target: current,

@@ -134,9 +134,10 @@ class HomeManualActions {
       '已完成「${entry.title}」，可在待办列表查看',
       actionLabel: '撤销',
       action: () {
+        if (!isMounted() || notebook.accountEpoch != epoch) return;
         onCompletingCancel?.call(entry.id);
         unawaited(() async {
-          if (notebook.accountEpoch != epoch) return;
+          if (!isMounted() || notebook.accountEpoch != epoch) return;
           final undone = await notebook.saveNotebook(
             (n) => n.withEntries([
               for (final item in n.entries)
@@ -159,6 +160,8 @@ class HomeManualActions {
   ) async {
     final journal = Journal.of(context);
     final epoch = notebook.accountEpoch;
+    final accountHash = notebook.accountHash;
+    final account = notebook.account;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -180,7 +183,14 @@ class HomeManualActions {
         ],
       ),
     );
-    if (confirmed != true || !isMounted()) return;
+    if (confirmed != true ||
+        !isMounted() ||
+        !notebook.isAuthenticated ||
+        notebook.accountEpoch != epoch ||
+        notebook.accountHash != accountHash ||
+        notebook.account != account) {
+      return;
+    }
     final ok = await notebook.saveNotebook(
       (n) => n.withEntries([
         for (final item in n.entries)
@@ -208,7 +218,8 @@ class HomeManualActions {
       actionLabel: '撤销',
       action: () {
         unawaited(() async {
-          if (home.accountEpoch != epoch ||
+          if (!isMounted() ||
+              home.accountEpoch != epoch ||
               !home.canToggleManualPin(entry) ||
               home.isManualPinned(entry) != pinned) {
             return;

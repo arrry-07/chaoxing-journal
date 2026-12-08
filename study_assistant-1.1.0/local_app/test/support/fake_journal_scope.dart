@@ -1524,6 +1524,7 @@ class StubJournalScope implements JournalScopeData {
     List<Assignment> initialAssignments = const <Assignment>[],
     List<CourseRef> initialCourses = const <CourseRef>[],
     this.onSaveHomeFilters,
+    this.onSetLocallyCompleted,
   }) : _clock = clock ?? DateTime.now {
     _sessionContext = ValueNotifier<SessionContext>(
       SessionContext(
@@ -1595,6 +1596,8 @@ class StubJournalScope implements JournalScopeData {
   final DateTime Function() _clock;
   final Future<bool> Function(HomeFilters next, int expectedEpoch)?
   onSaveHomeFilters;
+  final Future<bool> Function(Assignment assignment, bool completed)?
+  onSetLocallyCompleted;
 
   late final ValueNotifier<SessionContext> _sessionContext;
   final ValueNotifier<bool> _busyNotifier = ValueNotifier<bool>(false);
@@ -2317,7 +2320,13 @@ class _StubHomeFeed implements HomeCourseworkFeed {
   Future<bool> setLocallyCompleted(
     Assignment assignment,
     bool completed,
-  ) async => true;
+  ) async {
+    if (_root.onSetLocallyCompleted != null) {
+      return _root.onSetLocallyCompleted!(assignment, completed);
+    }
+    return true;
+  }
+
   @override
   Future<bool> acknowledgeDeadlineAlert(String changeId) async => true;
   @override

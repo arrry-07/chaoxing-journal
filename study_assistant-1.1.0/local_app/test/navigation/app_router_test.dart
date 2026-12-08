@@ -282,4 +282,137 @@ void main() {
       expect(find.text('账号B后续实时更新课业'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'StudyAssistantApp blocks stale coursework context menu and local-complete '
+    'confirmation dialog writes across in-place JournalScope swap',
+    (tester) async {
+      final now = DateTime(2026, 12, 8, 15, 0);
+      final scopeACompletions = <String>[];
+      final scopeBCompletions = <String>[];
+
+      final authScopeA = StubJournalScope(
+        clock: () => now,
+        isAuthenticated: true,
+        accountEpoch: 1,
+        account: 'student-a',
+        accountHash: 'hash-a',
+        initialAssignments: <Assignment>[
+          Assignment(
+            id: 'cx:work:1:2:a1',
+            courseName: '数据结构',
+            title: '账号A待办正式作业',
+            deadlineAt: DateTime(2026, 12, 12, 18, 0),
+            requirementsText: '',
+            status: 'pending',
+            lastSyncedAt: now,
+          ),
+        ],
+        onSetLocallyCompleted: (assignment, completed) async {
+          scopeACompletions.add('${assignment.id}:$completed');
+          return true;
+        },
+      );
+      addTearDown(authScopeA.dispose);
+
+      final authScopeB = StubJournalScope(
+        clock: () => now,
+        isAuthenticated: true,
+        accountEpoch: 1,
+        account: 'student-b',
+        accountHash: 'hash-b',
+        initialAssignments: <Assignment>[
+          Assignment(
+            id: 'cx:work:3:4:b1',
+            courseName: '操作系统',
+            title: '账号B待办正式作业',
+            deadlineAt: DateTime(2026, 12, 13, 18, 0),
+            requirementsText: '',
+            status: 'pending',
+            lastSyncedAt: now,
+          ),
+        ],
+        onSetLocallyCompleted: (assignment, completed) async {
+          scopeBCompletions.add('${assignment.id}:$completed');
+          return true;
+        },
+      );
+      addTearDown(authScopeB.dispose);
+
+      final notifications = FakeNotificationService();
+      final updates = AppUpdateController(
+        ignoredVersionStore: InMemoryIgnoredUpdateVersionStore(),
+      );
+      addTearDown(updates.dispose);
+
+      // Case 1: Context menu opened under authScopeA, then authScopeB swaps in
+      // while the context menu route is still open on rootNavigator.
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          scope: authScopeA,
+          notificationService: notifications,
+          updateController: updates,
+          clock: () => now,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('账号A待办正式作业'), findsOneWidget);
+
+      await tester.longPress(find.text('账号A待办正式作业'));
+      await tester.pumpAndSettle();
+      expect(find.text('标记为本机已完成'), findsOneWidget);
+
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          scope: authScopeB,
+          notificationService: notifications,
+          updateController: updates,
+          clock: () => now,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('标记为本机已完成'));
+      await tester.pumpAndSettle();
+      expect(find.text('标记为本机已完成？'), findsNothing);
+      expect(scopeACompletions, isEmpty);
+      expect(scopeBCompletions, isEmpty);
+
+      // Case 2: Confirmation AlertDialog already opened under authScopeA, then
+      // authScopeB swaps in before the user taps confirm.
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          scope: authScopeA,
+          notificationService: notifications,
+          updateController: updates,
+          clock: () => now,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('账号A待办正式作业'), findsOneWidget);
+
+      await tester.longPress(find.text('账号A待办正式作业'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('标记为本机已完成'));
+      await tester.pumpAndSettle();
+      expect(find.text('标记为本机已完成？'), findsOneWidget);
+
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          scope: authScopeB,
+          notificationService: notifications,
+          updateController: updates,
+          clock: () => now,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('local-complete-confirm-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(scopeACompletions, isEmpty);
+      expect(scopeBCompletions, isEmpty);
+    },
+  );
 }

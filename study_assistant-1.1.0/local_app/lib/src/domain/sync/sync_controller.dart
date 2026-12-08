@@ -366,26 +366,12 @@ class SyncController extends ChangeNotifier {
     syncStateNotifierOnly();
   }
 
-  static SyncSourceResult _freezeSourceResult(SyncSourceResult s) =>
-      SyncSourceResult(
-        source: s.source,
-        phase: s.phase,
-        succeededCourses: s.succeededCourses,
-        failedCourses: s.failedCourses,
-        recordCount: s.recordCount,
-        unconfirmedCount: s.unconfirmedCount,
-        detailUnconfirmedCount: s.detailUnconfirmedCount,
-        reasonCodes: List<String>.unmodifiable(s.reasonCodes),
-      );
-
   static List<SyncSourceResult> _freezeSourceResults(
     Iterable<SyncSourceResult> results,
-  ) => List<SyncSourceResult>.unmodifiable(results.map(_freezeSourceResult));
+  ) => SyncStateSnapshot.freezeSourceResults(results);
 
-  static SyncReport _freezeReport(SyncReport report) => report.copyWith(
-    issues: List<SyncIssue>.unmodifiable(report.issues),
-    sourceResults: _freezeSourceResults(report.sourceResults),
-  );
+  static SyncReport _freezeReport(SyncReport report) =>
+      SyncStateSnapshot.freezeReport(report);
 
   void _assignSyncReport(SyncReport next) {
     _syncReport = _freezeReport(next);

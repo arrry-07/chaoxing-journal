@@ -1204,7 +1204,28 @@ void main() {
         );
 
         // Public SyncStateSnapshot and SessionContext constructors must also
-        // defensive-copy and freeze collection parameters on direct construction.
+        // defensive-copy and deep-freeze collection parameters (including nested
+        // SyncReport.issues, SyncReport.sourceResults, and reasonCodes).
+        final callerIssues = <SyncIssue>[
+          const SyncIssue(
+            SyncIssueKind.partial,
+            '部分详情超时',
+            courseKey: '303:404',
+          ),
+        ];
+        final callerReasonCodes = <String>['detail_timeout'];
+        final callerSourceResults = <SyncSourceResult>[
+          SyncSourceResult(
+            source: 'courseWork',
+            phase: SyncSourcePhase.partial,
+            succeededCourses: 1,
+            failedCourses: 0,
+            recordCount: 1,
+            unconfirmedCount: 1,
+            detailUnconfirmedCount: 1,
+            reasonCodes: callerReasonCodes,
+          ),
+        ];
         final callerChanges = <AssignmentChange>[
           AssignmentChange(
             kind: AssignmentChangeKind.published,
@@ -1218,15 +1239,44 @@ void main() {
         ];
         final callerPendingIds = <String>{'cx:work:303:404:1'};
         final syncSnapshot = SyncStateSnapshot(
+          syncReport: SyncReport(
+            phase: SyncPhase.partial,
+            issues: callerIssues,
+            sourceResults: callerSourceResults,
+          ),
           changes: callerChanges,
           homePendingDeadlineIds: callerPendingIds,
         );
+        callerIssues.clear();
+        callerReasonCodes
+          ..clear()
+          ..add('tampered_reason');
+        callerSourceResults.clear();
         callerChanges.clear();
         callerPendingIds.clear();
+        expect(syncSnapshot.syncReport.issues, hasLength(1));
+        expect(syncSnapshot.syncReport.sourceResults, hasLength(1));
+        expect(
+          syncSnapshot.syncReport.sourceResults.single.reasonCodes,
+          <String>['detail_timeout'],
+        );
         expect(syncSnapshot.changes, hasLength(1));
         expect(syncSnapshot.homePendingDeadlineIds, <String>{
           'cx:work:303:404:1',
         });
+        expect(
+          () => syncSnapshot.syncReport.issues.clear(),
+          throwsUnsupportedError,
+        );
+        expect(
+          () => syncSnapshot.syncReport.sourceResults.clear(),
+          throwsUnsupportedError,
+        );
+        expect(
+          () =>
+              syncSnapshot.syncReport.sourceResults.single.reasonCodes.clear(),
+          throwsUnsupportedError,
+        );
         expect(() => syncSnapshot.changes.clear(), throwsUnsupportedError);
         expect(
           () => syncSnapshot.homePendingDeadlineIds.clear(),
@@ -1279,9 +1329,17 @@ void main() {
         expect(recallStore.courses.isCourseActive('909:808'), isFalse);
 
         var courseCatalogNotifications = 0;
-        recallStore.courses.listenable.addListener(
-          () => courseCatalogNotifications++,
-        );
+        var observedActiveInListener = false;
+        var observedActiveWhileBusy = false;
+        recallStore.courses.listenable.addListener(() {
+          courseCatalogNotifications++;
+          if (recallStore.courses.isCourseActive('909:808')) {
+            observedActiveInListener = true;
+            if (recallStore.courses.isLoading) {
+              observedActiveWhileBusy = true;
+            }
+          }
+        });
         expect(
           await recallStore.home.setManualDeadline(
             pastUnscheduled,
@@ -1289,8 +1347,44 @@ void main() {
           ),
           isTrue,
         );
-        expect(courseCatalogNotifications, greaterThanOrEqualTo(1));
+        expect(courseCatalogNotifications, greaterThanOrEqualTo(2));
+        expect(
+          observedActiveWhileBusy,
+          isTrue,
+          reason:
+              'Personal mutation publishes while operationQueue is busy, so '
+              'courses.listenable must fire after recall flips active=true '
+              'rather than merely on the initial pre-mutation busy tick',
+        );
+        expect(observedActiveInListener, isTrue);
         expect(recallStore.courses.isCourseActive('909:808'), isTrue);
+
+        // Integrated JournalControllers must also reject foreign Assignment
+        // objects not owned by the active session's coursework catalog.
+        final entriesBeforeForeign = Map<String, LocalCourseworkEntry>.of(
+          recallStore.home.courseworkState.entries,
+        );
+        final foreignAssignment = Assignment(
+          id: 'cx:work:777:666:foreign',
+          courseName: '跨账号异源课程',
+          title: '不属于当前会话的作业',
+          deadlineAt: now.add(const Duration(days: 3)),
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        );
+        expect(
+          await recallStore.home.setLocallyCompleted(foreignAssignment, true),
+          isFalse,
+        );
+        expect(
+          await recallStore.home.setManualDeadline(
+            foreignAssignment,
+            now.add(const Duration(days: 5)),
+          ),
+          isFalse,
+        );
+        expect(recallStore.home.courseworkState.entries, entriesBeforeForeign);
       },
     );
   });

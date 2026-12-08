@@ -20,7 +20,7 @@ class SyncStateSnapshot {
     this.isAutoSyncRunning = false,
     this.isChapterSyncing = false,
     this.chapterSyncProgressText,
-    this.syncReport = const SyncReport(),
+    SyncReport syncReport = const SyncReport(),
     this.syncSummary = '',
     this.lastSyncAt,
     this.effectiveLastSyncAt,
@@ -35,7 +35,8 @@ class SyncStateSnapshot {
     this.lastQuickRefreshDiscovery,
     this.returnCheck = ReturnCheckState.empty,
     this.error,
-  }) : homePreviewAssignments = homePreviewAssignments.isEmpty
+  }) : syncReport = freezeReport(syncReport),
+       homePreviewAssignments = homePreviewAssignments.isEmpty
            ? const <Assignment>[]
            : List<Assignment>.unmodifiable(homePreviewAssignments),
        homePendingDeadlineIds = homePendingDeadlineIds.isEmpty
@@ -44,6 +45,33 @@ class SyncStateSnapshot {
        changes = changes.isEmpty
            ? const <AssignmentChange>[]
            : List<AssignmentChange>.unmodifiable(changes);
+
+  static SyncSourceResult freezeSourceResult(SyncSourceResult s) =>
+      SyncSourceResult(
+        source: s.source,
+        phase: s.phase,
+        succeededCourses: s.succeededCourses,
+        failedCourses: s.failedCourses,
+        recordCount: s.recordCount,
+        unconfirmedCount: s.unconfirmedCount,
+        detailUnconfirmedCount: s.detailUnconfirmedCount,
+        reasonCodes: s.reasonCodes.isEmpty
+            ? const <String>[]
+            : List<String>.unmodifiable(s.reasonCodes),
+      );
+
+  static List<SyncSourceResult> freezeSourceResults(
+    Iterable<SyncSourceResult> results,
+  ) => List<SyncSourceResult>.unmodifiable(results.map(freezeSourceResult));
+
+  static SyncReport freezeReport(SyncReport report) => report.copyWith(
+    issues: report.issues.isEmpty
+        ? const <SyncIssue>[]
+        : List<SyncIssue>.unmodifiable(report.issues),
+    sourceResults: report.sourceResults.isEmpty
+        ? const <SyncSourceResult>[]
+        : freezeSourceResults(report.sourceResults),
+  );
 
   const SyncStateSnapshot._()
     : isSyncing = false,

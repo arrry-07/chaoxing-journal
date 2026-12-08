@@ -728,23 +728,27 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     });
   }
 
+  void _resetForReboundScope({required bool notifyClawd}) {
+    _feedback.dismiss();
+    _localClawdController?.resetForAccountChange();
+    _clearCompletingManual();
+    _pinPulseByKey.clear();
+    _preExamStripFilters = null;
+    _preExamStripEpoch = null;
+    _pendingSortOrder = null;
+    _pendingSortEpoch = null;
+    _pendingSortSeq++;
+    final home = _home;
+    _feedbackEpoch = home.accountEpoch;
+    _feedbackAccount = home.account;
+    _syncClawdEnvironment(notify: notifyClawd);
+  }
+
   @override
   void didUpdateWidget(covariant AssignmentListScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_bindDependencies(subscribeContext: false)) {
-      _feedback.dismiss();
-      _localClawdController?.resetForAccountChange();
-      _clearCompletingManual();
-      _pinPulseByKey.clear();
-      _preExamStripFilters = null;
-      _preExamStripEpoch = null;
-      _pendingSortOrder = null;
-      _pendingSortEpoch = null;
-      _pendingSortSeq++;
-      final home = _home;
-      _feedbackEpoch = home.accountEpoch;
-      _feedbackAccount = home.account;
-      _syncClawdEnvironment();
+      _resetForReboundScope(notifyClawd: true);
     }
   }
 
@@ -775,7 +779,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     super.didChangeDependencies();
     final rebound = _bindDependencies(subscribeContext: true);
     if (rebound) {
-      _checkFeedbackAccount();
+      _resetForReboundScope(notifyClawd: false);
     }
     _isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
@@ -924,13 +928,65 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  Future<void> _togglePin(Assignment assignment) async {
-    final home = _home;
+  ({
+    HomeCourseworkFeed home,
+    bool authenticated,
+    int epoch,
+    String? accountHash,
+    String? account,
+  })
+  _captureHomeIdentity() {
+    final h = _home;
+    return (
+      home: h,
+      authenticated: h.isAuthenticated,
+      epoch: h.accountEpoch,
+      accountHash: h.accountHash,
+      account: h.account,
+    );
+  }
+
+  bool _isHomeIdentityCurrent(
+    ({
+      HomeCourseworkFeed home,
+      bool authenticated,
+      int epoch,
+      String? accountHash,
+      String? account,
+    })
+    captured,
+  ) {
+    if (!mounted) return false;
+    final current = _home;
+    return identical(current, captured.home) &&
+        current.isAuthenticated == captured.authenticated &&
+        current.accountEpoch == captured.epoch &&
+        current.accountHash == captured.accountHash &&
+        current.account == captured.account;
+  }
+
+  Future<void> _togglePin(
+    Assignment assignment, {
+    ({
+      HomeCourseworkFeed home,
+      bool authenticated,
+      int epoch,
+      String? accountHash,
+      String? account,
+    })?
+    capturedIdentity,
+  }) async {
+    final captured = capturedIdentity ?? _captureHomeIdentity();
+    if (!_isHomeIdentityCurrent(captured)) return;
+    final home = captured.home;
     if (!home.canTogglePin(assignment)) return;
-    final epoch = home.accountEpoch;
     final pinned = !home.isPinned(assignment);
     final ok = await home.togglePin(assignment);
-    if (!mounted || !ok || home.isPinned(assignment) != pinned) return;
+    if (!_isHomeIdentityCurrent(captured) ||
+        !ok ||
+        home.isPinned(assignment) != pinned) {
+      return;
+    }
     JournalMotion.pin(_display.display, pinned: pinned);
     _triggerCardPulse(HomeCourseworkFeed.pinKeyOf(assignment));
     if (pinned) {
@@ -941,13 +997,13 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       actionLabel: '撤销',
       action: () {
         unawaited(() async {
-          if (home.accountEpoch != epoch ||
+          if (!_isHomeIdentityCurrent(captured) ||
               !home.canTogglePin(assignment) ||
               home.isPinned(assignment) != pinned) {
             return;
           }
           final undone = await home.togglePin(assignment);
-          if (!mounted || home.accountEpoch != epoch) return;
+          if (!_isHomeIdentityCurrent(captured)) return;
           if (!undone) {
             feedback(home.pinSaveError ?? '撤销失败，请稍后重试');
             return;
@@ -982,7 +1038,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       display: display,
       feedback: (message, {action, actionLabel}) =>
           feedback(message, action: action, actionLabel: actionLabel),
-      isMounted: () => mounted,
+      isMounted: () =>
+          mounted && identical(_home, home) && identical(_notebook, notebook),
       onBouncePulse: _triggerCardPulse,
       onPinAdded: _triggerBuddyCheer,
       onCompletingStart: _onManualCompletingStart,
@@ -1008,9 +1065,21 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     );
   }
 
-  Future<void> _toggleTodayPlan(Assignment assignment) async {
-    final home = _home;
-    final epoch = home.accountEpoch;
+  Future<void> _toggleTodayPlan(
+    Assignment assignment, {
+    ({
+      HomeCourseworkFeed home,
+      bool authenticated,
+      int epoch,
+      String? accountHash,
+      String? account,
+    })?
+    capturedIdentity,
+  }) async {
+    final captured = capturedIdentity ?? _captureHomeIdentity();
+    if (!_isHomeIdentityCurrent(captured)) return;
+    final home = captured.home;
+    final epoch = captured.epoch;
     final day = PersonalWorkspace.dayKey(
       widget.clock?.call() ?? DateTime.now(),
     );
@@ -1033,7 +1102,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       ),
       epoch,
     );
-    if (!mounted || !ok) return;
+    if (!_isHomeIdentityCurrent(captured) || !ok) return;
     if (adding) {
       JournalMotion.complete(_display.display);
       feedback(
@@ -1041,7 +1110,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         actionLabel: '改时长',
         action: () {
           _feedback.dismiss();
-          if (mounted) context.push('/plan');
+          if (_isHomeIdentityCurrent(captured)) context.push('/plan');
         },
       );
     } else {
@@ -1052,7 +1121,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         actionLabel: '撤销',
         action: () {
           unawaited(() async {
-            if (home.accountEpoch != epoch) return;
+            if (!_isHomeIdentityCurrent(captured)) return;
             final undone = await home.savePersonal(
               (w) => w.withPlans([
                 ...w.plans.where(
@@ -1062,7 +1131,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
               ]),
               epoch,
             );
-            if (!mounted || home.accountEpoch != epoch) return;
+            if (!_isHomeIdentityCurrent(captured)) return;
             if (!undone) {
               feedback(home.operationError ?? '撤销失败，请稍后重试');
             }
@@ -1072,7 +1141,19 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     }
   }
 
-  Future<void> _copyLinkWithConfirm(Assignment assignment) async {
+  Future<void> _copyLinkWithConfirm(
+    Assignment assignment, {
+    ({
+      HomeCourseworkFeed home,
+      bool authenticated,
+      int epoch,
+      String? accountHash,
+      String? account,
+    })?
+    capturedIdentity,
+  }) async {
+    final captured = capturedIdentity ?? _captureHomeIdentity();
+    if (!_isHomeIdentityCurrent(captured)) return;
     final url = AssignmentWebLink.validatedUrl(assignment);
     if (url == null) {
       feedback('当前链接暂不可用，请刷新后再试');
@@ -1095,24 +1176,35 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !_isHomeIdentityCurrent(captured)) return;
     await Clipboard.setData(ClipboardData(text: url));
-    if (mounted) feedback('链接已复制，请勿转发他人');
+    if (_isHomeIdentityCurrent(captured)) feedback('链接已复制，请勿转发他人');
   }
 
-  Future<void> _hideWithUndo(Assignment assignment) async {
-    final home = _home;
-    final epoch = home.accountEpoch;
+  Future<void> _hideWithUndo(
+    Assignment assignment, {
+    ({
+      HomeCourseworkFeed home,
+      bool authenticated,
+      int epoch,
+      String? accountHash,
+      String? account,
+    })?
+    capturedIdentity,
+  }) async {
+    final captured = capturedIdentity ?? _captureHomeIdentity();
+    if (!_isHomeIdentityCurrent(captured)) return;
+    final home = captured.home;
     final group = home.courseworkGroupFor(assignment.id);
     final sourceIds =
         group?.sources.map((a) => a.id).toList() ?? [assignment.id];
     final hidden = await home.setAssignmentsHidden(sourceIds, true);
-    if (!mounted || !hidden) return;
+    if (!_isHomeIdentityCurrent(captured) || !hidden) return;
     feedback(
       '已在本机隐藏，可在本地记录中恢复',
       actionLabel: '撤销',
       action: () {
-        if (home.accountEpoch == epoch) {
+        if (_isHomeIdentityCurrent(captured)) {
           unawaited(home.setAssignmentsHidden(sourceIds, false));
         }
       },
@@ -1198,13 +1290,13 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       final topLeft = box.localToGlobal(Offset.zero);
       anchorRect = topLeft & box.size;
     }
-    final home = _home;
+    final captured = _captureHomeIdentity();
+    final home = captured.home;
     final url = AssignmentWebLink.validatedUrl(assignment);
     final canPin = home.canTogglePin(assignment);
     final isPinned = home.isPinned(assignment);
     final pinKey = HomeCourseworkFeed.pinKeyOf(assignment);
     final pinIndex = pinnedVisibleKeys.indexOf(pinKey);
-    final epoch = home.accountEpoch;
     final actions = <JournalContextMenuAction>[
       if (AssignmentRecoveryScope.of(itemContext) == null &&
           !assignment.isExam &&
@@ -1215,25 +1307,34 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           label: '标记为本机已完成',
           icon: Icons.check_rounded,
           onSelected: () {
-            if (!mounted ||
-                home.accountEpoch != epoch ||
+            if (!_isHomeIdentityCurrent(captured) ||
                 home.isHomeAssignmentPreviewOnly(assignment.id)) {
               return;
             }
-            unawaited(_requestLocalComplete(context, assignment));
+            unawaited(
+              _requestLocalComplete(
+                context,
+                assignment,
+                capturedIdentity: captured,
+              ),
+            );
           },
         ),
       if (url != null)
         JournalContextMenuAction(
           label: assignment.isExam ? '在学习通查看' : '在学习通打开',
           icon: Icons.open_in_new_rounded,
-          onSelected: () => openAssignment(assignment.id),
+          onSelected: () {
+            if (!_isHomeIdentityCurrent(captured)) return;
+            openAssignment(assignment.id);
+          },
         ),
       if (pinned && pinnedVisibleKeys.length >= 2 && pinIndex > 0)
         JournalContextMenuAction(
           label: '置顶上移',
           icon: Icons.arrow_upward_rounded,
           onSelected: () {
+            if (!_isHomeIdentityCurrent(captured)) return;
             final next = List<String>.of(pinnedVisibleKeys);
             final moved = next.removeAt(pinIndex);
             next.insert(pinIndex - 1, moved);
@@ -1249,6 +1350,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           label: '置顶下移',
           icon: Icons.arrow_downward_rounded,
           onSelected: () {
+            if (!_isHomeIdentityCurrent(captured)) return;
             final next = List<String>.of(pinnedVisibleKeys);
             final moved = next.removeAt(pinIndex);
             next.insert(pinIndex + 1, moved);
@@ -1260,7 +1362,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         JournalContextMenuAction(
           label: isPinned ? '取消置顶' : '置顶',
           icon: isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-          onSelected: () => _togglePin(assignment),
+          onSelected: () => _togglePin(assignment, capturedIdentity: captured),
         ),
       if (!assignment.isCompleted)
         JournalContextMenuAction(
@@ -1268,20 +1370,23 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           icon: inTodayPlan
               ? Icons.playlist_remove_rounded
               : Icons.playlist_add_check_rounded,
-          onSelected: () => _toggleTodayPlan(assignment),
+          onSelected: () =>
+              _toggleTodayPlan(assignment, capturedIdentity: captured),
         ),
       if (url != null)
         JournalContextMenuAction(
           label: '复制链接',
           icon: Icons.copy_rounded,
-          onSelected: () => _copyLinkWithConfirm(assignment),
+          onSelected: () =>
+              _copyLinkWithConfirm(assignment, capturedIdentity: captured),
         ),
       if (!assignment.isCompleted)
         JournalContextMenuAction(
           label: '在本机隐藏',
           icon: Icons.visibility_off_rounded,
           destructive: true,
-          onSelected: () => _hideWithUndo(assignment),
+          onSelected: () =>
+              _hideWithUndo(assignment, capturedIdentity: captured),
         ),
     ];
     await showJournalContextMenu(
@@ -1331,7 +1436,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
   Future<void> refresh(HomeSyncAction action) async {
     final sync = _sync;
-    final home = _home;
+    final captured = _captureHomeIdentity();
+    final home = captured.home;
     if (_refreshing ||
         sync.isLoading ||
         sync.syncReport.phase == SyncPhase.running) {
@@ -1341,7 +1447,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     setState(() => _refreshing = true);
     _syncClawdEnvironment();
     final before = sync.syncReport;
-    final epoch = home.accountEpoch;
+    final epoch = captured.epoch;
     try {
       if (_campusController case final campus? when campus.isBound) {
         unawaited(campus.refreshTimely());
@@ -1349,7 +1455,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       final primary = act(action);
       unawaited(_cloudSync.refreshCloudFromHome());
       final attempted = await primary;
-      if (!mounted || home.accountEpoch != epoch) return;
+      if (!_isHomeIdentityCurrent(captured)) return;
       if (!attempted) return;
       final report = sync.syncReport;
       if (identical(report, before) ||
@@ -1403,10 +1509,19 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
 
   Future<void> _requestLocalComplete(
     BuildContext context,
-    Assignment assignment,
-  ) async {
-    final home = _home;
-    final epoch = home.accountEpoch;
+    Assignment assignment, {
+    ({
+      HomeCourseworkFeed home,
+      bool authenticated,
+      int epoch,
+      String? accountHash,
+      String? account,
+    })?
+    capturedIdentity,
+  }) async {
+    final captured = capturedIdentity ?? _captureHomeIdentity();
+    if (!_isHomeIdentityCurrent(captured)) return;
+    final home = captured.home;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -1432,10 +1547,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         );
       },
     );
-    if (confirmed != true || !mounted || !context.mounted) return;
-    if (home.accountEpoch != epoch) return;
+    if (confirmed != true || !context.mounted) return;
+    if (!_isHomeIdentityCurrent(captured)) return;
     final ok = await home.setLocallyCompleted(assignment, true);
-    if (!mounted || !context.mounted || home.accountEpoch != epoch) return;
+    if (!context.mounted || !_isHomeIdentityCurrent(captured)) return;
     if (!ok) {
       feedback(home.operationError ?? '标记失败，请稍后重试');
       return;
@@ -1450,9 +1565,9 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       actionLabel: '撤销',
       action: () {
         unawaited(() async {
-          if (home.accountEpoch != epoch) return;
+          if (!_isHomeIdentityCurrent(captured)) return;
           final undone = await home.setLocallyCompleted(assignment, false);
-          if (!mounted || home.accountEpoch != epoch) return;
+          if (!_isHomeIdentityCurrent(captured)) return;
           if (!undone) {
             feedback(home.operationError ?? '撤销失败，请稍后重试');
           }
@@ -1491,16 +1606,17 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
   Future<void> _saveFilters(
     HomeFilters filters,
     int epoch,
-    String? expectedAccount,
-  ) async {
-    final home = _home;
-    if (home.accountEpoch != epoch || home.account != expectedAccount) {
+    String? expectedAccount, {
+    HomeCourseworkFeed? expectedHome,
+  }) async {
+    final captured = _captureHomeIdentity();
+    if ((expectedHome != null && !identical(captured.home, expectedHome)) ||
+        captured.epoch != epoch ||
+        captured.account != expectedAccount) {
       return;
     }
-    final saved = await home.saveHomeFilters(filters, epoch);
-    if (!mounted ||
-        epoch != home.accountEpoch ||
-        home.account != expectedAccount) {
+    final saved = await captured.home.saveHomeFilters(filters, epoch);
+    if (!_isHomeIdentityCurrent(captured)) {
       return;
     }
     if (saved) {
@@ -1515,10 +1631,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
     int openingEpoch,
     String? openingAccount,
   ) async {
-    final home = _home;
+    final captured = _captureHomeIdentity();
     if (!mounted ||
-        home.accountEpoch != openingEpoch ||
-        home.account != openingAccount) {
+        captured.epoch != openingEpoch ||
+        captured.account != openingAccount) {
       return;
     }
     final seq = ++_pendingSortSeq;
@@ -1535,6 +1651,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
         ),
         openingEpoch,
         openingAccount,
+        expectedHome: captured.home,
       );
     } finally {
       if (_pendingSortSeq == seq) {
@@ -1545,9 +1662,10 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
   }
 
   Future<void> _openFilters() async {
-    final home = _home;
-    final openingEpoch = home.accountEpoch;
-    final openingAccount = home.account;
+    final captured = _captureHomeIdentity();
+    final home = captured.home;
+    final openingEpoch = captured.epoch;
+    final openingAccount = captured.account;
     final selection = await showHomeFilterSheet(
       context: context,
       home: home,
@@ -1561,10 +1679,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       ),
       clock: widget.clock,
     );
-    if (!mounted ||
-        selection == null ||
-        home.accountEpoch != openingEpoch ||
-        home.account != openingAccount) {
+    if (selection == null || !_isHomeIdentityCurrent(captured)) {
       return;
     }
     _preExamStripFilters = null;
@@ -1582,6 +1697,7 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
       ),
       openingEpoch,
       openingAccount,
+      expectedHome: home,
     );
   }
 
@@ -1980,8 +2096,8 @@ class _AssignmentListScreenState extends State<AssignmentListScreen>
           statusText = data.statusText;
         }
         final headerBlock = HomeAccountGuardScope(
-          currentAccountEpoch: () => home.accountEpoch,
-          currentAccount: () => home.account,
+          currentAccountEpoch: () => _home.accountEpoch,
+          currentAccount: () => _home.account,
           child: HomeHeaderSection(
             controller: controller,
             showPixelBuddy: showPixelBuddy,
