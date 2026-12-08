@@ -1,3 +1,6 @@
+// Flutter's notification plugin uses this zone clock to validate schedules.
+// ignore: depend_on_referenced_packages
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -114,12 +117,13 @@ void main() {
       () async {
         timezone_data.initializeTimeZones();
         final china = tz.getLocation('Asia/Shanghai');
+        final now = DateTime.utc(2026, 12, 7, 8);
         final service = LocalNotificationService(
-          clock: () => DateTime.utc(2026, 12, 7, 8),
+          clock: () => now,
           location: china,
         );
         final start = DateTime.utc(2026, 12, 8, 0);
-        await service.rescheduleCampus([
+        final events = [
           CampusEntry(
             id: 'b' * 32,
             title: '合成实验名称',
@@ -127,12 +131,20 @@ void main() {
             endAt: start.add(const Duration(hours: 2)),
             eventKind: CampusEventKind.phy,
           ),
-        ], clearVisible: true);
+        ];
+        await withClock(
+          Clock.fixed(now),
+          () => service.rescheduleCampus(events, clearVisible: true),
+        );
         final schedule = calls
             .where((call) => call.method == 'zonedSchedule')
             .toList();
         expect(schedule, hasLength(1));
         final args = schedule.single.arguments as Map;
+        expect(
+          DateTime.parse(args['scheduledDateTimeISO8601'] as String),
+          DateTime.utc(2026, 12, 7, 23, 30),
+        );
         expect(args['payload'], 'c:phy:${'b' * 32}');
         expect(args['body'], isNot(contains('合成实验名称')));
         expect(
