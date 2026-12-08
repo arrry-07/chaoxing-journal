@@ -1,29 +1,57 @@
 // Architecture & storage-layer static guard suite.
 //
-// 已知限制（P2.6 StorageKeyRegistry 物理键守卫）：
-// 本守卫面向日常开发防呆，采用单文件词法/平衡括号与固定点来源追踪拦截常见直写、
-// 空感知/级联调用、方法 tear-off、相邻/`+` 字面量拼接及从固定键插值/拼接派生新键，
-// 并非完整 Dart AST + 跨文件类型解析器。当前守卫仍不拦截以下本仓现有源码未使用的构造写法
-// （后续若被构造出来，按 P2 记入本节）：
+// 「存储键必须登记」三层防线分工与各自盲区（P2.6）：
+// - 第 1 层（本文件静态词法 + 导入范围守卫）：禁止 `StorageKeyRegistry` 之外出现已登记物理键
+//   字符串字面量（含相邻/`+` 字面量拼接与从固定键插值/拼接派生新键），将 `package:shared_preferences`
+//   直接导入限制在 `lib/src/local/` 8 个仓储实现与 `lib/src/demo/demo_memory_storage.dart`
+//   （9+1 文件），并在单文件内拦截常见未登记键直传、方法 tear-off 与 1～2 层同文件位置 `String`
+//   形参包装调用（含 4 份历史复审样例自测）。本层不做 AST 类型解析或跨过程数据流求值；辅助函数选错
+//   与键经变量/集合/回调间接传入不由正则负责，交由第 2、3 层在调试与测试期保证（本层盲区见下 1–5）。
+// - 第 2 层（`packages/journal_data` `StorageKeyRegistry.singleRecoveryBackupOf` /
+//   `historyRecoveryBackupsOf` 调试期 `assert`）：在 debug / `dart test` / `flutter test`
+//   下校验传入主键确已登记对应的单份或历史恢复副本种类（`singleBackupOnly` /
+//   `singleAndHistoryBackups`），选错辅助函数或传入未登记键立即抛带主键名的 `AssertionError`；
+//   Release 构建不执行 `assert`，生产运行行为零改动。盲区：仅在启用断言且该调用路径被执行时触发，
+//   不覆盖绕过这两个辅助函数直接传入 `SharedPreferences` 的键变量。
+// - 第 3 层（`test/local/storage_key_runtime_registration_test.dart` 运行时键子集测试）：
+//   驱动各生产仓储代表性公开写入口、损坏槽位单份/历史恢复入口（含 `course_refs` 损坏恢复反例与
+//   10 个 `singleAndHistoryBackups` 主键双波损坏恢复）、云同步/设置 CAS 提交、切号归档与未核实
+//   活跃副本、整号备份恢复及 `DemoDataCatalog` 全 20 组场景×主题初始化，断言内存
+//   `SharedPreferences.getKeys()` 实际落盘键集合必须是 `StorageKeyRegistry.allSpecs`
+//   展开键（固定/副本槽位或 4 个 `dynamicMapPrefix` 的非空后缀键）的子集，兜底覆盖已执行写路径上的
+//   变量间接传键、集合遍历与辅助函数选错。盲区：仅覆盖测试实际跑到的写分支（未在此文件触发的平台故障
+//   回滚/>4 MiB 检查点标记分支由契约测试覆盖；当前 Dart 仅只读/删除的退役旧槽位不产生新写入；
+//   纯读路径如只读回调不落盘新键故不改变 `getKeys()`；Android Kotlin 原生侧写键由
+//   `scripts/run_android_tests.py --local-fast` 另行覆盖）。
+//
+// 本文件正则静态守卫已知限制（以下部分写法本仓现有代码已在已登记键集合上安全使用，如高阶回调读取）：
 // 1. 与集合等常用类型重名的 `get` / `remove` / `containsKey` 仅在当前文件已识别的
 //    `SharedPreferences` 变量（含同文件简单别名）及 `SharedPreferences.getInstance()` 接收者上
 //    检查；若将实例抹为 `dynamic` / `Object` 形参或类型转换（如 `(prefs as dynamic).remove(...)`）、
 //    经自定义工厂/getter 返回值直接调用这三个重名方法，或对上述未识别接收者取这三个方法的
 //    tear-off 再经 `Function.apply` 调用，守卫不追踪接收者静态类型（其余 10 个 `getBool`..
 //    `setStringList` 独有方法名不依赖接收者形态，调用与 tear-off 均会命中）。
-// 2. 跨文件/跨类包装调用及多跳间接形参透传：同文件函数仅对把位置 `String` 形参原样作为
-//    `SharedPreferences` 首个键实参的直接转发校验本文件调用点；若跨文件调用该包装函数、使用
-//    乱序命名形参、先把 `String` / `Iterable<String>` 形参重绑定到局部变量/集合/对象字段再调用
-//    `SharedPreferences`，或把包装函数作为高阶回调（如 `Iterable.forEach`）传入，单文件词法
-//    扫描不做跨过程数据流追踪。
+// 2. 跨文件/跨类包装、深层同文件包装及变量/高阶回调间接传键：同文件函数对把位置 `String` 形参
+//    原样作为 `SharedPreferences` 首个键实参透传的 1～2 层包装（`H1 -> prefs`、`H2 -> H1 -> prefs`）
+//    校验本文件调用点；若达 3 层及以上同文件包装、跨文件/跨类调用、使用命名/重排形参、先把键绑定到
+//    局部变量/集合元素/循环变量/对象字段再调用 `SharedPreferences`，或将含 `SharedPreferences`
+//    调用的函数作为高阶回调传入（如本仓 `local_assignment_repository.dart`
+//    `commitCloudSettingsSnapshot` 将读取 `prefs.get(key)` 的 `changed` 传给 `keys.any(changed)`
+//    与 `keys.where(changed)`），单文件词法扫描不做跨过程或集合元素求值。其中写路径交由第 3 层
+//    运行时键子集测试兜底；若高阶纯读回调的集合混入未登记且非既有键名的字面量且不触发写入，则属于
+//    静态与运行时写集测试的共同盲区。
 // 3. 不直接触发 `SharedPreferences` 调用的运行时字符串运算：在非 `SharedPreferences` 调用点
 //    （如普通 `Map` 构造）仅扫描字符串字面量、相邻/`+` 字面量拼接与同文件简单常量插值/`+` 组装；
 //    若通过 `List.join`、`String.fromCharCodes`、`substring`、`replaceAll` 等运行时方法在普通
-//    `Map` 中拼出已登记键名且不经过 `SharedPreferences` 调用点，守卫不会求值（一旦传入已识别的
-//    `SharedPreferences` 调用点，仍会被默认拒绝的来源白名单拦截）。
-// 4. 4 个已登记动态前缀（`'$prefix$suffix'`）的后缀运行时取值域：守卫强制前缀必须来自注册表
+//    `Map` 中拼出键名且不经过本文件已识别的 `SharedPreferences` 调用点，静态守卫不求值（被第 3 层
+//    执行到的初始化/写路径会在运行时子集断言中核对）。
+// 4. 4 个已登记动态前缀（`'$prefix$suffix'`）的后缀运行时取值域：静态守卫强制前缀必须来自注册表
 //    4 个动态前缀常量或其别名且前后不得夹带额外字面量字符，但不对后缀表达式自身的运行时字符串内容
-//    做静态取值白名单校验。
+//    做静态取值白名单校验（第 3 层在运行时校验后缀非空）。
+// 5. 恢复副本辅助函数的最终派生键：静态守卫对 `StorageKeyRegistry.singleRecoveryBackupOf(arg)`
+//    与 `historyRecoveryBackupsOf(arg)` 仅递归确认主键实参 `arg` 已登记，不静态查表校验该主键的
+//    `RecoveryCompanionKind` 是否声明了单份或历史副本槽位；选错辅助函数由第 2 层调试期 `assert`
+//    与第 3 层运行时键子集测试拦截。
 
 import 'dart:io';
 
