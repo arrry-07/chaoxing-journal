@@ -24,6 +24,7 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 double _contrastRatio(Color fg, Color bg) {
@@ -69,14 +70,12 @@ void main() {
 
   group('M6 v3 audible notification channels & auto migration', () {
     const channel = MethodChannel('dexterous.com/flutter/local_notifications');
-    const permissions = MethodChannel('study_assistant/permissions');
 
     tearDown(() {
       debugDefaultTargetPlatformOverride = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(permissions, null);
+      PigeonMockRegistry.mockPermissions(null);
     });
 
     test(
@@ -87,8 +86,9 @@ void main() {
             AndroidFlutterLocalNotificationsPlugin();
         TestStorageSeeder.empty();
         final createdChannels = <Map<String, Object?>>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               switch (call.method) {
@@ -135,8 +135,9 @@ void main() {
             AndroidFlutterLocalNotificationsPlugin();
         TestStorageSeeder.autoSyncDisabled();
         TestStorageSeeder.seedSecureStorage();
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               return switch (call.method) {
@@ -205,8 +206,9 @@ void main() {
           'assignment_deadlines',
           'assignment_deadlines_v2',
         };
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               switch (call.method) {
@@ -309,8 +311,9 @@ void main() {
           final events = <String>[];
           final existing = <String>{'assignment_deadlines'};
 
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(permissions, (call) async => 35);
+          PigeonMockRegistry.mockPermissions(
+            (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+          );
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
               .setMockMethodCallHandler(channel, (call) async {
                 switch (call.method) {
@@ -433,8 +436,9 @@ void main() {
         TestStorageSeeder.autoSyncDisabled();
         TestStorageSeeder.seedSecureStorage();
         final shownChannels = <String>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               if (call.method == 'show') {
@@ -502,8 +506,9 @@ void main() {
             AndroidFlutterLocalNotificationsPlugin();
         TestStorageSeeder.empty();
         var showCount = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               if (call.method == 'show') {
@@ -586,8 +591,9 @@ void main() {
         var showCount = 0;
         final healthGate = Completer<void>();
         var healthEntered = false;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               if (call.method == 'show') {
@@ -657,8 +663,9 @@ void main() {
         TestStorageSeeder.seedSecureStorage();
         final existing = <String>{'assignment_deadlines', 'assignment_updates'};
         final deleted = <String>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               switch (call.method) {

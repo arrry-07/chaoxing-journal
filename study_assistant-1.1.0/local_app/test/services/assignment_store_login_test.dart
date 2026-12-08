@@ -9,6 +9,7 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/widgets.dart' show Listenable;
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 void main() {
@@ -47,14 +48,11 @@ void main() {
       const unrelatedSlot = 'cloudSyncMasterKey_fixture_alternate';
       final unrelatedKey = Uint8List(32);
       final webCalls = <String>[];
-      const web = MethodChannel('study_assistant/external_links');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(web, (call) async {
-        webCalls.add(call.method);
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        webCalls.add(method);
         return true;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(web, null));
+      addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
       TestStorageSeeder.seedSecureStorage();
       final session = _FailingCredentialWrite();
       const secure = FlutterSecureStorage();

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
@@ -11,10 +10,11 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 final _now = DateTime.utc(2026, 11, 24, 2); // Beijing 10:00
-const _channel = MethodChannel('study_assistant/external_links');
 
 ManualEntry _manual(
   String id, {
@@ -505,20 +505,18 @@ void main() {
     expect(await store.home.togglePin(old), isTrue);
     final oldKey = HomeCourseworkFeed.pinKeyOf(old);
 
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_channel, (call) async {
-          expect(call.method, 'verifySession');
-          return [
-            {
-              'url': 'https://mooc1.chaoxing.com/',
-              'cookies': 'challenge=solved',
-            },
-          ];
-        });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(_channel, null),
-    );
+    PigeonMockRegistry.mockExternalLinks((method, args) {
+      expect(method, 'verifySession');
+      return VerificationSessionResultDto(
+        origins: [
+          VerificationOriginCookiesDto(
+            url: 'https://mooc1.chaoxing.com/',
+            cookies: 'challenge=solved',
+          ),
+        ],
+      );
+    });
+    addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
     await store.sync.syncAssignments();
     expect(store.sync.syncReport.phase, SyncPhase.failed);
@@ -570,29 +568,32 @@ void main() {
     await repo.mergeAndSave([old], completeSync: false);
     await store.restoreSession();
     expect(await store.home.togglePin(old), isTrue);
-    final pending = <Completer<List<Map<String, dynamic>>?>>[];
+    final pending = <Completer<VerificationSessionResultDto?>>[];
     var hold = false;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_channel, (call) {
-          expect(call.method, 'verifySession');
-          if (!hold) return Future.value(null);
-          final completer = Completer<List<Map<String, dynamic>>?>();
-          pending.add(completer);
-          return completer.future;
-        });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(_channel, null),
-    );
+    PigeonMockRegistry.mockExternalLinks((method, args) {
+      expect(method, 'verifySession');
+      if (!hold) return Future.value(null);
+      final completer = Completer<VerificationSessionResultDto?>();
+      pending.add(completer);
+      return completer.future;
+    });
+    addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
     await store.sync.syncAssignments();
     hold = true;
     final staleVerify = store.syncController.chaoxingClient.verifyInBrowser();
     await Future<void>.delayed(Duration.zero);
     await store.session.logout();
-    pending.single.complete([
-      {'url': 'https://mooc1.chaoxing.com/', 'cookies': 'stale=leak'},
-    ]);
+    pending.single.complete(
+      VerificationSessionResultDto(
+        origins: [
+          VerificationOriginCookiesDto(
+            url: 'https://mooc1.chaoxing.com/',
+            cookies: 'stale=leak',
+          ),
+        ],
+      ),
+    );
     expect(await staleVerify, isFalse);
     expect(store.session.isAuthenticated, isFalse);
     expect(store.home.assignments, isEmpty);
@@ -612,9 +613,16 @@ void main() {
       password: 'pw',
       agreementAccepted: true,
     );
-    pending.last.complete([
-      {'url': 'https://mooc1.chaoxing.com/', 'cookies': 'stale=leak'},
-    ]);
+    pending.last.complete(
+      VerificationSessionResultDto(
+        origins: [
+          VerificationOriginCookiesDto(
+            url: 'https://mooc1.chaoxing.com/',
+            cookies: 'stale=leak',
+          ),
+        ],
+      ),
+    );
     expect(await switchVerify, isFalse);
     await switchFuture;
     expect(store.session.account, 'B');
@@ -643,22 +651,20 @@ void main() {
       client: client,
     );
     var round = 0;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_channel, (call) async {
-          expect(call.method, 'verifySession');
-          round++;
-          if (round == 1) return null;
-          return [
-            {
-              'url': 'https://mooc1.chaoxing.com/',
-              'cookies': 'challenge=solved',
-            },
-          ];
-        });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(_channel, null),
-    );
+    PigeonMockRegistry.mockExternalLinks((method, args) {
+      expect(method, 'verifySession');
+      round++;
+      if (round == 1) return null;
+      return VerificationSessionResultDto(
+        origins: [
+          VerificationOriginCookiesDto(
+            url: 'https://mooc1.chaoxing.com/',
+            cookies: 'challenge=solved',
+          ),
+        ],
+      );
+    });
+    addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
     await store.sync.syncAssignments();
     expect(store.sync.syncReport.phase, SyncPhase.failed);

@@ -13,16 +13,13 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => initializeDateFormatting('zh_CN'));
-  const channel = MethodChannel('study_assistant/external_links');
-  tearDown(
-    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null),
-  );
+  tearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
   Future<_DetailStore> launch(WidgetTester tester, {String? url = _url}) async {
     final store = _DetailStore(url);
@@ -62,19 +59,18 @@ void main() {
   testWidgets(
     'go to Chaoxing failure stays in assistant without browser or completing work',
     (tester) async {
-      final requests = <MethodCall>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            requests.add(call);
-            return call.method == 'openBrowser';
-          });
+      final requests = <(String, List<Object?>)>[];
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        requests.add((method, args));
+        return method == 'openBrowser';
+      });
       final store = await launch(tester);
       final button = find.text('在学习通内打开作业');
       await tester.ensureVisible(button);
       await tester.tap(button);
       await tester.pumpAndSettle();
-      expect(requests.map((c) => c.method), ['openChaoxingAssignment']);
-      expect(requests.every((c) => c.arguments['url'] == _url), isTrue);
+      expect(requests.map((c) => c.$1), ['openChaoxingAssignment']);
+      expect(requests.every((c) => c.$2.single == _url), isTrue);
       expect(store.item.isCompleted, isFalse);
       expect(find.textContaining('未能打开学习通'), findsOneWidget);
       expect(

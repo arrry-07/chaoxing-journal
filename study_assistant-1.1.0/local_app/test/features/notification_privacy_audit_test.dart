@@ -11,6 +11,7 @@ import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {
@@ -91,26 +92,23 @@ void main() {
   const notifications = MethodChannel(
     'dexterous.com/flutter/local_notifications',
   );
-  const permissions = MethodChannel('study_assistant/permissions');
 
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     FlutterLocalNotificationsPlatform.instance =
         AndroidFlutterLocalNotificationsPlugin();
     TestStorageSeeder.empty();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'getAndroidSdkInt') return 35;
-          return true;
-        });
+    PigeonMockRegistry.mockPermissions((method, _) {
+      if (method == 'getAndroidSdkInt') return 35;
+      return true;
+    });
   });
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(notifications, null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(permissions, null);
+    PigeonMockRegistry.mockPermissions(null);
   });
 
   test(
@@ -482,13 +480,11 @@ void main() {
       const notificationsChannel = MethodChannel(
         'dexterous.com/flutter/local_notifications',
       );
-      const permissionsChannel = MethodChannel('study_assistant/permissions');
       final shownNotifications = <Map<Object?, Object?>>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        permissionsChannel,
-        (call) async => 35,
+      PigeonMockRegistry.mockPermissions(
+        (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
       );
       messenger.setMockMethodCallHandler(notificationsChannel, (call) async {
         if (call.method == 'show') {
@@ -537,7 +533,7 @@ void main() {
       });
       addTearDown(() {
         messenger.setMockMethodCallHandler(notificationsChannel, null);
-        messenger.setMockMethodCallHandler(permissionsChannel, null);
+        PigeonMockRegistry.mockPermissions(null);
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
         debugDefaultTargetPlatformOverride = null;

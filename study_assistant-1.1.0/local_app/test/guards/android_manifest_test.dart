@@ -60,12 +60,12 @@ void main() {
       'android/app/src/main/kotlin/com/example/studyassistant/MainActivity.kt',
     ).readAsStringSync();
 
-    final platformChannels = File(
-      'android/app/src/main/kotlin/com/example/studyassistant/PlatformChannels.kt',
+    final pigeonSchema = File(
+      'pigeons/permissions_and_links.dart',
     ).readAsStringSync();
 
-    expect(mainActivity, contains('PlatformChannels.PERMISSIONS'));
-    expect(platformChannels, contains('study_assistant/permissions'));
+    expect(mainActivity, contains('PermissionsHostApi.setUp'));
+    expect(pigeonSchema, contains('abstract class PermissionsHostApi'));
     expect(mainActivity, contains('openNotificationSettings'));
     expect(mainActivity, contains('openExactAlarmSettings'));
     expect(mainActivity, contains('openLockScreenNotificationSettings'));

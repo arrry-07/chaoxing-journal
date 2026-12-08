@@ -13,6 +13,7 @@ import 'package:journal_core/journal_core.dart';
 
 import '../support/core_test_fakes.dart' as f;
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class Notifications extends f.Notifications {
@@ -246,18 +247,8 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('study_assistant/external_links'),
-          (_) async => true,
-        );
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            const MethodChannel('study_assistant/external_links'),
-            null,
-          ),
-    );
+    PigeonMockRegistry.mockExternalLinks((_, _) => true);
+    addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
     await s.session.loginChaoxing(
       account: 'B',
       password: 'dummy',

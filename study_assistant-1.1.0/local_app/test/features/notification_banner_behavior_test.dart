@@ -12,6 +12,8 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import '../support/reminder_health_fixtures.dart' as lns_fixture;
 
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _FakeNotifications extends LocalNotificationService {
@@ -144,7 +146,6 @@ void main() {
       const notifications = MethodChannel(
         'dexterous.com/flutter/local_notifications',
       );
-      const permissions = MethodChannel('study_assistant/permissions');
       late TestDefaultBinaryMessenger messenger;
 
       setUp(() {
@@ -158,7 +159,7 @@ void main() {
 
       tearDown(() {
         messenger.setMockMethodCallHandler(notifications, null);
-        messenger.setMockMethodCallHandler(permissions, null);
+        PigeonMockRegistry.mockPermissions(null);
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
         debugDefaultTargetPlatformOverride = null;
@@ -190,7 +191,9 @@ void main() {
               'payload': 'p:m1',
             },
           ];
-          messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+          PigeonMockRegistry.mockPermissions(
+            (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+          );
           messenger.setMockMethodCallHandler(notifications, (call) async {
             calls.add(call);
             if (call.method == 'deleteNotificationChannel') {
@@ -289,7 +292,9 @@ void main() {
       );
 
       test('showTestManualNotification handles StateError cleanly', () async {
-        messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         messenger.setMockMethodCallHandler(notifications, (call) async {
           return switch (call.method) {
             'getNotificationAppLaunchDetails' => {
@@ -308,26 +313,29 @@ void main() {
         'inspectHealth reads ringerMode & interruptionFilter and showTestManualNotification targets personal_schedule_v3',
         () async {
           final calls = <MethodCall>[];
-          messenger.setMockMethodCallHandler(permissions, (call) async {
-            if (call.method == 'getAndroidSdkInt') return 35;
-            if (call.method == 'inspectNotificationHealthDetails') {
-              return {
-                'channels': {
-                  'assignment_deadlines': {'exists': true, 'importance': 4},
-                  'personal_schedule_v3': {
-                    'exists': true,
-                    'importance': 4,
-                    'soundMuted': false,
-                    'vibrationEnabled': true,
-                    'lockscreenVisibility': 1,
-                  },
+          PigeonMockRegistry.mockPermissions((method, _) {
+            if (method == 'getAndroidSdkInt') return 35;
+            if (method == 'inspectNotificationHealthDetails') {
+              return NotificationHealthDetailsDto(
+                channels: {
+                  'assignment_deadlines': NotificationChannelHealthDto(
+                    exists: true,
+                    importance: 4,
+                  ),
+                  'personal_schedule_v3': NotificationChannelHealthDto(
+                    exists: true,
+                    importance: 4,
+                    soundMuted: false,
+                    vibrationEnabled: true,
+                    lockscreenVisibility: 1,
+                  ),
                 },
-                'ringerMode': 'vibrate',
-                'interruptionFilter': 'priority',
-                'notificationStreamVolume': 0,
-                'notificationStreamMaxVolume': 7,
-                'notificationStreamMuted': false,
-              };
+                ringerMode: 'vibrate',
+                interruptionFilter: 'priority',
+                notificationStreamVolume: 0,
+                notificationStreamMaxVolume: 7,
+                notificationStreamMuted: false,
+              );
             }
             return null;
           });

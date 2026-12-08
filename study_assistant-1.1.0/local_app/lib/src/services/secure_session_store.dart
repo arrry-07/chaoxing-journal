@@ -5,9 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import 'package:journal_core/journal_core.dart';
-
 import '../platform/generated/credentials_and_keys.g.dart';
+import '../platform/generated/permissions_and_links.g.dart';
 
 /// Authentication data was removed, but native cloud key cleanup failed.
 class CloudSyncKeyCleanupException implements Exception {
@@ -25,6 +24,7 @@ class SecureSessionStore {
 
   final bool _useAndroidCloudKeys;
   static final _androidCloudKeys = CloudSyncKeysHostApi();
+  static final _externalLinks = ExternalLinksHostApi();
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
     iOptions: IOSOptions(
@@ -159,9 +159,7 @@ class SecureSessionStore {
   /// A missing platform host or a cleanup failure must not retain credentials.
   Future<void> clearWebSession() async {
     try {
-      await const MethodChannel(
-        PlatformChannels.externalLinks,
-      ).invokeMethod<bool>('clearWebSession');
+      await _externalLinks.clearWebSession();
     } on PlatformException {
       // Logout must still remove secure storage if WebView is unavailable.
     } on MissingPluginException {

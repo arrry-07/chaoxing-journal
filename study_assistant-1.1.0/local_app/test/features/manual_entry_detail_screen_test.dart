@@ -19,6 +19,7 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 Future<JournalControllers> _buildStore(
@@ -422,12 +423,11 @@ void main() {
       const channel = MethodChannel(
         'dexterous.com/flutter/local_notifications',
       );
-      const permissions = MethodChannel('study_assistant/permissions');
       final scheduledCalls = <Map<Object?, Object?>>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(permissions, (call) async {
-        if (call.method == 'getAndroidSdkInt') return 35;
+      PigeonMockRegistry.mockPermissions((method, _) {
+        if (method == 'getAndroidSdkInt') return 35;
         return null;
       });
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -472,7 +472,7 @@ void main() {
       addTearDown(() {
         debugDefaultTargetPlatformOverride = null;
         messenger.setMockMethodCallHandler(channel, null);
-        messenger.setMockMethodCallHandler(permissions, null);
+        PigeonMockRegistry.mockPermissions(null);
       });
 
       final futureBase = DateTime.now().toUtc().add(const Duration(days: 2));

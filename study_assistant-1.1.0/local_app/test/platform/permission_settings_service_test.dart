@@ -1,26 +1,24 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
 import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
+
+import '../support/pigeon_test_helper.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const channel = MethodChannel('study_assistant/permissions');
-  final calls = <MethodCall>[];
+  final calls = <(String, List<Object?>)>[];
 
   setUp(() {
     calls.clear();
   });
 
-  tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
-  });
+  tearDown(() => PigeonMockRegistry.mockPermissions(null));
 
   test('battery settings report each actual destination', () async {
     var response = 'appDetailsFallback';
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async => response);
+    PigeonMockRegistry.mockPermissions((_, _) => response);
     const service = PermissionSettingsService();
     for (final entry in {
       'appDetailsFallback': SettingsOpenResult.appDetailsFallback,
@@ -43,11 +41,10 @@ void main() {
         'openAppSettingsResult': 'direct',
         'openNotificationListenerSettingsResult': 'listFallback',
       };
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            calls.add(call);
-            return responses[call.method];
-          });
+      PigeonMockRegistry.mockPermissions((method, args) {
+        calls.add((method, args));
+        return responses[method];
+      });
       const service = PermissionSettingsService();
 
       expect(
@@ -75,75 +72,94 @@ void main() {
       );
 
       final channelCall = calls.singleWhere(
-        (call) => call.method == 'openNotificationChannelSettingsResult',
+        (call) => call.$1 == 'openNotificationChannelSettingsResult',
       );
-      expect(channelCall.arguments, {'channelId': 'assignment_updates'});
+      expect(channelCall.$2, ['assignment_updates']);
     },
   );
 
   test(
     'lock screen compatibility result targets the deadline channel',
     () async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            calls.add(call);
-            return 'direct';
-          });
+      PigeonMockRegistry.mockPermissions((method, args) {
+        calls.add((method, args));
+        return 'direct';
+      });
       const service = PermissionSettingsService();
 
       expect(
         await service.openLockScreenNotificationSettingsResult(),
         SettingsOpenResult.direct,
       );
-      expect(calls.single.arguments, {'channelId': 'assignment_deadlines_v3'});
+      expect(calls.single.$2, ['assignment_deadlines_v3']);
     },
   );
 
   test(
     'unknown, missing, mistyped and exceptional results are unavailable',
     () async {
-      var mode = 'unknown';
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            switch (mode) {
-              case 'unknown':
-                return 'futureValue';
-              case 'missing':
-                return null;
-              case 'mistyped':
-                return false;
-              case 'exception':
-                throw PlatformException(code: 'activity_missing');
-            }
-            return null;
-          });
       const service = PermissionSettingsService();
 
-      for (final current in ['unknown', 'missing', 'mistyped', 'exception']) {
-        mode = current;
-        expect(
-          await service.openNotificationSettingsResult(),
-          SettingsOpenResult.unavailable,
-          reason: current,
-        );
-      }
+      PigeonMockRegistry.setRawReplyHandler(
+        apiName: 'PermissionsHostApi',
+        methodName: 'openNotificationSettingsResult',
+        codec: PermissionsHostApi.pigeonChannelCodec,
+        handler: (_) => <Object?>['futureValue'],
+      );
+      expect(
+        await service.openNotificationSettingsResult(),
+        SettingsOpenResult.unavailable,
+        reason: 'unknown',
+      );
+
+      PigeonMockRegistry.setRawReplyHandler(
+        apiName: 'PermissionsHostApi',
+        methodName: 'openNotificationSettingsResult',
+        codec: PermissionsHostApi.pigeonChannelCodec,
+        handler: (_) => <Object?>[null],
+      );
+      expect(
+        await service.openNotificationSettingsResult(),
+        SettingsOpenResult.unavailable,
+        reason: 'missing',
+      );
+
+      PigeonMockRegistry.setRawReplyHandler(
+        apiName: 'PermissionsHostApi',
+        methodName: 'openNotificationSettingsResult',
+        codec: PermissionsHostApi.pigeonChannelCodec,
+        handler: (_) => <Object?>[false],
+      );
+      expect(
+        await service.openNotificationSettingsResult(),
+        SettingsOpenResult.unavailable,
+        reason: 'mistyped',
+      );
+
+      PigeonMockRegistry.mockPermissions((_, _) {
+        throw PlatformException(code: 'activity_missing');
+      });
+      expect(
+        await service.openNotificationSettingsResult(),
+        SettingsOpenResult.unavailable,
+        reason: 'exception',
+      );
     },
   );
 
   test('legacy bool methods still use the original bool channel', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          calls.add(call);
-          if (call.method == 'openExactAlarmSettings') return true;
-          if (call.method == 'openBatterySettings') return false;
-          throw PlatformException(code: 'missing_setting_activity');
-        });
+    PigeonMockRegistry.mockPermissions((method, args) {
+      calls.add((method, args));
+      if (method == 'openExactAlarmSettings') return true;
+      if (method == 'openBatterySettings') return false;
+      throw PlatformException(code: 'missing_setting_activity');
+    });
     const service = PermissionSettingsService();
 
     expect(await service.openExactAlarmSettings(), isTrue);
     expect(await service.openBatterySettings(), isFalse);
     expect(await service.openNotificationSettings(), isFalse);
-    expect(calls.map((call) => call.method), [
+    expect(calls.map((call) => call.$1), [
       'openExactAlarmSettings',
       'openBatterySettings',
       'openNotificationSettings',
@@ -153,11 +169,10 @@ void main() {
   test(
     'empty channel IDs fail locally without invoking the platform',
     () async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            calls.add(call);
-            return 'direct';
-          });
+      PigeonMockRegistry.mockPermissions((method, args) {
+        calls.add((method, args));
+        return 'direct';
+      });
       const service = PermissionSettingsService();
 
       expect(
@@ -171,11 +186,10 @@ void main() {
   test(
     'openNotificationChannelSettingsResult forwards v3 channel id',
     () async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            calls.add(call);
-            return 'direct';
-          });
+      PigeonMockRegistry.mockPermissions((method, args) {
+        calls.add((method, args));
+        return 'direct';
+      });
       const service = PermissionSettingsService();
 
       expect(
@@ -184,8 +198,8 @@ void main() {
         ),
         SettingsOpenResult.direct,
       );
-      expect(calls.single.method, 'openNotificationChannelSettingsResult');
-      expect(calls.single.arguments, {'channelId': 'assignment_deadlines_v3'});
+      expect(calls.single.$1, 'openNotificationChannelSettingsResult');
+      expect(calls.single.$2, ['assignment_deadlines_v3']);
     },
   );
 }

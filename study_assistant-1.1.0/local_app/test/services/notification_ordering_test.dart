@@ -73,11 +73,9 @@ void main() {
         warning: migrationCompleted ? null : 'synthetic migration pending',
       );
     });
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('study_assistant/permissions'),
-          (call) async => call.method == 'getAndroidSdkInt' ? 35 : true,
-        );
+    PigeonMockRegistry.mockPermissions(
+      (method, _) => method == 'getAndroidSdkInt' ? 35 : true,
+    );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           switch (call.method) {
@@ -150,11 +148,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
     PigeonMockRegistry.mockLegacyAssignmentMigration(null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('study_assistant/permissions'),
-          null,
-        );
+    PigeonMockRegistry.mockPermissions(null);
   });
   for (final switching in [false, true]) {
     test(

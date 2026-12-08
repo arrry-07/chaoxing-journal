@@ -12,6 +12,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../local/shared_prefs_notification_ledger_repository.dart';
 import '../platform/generated/interaction_and_migration.g.dart';
+import '../platform/generated/permissions_and_links.g.dart';
 import 'reminder_rule_store.dart';
 
 part 'local_notification_channels.dart';
@@ -106,9 +107,7 @@ class LocalNotificationService {
     90,
     180,
   ]);
-  static const _permissionsChannel = MethodChannel(
-    PlatformChannels.permissions,
-  );
+  static final _permissionsApi = PermissionsHostApi();
   static final _legacyMigrationApi = LegacyAssignmentMigrationHostApi();
 
   static final _androidChannels = _buildAndroidChannels();

@@ -18,6 +18,7 @@ import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dar
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _HealthPermissionSettingsService extends PermissionSettingsService {
@@ -166,9 +167,8 @@ class _FlakyHealthNotifications extends f.Notifications {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('dexterous.com/flutter/local_notifications');
-  const permissionsChannel = MethodChannel('study_assistant/permissions');
   final calls = <MethodCall>[];
-  final permissionCalls = <MethodCall>[];
+  final permissionCalls = <String>[];
   setUp(() {
     TestStorageSeeder.empty();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -215,19 +215,20 @@ void main() {
               return true;
           }
         });
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(permissionsChannel, (call) async {
-          permissionCalls.add(call);
-          if (call.method == 'getAndroidSdkInt') return 35;
-          return false;
-        });
+    PigeonMockRegistry.mockPermissions((method, _) {
+      permissionCalls.add(method);
+      if (method == 'getAndroidSdkInt') return 35;
+      if (method == 'inspectNotificationHealthDetails') {
+        throw MissingPluginException('unmocked');
+      }
+      return false;
+    });
   });
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(permissionsChannel, null);
+    PigeonMockRegistry.mockPermissions(null);
   });
   test(
     'privacy tightening cancels existing app reminders before replanning',
@@ -1063,12 +1064,14 @@ void main() {
             if (call.method == 'getNotificationChannels') return [];
             return true;
           });
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(permissionsChannel, (call) async {
-            permissionCalls.add(call);
-            if (call.method == 'getAndroidSdkInt') return 25;
-            return false;
-          });
+      PigeonMockRegistry.mockPermissions((method, _) {
+        permissionCalls.add(method);
+        if (method == 'getAndroidSdkInt') return 25;
+        if (method == 'inspectNotificationHealthDetails') {
+          throw MissingPluginException('unmocked');
+        }
+        return false;
+      });
       final health = await LocalNotificationService().inspectHealth();
       expect(
         health.assignmentChannel?.status,
@@ -1095,12 +1098,14 @@ void main() {
             if (call.method == 'pendingNotificationRequests') return [];
             return true;
           });
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(permissionsChannel, (call) async {
-            permissionCalls.add(call);
-            if (call.method == 'getAndroidSdkInt') return 35;
-            return false;
-          });
+      PigeonMockRegistry.mockPermissions((method, _) {
+        permissionCalls.add(method);
+        if (method == 'getAndroidSdkInt') return 35;
+        if (method == 'inspectNotificationHealthDetails') {
+          throw MissingPluginException('unmocked');
+        }
+        return false;
+      });
       final health = await LocalNotificationService().inspectHealth();
       expect(
         health.assignmentChannel?.status,
@@ -1113,11 +1118,10 @@ void main() {
   test(
     'Android SDK query errors are reported as channel query failures',
     () async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(permissionsChannel, (call) async {
-            permissionCalls.add(call);
-            throw PlatformException(code: 'sdk_query_failed');
-          });
+      PigeonMockRegistry.mockPermissions((method, _) {
+        permissionCalls.add(method);
+        throw PlatformException(code: 'sdk_query_failed');
+      });
       final health = await LocalNotificationService().inspectHealth();
       expect(
         health.assignmentChannel?.status,
@@ -1143,7 +1147,7 @@ void main() {
       expect(health.summaryChannel?.status, ReminderChannelStatus.unsupported);
       expect(health.manualChannel?.status, ReminderChannelStatus.unsupported);
       expect(
-        permissionCalls.any((call) => call.method == 'getAndroidSdkInt'),
+        permissionCalls.any((method) => method == 'getAndroidSdkInt'),
         isFalse,
       );
     },

@@ -2,38 +2,37 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
+
+import '../support/pigeon_test_helper.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'browser verification imports only trusted session cookies and does not claim data success',
     () async {
-      const channel = MethodChannel('study_assistant/external_links');
       var importDone = false;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            expect(call.method, 'verifySession');
-            expect(
-              call.arguments['url'],
-              startsWith('https://mooc1.chaoxing.com/visit/'),
-            );
-            return [
-              {
-                'url': 'https://mooc1.chaoxing.com/',
-                'cookies': 'challenge=manual',
-              },
-              {'url': 'https://attacker.example/', 'cookies': 'evil=leak'},
-            ];
-          });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        expect(method, 'verifySession');
+        expect(args[0], startsWith('https://mooc1.chaoxing.com/visit/'));
+        return VerificationSessionResultDto(
+          origins: [
+            VerificationOriginCookiesDto(
+              url: 'https://mooc1.chaoxing.com/',
+              cookies: 'challenge=manual',
+            ),
+            VerificationOriginCookiesDto(
+              url: 'https://attacker.example/',
+              cookies: 'evil=leak',
+            ),
+          ],
+        );
+      });
+      addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
       final dio = Dio()
         ..interceptors.add(
           InterceptorsWrapper(
@@ -78,18 +77,13 @@ void main() {
   test(
     'challenge target follows the current exam course, not the last work page',
     () async {
-      const channel = MethodChannel('study_assistant/external_links');
       String? opened;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            expect(call.method, 'verifySession');
-            opened = call.arguments['url'] as String?;
-            return <Map<String, dynamic>>[];
-          });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        expect(method, 'verifySession');
+        opened = args[0] as String?;
+        return VerificationSessionResultDto(origins: const []);
+      });
+      addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
       final dio = Dio()
         ..interceptors.add(
@@ -143,17 +137,12 @@ void main() {
   );
 
   test('course access inspection requires an explicit opt-in', () async {
-    const channel = MethodChannel('study_assistant/external_links');
     String? opened;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          opened = call.arguments['url'] as String?;
-          return <Map<String, dynamic>>[];
-        });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null),
-    );
+    PigeonMockRegistry.mockExternalLinks((method, args) {
+      opened = args[0] as String?;
+      return VerificationSessionResultDto(origins: const []);
+    });
+    addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
     final dio = Dio()
       ..interceptors.add(
         InterceptorsWrapper(
@@ -194,23 +183,20 @@ void main() {
   test(
     'JSON 9010 challenge in detail stops downstream sources and resumes after verification',
     () async {
-      const channel = MethodChannel('study_assistant/external_links');
       var verified = false;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            expect(call.method, 'verifySession');
-            verified = true;
-            return [
-              {
-                'url': 'https://mooc1.chaoxing.com/',
-                'cookies': 'challenge=solved',
-              },
-            ];
-          });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        expect(method, 'verifySession');
+        verified = true;
+        return VerificationSessionResultDto(
+          origins: [
+            VerificationOriginCookiesDto(
+              url: 'https://mooc1.chaoxing.com/',
+              cookies: 'challenge=solved',
+            ),
+          ],
+        );
+      });
+      addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
       final requests = <String>[];
       final dio = Dio()
@@ -338,22 +324,15 @@ void main() {
     test(
       'cancelled verification keeps target and ${cancel ? 'request cancellation' : 'session switch'} drops stale cookies',
       () async {
-        const channel = MethodChannel('study_assistant/external_links');
         var cancelMode = true;
-        final pendingVerify = <Completer<List<Map<String, dynamic>>?>>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, (call) {
-              if (cancelMode) return Future.value(null);
-              final completer = Completer<List<Map<String, dynamic>>?>();
-              pendingVerify.add(completer);
-              return completer.future;
-            });
-        addTearDown(
-          () => TestDefaultBinaryMessengerBinding
-              .instance
-              .defaultBinaryMessenger
-              .setMockMethodCallHandler(channel, null),
-        );
+        final pendingVerify = <Completer<VerificationSessionResultDto?>>[];
+        PigeonMockRegistry.mockExternalLinks((method, args) {
+          if (cancelMode) return Future.value(null);
+          final completer = Completer<VerificationSessionResultDto?>();
+          pendingVerify.add(completer);
+          return completer.future;
+        });
+        addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
         final dio = Dio()
           ..interceptors.add(
@@ -396,9 +375,16 @@ void main() {
         } else {
           c.clearSession();
         }
-        pendingVerify.single.complete([
-          {'url': 'https://mooc1.chaoxing.com/', 'cookies': 'stale=leak'},
-        ]);
+        pendingVerify.single.complete(
+          VerificationSessionResultDto(
+            origins: [
+              VerificationOriginCookiesDto(
+                url: 'https://mooc1.chaoxing.com/',
+                cookies: 'stale=leak',
+              ),
+            ],
+          ),
+        );
         expect(await verifyFuture, isFalse);
         expect(c.needsSessionInitialization, isTrue);
       },
@@ -408,29 +394,29 @@ void main() {
   test(
     'root chaoxing.com verification cookies apply across subdomains and subpath updates do not duplicate',
     () async {
-      const channel = MethodChannel('study_assistant/external_links');
       var round = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            expect(call.method, 'verifySession');
-            round++;
-            return [
-              {
-                'url': 'https://mooc1.chaoxing.com/visit/stucoursemiddle',
-                'cookies':
-                    'antispider=cleared; route=mooc1; pathTok=${round == 1 ? 'old' : 'new'}',
-              },
-              {
-                'url': 'https://mooc1.chaoxing.com/',
-                'cookies': 'antispider=cleared; route=mooc1',
-              },
-              {'url': 'https://chaoxing.com/', 'cookies': 'antispider=cleared'},
-            ];
-          });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        expect(method, 'verifySession');
+        round++;
+        return VerificationSessionResultDto(
+          origins: [
+            VerificationOriginCookiesDto(
+              url: 'https://mooc1.chaoxing.com/visit/stucoursemiddle',
+              cookies:
+                  'antispider=cleared; route=mooc1; pathTok=${round == 1 ? 'old' : 'new'}',
+            ),
+            VerificationOriginCookiesDto(
+              url: 'https://mooc1.chaoxing.com/',
+              cookies: 'antispider=cleared; route=mooc1',
+            ),
+            VerificationOriginCookiesDto(
+              url: 'https://chaoxing.com/',
+              cookies: 'antispider=cleared',
+            ),
+          ],
+        );
+      });
+      addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
       final sentCookies = <String, String>{};
       final dio = Dio()
@@ -554,45 +540,47 @@ void main() {
   test(
     'verifyInBrowser skips malformed cookies without losing valid or prior cookies',
     () async {
-      const channel = MethodChannel('study_assistant/external_links');
       var round = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            expect(call.method, 'verifySession');
-            round++;
-            if (round == 1) {
-              return [
-                {
-                  'url': 'https://mooc1.chaoxing.com/',
-                  'cookies': 'route=mooc1',
-                },
-                {
-                  'url': 'https://chaoxing.com/',
-                  'cookies': 'antispider=cleared',
-                },
-              ];
-            }
-            return [
-              {'url': 'https://chaoxing.com/', 'cookies': 'antispider='},
-              {
-                'url': 'https://notice.chaoxing.com/',
-                'cookies': 'antispider=bad value',
-              },
-              {
-                'url': 'https://mobilelearn.chaoxing.com/',
-                'cookies': 'antispider=',
-              },
-              {
-                'url': 'https://mooc1.chaoxing.com/',
-                'cookies':
-                    'bad name=1; broken=has space; cn=中文; route=bad value; recovered=ok',
-              },
-            ];
-          });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        expect(method, 'verifySession');
+        round++;
+        if (round == 1) {
+          return VerificationSessionResultDto(
+            origins: [
+              VerificationOriginCookiesDto(
+                url: 'https://mooc1.chaoxing.com/',
+                cookies: 'route=mooc1',
+              ),
+              VerificationOriginCookiesDto(
+                url: 'https://chaoxing.com/',
+                cookies: 'antispider=cleared',
+              ),
+            ],
+          );
+        }
+        return VerificationSessionResultDto(
+          origins: [
+            VerificationOriginCookiesDto(
+              url: 'https://chaoxing.com/',
+              cookies: 'antispider=',
+            ),
+            VerificationOriginCookiesDto(
+              url: 'https://notice.chaoxing.com/',
+              cookies: 'antispider=bad value',
+            ),
+            VerificationOriginCookiesDto(
+              url: 'https://mobilelearn.chaoxing.com/',
+              cookies: 'antispider=',
+            ),
+            VerificationOriginCookiesDto(
+              url: 'https://mooc1.chaoxing.com/',
+              cookies:
+                  'bad name=1; broken=has space; cn=中文; route=bad value; recovered=ok',
+            ),
+          ],
+        );
+      });
+      addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
       String? sentCookie;
       final dio = Dio()

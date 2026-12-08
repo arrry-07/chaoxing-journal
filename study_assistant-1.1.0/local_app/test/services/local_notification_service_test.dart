@@ -11,7 +11,9 @@ import 'package:flutter_local_notifications_platform_interface/flutter_local_not
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
+import '../support/pigeon_test_helper.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
@@ -48,7 +50,6 @@ void main() {
     const notifications = MethodChannel(
       'dexterous.com/flutter/local_notifications',
     );
-    const permissions = MethodChannel('study_assistant/permissions');
     final calls = <MethodCall>[];
     String? failingQuery;
 
@@ -61,7 +62,10 @@ void main() {
           AndroidFlutterLocalNotificationsPlugin();
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+      PigeonMockRegistry.mockPermissions((method, _) {
+        if (method == 'getAndroidSdkInt') return 35;
+        throw MissingPluginException(method);
+      });
       messenger.setMockMethodCallHandler(notifications, (call) async {
         calls.add(call);
         if (call.method == failingQuery) {
@@ -81,7 +85,7 @@ void main() {
       });
       addTearDown(() {
         messenger.setMockMethodCallHandler(notifications, null);
-        messenger.setMockMethodCallHandler(permissions, null);
+        PigeonMockRegistry.mockPermissions(null);
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
         debugDefaultTargetPlatformOverride = null;
@@ -420,14 +424,17 @@ void main() {
 
         failChannelQuery = false;
         SharedPreferences.setMockInitialValues({});
-        messenger.setMockMethodCallHandler(permissions, (call) async {
+        PigeonMockRegistry.mockPermissions((_, _) {
           throw MissingPluginException('missing permissions in worker');
         });
         expect(
           await LocalNotificationService().resolveDefaultDeadlineChannel(),
           LocalNotificationService.assignmentV3Channel,
         );
-        messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'getAndroidSdkInt') return 35;
+          throw MissingPluginException(method);
+        });
       },
     );
 
@@ -436,46 +443,46 @@ void main() {
       () async {
         final messenger =
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'getAndroidSdkInt') return 35;
-          if (call.method == 'inspectNotificationHealthDetails') {
-            return {
-              'channels': {
-                'assignment_deadlines': {
-                  'exists': true,
-                  'importance': 4,
-                  'soundMuted': true,
-                  'customSound': false,
-                  'vibrationEnabled': false,
-                  'lockscreenVisibility': 0,
-                },
-                'assignment_deadlines_v3': {
-                  'exists': true,
-                  'importance': 4,
-                  'soundMuted': false,
-                  'customSound': true,
-                  'vibrationEnabled': true,
-                  'lockscreenVisibility': 1,
-                },
-                'assignment_silent': {
-                  'exists': true,
-                  'importance': 2,
-                  'soundMuted': true,
-                  'customSound': false,
-                  'vibrationEnabled': false,
-                  'lockscreenVisibility': 0,
-                },
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'getAndroidSdkInt') return 35;
+          if (method == 'inspectNotificationHealthDetails') {
+            return NotificationHealthDetailsDto(
+              channels: {
+                'assignment_deadlines': NotificationChannelHealthDto(
+                  exists: true,
+                  importance: 4,
+                  soundMuted: true,
+                  customSound: false,
+                  vibrationEnabled: false,
+                  lockscreenVisibility: 0,
+                ),
+                'assignment_deadlines_v3': NotificationChannelHealthDto(
+                  exists: true,
+                  importance: 4,
+                  soundMuted: false,
+                  customSound: true,
+                  vibrationEnabled: true,
+                  lockscreenVisibility: 1,
+                ),
+                'assignment_silent': NotificationChannelHealthDto(
+                  exists: true,
+                  importance: 2,
+                  soundMuted: true,
+                  customSound: false,
+                  vibrationEnabled: false,
+                  lockscreenVisibility: 0,
+                ),
               },
-              'ignoringBatteryOptimizations': false,
-              'lockscreenShowNotifications': true,
-              'lockscreenAllowPrivateNotifications': false,
-              'ringerMode': 'normal',
-              'notificationStreamVolume': 0,
-              'notificationStreamMaxVolume': 7,
-              'notificationStreamMuted': false,
-            };
+              ignoringBatteryOptimizations: false,
+              lockscreenShowNotifications: true,
+              lockscreenAllowPrivateNotifications: false,
+              ringerMode: 'normal',
+              notificationStreamVolume: 0,
+              notificationStreamMaxVolume: 7,
+              notificationStreamMuted: false,
+            );
           }
-          return null;
+          throw MissingPluginException(method);
         });
         messenger.setMockMethodCallHandler(notifications, (call) async {
           calls.add(call);
@@ -520,12 +527,12 @@ void main() {
         expect(health.notificationStreamVolume, 0);
         expect(health.notificationStreamMaxVolume, 7);
 
-        messenger.setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'getAndroidSdkInt') return 35;
-          if (call.method == 'inspectNotificationHealthDetails') {
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'getAndroidSdkInt') return 35;
+          if (method == 'inspectNotificationHealthDetails') {
             throw MissingPluginException('missing details handler');
           }
-          return null;
+          throw MissingPluginException(method);
         });
         final fallbackHealth = await service.inspectHealth();
         expect(fallbackHealth.queryErrors, isEmpty);
@@ -539,18 +546,16 @@ void main() {
     test(
       'previewNotificationChime returns volume/mute state and degrades cleanly when unsupported',
       () async {
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'previewNotificationChime') {
-            return {
-              'played': false,
-              'notificationStreamVolume': 0,
-              'notificationStreamMaxVolume': 7,
-              'notificationStreamMuted': false,
-              'ringerMode': 'normal',
-              'interruptionFilter': 'all',
-            };
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'previewNotificationChime') {
+            return NotificationChimePreviewDto(
+              played: false,
+              notificationStreamVolume: 0,
+              notificationStreamMaxVolume: 7,
+              notificationStreamMuted: false,
+              ringerMode: 'normal',
+              interruptionFilter: 'all',
+            );
           }
           return 35;
         });
@@ -563,16 +568,16 @@ void main() {
         expect(zeroResult.isDoNotDisturbActive, isFalse);
 
         for (final dndFilter in ['none', 'alarms', 'priority']) {
-          messenger.setMockMethodCallHandler(permissions, (call) async {
-            if (call.method == 'previewNotificationChime') {
-              return {
-                'played': false,
-                'notificationStreamVolume': 5,
-                'notificationStreamMaxVolume': 7,
-                'notificationStreamMuted': false,
-                'ringerMode': 'normal',
-                'interruptionFilter': dndFilter,
-              };
+          PigeonMockRegistry.mockPermissions((method, _) {
+            if (method == 'previewNotificationChime') {
+              return NotificationChimePreviewDto(
+                played: false,
+                notificationStreamVolume: 5,
+                notificationStreamMaxVolume: 7,
+                notificationStreamMuted: false,
+                ringerMode: 'normal',
+                interruptionFilter: dndFilter,
+              );
             }
             return 35;
           });
@@ -584,8 +589,8 @@ void main() {
           expect(dndResult.isDoNotDisturbActive, isTrue);
         }
 
-        messenger.setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'previewNotificationChime') {
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'previewNotificationChime') {
             throw MissingPluginException('not available');
           }
           return 35;
@@ -594,7 +599,10 @@ void main() {
             .previewNotificationChime();
         expect(unsupported.supported, isFalse);
         expect(unsupported.played, isFalse);
-        messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'getAndroidSdkInt') return 35;
+          throw MissingPluginException(method);
+        });
       },
     );
 

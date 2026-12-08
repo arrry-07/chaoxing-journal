@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
 import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 import 'package:flutter/foundation.dart';
@@ -129,33 +130,28 @@ void main() {
     test(
       'subdomain cookie does not poison parent .chaoxing.com, empty pair does not wipe valid cookie, and malformed cookies are counted',
       () async {
-        const channel = MethodChannel('study_assistant/external_links');
         var round = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, (call) async {
-              expect(call.method, 'verifySession');
-              round++;
-              if (round == 1) {
-                return [
-                  {
-                    'url': 'https://chaoxing.com/',
-                    'cookies': 'UID=12345; sharedTok=parentVal',
-                  },
-                  {
-                    'url': 'https://mooc1.chaoxing.com/',
-                    'cookies':
-                        'sharedTok=mooc1Only; UID=; bad name=1; broken=has space',
-                  },
-                ];
-              }
-              return const [];
-            });
-        addTearDown(
-          () => TestDefaultBinaryMessengerBinding
-              .instance
-              .defaultBinaryMessenger
-              .setMockMethodCallHandler(channel, null),
-        );
+        PigeonMockRegistry.mockExternalLinks((method, args) {
+          expect(method, 'verifySession');
+          round++;
+          if (round == 1) {
+            return VerificationSessionResultDto(
+              origins: [
+                VerificationOriginCookiesDto(
+                  url: 'https://chaoxing.com/',
+                  cookies: 'UID=12345; sharedTok=parentVal',
+                ),
+                VerificationOriginCookiesDto(
+                  url: 'https://mooc1.chaoxing.com/',
+                  cookies:
+                      'sharedTok=mooc1Only; UID=; bad name=1; broken=has space',
+                ),
+              ],
+            );
+          }
+          return VerificationSessionResultDto(origins: const []);
+        });
+        addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
         final sent = <String, String>{};
         final dio = Dio()
