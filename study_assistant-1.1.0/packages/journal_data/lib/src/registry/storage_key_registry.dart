@@ -74,11 +74,40 @@ final class StorageKeyRegistry {
   static const String singleRecoverySuffix = '_recovery_backup';
   static const String historyRecoverySuffix = '_recovery_backups';
 
-  static String singleRecoveryBackupOf(String primary) =>
-      '$primary$singleRecoverySuffix';
+  static String singleRecoveryBackupOf(String primary) {
+    assert(
+      _singleRecoveryPrimaries.contains(primary),
+      'StorageKeyRegistry.singleRecoveryBackupOf requires a primary key with '
+      'a registered single recovery backup companion, got "$primary".',
+    );
+    return '$primary$singleRecoverySuffix';
+  }
 
-  static String historyRecoveryBackupsOf(String primary) =>
-      '$primary$historyRecoverySuffix';
+  static String historyRecoveryBackupsOf(String primary) {
+    assert(
+      _historyRecoveryPrimaries.contains(primary),
+      'StorageKeyRegistry.historyRecoveryBackupsOf requires a primary key with '
+      'registered history recovery backup companions, got "$primary".',
+    );
+    return '$primary$historyRecoverySuffix';
+  }
+
+  static final Set<String> _singleRecoveryPrimaries = Set<String>.unmodifiable(
+    <String>{
+      for (final StorageKeySpec spec in primarySpecs)
+        if (spec.companionKind == RecoveryCompanionKind.singleBackupOnly ||
+            spec.companionKind == RecoveryCompanionKind.singleAndHistoryBackups)
+          spec.key,
+    },
+  );
+
+  static final Set<String> _historyRecoveryPrimaries = Set<String>.unmodifiable(
+    <String>{
+      for (final StorageKeySpec spec in primarySpecs)
+        if (spec.companionKind == RecoveryCompanionKind.singleAndHistoryBackups)
+          spec.key,
+    },
+  );
 
   // --- Account-scoped primary slots ---
   static const String chaoxingJournalV2 = 'chaoxing_journal_v2';
