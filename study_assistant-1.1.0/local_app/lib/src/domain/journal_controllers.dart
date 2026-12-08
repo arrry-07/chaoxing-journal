@@ -483,25 +483,26 @@ class JournalControllers implements JournalScopeData {
         manualSaveWarnings: reminderController.manualSaveWarnings,
       );
 
-  CourseCatalogSnapshot _buildCourseCatalogSnapshot() => CourseCatalogSnapshot(
-    revision: _coursesRevision,
-    accountEpoch: sessionController.epoch,
-    account: sessionController.account,
-    accountHash: sessionController.accountHash,
-    isAuthenticated: sessionController.isAuthenticated,
-    isLoading: operationQueue.isBusy,
-    courses: syncController.courses,
-    unfollowedCourseKeys: personalController.unfollowedCourseKeys,
-    courseTermPreferences: personalController.courseTermPreferences,
-    courseNotices: personalController.courseNotices,
-    courseChapters: personalController.courseChapters,
-    operationError: _operationError,
-    error: _combinedError,
-  );
+  CourseCatalogSnapshot _buildCourseCatalogSnapshot({int? revision}) =>
+      CourseCatalogSnapshot(
+        revision: revision ?? _coursesRevision,
+        accountEpoch: sessionController.epoch,
+        account: sessionController.account,
+        accountHash: sessionController.accountHash,
+        isAuthenticated: sessionController.isAuthenticated,
+        isLoading: operationQueue.isBusy,
+        courses: syncController.courses,
+        unfollowedCourseKeys: personalController.unfollowedCourseKeys,
+        courseTermPreferences: personalController.courseTermPreferences,
+        courseNotices: personalController.courseNotices,
+        courseChapters: personalController.courseChapters,
+        operationError: _operationError,
+        error: _combinedError,
+      );
 
-  ManualNotebookSnapshot _buildManualNotebookSnapshot() =>
+  ManualNotebookSnapshot _buildManualNotebookSnapshot({int? revision}) =>
       ManualNotebookSnapshot(
-        revision: _notebookRevision,
+        revision: revision ?? _notebookRevision,
         accountEpoch: sessionController.epoch,
         account: sessionController.account,
         accountHash: sessionController.accountHash,
@@ -520,13 +521,31 @@ class JournalControllers implements JournalScopeData {
         error: _combinedError,
       );
 
+  void _publishCoursesIfChanged() {
+    final candidate = _buildCourseCatalogSnapshot(revision: _coursesRevision);
+    if (candidate == _coursesFeedNotifier.value) return;
+    _coursesRevision++;
+    _coursesFeedNotifier.value = _buildCourseCatalogSnapshot(
+      revision: _coursesRevision,
+    );
+  }
+
+  void _publishNotebookIfChanged() {
+    final candidate = _buildManualNotebookSnapshot(revision: _notebookRevision);
+    if (candidate == _notebookFeedNotifier.value) return;
+    _notebookRevision++;
+    _notebookFeedNotifier.value = _buildManualNotebookSnapshot(
+      revision: _notebookRevision,
+    );
+  }
+
   void _onOperationQueueBusyChanged() {
     if (isDisposed) return;
     _syncFeedNotifier.value = _buildSyncStatusSnapshot();
     _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
     _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-    _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
-    _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
+    _publishCoursesIfChanged();
+    _publishNotebookIfChanged();
   }
 
   void _onDomainPublished(_DomainSource source) {
@@ -534,34 +553,29 @@ class JournalControllers implements JournalScopeData {
     switch (source) {
       case _DomainSource.session:
         _homeRevision++;
-        _coursesRevision++;
-        _notebookRevision++;
         _syncFeedNotifier.value = _buildSyncStatusSnapshot();
         _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
         _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-        _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
-        _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
+        _publishCoursesIfChanged();
+        _publishNotebookIfChanged();
       case _DomainSource.sync:
         _homeRevision++;
-        _coursesRevision++;
         _syncFeedNotifier.value = _buildSyncStatusSnapshot();
         _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
         _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-        _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
+        _publishCoursesIfChanged();
       case _DomainSource.personal:
         _homeRevision++;
-        _coursesRevision++;
-        _notebookRevision++;
         _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-        _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
-        _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
+        _publishCoursesIfChanged();
+        _publishNotebookIfChanged();
         _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
         _syncFeedNotifier.value = _buildSyncStatusSnapshot();
       case _DomainSource.reminders:
         _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
         _syncFeedNotifier.value = _buildSyncStatusSnapshot();
         _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-        _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
+        _publishNotebookIfChanged();
       case _DomainSource.display:
         // DisplayPreferencesController already updated displayListenable;
         // zero unrelated domain feeds rebuild.
@@ -570,11 +584,9 @@ class JournalControllers implements JournalScopeData {
         if (_pendingPersonalProjectionBump) {
           _pendingPersonalProjectionBump = false;
           _homeRevision++;
-          _coursesRevision++;
-          _notebookRevision++;
           _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-          _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
-          _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
+          _publishCoursesIfChanged();
+          _publishNotebookIfChanged();
         }
     }
     sessionController.notifyAuthIfChanged();
@@ -1178,8 +1190,15 @@ class _DisplayScopeAdapter implements DisplayPreferencesActions {
   @override
   DisplayPreferences get display => _root.displayPreferencesController.display;
   @override
-  DeviceSettingsAndFenceRepository get deviceSettings =>
-      _root.displayPreferencesController.deviceSettings;
+  Future<String?> loadIgnoredUpdateVersion() => _root
+      .displayPreferencesController
+      .deviceSettings
+      .loadIgnoredUpdateVersion();
+  @override
+  Future<bool> saveIgnoredUpdateVersion(String version) => _root
+      .displayPreferencesController
+      .deviceSettings
+      .saveIgnoredUpdateVersion(version);
   @override
   Future<String?> saveDisplay(DisplayPreferences next) =>
       _root.displayPreferencesController.saveDisplay(next);

@@ -22,7 +22,9 @@ class CourseCatalogSnapshot {
     CourseChapterCatalog? courseChapters,
     this.operationError,
     this.error,
-  }) : courses = List<CourseRef>.unmodifiable(courses),
+  }) : courses = List<CourseRef>.unmodifiable(
+         courses.map((course) => course.frozen()),
+       ),
        unfollowedCourseKeys = Set<String>.unmodifiable(unfollowedCourseKeys),
        courseNotices = PersonalStateView.freezeCourseNotices(
          courseNotices ?? CourseNoticeCollection(),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -289,6 +290,53 @@ void main() {
       );
     }
   });
+
+  testWidgets(
+    'cross-frame delayed login failure exits loading state and renders error card without form edits',
+    (tester) async {
+      TestStorageSeeder.empty();
+      final client = _DelayedFailingChaoxingClient();
+      final store = JournalTestHarness.createControllers(
+        sessionStore: _MemorySessionStore(),
+        chaoxingClient: client,
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+      );
+      addTearDown(store.dispose);
+
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: const MaterialApp(home: LoginScreen()),
+        ),
+      );
+
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), '13800138000');
+      await tester.enterText(fields.at(1), 'wrong-password');
+      await tester.tap(find.byType(Checkbox));
+      await tester.pump();
+
+      final submitFinder = find.byType(FilledButton);
+      expect(tester.widget<FilledButton>(submitFinder).onPressed, isNotNull);
+
+      // Submit login; client holds the future across frames so LoginScreen
+      // enters busy/loading state first.
+      await tester.tap(submitFinder);
+      await tester.pump();
+      expect(store.session.isLoading, isTrue);
+      expect(tester.widget<FilledButton>(submitFinder).onPressed, isNull);
+
+      // Complete failure in a subsequent frame WITHOUT touching any TextField!
+      client.completeFailure('账号或密码错误，请核对后重试');
+      await tester.pump();
+      await tester.pump();
+
+      expect(store.session.isLoading, isFalse);
+      expect(find.text('账号或密码错误，请核对后重试'), findsOneWidget);
+      expect(tester.widget<FilledButton>(submitFinder).onPressed, isNotNull);
+    },
+  );
 }
 
 class _MemorySessionStore extends SecureSessionStore {}
@@ -301,4 +349,19 @@ class _FailingChaoxingClient extends ChaoxingLocalClient {
   }) async {
     return const ChaoxingLoginResult(success: false, message: '登录失败');
   }
+}
+
+class _DelayedFailingChaoxingClient extends ChaoxingLocalClient {
+  final Completer<ChaoxingLoginResult> _completer =
+      Completer<ChaoxingLoginResult>();
+
+  void completeFailure(String message) {
+    _completer.complete(ChaoxingLoginResult(success: false, message: message));
+  }
+
+  @override
+  Future<ChaoxingLoginResult> login({
+    required String account,
+    required String password,
+  }) => _completer.future;
 }

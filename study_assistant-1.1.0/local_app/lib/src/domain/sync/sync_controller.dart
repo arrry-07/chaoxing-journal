@@ -642,7 +642,9 @@ class SyncController extends ChangeNotifier {
   }
 
   void replaceCoursesForTest(List<CourseRef> next) {
-    _courses = List<CourseRef>.unmodifiable(next);
+    _courses = List<CourseRef>.unmodifiable(
+      next.map((course) => course.frozen()),
+    );
     invalidateHomeDisplayIndex();
     syncStateNotifierOnly();
   }
@@ -759,8 +761,11 @@ class SyncController extends ChangeNotifier {
   }
 
   Future<void> restoreCoursesStage() async {
+    final loaded = await courseworkRepository.loadCourses(
+      account: _session.account,
+    );
     _courses = List<CourseRef>.unmodifiable(
-      await courseworkRepository.loadCourses(account: _session.account),
+      loaded.map((course) => course.frozen()),
     );
     invalidateHomeDisplayIndex();
     syncStateNotifierOnly();
@@ -2298,7 +2303,9 @@ class SyncController extends ChangeNotifier {
                 courseId: c.courseId,
                 clazzId: c.clazzId,
                 name: c.courseName,
-                teacherNames: c.teacherNames,
+                teacherNames: c.teacherNames.isEmpty
+                    ? const <String>[]
+                    : List<String>.unmodifiable(c.teacherNames),
                 folderName: c.folderName,
                 clazzName: c.clazzName,
                 courseStartAt: c.courseStartAt,
@@ -2320,7 +2327,9 @@ class SyncController extends ChangeNotifier {
             ),
           );
           if (_session.isSessionCurrent(syncSession)) {
-            _courses = List<CourseRef>.unmodifiable(nextCourses);
+            _courses = List<CourseRef>.unmodifiable(
+              nextCourses.map((course) => course.frozen()),
+            );
             invalidateHomeDisplayIndex();
           }
         } on StaleSessionWriteException {

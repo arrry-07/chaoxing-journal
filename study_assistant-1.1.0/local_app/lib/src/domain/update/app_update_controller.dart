@@ -13,6 +13,47 @@ import 'app_update_view_snapshot.dart';
 export 'app_update_error.dart';
 export 'app_update_view_snapshot.dart';
 
+/// Narrow persistence port for user-ignored app update versions so UI scopes
+/// never expose full [DeviceSettingsAndFenceRepository] fence-write access.
+abstract interface class IgnoredUpdateVersionStore {
+  Future<String?> loadIgnoredUpdateVersion();
+
+  Future<bool> saveIgnoredUpdateVersion(String version);
+}
+
+/// Pure in-memory [IgnoredUpdateVersionStore] used when [UpdateDialog] mounts
+/// standalone in widget tests or demo flows without persistent preferences.
+class InMemoryIgnoredUpdateVersionStore implements IgnoredUpdateVersionStore {
+  InMemoryIgnoredUpdateVersionStore({String? initialIgnoredVersion})
+    : _ignoredVersion = initialIgnoredVersion;
+
+  String? _ignoredVersion;
+
+  @override
+  Future<String?> loadIgnoredUpdateVersion() async => _ignoredVersion;
+
+  @override
+  Future<bool> saveIgnoredUpdateVersion(String version) async {
+    _ignoredVersion = version;
+    return true;
+  }
+}
+
+class _DeviceSettingsIgnoredUpdateVersionStore
+    implements IgnoredUpdateVersionStore {
+  const _DeviceSettingsIgnoredUpdateVersionStore(this._repository);
+
+  final DeviceSettingsAndFenceRepository _repository;
+
+  @override
+  Future<String?> loadIgnoredUpdateVersion() =>
+      _repository.loadIgnoredUpdateVersion();
+
+  @override
+  Future<bool> saveIgnoredUpdateVersion(String version) =>
+      _repository.saveIgnoredUpdateVersion(version);
+}
+
 /// Domain controller owning dual-source release discovery, APK download &
 /// verification, ignored-release persistence, and system installer handoff
 /// (`C3.4`).
@@ -20,16 +61,23 @@ class AppUpdateController extends ChangeNotifier {
   AppUpdateController({
     AppUpdateService? service,
     ExternalLinkService? links,
-    required DeviceSettingsAndFenceRepository deviceSettingsRepository,
+    DeviceSettingsAndFenceRepository? deviceSettingsRepository,
+    IgnoredUpdateVersionStore? ignoredVersionStore,
   }) : service = service ?? AppUpdateService.withGiteeDefaults(),
        links = links ?? ExternalLinkService(),
-       _deviceSettingsRepository = deviceSettingsRepository {
+       _ignoredVersionStore =
+           ignoredVersionStore ??
+           (deviceSettingsRepository != null
+               ? _DeviceSettingsIgnoredUpdateVersionStore(
+                   deviceSettingsRepository,
+                 )
+               : InMemoryIgnoredUpdateVersionStore()) {
     syncNotifierOnly();
   }
 
   final AppUpdateService service;
   final ExternalLinkService links;
-  final DeviceSettingsAndFenceRepository _deviceSettingsRepository;
+  final IgnoredUpdateVersionStore _ignoredVersionStore;
   UpdatePhase phase = UpdatePhase.idle;
   bool verificationFailed = false;
   UpdateCheckResult? result;
@@ -104,7 +152,7 @@ class AppUpdateController extends ChangeNotifier {
     }
     try {
       final ignored =
-          await _deviceSettingsRepository.loadIgnoredUpdateVersion() ?? '';
+          await _ignoredVersionStore.loadIgnoredUpdateVersion() ?? '';
       final candidate = _candidateKey;
       // Legacy builds included versionCode in the key even when GitHub tags
       // omitted it. Treat any build suffix for this display version as ignored.
@@ -121,7 +169,7 @@ class AppUpdateController extends ChangeNotifier {
     if (_disposed || update == null || busy) return false;
     final key = _candidateKey;
     try {
-      if (await _deviceSettingsRepository.saveIgnoredUpdateVersion(key)) {
+      if (await _ignoredVersionStore.saveIgnoredUpdateVersion(key)) {
         if (_lastError is AppUpdateIgnoreSaveFailedError) {
           _lastError = null;
           syncNotifierOnly();

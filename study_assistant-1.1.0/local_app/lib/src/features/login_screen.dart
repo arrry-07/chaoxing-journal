@@ -30,6 +30,20 @@ class _LoginScreenState extends State<LoginScreen> {
   final _chaoxingPassword = TextEditingController();
   bool _accepted = false;
   bool _obscurePassword = true;
+  SessionAuthActions? _boundSession;
+  Listenable? _boundSessionListenable;
+
+  Listenable _resolveSessionListenable(SessionAuthActions session) {
+    if (!identical(_boundSession, session) || _boundSessionListenable == null) {
+      _boundSession = session;
+      _boundSessionListenable = Listenable.merge(<Listenable>[
+        session.contextListenable,
+        session.isBusyListenable,
+        session.authListenable,
+      ]);
+    }
+    return _boundSessionListenable!;
+  }
 
   @override
   void dispose() {
@@ -42,7 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final session = widget.session ?? JournalScope.sessionOf(context);
     return AnimatedBuilder(
-      animation: session.authListenable,
+      animation: _resolveSessionListenable(session),
       builder: (context, _) {
         final journal = Journal.of(context);
         final horizontalPadding = MediaQuery.sizeOf(context).width < 360

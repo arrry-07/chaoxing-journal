@@ -688,12 +688,10 @@ class DemoAppUpdateController extends AppUpdateController {
   DemoAppUpdateController({
     AppUpdateService? service,
     ExternalLinkService? links,
-    DeviceSettingsAndFenceRepository? deviceSettingsRepository,
+    super.ignoredVersionStore,
   }) : super(
          service: service ?? DemoAppUpdateService(),
          links: links ?? DemoExternalLinkService(),
-         deviceSettingsRepository:
-             deviceSettingsRepository ?? InMemoryDeviceSettingsRepository(),
        );
 
   @override

@@ -33,13 +33,13 @@ class UpdateDialog extends StatefulWidget {
     this.controller,
     this.service,
     this.links,
-    this.deviceSettingsRepository,
+    this.ignoredVersionStore,
     this.refreshOnOpen = false,
   });
   final AppUpdateController? controller;
   final AppUpdateService? service;
   final ExternalLinkService? links;
-  final DeviceSettingsAndFenceRepository? deviceSettingsRepository;
+  final IgnoredUpdateVersionStore? ignoredVersionStore;
   final bool refreshOnOpen;
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
@@ -69,10 +69,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
         AppUpdateController(
           service: widget.service,
           links: widget.links,
-          deviceSettingsRepository:
-              widget.deviceSettingsRepository ??
-              JournalScope.maybeReadOf(context)?.display.deviceSettings ??
-              InMemoryDeviceSettingsRepository(),
+          ignoredVersionStore:
+              widget.ignoredVersionStore ??
+              JournalScope.maybeReadOf(context)?.display ??
+              InMemoryIgnoredUpdateVersionStore(),
         );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&

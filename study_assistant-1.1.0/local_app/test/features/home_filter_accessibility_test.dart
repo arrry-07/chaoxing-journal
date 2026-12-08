@@ -1,36 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
-import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
-class _Store extends TestJournalScope {
-  _Store({this.failSaves = false})
-    : super.create(
-        sessionStore: SecureSessionStore(),
-        notificationService: FakeNotificationService(),
-        widgetSnapshotService: FakeWidgetSnapshotService(),
-      ) {
-    bindOverrides(home: _FilterA11yHomeView(controllers!.home, this));
+/// Pure lightweight [StubJournalScope] fixture exercising [AssignmentListScreen]
+/// filter chips without constructing [JournalControllers] or
+/// `LocalAssignmentRepository` (`C3.5`).
+class _Store extends StubJournalScope {
+  factory _Store({bool failSaves = false}) {
+    late final _Store instance;
+    instance = _Store._internal(
+      failSaves: failSaves,
+      onSave: (next, _) async {
+        instance.saveCalls++;
+        if (instance.failSaves) return false;
+        instance.setHomeFilters(next);
+        return true;
+      },
+    );
+    return instance;
   }
+
+  _Store._internal({
+    required this.failSaves,
+    required Future<bool> Function(HomeFilters, int) onSave,
+  }) : super(onSaveHomeFilters: onSave);
 
   final bool failSaves;
   int saveCalls = 0;
-}
 
-class _FilterA11yHomeView extends DelegatingHomeCourseworkFeed {
-  _FilterA11yHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
-  final _Store _owner;
+  void replaceHomeFiltersForTest(HomeFilters next) => setHomeFilters(next);
 
-  @override
-  Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    _owner.saveCalls++;
-    if (_owner.failSaves) return false;
-    _owner.replaceHomeFiltersForTest(next);
-    return true;
-  }
+  void replaceAssignmentsForTest(List<Assignment> next) => setAssignments(next);
 }
 
 Assignment _work({
@@ -79,7 +82,6 @@ Finder _tagInk(String text) =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => TestStorageSeeder.empty());
 
   testWidgets('active filter tags are 48dp targets and remove one condition', (
     tester,

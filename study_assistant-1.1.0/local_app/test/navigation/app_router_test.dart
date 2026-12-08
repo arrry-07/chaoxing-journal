@@ -109,4 +109,67 @@ void main() {
     expect(parseDayQuery('not-a-date'), isNull);
     expect(parseDayQuery(null), isNull);
   });
+
+  testWidgets(
+    'StudyAssistantApp rebinds GoRouter redirect and route scope when root JournalScopeData is replaced',
+    (tester) async {
+      final unauthScope = StubJournalScope(
+        isAuthenticated: false,
+        account: null,
+        accountHash: null,
+      );
+      addTearDown(unauthScope.dispose);
+
+      final authScope = StubJournalScope(
+        isAuthenticated: true,
+        account: 'student-swapped',
+        accountHash: 'hash-swapped',
+        initialAssignments: <Assignment>[
+          Assignment(
+            id: 'cx:work:1:2:swap1',
+            courseName: '软件体系结构',
+            title: '替换根作用域后的课业项',
+            deadlineAt: DateTime(2026, 12, 12, 18, 0),
+            requirementsText: '',
+            status: 'pending',
+            lastSyncedAt: DateTime(2026, 12, 7, 10, 0),
+          ),
+        ],
+      );
+      addTearDown(authScope.dispose);
+
+      final notifications = FakeNotificationService();
+      final updates = AppUpdateController(
+        ignoredVersionStore: InMemoryIgnoredUpdateVersionStore(),
+      );
+      addTearDown(updates.dispose);
+
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          scope: unauthScope,
+          notificationService: notifications,
+          updateController: updates,
+          clock: () => DateTime(2026, 12, 7, 10, 0),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('学习通登录'), findsOneWidget);
+
+      // Replace the root scope on the mounted StudyAssistantAppShell; GoRouter
+      // must pick up the new scope's authenticated state and redirect to
+      // /assignments bound to authScope!
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          scope: authScope,
+          notificationService: notifications,
+          updateController: updates,
+          clock: () => DateTime(2026, 12, 7, 10, 0),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('学习通登录'), findsNothing);
+      expect(find.text('替换根作用域后的课业项'), findsOneWidget);
+    },
+  );
 }

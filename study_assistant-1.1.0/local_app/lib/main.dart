@@ -156,7 +156,7 @@ Future<DemoAppContext> assembleDemoAppContext(
   final updateController = DemoAppUpdateController(
     service: updateService,
     links: externalLinkService,
-    deviceSettingsRepository: controllers.display.deviceSettings,
+    ignoredVersionStore: controllers.display,
   );
   return DemoAppContext(
     scenario: data,

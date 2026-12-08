@@ -474,7 +474,10 @@ class DelegatingDisplayPreferencesActions implements DisplayPreferencesActions {
   @override
   DisplayPreferences get display => base.display;
   @override
-  DeviceSettingsAndFenceRepository get deviceSettings => base.deviceSettings;
+  Future<String?> loadIgnoredUpdateVersion() => base.loadIgnoredUpdateVersion();
+  @override
+  Future<bool> saveIgnoredUpdateVersion(String version) =>
+      base.saveIgnoredUpdateVersion(version);
   @override
   Future<String?> saveDisplay(DisplayPreferences next) =>
       base.saveDisplay(next);
@@ -1504,4 +1507,1039 @@ class DelegatingManualNotebookActions implements ManualNotebookActions {
     failureMessage: failureMessage,
     warnings: warnings,
   );
+}
+
+/// Pure in-memory [JournalScopeData] test double that constructs ZERO
+/// [JournalControllers] and ZERO [LocalAssignmentRepository] / SharedPreferences
+/// adapters (`C3.5` lightweight widget test harness).
+class StubJournalScope implements JournalScopeData {
+  StubJournalScope({
+    DateTime Function()? clock,
+    bool isAuthenticated = true,
+    int accountEpoch = 1,
+    String? account = 'stub-student',
+    String? accountHash = 'stub-hash',
+    DisplayPreferences initialDisplay = const DisplayPreferences(),
+    HomeFilters initialFilters = const HomeFilters(),
+    List<Assignment> initialAssignments = const <Assignment>[],
+    List<CourseRef> initialCourses = const <CourseRef>[],
+    this.onSaveHomeFilters,
+  }) : _clock = clock ?? DateTime.now {
+    _sessionContext = ValueNotifier<SessionContext>(
+      SessionContext(
+        epoch: accountEpoch,
+        isAuthenticated: isAuthenticated,
+        account: account,
+        accountHash: accountHash,
+      ),
+    );
+    _displayNotifier = ValueNotifier<DisplayPreferences>(initialDisplay);
+    _assignments = List<Assignment>.unmodifiable(initialAssignments);
+    _courses = List<CourseRef>.unmodifiable(
+      initialCourses.map((c) => c.frozen()),
+    );
+    _filters = initialFilters;
+    _homeNotifier = ValueNotifier<HomeCourseworkSnapshot>(_buildHomeSnapshot());
+    _coursesNotifier = ValueNotifier<CourseCatalogSnapshot>(
+      CourseCatalogSnapshot(
+        revision: 0,
+        accountEpoch: accountEpoch,
+        account: account,
+        accountHash: accountHash,
+        isAuthenticated: isAuthenticated,
+        courses: _courses,
+      ),
+    );
+    _notebookNotifier = ValueNotifier<ManualNotebookSnapshot>(
+      ManualNotebookSnapshot(
+        revision: 0,
+        accountEpoch: accountEpoch,
+        account: account,
+        accountHash: accountHash,
+        isAuthenticated: isAuthenticated,
+      ),
+    );
+    _syncNotifier = ValueNotifier<SyncStatusSnapshot>(
+      SyncStatusSnapshot(
+        accountEpoch: accountEpoch,
+        accountHash: accountHash,
+        isAuthenticated: isAuthenticated,
+      ),
+    );
+    _reminderNotifier = ValueNotifier<ReminderScopeSnapshot>(
+      ReminderScopeSnapshot(
+        accountEpoch: accountEpoch,
+        accountHash: accountHash,
+        isAuthenticated: isAuthenticated,
+      ),
+    );
+    _reminderSettingsNotifier = ValueNotifier<ReminderSettingsView>(
+      ReminderSettingsView.empty,
+    );
+    _reminderHealthNotifier = ValueNotifier<ReminderHealthView>(
+      ReminderHealthView.empty,
+    );
+    _cloudNotifier = ValueNotifier<CloudSyncViewSnapshot>(
+      CloudSyncViewSnapshot.empty,
+    );
+    session = _StubSessionActions(this);
+    display = _StubDisplayActions(this);
+    sync = _StubSyncFeed(this);
+    reminders = _StubReminderActions(this);
+    cloudSync = _StubCloudSyncActions(this);
+    home = _StubHomeFeed(this);
+    courses = _StubCourseCatalogActions(this);
+    notebook = _StubNotebookActions(this);
+  }
+
+  final DateTime Function() _clock;
+  final Future<bool> Function(HomeFilters next, int expectedEpoch)?
+  onSaveHomeFilters;
+
+  late final ValueNotifier<SessionContext> _sessionContext;
+  final ValueNotifier<bool> _busyNotifier = ValueNotifier<bool>(false);
+  final ChangeNotifier _authNotifier = ChangeNotifier();
+  late final ValueNotifier<DisplayPreferences> _displayNotifier;
+  late final ValueNotifier<HomeCourseworkSnapshot> _homeNotifier;
+  late final ValueNotifier<CourseCatalogSnapshot> _coursesNotifier;
+  late final ValueNotifier<ManualNotebookSnapshot> _notebookNotifier;
+  late final ValueNotifier<SyncStatusSnapshot> _syncNotifier;
+  late final ValueNotifier<ReminderScopeSnapshot> _reminderNotifier;
+  late final ValueNotifier<ReminderSettingsView> _reminderSettingsNotifier;
+  late final ValueNotifier<ReminderHealthView> _reminderHealthNotifier;
+  late final ValueNotifier<CloudSyncViewSnapshot> _cloudNotifier;
+  final InMemoryIgnoredUpdateVersionStore _ignoredUpdateStore =
+      InMemoryIgnoredUpdateVersionStore();
+
+  int _homeRevision = 0;
+  late List<Assignment> _assignments;
+  late List<CourseRef> _courses;
+  late HomeFilters _filters;
+
+  @override
+  late final SessionAuthActions session;
+  @override
+  late final DisplayPreferencesActions display;
+  @override
+  late final SyncStatusFeed sync;
+  @override
+  late final ReminderSettingsActions reminders;
+  @override
+  late final CloudSyncActions cloudSync;
+  @override
+  late final HomeCourseworkFeed home;
+  @override
+  late final CourseCatalogActions courses;
+  @override
+  late final ManualNotebookActions notebook;
+
+  HomeCourseworkSnapshot _buildHomeSnapshot() => HomeCourseworkSnapshot(
+    revision: _homeRevision,
+    accountEpoch: _sessionContext.value.epoch,
+    account: _sessionContext.value.account,
+    accountHash: _sessionContext.value.accountHash,
+    isAuthenticated: _sessionContext.value.isAuthenticated,
+    homeFilters: _filters,
+  );
+
+  void setHomeFilters(HomeFilters next) {
+    _filters = next;
+    _homeRevision++;
+    _homeNotifier.value = _buildHomeSnapshot();
+  }
+
+  void setAssignments(List<Assignment> next) {
+    _assignments = List<Assignment>.unmodifiable(next);
+    _homeRevision++;
+    _homeNotifier.value = _buildHomeSnapshot();
+  }
+
+  void setCourses(List<CourseRef> next) {
+    _courses = List<CourseRef>.unmodifiable(next.map((c) => c.frozen()));
+    _homeRevision++;
+    _homeNotifier.value = _buildHomeSnapshot();
+    _coursesNotifier.value = CourseCatalogSnapshot(
+      revision: _coursesNotifier.value.revision + 1,
+      accountEpoch: _sessionContext.value.epoch,
+      account: _sessionContext.value.account,
+      accountHash: _sessionContext.value.accountHash,
+      isAuthenticated: _sessionContext.value.isAuthenticated,
+      courses: _courses,
+    );
+  }
+
+  void dispose() {
+    _sessionContext.dispose();
+    _busyNotifier.dispose();
+    _authNotifier.dispose();
+    _displayNotifier.dispose();
+    _homeNotifier.dispose();
+    _coursesNotifier.dispose();
+    _notebookNotifier.dispose();
+    _syncNotifier.dispose();
+    _reminderNotifier.dispose();
+    _reminderSettingsNotifier.dispose();
+    _reminderHealthNotifier.dispose();
+    _cloudNotifier.dispose();
+  }
+}
+
+class _StubSessionActions implements SessionAuthActions {
+  const _StubSessionActions(this._root);
+  final StubJournalScope _root;
+
+  @override
+  ValueListenable<SessionContext> get contextListenable =>
+      _root._sessionContext;
+  @override
+  ValueListenable<bool> get isBusyListenable => _root._busyNotifier;
+  @override
+  Listenable get authListenable => _root._authNotifier;
+  @override
+  SessionContext get context => _root._sessionContext.value;
+  @override
+  int get accountEpoch => context.epoch;
+  @override
+  bool get isAuthenticated => context.isAuthenticated;
+  @override
+  bool get isLoading => _root._busyNotifier.value;
+  @override
+  bool get agreementAccepted => context.agreementAccepted;
+  @override
+  String? get account => context.account;
+  @override
+  String? get accountHash => context.accountHash;
+  @override
+  int get nativeSessionEpoch => context.nativeSessionEpoch;
+  @override
+  String get profileDisplayName => context.displayName ?? '';
+  @override
+  String? get profileAvatarUrl => context.avatarUrl;
+  @override
+  String? get recoveryWarning => null;
+  @override
+  String? get operationError => null;
+  @override
+  String? get error => context.errorMessage;
+  @override
+  bool get hasCloudCheckpointRecoveryBackup => false;
+  @override
+  bool get hasUnverifiedCheckpointCopy => false;
+  @override
+  String? get cloudCheckpointRecoveryFingerprint => null;
+  @override
+  Future<void> loginChaoxing({
+    required String account,
+    required String password,
+    required bool agreementAccepted,
+  }) async {}
+  @override
+  Future<void> logout() async {}
+  @override
+  Future<BackupSnapshot> createBackupSnapshot(String account) =>
+      Future<BackupSnapshot>.error(UnimplementedError());
+  @override
+  Future<void> validateBackupOwner(
+    BackupSnapshot snapshot,
+    String account,
+  ) async {}
+  @override
+  Future<bool> restoreLocalBackup(BackupSnapshot snapshot) async => false;
+  @override
+  Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies() async =>
+      null;
+  @override
+  Future<bool> exportCheckpointRecoveryCopy({
+    required int epoch,
+    required String bundleFingerprint,
+    required CheckpointRecoverySource source,
+    required int slot,
+    required String password,
+  }) async => false;
+  @override
+  Future<bool> clearCloudCheckpointRecoveryBackup(
+    int expectedEpoch,
+    String fingerprint,
+  ) async => false;
+}
+
+class _StubDisplayActions implements DisplayPreferencesActions {
+  const _StubDisplayActions(this._root);
+  final StubJournalScope _root;
+
+  @override
+  ValueListenable<DisplayPreferences> get displayListenable =>
+      _root._displayNotifier;
+  @override
+  DisplayPreferences get display => _root._displayNotifier.value;
+  @override
+  Future<String?> loadIgnoredUpdateVersion() =>
+      _root._ignoredUpdateStore.loadIgnoredUpdateVersion();
+  @override
+  Future<bool> saveIgnoredUpdateVersion(String version) =>
+      _root._ignoredUpdateStore.saveIgnoredUpdateVersion(version);
+  @override
+  Future<String?> saveDisplay(DisplayPreferences next) async {
+    _root._displayNotifier.value = next;
+    return null;
+  }
+}
+
+class _StubSyncFeed implements SyncStatusFeed {
+  const _StubSyncFeed(this._root);
+  final StubJournalScope _root;
+
+  @override
+  ValueListenable<SyncStatusSnapshot> get listenable => _root._syncNotifier;
+  @override
+  SyncStatusSnapshot get snapshot => _root._syncNotifier.value;
+  @override
+  int get accountEpoch => snapshot.accountEpoch;
+  @override
+  String? get accountHash => snapshot.accountHash;
+  @override
+  bool get isAuthenticated => snapshot.isAuthenticated;
+  @override
+  bool get isLoading => snapshot.isLoading;
+  @override
+  SyncReport get syncReport => snapshot.syncReport;
+  @override
+  String get syncSummary => snapshot.syncSummary;
+  @override
+  DateTime? get lastSyncAt => snapshot.lastSyncAt;
+  @override
+  bool get hadCacheBeforeLastSync => false;
+  @override
+  bool get isChapterSyncing => false;
+  @override
+  String? get chapterSyncProgressText => null;
+  @override
+  List<AssignmentChange> get changes => const <AssignmentChange>[];
+  @override
+  QuickRefreshDiscovery? get lastQuickRefreshDiscovery => null;
+  @override
+  String? get returnCheckMessage => null;
+  @override
+  ReturnCheckConfirmation? get pendingReturnConfirmation => null;
+  @override
+  bool get hasNonQuietServiceWarning => false;
+  @override
+  bool get hasWidgetWarningOnly => false;
+  @override
+  List<String> get serviceWarnings => const <String>[];
+  @override
+  String? get recoveryWarning => null;
+  @override
+  String? get operationError => null;
+  @override
+  String? get error => null;
+  @override
+  SyncDiagnostics get syncDiagnostics => const SyncDiagnostics();
+  @override
+  Map<String, ({int count, int elapsedMs, int httpFailures})>
+  get syncRequestTimings => const {};
+  @override
+  Map<String, String> get knownCourseNamesByKey => <String, String>{
+    for (final item in _root._assignments)
+      if (item.courseKey != null && item.courseName.trim().isNotEmpty)
+        item.courseKey!: item.courseName.trim(),
+    for (final course in _root._courses)
+      if (course.name.trim().isNotEmpty) course.key: course.name.trim(),
+  };
+  @override
+  String exportSanitizedSyncDiagnostics() => '';
+  @override
+  ReturnCheckConfirmation? consumeReturnCheckConfirmation() => null;
+  @override
+  void beginAssignmentVisit(String id) {}
+  @override
+  void cancelAssignmentVisit(String id) {}
+  @override
+  void markAssignmentVisitLeftApp() {}
+  @override
+  void dismissReturnCheck() {}
+  @override
+  Future<void> checkReturnedAssignment() async {}
+  @override
+  Future<bool> runDueAutoSync({DateTime? now}) async => false;
+  @override
+  void cancelSynchronization() {}
+  @override
+  Future<void> syncAssignments() async {}
+  @override
+  Future<void> syncDeepCheck() async {}
+  @override
+  Future<void> syncAllTerms() async {}
+  @override
+  Future<void> refreshSingleCourse(String courseKey) async {}
+  @override
+  Future<void> syncTargetedCourses(Set<String> courseKeys) async {}
+  @override
+  Future<void> retryLastSyncAfterVerification() async {}
+  @override
+  Future<bool> verifySessionInBrowser({bool courseInspection = false}) async =>
+      false;
+  @override
+  Future<bool> syncCourseChapters({String? courseKey}) async => false;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _root.home.findAssignment(assignmentId);
+  @override
+  Assignment? findAnyAssignment(String assignmentId) =>
+      _root.home.findAnyAssignment(assignmentId);
+}
+
+class _StubReminderActions implements ReminderSettingsActions {
+  const _StubReminderActions(this._root);
+  final StubJournalScope _root;
+
+  @override
+  ValueListenable<ReminderScopeSnapshot> get listenable =>
+      _root._reminderNotifier;
+  @override
+  ValueListenable<ReminderSettingsView> get settingsListenable =>
+      _root._reminderSettingsNotifier;
+  @override
+  ValueListenable<ReminderHealthView> get healthListenable =>
+      _root._reminderHealthNotifier;
+  @override
+  ReminderScopeSnapshot get snapshot => _root._reminderNotifier.value;
+  @override
+  int get accountEpoch => snapshot.accountEpoch;
+  @override
+  String? get accountHash => snapshot.accountHash;
+  @override
+  int get nativeSessionEpoch => snapshot.nativeSessionEpoch;
+  @override
+  bool get isAuthenticated => snapshot.isAuthenticated;
+  @override
+  bool get isLoading => snapshot.isLoading;
+  @override
+  int get reminderHistoryGeneration => 0;
+  @override
+  List<int> get reminderOffsetsMinutes =>
+      snapshot.settings.reminderOffsetsMinutes;
+  @override
+  bool get allowUrgentDeadlineNightBreakthrough =>
+      snapshot.settings.allowUrgentDeadlineNightBreakthrough;
+  @override
+  String get activeDeadlineChannelId =>
+      snapshot.settings.activeDeadlineChannelId;
+  @override
+  bool get isUsingV3DeadlineChannel =>
+      snapshot.settings.isUsingV3DeadlineChannel;
+  @override
+  bool get isUsingV2DeadlineChannel =>
+      snapshot.settings.isUsingV2DeadlineChannel;
+  @override
+  bool get notificationDetails => snapshot.settings.notificationDetails;
+  @override
+  bool get notificationPrivacyPending => false;
+  @override
+  int get campusPrivacyCleanupRevision => 0;
+  @override
+  bool get backgroundCheckEnabled => snapshot.settings.backgroundCheckEnabled;
+  @override
+  int get backgroundCheckIntervalMinutes =>
+      snapshot.settings.backgroundCheckIntervalMinutes;
+  @override
+  int get autoSyncIntervalMinutes => snapshot.settings.autoSyncIntervalMinutes;
+  @override
+  bool get notificationListenerEnabled =>
+      snapshot.settings.notificationListenerEnabled;
+  @override
+  bool get newAssignmentReminderEnabled =>
+      snapshot.settings.newAssignmentReminderEnabled;
+  @override
+  String? get backgroundWarning => null;
+  @override
+  DateTime? get nextBackgroundCheckAt => null;
+  @override
+  DateTime? get lastSyncAt => null;
+  @override
+  List<String> get serviceWarnings => const <String>[];
+  @override
+  String? get recoveryWarning => null;
+  @override
+  String? get operationError => null;
+  @override
+  String? get error => null;
+  @override
+  PersonalWorkspace get personal => PersonalWorkspace();
+  @override
+  CourseworkGroup? courseworkGroupFor(String assignmentId) => null;
+  @override
+  StudyNotebook get notebook => StudyNotebook();
+  @override
+  Future<bool> saveReminderRule(List<int> offsetsMinutes) async => true;
+  @override
+  Future<void> saveNotificationDetails(bool value) async {}
+  @override
+  Future<bool> saveBackgroundCheckEnabled(bool enabled) async => true;
+  @override
+  Future<bool> saveBackgroundCheckIntervalMinutes(int minutes) async => true;
+  @override
+  Future<bool> saveNotificationListenerEnabled(bool enabled) async => true;
+  @override
+  Future<bool> saveNewAssignmentReminderEnabled(bool enabled) async => true;
+  @override
+  Future<bool> saveAllowUrgentDeadlineNightBreakthrough(bool enabled) async =>
+      true;
+  @override
+  Future<bool> saveDeadlineChannelId(String channelId) async => true;
+  @override
+  Future<bool> savePersonal(
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) async => true;
+  @override
+  Future<TestDeadlineNotificationOutcome> sendTestDeadlineNotification({
+    int delayMillis = 3000,
+  }) async => const TestDeadlineNotificationOutcome(
+    status: TestDeadlineNotificationStatus.scheduled,
+  );
+  @override
+  Future<bool> showTestManualNotification({
+    Duration delay = Duration.zero,
+  }) async => true;
+  @override
+  Future<NotificationChimePreviewResult> previewNotificationChime() async =>
+      const NotificationChimePreviewResult(played: true);
+  @override
+  Future<ReminderHealth> inspectNotificationHealth() async =>
+      const ReminderHealth(notifications: true, exact: true);
+  @override
+  Future<BackgroundReminderHealth?> inspectBackgroundReminderHealth() async =>
+      null;
+  @override
+  Future<bool> requestNotificationsPermission() async => true;
+  @override
+  Future<ReminderHistoryPage> loadReminderHistory({
+    int? snapshotMaxId,
+    int? beforeId,
+    String? category,
+    List<ReminderSubjectRef> subjectRefs = const <ReminderSubjectRef>[],
+  }) async => ReminderHistoryPage(
+    snapshotMaxId: 0,
+    items: const <ReminderHistoryItem>[],
+    nextBeforeId: null,
+    checkedAt: _root._clock(),
+    historyGeneration: 0,
+  );
+  @override
+  Future<ReminderExplanation> explainReminder({
+    required String kind,
+    required String id,
+  }) async => ReminderExplanation(
+    checkedAt: _root._clock(),
+    subjectKind: kind,
+    subjectId: id,
+    displayName: '',
+    categories: const <ReminderCategoryExplanation>[],
+    queryWarnings: const <String>[],
+  );
+  @override
+  Future<void> retryReminderRecovery() async {}
+  @override
+  String saveFeedback(
+    bool saved, {
+    required String successMessage,
+    required String failureMessage,
+    Iterable<String>? warnings,
+  }) => saved ? successMessage : failureMessage;
+}
+
+class _StubCloudSyncActions implements CloudSyncActions {
+  const _StubCloudSyncActions(this._root);
+  final StubJournalScope _root;
+
+  @override
+  ValueListenable<CloudSyncViewSnapshot> get listenable => _root._cloudNotifier;
+  @override
+  CloudSyncViewSnapshot get snapshot => _root._cloudNotifier.value;
+  @override
+  int get accountEpoch => _root._sessionContext.value.epoch;
+  @override
+  String? get account => _root._sessionContext.value.account;
+  @override
+  bool get isAuthenticated => _root._sessionContext.value.isAuthenticated;
+  @override
+  bool get isLoading => false;
+  @override
+  ManualCloudSyncState get cloudSyncState => const ManualCloudSyncState(
+    isConfigured: false,
+    enabled: false,
+    hasRecoveryCode: false,
+    isSyncing: false,
+    hasStorageError: false,
+    pendingCount: 0,
+    lastSyncedAt: null,
+    lastResult: null,
+  );
+  @override
+  bool get hasUnsyncedCloudChanges => false;
+  @override
+  bool get hasUnconfirmedCloudSettings => false;
+  @override
+  int get courseworkCloudSyncDropped => 0;
+  @override
+  int get courseworkCloudSyncUnabsorbed => 0;
+  @override
+  bool get hasCloudCheckpointRecoveryBackup => false;
+  @override
+  bool get hasUnverifiedCheckpointCopy => false;
+  @override
+  String? get cloudCheckpointRecoveryFingerprint => null;
+  @override
+  void setCloudForegroundActive(bool active) {}
+  @override
+  Future<CloudSyncStatus?> refreshCloudFromHome() async => null;
+  @override
+  Future<CloudSyncResult> enableCloudSyncWithNewKey() async =>
+      const CloudSyncResult(CloudSyncStatus.disabled, pendingCount: 0);
+  @override
+  Future<CloudSyncResult> enableCloudSyncWithRecoveryCode(String code) async =>
+      const CloudSyncResult(CloudSyncStatus.disabled, pendingCount: 0);
+  @override
+  Future<CloudSyncResult> resumeCloudSync() async =>
+      const CloudSyncResult(CloudSyncStatus.disabled, pendingCount: 0);
+  @override
+  Future<CloudSyncResult> syncManualEntriesNow() async =>
+      const CloudSyncResult(CloudSyncStatus.disabled, pendingCount: 0);
+  @override
+  Future<CloudSyncResult> disableCloudSync({bool forgetKey = false}) async =>
+      const CloudSyncResult(CloudSyncStatus.disabled, pendingCount: 0);
+  @override
+  Future<String?> exportCloudSyncRecoveryCode() async => null;
+  @override
+  Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies() async =>
+      null;
+  @override
+  Future<bool> exportCheckpointRecoveryCopy({
+    required int epoch,
+    required String bundleFingerprint,
+    required CheckpointRecoverySource source,
+    required int slot,
+    required String password,
+  }) async => false;
+  @override
+  Future<bool> clearCloudCheckpointRecoveryBackup(
+    int expectedEpoch,
+    String fingerprint,
+  ) async => false;
+}
+
+class _StubHomeFeed implements HomeCourseworkFeed {
+  const _StubHomeFeed(this._root);
+  final StubJournalScope _root;
+
+  CourseTermCatalog get _catalog => CourseTermCatalog.build(
+    courses: _root._courses,
+    assignments: _root._assignments,
+    notices: const <CourseNotice>[],
+    preferences: const CourseTermPreferences.empty(),
+    now: _root._clock(),
+  );
+
+  AssignmentDisplayIndex get _index =>
+      AssignmentDisplayIndex.from(_root._assignments);
+
+  @override
+  ValueListenable<HomeCourseworkSnapshot> get listenable => _root._homeNotifier;
+  @override
+  HomeCourseworkSnapshot get snapshot => _root._homeNotifier.value;
+  @override
+  int get accountEpoch => snapshot.accountEpoch;
+  @override
+  String? get account => snapshot.account;
+  @override
+  String? get accountHash => snapshot.accountHash;
+  @override
+  bool get isAuthenticated => snapshot.isAuthenticated;
+  @override
+  bool get isLoading => false;
+  @override
+  bool get allowUrgentDeadlineNightBreakthrough => false;
+  @override
+  String? get pinSaveError => null;
+  @override
+  String? get operationError => null;
+  @override
+  String? get error => null;
+  @override
+  String? get recoveryWarning => null;
+  @override
+  List<String> get serviceWarnings => const <String>[];
+  @override
+  List<String> get manualSaveWarnings => const <String>[];
+  @override
+  List<Assignment> get assignments => _root._assignments;
+  @override
+  List<Assignment> get visibleAssignments => _root._assignments;
+  @override
+  List<Assignment> get hiddenAssignments => const <Assignment>[];
+  @override
+  List<Assignment> get courseAssignments => _root._assignments;
+  @override
+  List<Assignment> get statsAssignments => _root._assignments;
+  @override
+  List<Assignment> get homeDisplayAssignments => AssignmentQuery.currentDisplay(
+    _root._assignments,
+    _root._clock(),
+    index: _index,
+    coursework: const LocalCourseworkState.empty(),
+  );
+  @override
+  List<Assignment> get homeCatalogAssignments => _root._assignments;
+  @override
+  AssignmentDisplayIndex get homeDisplayIndex => _index;
+  @override
+  AssignmentSyncProgress? get homeSyncProgress => null;
+  List<CourseworkGroup> get _groups => List<CourseworkGroup>.unmodifiable(
+    AssignmentGrouping.group(_root._assignments),
+  );
+
+  @override
+  List<CourseworkGroup> get localRecordGroups => _groups;
+  @override
+  List<CourseworkGroup> get courseworkGroups => _groups;
+  @override
+  List<CourseworkGroup> get hiddenCourseworkGroups => const <CourseworkGroup>[];
+  @override
+  List<CourseworkGroup> get localCourseTaskGroups => const <CourseworkGroup>[];
+  @override
+  List<CourseRef> get courses => _root._courses;
+  @override
+  CourseTermCatalog get termCatalog => _catalog;
+  @override
+  CourseTermPreferences get courseTermPreferences =>
+      const CourseTermPreferences.empty();
+  @override
+  HomeFilters get homeFilters => _root._filters;
+  @override
+  PinnedAssignments get pinnedAssignments => const PinnedAssignments.empty();
+  @override
+  List<String> get pinnedKeys => const <String>[];
+  @override
+  bool get hasManualPinOrder => false;
+  @override
+  LocalCourseworkState get courseworkState =>
+      const LocalCourseworkState.empty();
+  @override
+  PersonalWorkspace get personal => PersonalWorkspace();
+  @override
+  StudyNotebook get notebook => StudyNotebook();
+  @override
+  Map<String, Assignment> get dailyPlanAssignmentLookup => <String, Assignment>{
+    for (final item in _root._assignments) item.id: item,
+  };
+  @override
+  bool follows(String courseKey) => true;
+  @override
+  bool isCourseActive(String courseKey) =>
+      _catalog.isActiveOrRecalled(courseKey);
+  @override
+  List<Assignment> statsAssignmentsForScope(
+    CourseTermScope scope, {
+    DateTime? now,
+  }) => _root._assignments;
+  @override
+  List<Assignment> homeCatalogAssignmentsWithSelectedCourse(
+    String? selectedCourseKey,
+  ) => _root._assignments;
+  @override
+  CourseworkGroup? courseworkGroupFor(String assignmentId) => null;
+  @override
+  Assignment? findAssignment(String assignmentId) {
+    for (final item in _root._assignments) {
+      if (item.id == assignmentId) return item;
+    }
+    return null;
+  }
+
+  @override
+  Assignment? findAnyAssignment(String assignmentId) =>
+      findAssignment(assignmentId);
+  @override
+  Assignment? assignmentForDailyPlan(String assignmentId) =>
+      findAssignment(assignmentId);
+  @override
+  bool isHomeDeadlinePending(String assignmentId) => false;
+  @override
+  bool isHomeAssignmentPreviewOnly(String assignmentId) => false;
+  @override
+  LocalCourseworkEntry? courseworkEntryFor(Assignment assignment) => null;
+  @override
+  CourseworkDeadline? effectiveDeadlineFor(Assignment assignment) =>
+      assignment.deadlineAt == null
+      ? null
+      : CourseworkDeadline(
+          at: assignment.deadlineAt!,
+          source: CourseworkDeadlineSource.official,
+        );
+  @override
+  DateTime? manualDeadlineFor(Assignment assignment) => null;
+  @override
+  bool isLocallyCompleted(Assignment assignment) => false;
+  @override
+  bool isEffectivelyCompleted(Assignment assignment) => assignment.isCompleted;
+  @override
+  AssignmentChange? latestDeadlineChangeFor(Assignment assignment) => null;
+  @override
+  AssignmentChange? activeDeadlineAlertFor(Assignment assignment) => null;
+  @override
+  bool isPinned(Assignment assignment) => false;
+  @override
+  bool canTogglePin(Assignment assignment) => true;
+  @override
+  bool isManualPinned(ManualEntry entry) => false;
+  @override
+  bool canToggleManualPin(ManualEntry entry) => true;
+  @override
+  Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
+    if (_root.onSaveHomeFilters != null) {
+      return _root.onSaveHomeFilters!(next, expectedEpoch);
+    }
+    _root.setHomeFilters(next);
+    return true;
+  }
+
+  @override
+  Future<bool> togglePin(Assignment assignment) async => true;
+  @override
+  Future<bool> toggleManualPin(ManualEntry entry) async => true;
+  @override
+  Future<bool> reorderPinned(List<String> visibleOrderedKeys) async => true;
+  @override
+  Future<bool> setManualDeadline(Assignment assignment, DateTime? at) async =>
+      true;
+  @override
+  Future<bool> setLocallyCompleted(
+    Assignment assignment,
+    bool completed,
+  ) async => true;
+  @override
+  Future<bool> acknowledgeDeadlineAlert(String changeId) async => true;
+  @override
+  Future<void> updateCompletion(String assignmentId, bool completed) async {}
+  @override
+  Future<bool> hideAssignment(String assignmentId) async => true;
+  @override
+  Future<bool> setAssignmentsHidden(
+    Iterable<String> assignmentIds,
+    bool hidden,
+  ) async => true;
+  @override
+  Future<bool> setCourseworkGroupHidden(
+    CourseworkGroup group,
+    bool hidden,
+  ) async => true;
+  @override
+  Future<bool> savePersonal(
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) async => true;
+  @override
+  String saveFeedback(
+    bool saved, {
+    required String successMessage,
+    required String failureMessage,
+    Iterable<String>? warnings,
+  }) => saved ? successMessage : failureMessage;
+}
+
+class _StubCourseCatalogActions implements CourseCatalogActions {
+  const _StubCourseCatalogActions(this._root);
+  final StubJournalScope _root;
+
+  @override
+  ValueListenable<CourseCatalogSnapshot> get listenable =>
+      _root._coursesNotifier;
+  @override
+  CourseCatalogSnapshot get snapshot => _root._coursesNotifier.value;
+  @override
+  int get accountEpoch => snapshot.accountEpoch;
+  @override
+  String? get account => snapshot.account;
+  @override
+  String? get accountHash => snapshot.accountHash;
+  @override
+  bool get isAuthenticated => snapshot.isAuthenticated;
+  @override
+  bool get isLoading => false;
+  @override
+  String? get operationError => null;
+  @override
+  String? get error => null;
+  @override
+  List<CourseRef> get courses => _root._courses;
+  @override
+  CourseTermCatalog get termCatalog => _root.home.termCatalog;
+  @override
+  CourseTermPreferences get courseTermPreferences =>
+      const CourseTermPreferences.empty();
+  @override
+  CourseNoticeCollection get courseNotices => CourseNoticeCollection();
+  @override
+  int get unreadCourseNoticeCount => 0;
+  @override
+  CourseChapterCatalog get courseChapters => CourseChapterCatalog();
+  @override
+  int get pendingChapterSectionCount => 0;
+  @override
+  List<CourseworkGroup> get localRecordGroups => const <CourseworkGroup>[];
+  @override
+  List<Assignment> get courseAssignments => _root._assignments;
+  @override
+  bool follows(String courseKey) => true;
+  @override
+  bool isCourseActive(String courseKey) => _root.home.isCourseActive(courseKey);
+  @override
+  Future<void> followCourse(String courseKey, bool followed) async {}
+  @override
+  Future<bool> setCourseManualTerm(
+    String courseKey,
+    AcademicTerm? term,
+  ) async => true;
+  @override
+  Future<bool> setCourseArchiveMode(
+    String courseKey,
+    CourseArchiveMode mode,
+  ) async => true;
+  @override
+  Future<bool> setCourseBlockMode(
+    String courseKey,
+    CourseBlockMode mode,
+  ) async => true;
+  @override
+  Future<bool> batchUpdateCourseTerms({
+    required Iterable<String> courseKeys,
+    AcademicTerm? manualTerm,
+    bool updateManualTerm = false,
+    CourseArchiveMode? archiveMode,
+    CourseBlockMode? blockMode,
+  }) async => true;
+  @override
+  Future<bool> dismissCourseRecall(String courseKey) async => true;
+  @override
+  Future<bool> archivePastCourses() async => true;
+  @override
+  Future<bool> markNoticeLocalRead(
+    String noticeId, {
+    bool read = true,
+    int expectedEpoch = -1,
+  }) async => true;
+  @override
+  Future<bool> markAllNoticesLocalRead({Iterable<String>? noticeIds}) async =>
+      true;
+  @override
+  Future<ManualEntry?> createReminderFromNotice(
+    CourseNotice notice, {
+    required DateTime remindAt,
+    int expectedEpoch = -1,
+  }) async => null;
+  @override
+  Future<ManualEntry?> createTodoFromChapterNode(
+    CourseChapterSnapshot snapshot,
+    ChapterNode node, {
+    DateTime? remindAt,
+    int minutes = 30,
+    int expectedEpoch = -1,
+  }) async => null;
+  @override
+  String saveFeedback(
+    bool saved, {
+    required String successMessage,
+    required String failureMessage,
+    Iterable<String>? warnings,
+  }) => saved ? successMessage : failureMessage;
+}
+
+class _StubNotebookActions implements ManualNotebookActions {
+  const _StubNotebookActions(this._root);
+  final StubJournalScope _root;
+
+  static final PersonalFileService _fileService = const PersonalFileService();
+  static final ManualAttachmentService _attachmentService =
+      ManualAttachmentService();
+
+  @override
+  ValueListenable<ManualNotebookSnapshot> get listenable =>
+      _root._notebookNotifier;
+  @override
+  ManualNotebookSnapshot get snapshot => _root._notebookNotifier.value;
+  @override
+  int get accountEpoch => snapshot.accountEpoch;
+  @override
+  String? get account => snapshot.account;
+  @override
+  String? get accountHash => snapshot.accountHash;
+  @override
+  bool get isAuthenticated => snapshot.isAuthenticated;
+  @override
+  bool get isLoading => false;
+  @override
+  bool get allowUrgentDeadlineNightBreakthrough => false;
+  @override
+  List<String> get manualSaveWarnings => const <String>[];
+  @override
+  List<String> get serviceWarnings => const <String>[];
+  @override
+  String? get pinSaveError => null;
+  @override
+  String? get recoveryWarning => null;
+  @override
+  String? get operationError => null;
+  @override
+  String? get error => null;
+  @override
+  StudyNotebook get notebook => snapshot.notebook;
+  @override
+  PersonalWorkspace get personal => snapshot.personal;
+  @override
+  List<CourseRef> get courses => _root._courses;
+  @override
+  List<Assignment> get assignments => _root._assignments;
+  @override
+  List<Assignment> get hiddenAssignments => const <Assignment>[];
+  @override
+  PinnedAssignments get pinnedAssignments => snapshot.pinnedAssignments;
+  @override
+  List<CourseworkGroup> get courseworkGroups => const <CourseworkGroup>[];
+  @override
+  PersonalFileService get personalFileService => _fileService;
+  @override
+  ManualAttachmentService get manualAttachmentService => _attachmentService;
+  @override
+  bool follows(String courseKey) => true;
+  @override
+  bool isManualPinned(ManualEntry entry) => false;
+  @override
+  bool canToggleManualPin(ManualEntry entry) => true;
+  @override
+  Future<bool> toggleManualPin(ManualEntry entry) async => true;
+  @override
+  CourseworkGroup? courseworkGroupFor(String assignmentId) => null;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _root.home.findAssignment(assignmentId);
+  @override
+  String newManualEntryId() => 'stub-manual-1';
+  @override
+  Future<bool> saveNotebook(
+    StudyNotebook Function(StudyNotebook) update,
+    int expectedEpoch,
+  ) async => true;
+  @override
+  Future<bool> savePersonal(
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) async => true;
+  @override
+  String saveFeedback(
+    bool saved, {
+    required String successMessage,
+    required String failureMessage,
+    Iterable<String>? warnings,
+  }) => saved ? successMessage : failureMessage;
 }

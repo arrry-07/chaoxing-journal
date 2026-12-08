@@ -29,8 +29,9 @@ Assignment _homework({
 );
 
 class _ControllableSyncClient extends ChaoxingLocalClient {
-  _ControllableSyncClient({super.clock});
+  _ControllableSyncClient({super.clock, this.fetchedCourses});
 
+  final List<ChaoxingCourseRef>? fetchedCourses;
   Completer<void>? fetchStarted;
   Completer<void>? fetchReleaseGate;
   List<Assignment> assignmentsToReturn = const <Assignment>[];
@@ -55,9 +56,15 @@ class _ControllableSyncClient extends ChaoxingLocalClient {
     required String account,
     required String password,
   }) async {
-    courses = const <ChaoxingCourseRef>[
-      ChaoxingCourseRef(courseId: '101', clazzId: '202', courseName: '高等数学'),
-    ];
+    courses =
+        fetchedCourses ??
+        <ChaoxingCourseRef>[
+          ChaoxingCourseRef(
+            courseId: '101',
+            clazzId: '202',
+            courseName: '高等数学',
+          ),
+        ];
     hasCourseResponse = true;
     return ChaoxingLoginResult(success: true, displayName: '用户$account');
   }
@@ -75,9 +82,15 @@ class _ControllableSyncClient extends ChaoxingLocalClient {
     if (fetchReleaseGate != null) {
       await fetchReleaseGate!.future;
     }
-    courses = const <ChaoxingCourseRef>[
-      ChaoxingCourseRef(courseId: '101', clazzId: '202', courseName: '高等数学'),
-    ];
+    courses =
+        fetchedCourses ??
+        <ChaoxingCourseRef>[
+          ChaoxingCourseRef(
+            courseId: '101',
+            clazzId: '202',
+            courseName: '高等数学',
+          ),
+        ];
     hasCourseResponse = true;
     reusedCourseDirectory = false;
     syncReadWasRestricted = false;
@@ -671,7 +684,16 @@ void main() {
 
         // Hold `_filterWrites` mid-flight on an identical baseline refresh
         // during round-1 A (`epochA1`) and enqueue a delayed stale round-1 A
-        // mutation (`'第一轮A过期筛选'`) behind it.
+        // mutation (`'第一轮A过期筛选'`) behind it. Note the exact baseline storage
+        // boundary (`LocalAssignmentRepository.saveHomeFilters` has no
+        // `canCommit` callback): the already-entered `heldFilterWriteA1`
+        // completes its in-progress preference write (+1) but suppresses post-
+        // await memory publication and returns `false`, whereas the queued
+        // stale round-1 write `queuedStaleFilterA1` aborts at `_filterWrites`
+        // entry with ZERO disk writes despite `account == 'student-a'` matching
+        // again in round-2 A (`epochA2`). All `canCommit`-gated domain writes
+        // below (`saveNotebook`, `savePersonal`, `markNoticeLocalRead`, and
+        // `scopedWriteGateFor(snapA1)`) reject with ZERO disk writes.
         repo.filterWriteEntered = Completer<void>();
         repo.filterWriteReleaseGate = Completer<void>();
         final heldFilterWriteA1 = store.home.saveHomeFilters(
@@ -1063,9 +1085,17 @@ void main() {
         expect(repo.diskMutationCount, 0);
         expect(topOfTitle('下周截止的高数大作业'), lessThan(topOfTitle('即将逾期的高数测验')));
 
-        // Verify FB-005 in reverse direction (`deadlineDesc`) as well:
-        // farPending > laterPending, while newly-overdue soonExpiring STILL
-        // stays pinned at the bottom!
+        // Verify FB-005 in reverse direction (`deadlineDesc`) AND verify
+        // selective notification isolation on `home.saveHomeFilters` (must fire
+        // ONLY `home.listenable` and ZERO notifications on `courses`,
+        // `notebook`, `sync`, `reminders`, `cloudSync`, or `display`):
+        displayTicks = 0;
+        homeTicks = 0;
+        coursesTicks = 0;
+        notebookTicks = 0;
+        syncTicks = 0;
+        reminderTicks = 0;
+        cloudTicks = 0;
         expect(
           await store.home.saveHomeFilters(
             const HomeFilters(sortOrder: HomeSortOrder.deadlineDesc),
@@ -1073,10 +1103,105 @@ void main() {
           ),
           isTrue,
         );
+        expect(homeTicks, 1);
+        expect(displayTicks, 0);
+        expect(coursesTicks, 0);
+        expect(notebookTicks, 0);
+        expect(syncTicks, 0);
+        expect(reminderTicks, 0);
+        expect(cloudTicks, 0);
         await tester.pump();
 
         expect(topOfTitle('下周截止的高数大作业'), lessThan(topOfTitle('明日截止的高数作业')));
         expect(topOfTitle('明日截止的高数作业'), lessThan(topOfTitle('即将逾期的高数测验')));
+      },
+    );
+
+    test(
+      '7. Defensive course snapshot immutability: mutating caller teacherNames '
+      'list after construction/sync leaves published snapshots & persistence '
+      'untouched, and mutating published snapshot teacherNames throws '
+      'UnsupportedError',
+      () async {
+        final now = DateTime(2026, 12, 8, 15, 0);
+        final callerTeachers = <String>['张教授', '李讲师'];
+        final callerCourseRef = CourseRef(
+          courseId: '101',
+          clazzId: '202',
+          name: '编译原理',
+          teacherNames: callerTeachers,
+        );
+
+        // Caller mutates its own retained list immediately after publishing
+        // CourseCatalogSnapshot.
+        final directSnapshot = CourseCatalogSnapshot(
+          courses: <CourseRef>[callerCourseRef],
+        );
+        callerTeachers
+          ..clear()
+          ..add('被篡改教师');
+
+        expect(directSnapshot.courses.single.teacherNames, <String>[
+          '张教授',
+          '李讲师',
+        ]);
+        expect(
+          () => directSnapshot.courses.single.teacherNames.clear(),
+          throwsUnsupportedError,
+        );
+
+        // Verify end-to-end through SyncController -> CourseworkRepository ->
+        // CourseCatalogActions snapshot as well.
+        final clientTeachers = <String>['王教授'];
+        final client = _ControllableSyncClient(
+          clock: () => now,
+          fetchedCourses: <ChaoxingCourseRef>[
+            ChaoxingCourseRef(
+              courseId: '303',
+              clazzId: '404',
+              courseName: '操作系统',
+              teacherNames: clientTeachers,
+            ),
+          ],
+        );
+        final harness = JournalTestHarness(
+          sessionStore: FakeSecureSessionStore(
+            account: 'student-a',
+            password: 'pw',
+          ),
+        );
+        final assembly = harness.buildAssembly(
+          chaoxingClient: client,
+          clock: () => now,
+        );
+        final store = assembly.controllers;
+        addTearDown(store.dispose);
+        await store.restoreSession();
+
+        await store.sync.syncAssignments();
+        clientTeachers.add('事后外部篡改');
+
+        expect(store.courses.snapshot.courses.single.teacherNames, <String>[
+          '王教授',
+        ]);
+        expect(store.courses.courses.single.teacherNames, <String>['王教授']);
+        expect(store.home.courses.single.teacherNames, <String>['王教授']);
+        expect(
+          (await assembly.repository.loadCourses()).single.teacherNames,
+          <String>['王教授'],
+        );
+        expect(
+          () => store.courses.snapshot.courses.single.teacherNames.clear(),
+          throwsUnsupportedError,
+        );
+        expect(
+          () => store.courses.courses.single.teacherNames.add('非法写入'),
+          throwsUnsupportedError,
+        );
+        expect(
+          () => store.home.courses.single.teacherNames.clear(),
+          throwsUnsupportedError,
+        );
       },
     );
   });

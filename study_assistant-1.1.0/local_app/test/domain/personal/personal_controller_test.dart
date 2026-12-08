@@ -643,7 +643,7 @@ void main() {
         expect(outerError, isNull);
         expect(innerError, isNull);
         expect(store.display.display.themeMode, JournalThemeMode.dark);
-        final reloaded = await store.display.deviceSettings
+        final reloaded = await store.displayPreferencesController.deviceSettings
             .loadDisplayPreferences();
         expect(reloaded.themeMode, JournalThemeMode.dark);
       },

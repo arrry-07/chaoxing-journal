@@ -25,6 +25,8 @@ class StudyAssistantRouterBindings {
     required this.rootNavObserver,
     required this.shellNavObserver,
     required this.scope,
+    this.scopeGetter,
+    this.authRefreshListenable,
     required this.campusController,
     required this.leaveGuard,
     required this.overlayResetSignal,
@@ -44,7 +46,12 @@ class StudyAssistantRouterBindings {
   final AppNavigationObserver rootNavObserver;
   final AppNavigationObserver shellNavObserver;
   final JournalScopeData scope;
+  final JournalScopeData Function()? scopeGetter;
+  final Listenable? authRefreshListenable;
   final CampusController? campusController;
+
+  JournalScopeData get currentScope =>
+      scopeGetter != null ? scopeGetter!() : scope;
   final UnsavedEditGuard leaveGuard;
   final OverlayResetNotifier overlayResetSignal;
   final DateTime Function()? clock;
@@ -111,6 +118,7 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     _overlayResetSignal.markChanged,
   );
   late final GoRouter _router;
+  late final _RouterAuthRelay _routerAuthRelay;
   late final AppUpdateController _updates;
   late Listenable _boundScopeListenable;
   bool _pendingUpdatePrompt = false;
@@ -134,20 +142,21 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     WidgetsBinding.instance.addObserver(this);
     _updates =
         widget.updateController ??
-        AppUpdateController(
-          deviceSettingsRepository: scope.display.deviceSettings,
-        );
+        AppUpdateController(ignoredVersionStore: scope.display);
     _lastAuthenticated = scope.session.isAuthenticated;
     _lastAccountEpoch = scope.session.accountEpoch;
     _lastAccountHash = scope.session.accountHash;
     _themeMode = scope.display.display.themeMode;
     _fontChoice = scope.display.display.fontChoice;
+    _routerAuthRelay = _RouterAuthRelay(scope.session.authListenable);
     _router = widget.routerBuilder(
       StudyAssistantRouterBindings(
         navigatorKey: _navigatorKey,
         rootNavObserver: _rootNavObserver,
         shellNavObserver: _shellNavObserver,
         scope: scope,
+        scopeGetter: () => scope,
+        authRefreshListenable: _routerAuthRelay,
         campusController: widget.campusController,
         leaveGuard: _leaveGuard,
         overlayResetSignal: _overlayResetSignal,
@@ -179,6 +188,7 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     if (!identical(oldWidget.scope, widget.scope)) {
       _boundScopeListenable.removeListener(_handleScopeChanged);
       _bindScopeListenable(widget.scope);
+      _routerAuthRelay.rebind(widget.scope.session.authListenable);
       _handleScopeChanged();
     }
   }
@@ -289,6 +299,7 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     _overlayResetSignal.dispose();
     if (widget.updateController == null) _updates.dispose();
     _router.dispose();
+    _routerAuthRelay.dispose();
     widget.notificationService.setPayloadHandler(null);
     super.dispose();
   }
@@ -408,5 +419,38 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
       // is open. Resolve again at commit, without delaying guard ordering.
       action: () => _router.go(_notificationTarget(payload)),
     );
+  }
+}
+
+class _RouterAuthRelay extends ChangeNotifier {
+  _RouterAuthRelay(this._source) {
+    _source.addListener(_forward);
+  }
+
+  Listenable _source;
+  bool _disposed = false;
+
+  void _forward() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  void rebind(Listenable next) {
+    if (_disposed) return;
+    if (!identical(_source, next)) {
+      _source.removeListener(_forward);
+      _source = next;
+      _source.addListener(_forward);
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _source.removeListener(_forward);
+    super.dispose();
   }
 }
