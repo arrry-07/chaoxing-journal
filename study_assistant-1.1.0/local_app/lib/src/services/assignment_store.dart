@@ -11,6 +11,8 @@ import 'package:crypto/crypto.dart' show sha256;
 
 import '../app/app_version.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
+import '../domain/serial_operation_queue.dart';
+import '../domain/session/session_controller.dart';
 import '../local/local_assignment_repository.dart';
 import '../local/native_shared_prefs_adapter.dart';
 import '../local/shared_prefs_device_settings_repository.dart';
@@ -25,7 +27,6 @@ import 'widget_snapshot_service.dart';
 import 'background_reminder_gateway.dart';
 import 'cloud_sync_transport.dart';
 import 'assignment_sync_coordinator.dart';
-import 'backup_service.dart';
 import 'external_link_service.dart';
 import 'manual_cloud_sync_engine.dart';
 import 'settings_cloud_sync_engine.dart';
@@ -117,11 +118,11 @@ class AssignmentStore extends ChangeNotifier {
   static const _networkRetryCooldown = Duration(minutes: 2);
 
   AssignmentStore({
-    required this.sessionStore,
+    required SecureSessionStore sessionStore,
     required this.notificationService,
     Future<void> Function()? cancelCampusDetails,
     required this.widgetSnapshotService,
-    this.personalFileService = const PersonalFileService(),
+    PersonalFileService personalFileService = const PersonalFileService(),
     ManualAttachmentService? manualAttachmentService,
     LocalAssignmentRepository? repository,
     ChaoxingLocalClient? chaoxingClient,
@@ -137,7 +138,7 @@ class AssignmentStore extends ChangeNotifier {
     this.notificationRemoteStart,
     this.backgroundSignalVersion,
     this.reminderHistoryEnabled = false,
-    this.nativeReminderDeliveryEnabled = false,
+    bool nativeReminderDeliveryEnabled = false,
     AppLogRecorder? logRecorder,
     DateTime Function()? clock,
     int? appVersionCode,
@@ -160,7 +161,6 @@ class AssignmentStore extends ChangeNotifier {
              debugLogger: debugPrint,
              debugMode: kDebugMode,
            ),
-       _nativeSharedPrefs = nativeSharedPrefs,
        backgroundReminderGateway = backgroundReminderGateway,
        _manageBackgroundSchedule = manageBackgroundSchedule,
        _cancelCampusDetails = cancelCampusDetails,
@@ -190,6 +190,26 @@ class AssignmentStore extends ChangeNotifier {
     _deviceSettings =
         deviceSettings ??
         SharedPrefsDeviceSettingsRepository(repository: this.repository);
+    _operationQueue = SerialOperationQueue();
+    _sessionController = SessionController(
+      sessionStore: sessionStore,
+      accountSessionRepository: this.repository,
+      reminderSettingsDirectWrites: _reminderSettingsDirectWrites,
+      chaoxingClient: this.chaoxingClient,
+      widgetSnapshotService: widgetSnapshotService,
+      nativeSharedPrefs: nativeSharedPrefs,
+      backgroundReminderGateway: backgroundReminderGateway,
+      personalFileService: personalFileService,
+      manualAttachmentService: this.manualAttachmentService,
+      logRecorder: _logRecorder,
+      clock: _clock,
+      operationQueue: _operationQueue,
+      manageBackgroundSchedule: manageBackgroundSchedule,
+      nativeReminderDeliveryEnabled: nativeReminderDeliveryEnabled,
+      warningLogger: (tag, code, message, stack) =>
+          assignmentStoreLogWarning?.call(tag, code, message, stack),
+    );
+    _sessionController.bindHooks(_buildSessionHooks());
     this.chaoxingClient.onVerificationProbe = _recordVerificationProbe;
   }
 
@@ -212,17 +232,23 @@ class AssignmentStore extends ChangeNotifier {
 
   final DateTime Function() _clock;
   final AppLogRecorder _logRecorder;
+  late final SerialOperationQueue _operationQueue;
+  late final SessionController _sessionController;
 
-  final SecureSessionStore sessionStore;
+  SessionController get sessionController => _sessionController;
+  SessionReadPort get session => _sessionController;
+  SerialOperationQueue get operationQueue => _operationQueue;
+
+  SecureSessionStore get sessionStore => _sessionController.sessionStore;
   final LocalNotificationService notificationService;
   final Future<void> Function()? _cancelCampusDetails;
   final WidgetSnapshotService widgetSnapshotService;
-  final PersonalFileService personalFileService;
+  PersonalFileService get personalFileService =>
+      _sessionController.personalFileService;
   final ManualAttachmentService manualAttachmentService;
   final LocalAssignmentRepository repository;
   final ChaoxingLocalClient chaoxingClient;
   final BackgroundReminderGateway backgroundReminderGateway;
-  final NativeSharedPrefsPort _nativeSharedPrefs;
   late final PersonalStateDirectWritesRepository _personalStateDirectWrites;
   late final ReminderSettingsDirectWritesRepository
   _reminderSettingsDirectWrites;
@@ -233,7 +259,8 @@ class AssignmentStore extends ChangeNotifier {
   final NotificationRemoteStartContext? notificationRemoteStart;
   final int? backgroundSignalVersion;
   final bool reminderHistoryEnabled;
-  final bool nativeReminderDeliveryEnabled;
+  bool get nativeReminderDeliveryEnabled =>
+      _sessionController.nativeReminderDeliveryEnabled;
   PersonalWorkspace personal = PersonalWorkspace();
   StudyNotebook notebook = StudyNotebook();
   HomeFilters homeFilters = const HomeFilters();
@@ -272,22 +299,12 @@ class AssignmentStore extends ChangeNotifier {
   var _courseworkCloudSyncDropped = 0;
   var _courseworkCloudSyncUnabsorbed = 0;
   bool get hasCloudCheckpointRecoveryBackup =>
-      isAuthenticated && repository.syncCheckpointNeedsRecovery;
+      _sessionController.hasCloudCheckpointRecoveryBackup;
   bool get hasUnverifiedCheckpointCopy =>
-      _authenticated &&
-      _account != null &&
-      repository.hasUnverifiedCheckpointCopy(_account!);
+      _sessionController.hasUnverifiedCheckpointCopy;
 
-  Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies() {
-    final session = _captureSession();
-    if (!session.authenticated || session.account == null) {
-      return Future.value(null);
-    }
-    return repository.readCheckpointRecoveryCopies(
-      session.account!,
-      canCommit: _scopedWriteGateFor(session),
-    );
-  }
+  Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies() =>
+      _sessionController.readCheckpointRecoveryCopies();
 
   Future<bool> exportCheckpointRecoveryCopy({
     required int epoch,
@@ -295,58 +312,29 @@ class AssignmentStore extends ChangeNotifier {
     required CheckpointRecoverySource source,
     required int slot,
     required String password,
-  }) async {
-    final session = _captureSession();
-    final account = session.account;
-    if (account == null ||
-        !session.authenticated ||
-        session.generation != epoch) {
-      return false;
-    }
-    final canCommit = _scopedWriteGateFor(session);
-    Future<CheckpointRecoveryCopies?> read() =>
-        repository.readCheckpointRecoveryCopies(account, canCommit: canCommit);
-    final initial = await read();
-    if (initial == null || initial.fingerprint != bundleFingerprint) {
-      return false;
-    }
-    final copy = initial.copies
-        .where((copy) => copy.source == source && copy.slot == slot)
-        .firstOrNull;
-    if (copy == null || copy.data == null || !await canCommit()) return false;
-    final backup = BackupService();
-    final envelope = await backup.encryptRecoveryCopy({
-      'format': 'recovery_export_v1',
-      'owner': session.accountHash,
-      'source': source.name,
-      'slot': slot,
-      'fingerprint': copy.fingerprint,
-      'state': copy.state.name,
-      'values': copy.data,
-    }, password);
-    if ((await read())?.fingerprint != bundleFingerprint ||
-        !await canCommit()) {
-      return false;
-    }
-    final saved = await backup.save(
-      envelope,
-      suggestedName: '课业手记恢复副本-${source.name}-$slot.xxtrecovery',
-    );
-    return saved &&
-        (await read())?.fingerprint == bundleFingerprint &&
-        await canCommit();
-  }
+  }) => _sessionController.exportCheckpointRecoveryCopy(
+    epoch: epoch,
+    bundleFingerprint: bundleFingerprint,
+    source: source,
+    slot: slot,
+    password: password,
+  );
 
   String? get cloudCheckpointRecoveryFingerprint =>
-      repository.checkpointRecoveryFingerprint;
+      _sessionController.cloudCheckpointRecoveryFingerprint;
   Future<bool> clearCloudCheckpointRecoveryBackup(
     int expectedEpoch,
     String fingerprint,
-  ) => _clearCloudCheckpointRecoveryBackup(expectedEpoch, fingerprint);
+  ) => _sessionController.clearCloudCheckpointRecoveryBackup(
+    expectedEpoch,
+    fingerprint,
+  );
   _PendingCloudPublication? _cloudPublication;
   Future<bool>? _republishInFlight;
-  String? _reminderReplanAccountHash;
-  (int, Set<String>)? _reportedCourseworkAliasConflicts;
+  String? get _reminderReplanAccountHash =>
+      _sessionController.reminderReplanAccountHash;
+  set _reminderReplanAccountHash(String? value) =>
+      _sessionController.setReminderReplanAccountHash(value);
   ({int accountEpoch, int revision, Future<CloudSyncResult> result})?
   _cloudFlight;
 
@@ -528,8 +516,9 @@ class AssignmentStore extends ChangeNotifier {
   })?
   _verificationRetry;
   List<SyncSourceResult> _lastSyncSourceResults = const [];
-  int _generation = 0;
-  bool _disposed = false, _loginRunning = false;
+  int get _generation => _sessionController.epoch;
+  bool get _disposed => _sessionController.isDisposed;
+  bool get _loginRunning => _sessionController.isLoginRunning;
   String get syncSummary => _syncSummary;
 
   bool get hasWidgetWarningOnly => _warningBuckets.hasWidgetWarningOnly(
@@ -540,13 +529,20 @@ class AssignmentStore extends ChangeNotifier {
 
   bool get hasNonQuietServiceWarning =>
       _warningBuckets.isNotEmpty && !hasWidgetWarningOnly;
-  bool _authenticated = false;
-  bool _loading = false;
-  bool _agreementAccepted = false;
-  String? _error;
-  String? _account;
-  String? _chaoxingDisplayName;
-  String? _chaoxingAvatarUrl;
+  bool get _authenticated => _sessionController.isAuthenticated;
+  bool get _loading => _operationQueue.isBusy;
+  bool get _agreementAccepted => _sessionController.agreementAccepted;
+  String? _legacyOperationError;
+  String? get _error =>
+      _legacyOperationError ?? _sessionController.errorMessage;
+  set _error(String? value) {
+    _legacyOperationError = value;
+    _sessionController.clearError();
+  }
+
+  String? get _account => _sessionController.account;
+  String? get _chaoxingDisplayName => _sessionController.displayName;
+  String? get _chaoxingAvatarUrl => _sessionController.avatarUrl;
   DateTime? _lastSyncAt;
   List<int> _reminderOffsetsMinutes = ReminderRulePolicy.defaultOffsetsMinutes;
   bool _allowUrgentDeadlineNightBreakthrough = false;
@@ -564,11 +560,12 @@ class AssignmentStore extends ChangeNotifier {
   final int _appVersionCode;
   bool _pendingVersionUpgradeRefresh = false;
   bool _autoSyncRunning = false;
-  bool _nativeReminderAvailable = false;
+  bool get _nativeReminderAvailable =>
+      _sessionController.nativeReminderAvailable;
   bool _reminderHistoryReady = false;
   int _reminderHistoryGeneration = 0;
-  String? _accountHash;
-  int _nativeSessionEpoch = 0;
+  String? get _accountHash => _sessionController.accountHash;
+  int get _nativeSessionEpoch => _sessionController.nativeSessionEpoch;
   DateTime? _serverBackoffUntil;
   String? _backgroundWarning;
 
@@ -576,7 +573,7 @@ class AssignmentStore extends ChangeNotifier {
   bool get isLoading => _loading;
   bool get agreementAccepted => _agreementAccepted;
   final ReminderWarningBuckets _warningBuckets = ReminderWarningBuckets();
-  final Set<String> _recoveryWarnings = {};
+  List<String> get _recoveryWarnings => _sessionController.recoveryWarnings;
   List<String> get serviceWarnings => _warningBuckets.serviceWarnings;
   List<String> get manualSaveWarnings => _warningBuckets.manualSaveWarnings;
   String? get recoveryWarning => repository.recoveryWarning;
@@ -641,7 +638,9 @@ class AssignmentStore extends ChangeNotifier {
   CourseTermCatalog? _termCatalogCache;
   bool _pinsNeedSave = false;
   static const _pinSaveError = '置顶更改未保存，请稍后重试';
-  bool _journalRestoreFailed = false;
+  bool get _journalRestoreFailed => _sessionController.journalRestoreFailed;
+  set _journalRestoreFailed(bool value) =>
+      _sessionController.setJournalRestoreFailed(value);
 
   static String pinKeyOf(Assignment assignment) =>
       AssignmentPersonalStateCoordinator.pinKeyOf(assignment);
@@ -688,28 +687,17 @@ class AssignmentStore extends ChangeNotifier {
   Future<bool> setLocallyCompleted(Assignment assignment, bool completed) =>
       _setLocallyCompleted(assignment, completed);
 
-  final _authNotifier = ValueNotifier<int>(0);
-  bool _lastNotifiedAuth = false;
-  int _lastNotifiedEpoch = 0;
-  String? _lastNotifiedHash;
-
   /// Fires only when authentication status, account epoch, or account hash
   /// changes, so GoRouter does not re-evaluate redirects on filter/plan/sync
   /// ticks.
-  Listenable get authListenable => _authNotifier;
+  Listenable get authListenable => _sessionController.authListenable;
 
   @override
   void notifyListeners() {
     if (_disposed) return;
+    _sessionController.syncContextNotifierOnly();
     super.notifyListeners();
-    if (_authenticated != _lastNotifiedAuth ||
-        _generation != _lastNotifiedEpoch ||
-        _accountHash != _lastNotifiedHash) {
-      _lastNotifiedAuth = _authenticated;
-      _lastNotifiedEpoch = _generation;
-      _lastNotifiedHash = _accountHash;
-      _authNotifier.value++;
-    }
+    _sessionController.notifyAuthIfChanged();
   }
 
   void _notify() => notifyListeners();
@@ -875,13 +863,13 @@ class AssignmentStore extends ChangeNotifier {
   Assignment? findAnyAssignment(String assignmentId) =>
       _findAnyAssignment(assignmentId);
 
-  Future<void> restoreSession() => _restoreSession();
+  Future<void> restoreSession() => _sessionController.restoreSession();
 
   Future<void> loginChaoxing({
     required String account,
     required String password,
     required bool agreementAccepted,
-  }) => _loginChaoxing(
+  }) => _sessionController.loginChaoxing(
     account: account,
     password: password,
     agreementAccepted: agreementAccepted,
@@ -979,7 +967,7 @@ class AssignmentStore extends ChangeNotifier {
   Future<void> refreshAssignments() => _run(_reloadJournal);
 
   Future<bool> restoreLocalBackup(BackupSnapshot snapshot) =>
-      _restoreLocalBackup(snapshot);
+      _sessionController.restoreLocalBackup(snapshot);
 
   Future<void> updateCompletion(String assignmentId, bool completed) =>
       setAssignmentsHidden([assignmentId], completed);
@@ -1033,7 +1021,7 @@ class AssignmentStore extends ChangeNotifier {
     BackgroundSyncTrigger trigger,
   ) => _runBackgroundAutomaticCheckAndRecord(trigger);
 
-  Future<void> logout() => _logout();
+  Future<void> logout() => _sessionController.logout();
 
   @visibleForTesting
   void replaceAssignmentsForTest(List<Assignment> assignments) =>
@@ -1062,145 +1050,130 @@ class AssignmentStore extends ChangeNotifier {
 
   Future<void> retryReminderRecovery() => _retryReminderRecovery();
 
-  bool _needsProfileRecovery = false;
+  bool get _needsProfileRecovery => _sessionController.needsProfileRecovery;
+  set _needsProfileRecovery(bool value) =>
+      _sessionController.setNeedsProfileRecovery(value);
 
-  Future<void>? _operations;
   _SessionSnapshot? _activeSyncSession;
 
   Future<void> _run(
     Future<void> Function() action, {
     bool automaticSync = false,
-  }) => _enqueueOperation(() => _execute(action, automaticSync: automaticSync));
+  }) => _operationQueue.run(
+    action,
+    isDisposed: () => _disposed,
+    onStart: () {
+      _error = null;
+      notifyListeners();
+    },
+    onError: (error, _) =>
+        _handleQueuedOperationError(error, automaticSync: automaticSync),
+    onFinally: () {
+      _activeSyncSession = null;
+      _clearHomePreview();
+      if (!_disposed) notifyListeners();
+    },
+  );
 
-  Future<T> _enqueueOperation<T>(Future<T> Function() action) {
-    // Pin edits share this queue with imports and journal-driven pruning.
-    final previous = _operations ?? Future<void>.value();
-    final result = previous.then((_) => action());
-    _operations = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace __) {},
-    );
-    return result;
-  }
+  Future<T> _enqueueOperation<T>(Future<T> Function() action) =>
+      _operationQueue.enqueue(action);
 
-  Future<void> _execute(
-    Future<void> Function() action, {
+  Future<void> _handleQueuedOperationError(
+    Object error, {
     required bool automaticSync,
   }) async {
-    if (_disposed) return;
-    _loading = true;
-    _error = null;
-    notifyListeners();
-    try {
-      await action();
-    } catch (error) {
-      if (error is _LoginInterruptedException ||
-          error is StaleSessionWriteException) {
-        return;
-      }
-      final failedSyncSession = _activeSyncSession;
-      if (error is SyncCancelledException) {
-        // A stopped operation never advances full-success time and is not
-        // merged as an empty snapshot. Already committed data stays committed.
-        if (failedSyncSession != null &&
-            (failedSyncSession.generation != _generation ||
-                failedSyncSession.account != _account ||
-                _disposed)) {
-          return;
-        }
-        _error = AssignmentSyncCoordinator.cancelledMessage;
-        syncReport = AssignmentSyncCoordinator.cancelledReport(
-          syncReport,
-          lastFullSuccessAt: _lastSyncAt,
-          succeededCourses: chaoxingClient.succeededCourses,
-          failedCourses: chaoxingClient.failedCourses,
-        );
-        _attachSyncTiming();
-        if (SyncTimingRecorder.current?.reportStarted == true) {
-          chaoxingClient.recordVerificationRetry(
-            VerificationRetryOutcome.cancel,
-          );
-        }
-        try {
-          await _persistSyncReport(
-            session: failedSyncSession?.withoutSyncOperation(),
-          );
-        } catch (_) {
-          // The in-memory cancelled phase still prevents a success claim.
-        }
-        return;
-      }
+    if (error is LoginInterruptedException ||
+        error is StaleSessionWriteException) {
+      return;
+    }
+    final failedSyncSession = _activeSyncSession;
+    if (error is SyncCancelledException) {
+      // A stopped operation never advances full-success time and is not
+      // merged as an empty snapshot. Already committed data stays committed.
       if (failedSyncSession != null &&
           (failedSyncSession.generation != _generation ||
               failedSyncSession.account != _account ||
               _disposed)) {
         return;
       }
-      _error = _friendlyError(error);
-      if (syncReport.phase == SyncPhase.running) {
-        syncReport = AssignmentSyncCoordinator.failedReport(
-          syncReport,
-          lastAttemptAt: _lastSyncAttemptAt,
-          lastFullSuccessAt: _lastSyncAt,
-          readIssues: chaoxingClient.issues,
-          error: error,
-          message: _error!,
-        );
-        _attachSyncTiming();
-        if (SyncTimingRecorder.current?.reportStarted == true) {
-          chaoxingClient.recordVerificationRetry(
-            chaoxingClient.issues.any(
-                  (issue) => issue.kind == SyncIssueKind.verificationRequired,
-                )
-                ? VerificationRetryOutcome.verifyAgain
-                : error is ChaoxingAuthenticationException
-                ? VerificationRetryOutcome.authExpired
-                : VerificationRetryOutcome.failed,
-          );
-        }
-        try {
-          await _updateServerBackoff(
-            syncReport.issues,
-            session: failedSyncSession,
-            automatic: automaticSync,
-          );
-        } catch (_) {
-          // Backoff mirror failure must not abort failure-report persistence or
-          // poison the serial operation queue.
-        }
-        await _recordBackgroundAttempt(
-          attemptedAt: syncReport.attemptedAt ?? _clock(),
-          dataSucceeded:
-              syncReport.lastDataSuccessAt?.isAfter(
-                syncReport.attemptedAt ??
-                    DateTime.fromMillisecondsSinceEpoch(0),
-              ) ??
-              false,
-          fullSucceeded: false,
-          failure: _error,
-        );
-        try {
-          await _persistSyncReport(session: failedSyncSession);
-        } catch (_) {
-          _error = '$_error；同步结果未能保存，请重试';
-        }
+      _error = AssignmentSyncCoordinator.cancelledMessage;
+      syncReport = AssignmentSyncCoordinator.cancelledReport(
+        syncReport,
+        lastFullSuccessAt: _lastSyncAt,
+        succeededCourses: chaoxingClient.succeededCourses,
+        failedCourses: chaoxingClient.failedCourses,
+      );
+      _attachSyncTiming();
+      if (SyncTimingRecorder.current?.reportStarted == true) {
+        chaoxingClient.recordVerificationRetry(VerificationRetryOutcome.cancel);
       }
-    } finally {
-      _activeSyncSession = null;
-      _loading = false;
-      _clearHomePreview();
-      if (!_disposed) notifyListeners();
+      try {
+        await _persistSyncReport(
+          session: failedSyncSession?.withoutSyncOperation(),
+        );
+      } catch (_) {
+        // The in-memory cancelled phase still prevents a success claim.
+      }
+      return;
+    }
+    if (failedSyncSession != null &&
+        (failedSyncSession.generation != _generation ||
+            failedSyncSession.account != _account ||
+            _disposed)) {
+      return;
+    }
+    _error = _friendlyError(error);
+    if (syncReport.phase == SyncPhase.running) {
+      syncReport = AssignmentSyncCoordinator.failedReport(
+        syncReport,
+        lastAttemptAt: _lastSyncAttemptAt,
+        lastFullSuccessAt: _lastSyncAt,
+        readIssues: chaoxingClient.issues,
+        error: error,
+        message: _error!,
+      );
+      _attachSyncTiming();
+      if (SyncTimingRecorder.current?.reportStarted == true) {
+        chaoxingClient.recordVerificationRetry(
+          chaoxingClient.issues.any(
+                (issue) => issue.kind == SyncIssueKind.verificationRequired,
+              )
+              ? VerificationRetryOutcome.verifyAgain
+              : error is ChaoxingAuthenticationException
+              ? VerificationRetryOutcome.authExpired
+              : VerificationRetryOutcome.failed,
+        );
+      }
+      try {
+        await _updateServerBackoff(
+          syncReport.issues,
+          session: failedSyncSession,
+          automatic: automaticSync,
+        );
+      } catch (_) {
+        // Backoff mirror failure must not abort failure-report persistence or
+        // poison the serial operation queue.
+      }
+      await _recordBackgroundAttempt(
+        attemptedAt: syncReport.attemptedAt ?? _clock(),
+        dataSucceeded:
+            syncReport.lastDataSuccessAt?.isAfter(
+              syncReport.attemptedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+            ) ??
+            false,
+        fullSucceeded: false,
+        failure: _error,
+      );
+      try {
+        await _persistSyncReport(session: failedSyncSession);
+      } catch (_) {
+        _error = '$_error；同步结果未能保存，请重试';
+      }
     }
   }
 
-  _SessionSnapshot _captureSession({int? syncOperation}) => _SessionSnapshot(
-    generation: _generation,
-    account: _account,
-    authenticated: _authenticated,
-    accountHash: _accountHash,
-    sessionEpoch: _nativeSessionEpoch,
-    syncOperation: syncOperation,
-  );
+  _SessionSnapshot _captureSession({int? syncOperation}) =>
+      _sessionController.captureSnapshot(syncOperation: syncOperation);
 
   bool _isSessionStateCurrent({
     required int epoch,
@@ -1211,57 +1184,30 @@ class AssignmentStore extends ChangeNotifier {
     bool? expectedAuthenticated = true,
     bool requireNotDisposed = true,
     int? syncOperation,
-  }) {
-    if (requireNotDisposed && _disposed) return false;
-    if (epoch != _generation) return false;
-    if (expectedAuthenticated != null &&
-        _authenticated != expectedAuthenticated) {
-      return false;
-    }
-    if (checkAccount && account != _account) return false;
-    if (checkAccountHash && accountHash != _accountHash) return false;
-    if (syncOperation != null &&
-        (_syncCancelled || syncOperation != _syncOperation)) {
-      return false;
-    }
-    return true;
-  }
-
-  bool _isSessionCurrent(_SessionSnapshot snap) => _isSessionStateCurrent(
-    epoch: snap.generation,
-    account: snap.account,
-    checkAccount: true,
-    expectedAuthenticated: snap.authenticated,
-    syncOperation: snap.syncOperation,
+  }) => _sessionController.isSessionStateCurrent(
+    epoch: epoch,
+    account: account,
+    checkAccount: checkAccount,
+    accountHash: accountHash,
+    checkAccountHash: checkAccountHash,
+    expectedAuthenticated: expectedAuthenticated,
+    requireNotDisposed: requireNotDisposed,
+    syncOperation: syncOperation,
   );
 
-  Future<bool> Function() _scopedWriteGateFor(_SessionSnapshot snap) {
-    return () async {
-      if (!_isSessionCurrent(snap)) return false;
-      if (_nativeReminderAvailable &&
-          snap.authenticated &&
-          snap.accountHash != null &&
-          snap.sessionEpoch > 0) {
-        final current = await backgroundReminderGateway.isSessionCurrent(
-          snap.accountHash!,
-          snap.sessionEpoch,
-        );
-        if (!current || !_isSessionCurrent(snap)) {
-          return false;
-        }
-      }
-      return true;
-    };
-  }
+  bool _isSessionCurrent(_SessionSnapshot snap) =>
+      _sessionController.isSessionCurrent(snap);
+
+  Future<bool> Function() _scopedWriteGateFor(_SessionSnapshot snap) =>
+      _sessionController.scopedWriteGateFor(snap);
 
   Future<T> _runSerializedSideEffect<T>(
     _SessionSnapshot snap,
     Future<T> Function() action, {
     String rejectedMessage = '账号会话已变化，旧写入已拒绝提交',
-  }) => repository.runSerializedSideEffect(
+  }) => _sessionController.runSerializedSideEffect(
+    snap,
     action,
-    account: snap.authenticated ? snap.account : null,
-    canCommit: _scopedWriteGateFor(snap),
     rejectedMessage: rejectedMessage,
   );
 
@@ -1274,72 +1220,202 @@ class AssignmentStore extends ChangeNotifier {
     );
   }
 
-  String _friendlyError(Object error) {
-    if (error is LocalStorageWriteException) {
-      // Never reclassify a local write failure as a network problem just
-      // because the platform error mentions a timeout or connection.
-      return error.message;
-    }
-    final raw = error.toString().replaceFirst('Bad state: ', '');
-    if (raw.contains('SocketException') ||
-        raw.contains('Failed host lookup') ||
-        raw.contains('Connection') ||
-        raw.contains('timeout')) {
-      return '作业刷新失败，请检查网络后再试。';
-    }
-    if (raw.contains('没有获取到作业')) {
-      return '暂时没有刷新到作业。如果你确认学习通里有未完成作业，请稍后再试。';
-    }
-    if (raw.contains('同步失败')) {
-      return '学习通作业同步失败，请稍后再试。';
-    }
-    return raw.isEmpty ? '操作没有完成，请稍后再试。' : raw;
-  }
+  String _friendlyError(Object error) =>
+      DomainErrorMessages.friendlyMessageFromObject(error);
+
+  SessionCollaborationHooks _buildSessionHooks() => SessionCollaborationHooks(
+    isSyncOperationActive: (syncOp) =>
+        !_syncCancelled && syncOp == _syncOperation,
+    clearServiceWarnings: _warningBuckets.clearAll,
+    addServiceWarning: _warningBuckets.addServiceWarning,
+    readServiceWarnings: () => _warningBuckets.serviceWarnings,
+    prepareReminderHistorySession: _prepareReminderHistorySession,
+    clearReminderHistorySessionState: () {
+      _reminderHistoryReady = false;
+      _reminderHistoryGeneration = 0;
+    },
+    retireReminderHistoryBeforeLogout: _retireReminderHistoryBeforeLogout,
+    restoreAccountData: ({afterBackupImport = false}) =>
+        _restoreAccountData(afterBackupImport: afterBackupImport),
+    resetAccountMemoryState: _resetAccountMemoryState,
+    onAccountRestoreFailed: () async {
+      _assignments.clear();
+      _hiddenAssignments = [];
+      widgetSnapshotService.clock = _clock;
+      widgetSnapshotService.courseworkState =
+          const LocalCourseworkState.empty();
+      widgetSnapshotService.termCatalog = null;
+      if (_manageBackgroundSchedule) {
+        try {
+          await widgetSnapshotService.saveAssignmentsForContext(
+            const [],
+            authenticated: false,
+            range: display.widgetRange,
+          );
+        } catch (widgetError) {
+          debugPrint(
+            '[WidgetSnapshot] restore_clear: ${widgetError.runtimeType}',
+          );
+        }
+      }
+    },
+    afterSessionRestored: () async {
+      await _reconcileBackgroundControls();
+      await _syncLaunchVersionMarker();
+      final legacyAssignmentVerified =
+          await _maybeMigrateLegacyAssignmentSchedules();
+      await _maybeMigrateLegacyManualSchedules(
+        legacyAssignmentVerified: legacyAssignmentVerified,
+      );
+    },
+    cancelPrivateNotifications: () => _cancelPrivateNotifications(),
+    clearWidgetForAccountTransition: () async {
+      widgetSnapshotService.clock = _clock;
+      widgetSnapshotService.courseworkState =
+          const LocalCourseworkState.empty();
+      widgetSnapshotService.termCatalog = null;
+      await widgetSnapshotService.saveAssignmentsForContext(
+        const [],
+        authenticated: false,
+        range: display.widgetRange,
+      );
+    },
+    readWidgetRange: () => display.widgetRange,
+    onLoginStarting: () {
+      cancelSynchronization();
+      _visitedAssignment = null;
+      _activeVisitTicket = null;
+      _visitLeftApp = false;
+      _pendingReturnConfirmation = null;
+      returnCheckMessage = null;
+    },
+    deferRestoreToPendingCloudPublication: (newAccountHash) {
+      final pending = _cloudPublication;
+      if (pending?.accountHash == newAccountHash) {
+        pending!.reloadAccount = true;
+        return true;
+      }
+      return false;
+    },
+    hasPendingCloudPublication: () => _cloudPublication != null,
+    republishCloudStateIfPending: _republishCloudStateIfPending,
+    hasLocalAssignments: () =>
+        _assignments.isNotEmpty || _hiddenAssignments.isNotEmpty,
+    afterLoginCommitted: () async {
+      _pendingVersionUpgradeRefresh = false;
+      await _markCurrentAppVersionLaunched();
+      await _reconcileBackgroundControls();
+      await _maybeMigrateLegacyManualSchedules();
+    },
+    startPostLoginSync:
+        ({
+          required scope,
+          required preferIncrementalDetails,
+          required loginTiming,
+          required initialAllTerms,
+        }) => _syncAssignmentsForTrigger(
+          BackgroundSyncTrigger.manual,
+          skipTaskEngineProbe: true,
+          scope: scope,
+          preferIncrementalDetails: preferIncrementalDetails,
+          loginTiming: loginTiming,
+          initialAllTerms: initialAllTerms,
+        ),
+    shouldSkipPostLoginProfileHydration: () =>
+        chaoxingClient.syncReadWasRestricted ||
+        syncReport.phase == SyncPhase.cancelled ||
+        syncReport.issues.any(
+          (issue) =>
+              issue.kind == SyncIssueKind.verificationRequired ||
+              issue.kind == SyncIssueKind.rateLimited ||
+              issue.circuitOpen,
+        ),
+    afterAssignmentsChanged: ({updateWidget = true}) =>
+        _afterAssignmentsChanged(updateWidget: updateWidget),
+    markReminderMutationPending: _markReminderMutationPending,
+    syncedCourseworkKeys: _syncedCourseworkKeys,
+    readCurrentNotebook: () => notebook,
+    markCloudPublication:
+        (
+          accountHash, {
+          refreshAll = false,
+          reloadAccount = false,
+          retryBackupReload = false,
+          previousNotebook,
+        }) => _markCloudPublication(
+          accountHash,
+          refreshAll: refreshAll,
+          reloadAccount: reloadAccount,
+          retryBackupReload: retryBackupReload,
+          previousNotebook: previousNotebook,
+        ),
+    clearReturnCheckAfterBackupRestore: () {
+      _visitedAssignment = null;
+      returnCheckMessage = null;
+    },
+    onLogoutImmediateReset: () {
+      _cancelForegroundCloudRequest();
+      _cloudSettingsAccountHash = null;
+      _cloudPauseRequested = false;
+      _lastCloudResult = null;
+      _lastCloudSettingsStatus = null;
+      cancelSynchronization();
+      chaoxingClient.clearSession();
+      _clearHomePreview(notify: true);
+      _visitedAssignment = null;
+      _activeVisitTicket = null;
+      _visitLeftApp = false;
+      _pendingReturnConfirmation = null;
+      returnCheckMessage = null;
+      changes = [];
+      _termCatalogCache = null;
+      _acknowledgedDeadlineChangeIds = <String>{};
+    },
+    recordFailedNativeLogoutCleanup: (outgoingAccountHash) async {
+      _pendingNativeCleanupAccounts.add(outgoingAccountHash);
+      await _persistNativeCleanupAccounts();
+    },
+    markPrivacyCleanupPending: () {
+      _privacyCleanupPending = true;
+    },
+    hasPendingNativeCleanupAccounts: () =>
+        _pendingNativeCleanupAccounts.isNotEmpty,
+    reconcileBackgroundControls: _reconcileBackgroundControls,
+    onCloudCheckpointRecoveryCleared: () {
+      _lastCloudResult = null;
+      _lastCloudSettingsStatus = null;
+    },
+    onSessionErrorUpdated: (next) {
+      if (next != null) {
+        _legacyOperationError = null;
+      }
+    },
+    onQueuedOperationStart: () {
+      _legacyOperationError = null;
+    },
+    onQueuedOperationFinally: () {
+      _activeSyncSession = null;
+      _clearHomePreview();
+    },
+    onPublish: notifyListeners,
+  );
 
   @override
   void dispose() {
     if (chaoxingClient.onVerificationProbe == _recordVerificationProbe) {
       chaoxingClient.onVerificationProbe = null;
     }
-    _disposed = true;
+    _sessionController.markDisposing();
     _cancelForegroundCloudRequest();
     _syncCancelled = true;
     _syncOperation++;
     repository.dispose();
     chaoxingClient.cancelActiveRequests();
     _clearHomePreview();
-    _generation++;
-    _authNotifier.dispose();
+    _sessionController.dispose();
+    _operationQueue.dispose();
     super.dispose();
   }
 }
 
-class _SessionSnapshot {
-  const _SessionSnapshot({
-    required this.generation,
-    required this.account,
-    required this.authenticated,
-    required this.accountHash,
-    required this.sessionEpoch,
-    this.syncOperation,
-  });
-
-  final int generation;
-  final String? account;
-  final bool authenticated;
-  final String? accountHash;
-  final int sessionEpoch;
-  final int? syncOperation;
-
-  _SessionSnapshot withoutSyncOperation() => _SessionSnapshot(
-    generation: generation,
-    account: account,
-    authenticated: authenticated,
-    accountHash: accountHash,
-    sessionEpoch: sessionEpoch,
-  );
-}
-
-class _LoginInterruptedException implements Exception {
-  const _LoginInterruptedException();
-}
+typedef _SessionSnapshot = SessionSnapshot;

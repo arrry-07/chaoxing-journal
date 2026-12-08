@@ -244,11 +244,25 @@ void main() {
             !dst.startsWith('src/platform/')) {
           violations.add('platform forbidden edge: $src -> $dst');
         }
+        if (src.startsWith('src/domain/')) {
+          final allowedDomainDst =
+              dst.startsWith('src/domain/') ||
+              dst.startsWith('src/platform/') ||
+              dst.startsWith('src/models/') ||
+              (dst.startsWith('src/services/') &&
+                  !dst.startsWith('src/services/assignment_store')) ||
+              dst == 'src/app/app_version.dart';
+          if (!allowedDomainDst) {
+            violations.add('domain forbidden edge: $src -> $dst');
+          }
+        }
         if (src.startsWith('src/services/') &&
             !dst.startsWith('src/models/') &&
             !dst.startsWith('src/local/') &&
             !dst.startsWith('src/platform/') &&
             !dst.startsWith('src/services/') &&
+            !(src == 'src/services/assignment_store.dart' &&
+                dst.startsWith('src/domain/')) &&
             dst != 'src/app/app_version.dart') {
           violations.add('services forbidden edge: $src -> $dst');
         }
@@ -502,6 +516,13 @@ void main() {
           'src/local/local_assignment_repository.dart',
         ])
           'local_app/$rel': File('${libDir.path}/$rel'),
+        if (Directory('${libDir.path}/src/domain').existsSync())
+          for (final file
+              in Directory('${libDir.path}/src/domain')
+                  .listSync(recursive: true)
+                  .whereType<File>()
+                  .where((f) => f.path.endsWith('.dart')))
+            'local_app/${normalizeRel(file, libDir)}': file,
         for (final rel in [
           'src/chaoxing_local_client.dart',
           'src/chaoxing_coursework_client.dart',

@@ -771,7 +771,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
       const warning = '时间变更提醒确认状态已保存，本机写入通道释放未确认，请稍后重试其他写入';
       if (snap.generation == _generation &&
           !_recoveryWarnings.contains(warning)) {
-        _recoveryWarnings.add(warning);
+        _sessionController.addRecoveryWarning(warning);
       }
     } catch (_) {
       return false;
@@ -814,7 +814,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
       } on LocalStorageLeaseReleaseException {
         if (snap.generation == _generation &&
             !_recoveryWarnings.contains(leaseWarning)) {
-          _recoveryWarnings.add(leaseWarning);
+          _sessionController.addRecoveryWarning(leaseWarning);
         }
       } catch (_) {
         return;
@@ -909,13 +909,13 @@ extension _AssignmentStorePersonal on AssignmentStore {
       const warning = '个人截止状态已同步清理，本机写入通道释放未确认，请稍后重试其他写入';
       if (snap.generation == _generation &&
           !_recoveryWarnings.contains(warning)) {
-        _recoveryWarnings.add(warning);
+        _sessionController.addRecoveryWarning(warning);
       }
     } catch (_) {
       const warning = '部分个人截止状态同步整理未能保存，请稍后重试';
       if (snap.generation == _generation &&
           !_recoveryWarnings.contains(warning)) {
-        _recoveryWarnings.add(warning);
+        _sessionController.addRecoveryWarning(warning);
       }
       return;
     }
@@ -1077,14 +1077,14 @@ extension _AssignmentStorePersonal on AssignmentStore {
       const warning = '置顶已保存，旧版兼容记录暂未更新';
       if (_ownsAuthenticatedSession(generation, account) &&
           !_recoveryWarnings.contains(warning)) {
-        _recoveryWarnings.add(warning);
+        _sessionController.addRecoveryWarning(warning);
       }
       return !requireMirror;
     } on LocalStorageLeaseReleaseException {
       const warning = '置顶状态已保存，本机写入通道释放未确认，请稍后重试其他写入';
       if (_ownsAuthenticatedSession(generation, account) &&
           !_recoveryWarnings.contains(warning)) {
-        _recoveryWarnings.add(warning);
+        _sessionController.addRecoveryWarning(warning);
       }
       return true;
     }
@@ -1179,7 +1179,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
       } on LocalStorageLeaseReleaseException {
         if (snap.generation == _generation &&
             !_recoveryWarnings.contains(leaseWarning)) {
-          _recoveryWarnings.add(leaseWarning);
+          _sessionController.addRecoveryWarning(leaseWarning);
         }
       } catch (_) {
         return;

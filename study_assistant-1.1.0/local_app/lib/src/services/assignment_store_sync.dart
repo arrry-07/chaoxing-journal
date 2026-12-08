@@ -550,7 +550,7 @@ extension _AssignmentStoreSync on AssignmentStore {
       return;
     } catch (_) {
       if (snap.generation == _generation && !_disposed) {
-        _recoveryWarnings.add('部分作业变化记录未能保存或读取，请稍后重试');
+        _sessionController.addRecoveryWarning('部分作业变化记录未能保存或读取，请稍后重试');
       }
     }
   }
@@ -1067,7 +1067,9 @@ extension _AssignmentStoreSync on AssignmentStore {
       } on StaleSessionWriteException {
         return;
       } catch (error) {
-        _recoveryWarnings.add('已从作业仓库恢复同步时间，但同步报告未能重新保存：$error');
+        _sessionController.addRecoveryWarning(
+          '已从作业仓库恢复同步时间，但同步报告未能重新保存：$error',
+        );
       }
     }
     if (generation != _generation || _disposed) return;
@@ -2063,73 +2065,8 @@ extension _AssignmentStoreSync on AssignmentStore {
     }
   }
 
-  Future<void> _refreshChaoxingSession({
-    int? syncOperation,
-  }) => SyncTimingRecorder.measure(SyncTimingStage.reauth, () async {
-    final generation = _generation;
-    bool sessionIsCurrent({String? account}) => _isSessionStateCurrent(
-      epoch: generation,
-      account: account,
-      checkAccount: account != null,
-      expectedAuthenticated: null,
-      syncOperation: syncOperation,
-    );
-
-    if (!sessionIsCurrent()) return;
-    final account = _account ?? await sessionStore.readChaoxingAccount();
-    if (!sessionIsCurrent()) return;
-    final password = await sessionStore.readChaoxingPassword();
-    if (!sessionIsCurrent()) return;
-    if (account == null ||
-        account.trim().isEmpty ||
-        password == null ||
-        password.isEmpty) {
-      return;
-    }
-    // Restored sessions also skip optional profile/avatar requests. A profile
-    // challenge must not prevent the authenticated course request from running.
-    chaoxingClient.deferProfile = true;
-    final ChaoxingLoginResult result;
-    try {
-      result = await chaoxingClient.login(account: account, password: password);
-    } catch (_) {
-      if (sessionIsCurrent()) rethrow;
-      chaoxingClient.clearSession();
-      return;
-    }
-    if (!sessionIsCurrent()) {
-      chaoxingClient.clearSession();
-      return;
-    }
-    if (!result.success) {
-      if (result.issue case final issue?) {
-        throw SyncReadException(issue);
-      }
-      throw StateError(result.message ?? '登录失败');
-    }
-    _account = account;
-    if (result.displayName != null || result.avatarUrl != null) {
-      final displayName =
-          result.displayName ??
-          _chaoxingDisplayName ??
-          await sessionStore.readChaoxingDisplayName();
-      if (!sessionIsCurrent(account: account)) return;
-      final avatarUrl =
-          result.avatarUrl ??
-          _chaoxingAvatarUrl ??
-          await sessionStore.readChaoxingAvatarUrl();
-      if (!sessionIsCurrent(account: account)) return;
-      await sessionStore.saveChaoxingAccount(
-        account: account,
-        password: password,
-        displayName: displayName,
-        avatarUrl: avatarUrl,
-      );
-      if (!sessionIsCurrent(account: account)) return;
-      _chaoxingDisplayName = displayName;
-      _chaoxingAvatarUrl = avatarUrl;
-    }
-  });
+  Future<void> _refreshChaoxingSession({int? syncOperation}) =>
+      _sessionController.refreshChaoxingSession(syncOperation: syncOperation);
 
   Future<void> _updateServerBackoff(
     Iterable<SyncIssue> issues, {

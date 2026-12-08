@@ -13,6 +13,7 @@ class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
     this.writeLeaseGate,
     this.onAcquireWriteLease,
     this.onReleaseWriteLease,
+    this.onIsSessionCurrent,
     this.onApplyPlan,
     this.onInspectHealth,
   });
@@ -24,6 +25,9 @@ class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
 
   FutureOr<bool> Function(String owner)? onAcquireWriteLease;
   FutureOr<void> Function(String owner)? onReleaseWriteLease;
+  FutureOr<bool> Function(String accountHash, int sessionEpoch)?
+  onIsSessionCurrent;
+  int isSessionCurrentCalls = 0;
   FutureOr<ReminderPlanApplyResult> Function({
     required String accountHash,
     required int sessionEpoch,
@@ -84,9 +88,14 @@ class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>
-      (activeAccountHash == null || activeAccountHash == accountHash) &&
-      sessionEpoch == activeEpoch;
+  Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async {
+    isSessionCurrentCalls++;
+    if (onIsSessionCurrent != null) {
+      return await onIsSessionCurrent!(accountHash, sessionEpoch);
+    }
+    return (activeAccountHash == null || activeAccountHash == accountHash) &&
+        sessionEpoch == activeEpoch;
+  }
 
   @override
   Future<bool> acquireWriteLease(String owner) async {

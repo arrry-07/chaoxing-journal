@@ -3,6 +3,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_assistant_mobile/src/domain/serial_operation_queue.dart';
+import 'package:study_assistant_mobile/src/domain/session/session_controller.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/local/native_shared_prefs_adapter.dart';
 import 'package:study_assistant_mobile/src/local/shared_prefs_campus_cache_repository.dart';
@@ -418,4 +420,57 @@ class JournalTestHarness {
     cloudSyncTransport: cloudSyncTransport,
     cloudSettingsTransport: cloudSettingsTransport,
   );
+
+  /// Factory for constructing a standalone [SessionController] in domain unit
+  /// tests without instantiating `AssignmentStore` or unrelated domains.
+  static SessionController createSessionController({
+    SecureSessionStore? sessionStore,
+    AccountSessionRepository? accountSessionRepository,
+    ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
+    ChaoxingLocalClient? chaoxingClient,
+    WidgetSnapshotService? widgetSnapshotService,
+    NativeSharedPrefsPort nativeSharedPrefs = const NativeSharedPrefsAdapter(),
+    BackgroundReminderGateway backgroundReminderGateway =
+        const BackgroundReminderGateway(),
+    PersonalFileService personalFileService = const PersonalFileService(),
+    ManualAttachmentService? manualAttachmentService,
+    AppLogRecorder? logRecorder,
+    DateTime Function()? clock,
+    SerialOperationQueue? operationQueue,
+    bool manageBackgroundSchedule = true,
+    bool nativeReminderDeliveryEnabled = false,
+    SessionWarningLogger? warningLogger,
+    SessionCollaborationHooks hooks = const SessionCollaborationHooks(),
+  }) {
+    final fallbackRepo =
+        accountSessionRepository == null || reminderSettingsDirectWrites == null
+        ? LocalAssignmentRepository(
+            backgroundReminderGateway: backgroundReminderGateway,
+            clock: clock,
+          )
+        : null;
+    return SessionController(
+      sessionStore: sessionStore ?? FakeSecureSessionStore(),
+      accountSessionRepository: accountSessionRepository ?? fallbackRepo!,
+      reminderSettingsDirectWrites:
+          reminderSettingsDirectWrites ??
+          SharedPrefsReminderSettingsDirectWritesRepository(
+            repository: fallbackRepo!,
+          ),
+      chaoxingClient: chaoxingClient ?? FakeChaoxingClient(clock: clock),
+      widgetSnapshotService:
+          widgetSnapshotService ?? FakeWidgetSnapshotService(),
+      nativeSharedPrefs: nativeSharedPrefs,
+      backgroundReminderGateway: backgroundReminderGateway,
+      personalFileService: personalFileService,
+      manualAttachmentService: manualAttachmentService,
+      logRecorder: logRecorder,
+      clock: clock,
+      operationQueue: operationQueue,
+      manageBackgroundSchedule: manageBackgroundSchedule,
+      nativeReminderDeliveryEnabled: nativeReminderDeliveryEnabled,
+      warningLogger: warningLogger,
+      hooks: hooks,
+    );
+  }
 }
