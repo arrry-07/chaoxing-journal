@@ -3,6 +3,12 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-08 · v2.6.0+177 工程治理终态正式发布
+
+- 已完成改动。冻结并正式发布 Route A 全周期终态（P2 存储收口、P3 领域控制器、P4 11 通道 / 88 方法 Pigeon 27.3.0 化与 7 文件单锁 `ReminderDatabase` 拆分、P5 终态 ADR 0007–0011、棘轮封顶与 Archify 架构图刷新），附带在 `a5cea46a` 修复 `pigeon 27.3.0` `useJni` 未定义参数并使本地 `verify_local_gate.py` 纳入 `pigeons/` 对齐 CI。
+- 当前提交与状态。PR #108（head `876a42f4`）合入 `main` `f5394b57`，附注 Tag `v2.6.0`（`b4c5ad7a`）与正式双 ABI 原签包（`72,674,749` B，SHA-256 `663ee990…`）绑定该提交；PR CI（`48170075643`）、`main` CI（`48171964178`）与 Tag CI（`48174127186`）全绿，华为真机、MuMu 保数据与隔离 AVD `2.4.0→2.6.0` 直升全过（12 图 `PASS`），GitHub/Gitee 双源匿名整包下载与官网 `release.json` 一致。[验收](../reviews/2026-12-08-v2.6.0-工程治理终态正式发布验收记录.md) · [复盘](../reviews/2026-12-08-v2.6.0-发布复盘与防再犯清单.md)
+- 下一步。随本次收口 PR 合入 `main` 并对齐 `dev`，清理临时工作树，问题 b（`b5bd70cd`）与 P0.0 英文路径搬迁留待后续按维护者安排推进。
+
 ## 2026-12-08 · Route A 治理迭代阶段 P5 文档、ADR、棘轮终值与架构图收口（待跨厂商复审与正式冻结）
 
 - 已完成改动。P5.1 在 4 个纯 Dart 包入口及 `local_app/lib/src/{domain,platform}/` 共 16 个公共入口文件顶部固化纯注释模块级不变量说明（零 `library;` 指令、零业务逻辑改动）；P5.2 定稿入库 5 份新 ADR（`0007`–`0011`），在 `ADR-0001` 标注演进替代关系并更新 [文档索引](../README.md)；P5.3 将 `scripts/governance_ratchets.json` 阶段封顶为 `P5-final` 并登记 `pigeon_version: 27.3.0`（全项实测阈值零放松）；P5.4 刷新 4 份 Archify JSON、11 份渲染 `.html`/`.svg` 与 [架构导航](../architecture/ARCHITECTURE.md)（基线锚定合并 `v2.5.0` 祖先的 `47176fac`，0 断链、0 基线告警）。
@@ -18,7 +24,7 @@
 ## 2026-12-08 · Route A 治理迭代阶段 P3 状态层去上帝类（C3.1–C3.5 复审与三端设备验收全过，合入 dev）
 
 - 已完成改动。按 `C3.1`–`C3.5` 五个子检查点依次抽离 `SessionController`（共享 `SerialOperationQueue`）、`SyncController` / `ReturnCheckTracker`（锁定 Ruling P3-3 提交时序夹具）、`ReminderController`（不可变视图与乐观并发版本校验）、`PersonalController` / `DisplayPreferencesController` / `CloudSyncController`（`_cloudPauseRequested` 不阻断新 `revision` 禁用态落盘）并归位 `CampusController`（收口 `CapturedCampusPayload` 零闭包边界）与 `AppUpdateController`；`C3.5` 建立轻量 `JournalScope` 与 8 组窄只读/动作接口，迁移全部 `lib/src/features/**`、入口与测试，物理删除 `assignment_store.dart` 及 5 个 part，加严 `features/ -> domain/` 与 Tarjan SCC==1 无环架构守卫；棘轮收紧至 `assignment_store_fields_max=0`、`assignment_store_lib_importers_max=0`、`local_repository_lines_max=2989`、`silent_catch_underscore_max=78`，26 张页面金样树哈希 `8c6988d6` 零变化。
-- 当前提交与状态。执行分支 `refactor/p3-domain-controllers`（基于 `origin/dev @ d3319ba2`），代码终审基点 `a2c5b34b`（`C3.1`–`C3.5` 全部通过 `codex/gpt-6.2-astra (xhigh)` 跨厂商独立只读复审 `PASS`）；`a2c5b34b` 串行三项门禁全绿（UTC 全量 `+2544 ~1`、Dual-TZ `+205`、Android `--local-fast` 29s，`EXIT_CODE=0`、`OOM=0`）。C3 原签双 ABI 自测包（SHA-256 `c4aa0ab5…`，`verify_apk_and_report.py` 全过）已完成华为真机（`MKB4C20605047402`，`firstInstallTime=2026-11-11 22:53:16` 保留）、MuMu「学习通」（`127.0.0.1:16448`，`firstInstallTime=2026-11-04 19:05:10` 与 CE/DE inode 保留）保数据覆装、FB-005 双向排序、浅深主题、多页巡检及 0 崩溃日志与原图复核，并互斥完成隔离 AVD `cx-journal-iso35` `v2.4.0+175 -> C3` 直升与 C3 `AppUpdateController.install()` 拉起系统安装器实测；缺隔离测试账号/样本的旧版 `.xxtbackup` 实导、跨账号 A/B 备份拒绝与 AVD 多账号旧数据直升按确认口径顺延记账（自动化单测/契约测试已覆盖）。[P3 交接单](handoffs/2026-12-08-v2.5.1-P3状态层重构收口与续接交接单.md)
+- 当前提交与状态。执行分支 `refactor/p3-domain-controllers`（基于 `origin/dev @ d3319ba2`），代码终审基点 `a2c5b34b`（`C3.1`–`C3.5` 全部通过 `codex/gpt-6.2-astra (xhigh)` 跨厂商独立只读复审 `PASS`）；`a2c5b34b` 串行三项门禁全绿（UTC 全量 `+2544 ~1`、Dual-TZ `+205`、Android `--local-fast` 29s，`EXIT_CODE=0`、`OOM=0`）。C3 原签双 ABI 自测包（SHA-256 `c4aa0ab5…`，`verify_apk_and_report.py` 全过）已完成华为真机（`MKB4C20605047402`，`firstInstallTime=2026-11-11 22:53:16` 保留）、MuMu「学习通」（`127.0.0.1:16448`，`firstInstallTime=2026-11-04 19:05:10` 与 CE/DE inode 保留）保数据覆装、FB-005 双向排序、浅深主题、多页巡检及 0 崩溃日志与原图复核，并互斥完成隔离 AVD `cx-journal-iso35` `v2.4.0+175 -> C3` 直升与 C3 `AppUpdateController.install()` 拉起系统安装器实测；缺隔离测试账号/样本的旧版 `.xxtbackup` 实导、跨账号 A/B 备份拒绝与 AVD 多账号旧数据直升按确认口径顺延记账（自动化单测/契约测试已覆盖）。[P3 交接单](../archive/handoffs/2026-12-08-v2.5.1-P3状态层重构收口与续接交接单.md)
 - 下一步。快进推送 `origin/dev` 并清理 `refactor/p3-domain-controllers` worktree 与本地分支，按维护者全量发布授权继续进入 P4（Pigeon 通道化 + `ReminderDatabase.kt` 按表拆分）→ P5 → 正式发布。
 
 ## 2026-12-08 · Route A 治理迭代阶段 P2 存储收口（第一、二部分与 C2 设备证据收口完成）
@@ -27,17 +33,13 @@
 - 当前提交与状态。已合入 `v2.5.0+176` 收口基线并快进推送至 `origin/dev @ d3319ba24d32b8ffae2a09f3c245a35e62deb650`（`codex/gpt-6.2-astra (xhigh)` 复审 `PASS`，UTC `+2490 ~1` / Dual-TZ / Android 快检全绿，临时分支与 worktree 已清理）；C2 设备验收已完成 MuMu 保数据升级与冷备、隔离 AVD `2.4.0+175 -> C2` 覆盖升级、演示包隔离及真实应用内更新（`2.4.0+175 -> 2.5.0+176`），缺隔离测试凭据的旧业务迁移/旧备份导入/成对 AVD 云同步如实单列顺延；`CampusStore` 闭包解码 P2 已在 P3 `C3.4` 收口，问题 b 保留独立分支待发版后重设计，其余既有顺延项见[反馈台账](../待处理体验反馈.md)。
 - 下一步。已交棒进入 P3 状态层去上帝类（见首条记录）。
 
-## 2026-12-08 · v2.5.0+176 工程治理正式发布
-
-- 已完成改动。交付构建与 CI 拆分、测试装配、界面基础件、P2 第一部分存储接口与契约测试。冻结 PR 的固定日期通知测试由 4c861559 修复，经 Gemini 4 Neon 跨厂商复审通过。
-- 当前提交与状态。PR #106 合并 8988fdef，Tag v2.5.0 绑定该提交。PR、main、Tag CI 全绿，MuMu 与华为原签保数据覆盖通过，GitHub 与 Gitee 镜像均经匿名完整回下载，官网清单一致。[验收](../reviews/2026-12-08-v2.5.0-工程治理正式发布验收记录.md) · [复盘](../reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md)
-- 下一步。按维护者安排推进 P2 第二部分与应用内更新补测，问题 b 按本版豁免继续保留在待处理台账。
-
 <a id="工作流成效观察"></a>
 
 ## 工作流成效观察
 
 各取典型小修、常规 UI、数据/同步任务记录总时长、维护者投入、返工轮数与发布后补修次数（缺失项标「未测」，历史更早样本见 Git 历史与归档验收）：
+
+- **2026-12-08 · 2.6.0+177（Route A P3–P5 收口与 Stage 2 发布，L2）**。跨厂商复审（Astra/Sol）拦截 P4A 取消竞态、P4B 前驱/惰性读取与 P5 纯注释三类问题并清零；本地额外拦截 `pigeons/` CI 分析盲点使 PR #108 一次 6/6 全绿；Tag 47s 复用 `main` 重型任务，三端实测+82/82 仪器用例与三渠道公网核验全绿，发布后回退 **0 次**。[发布复盘](../reviews/2026-12-08-v2.6.0-发布复盘与防再犯清单.md)
 
 - **2026-12-08 · 2.5.0+176（工程治理与 Stage 2 发布）**。冻结 PR 因固定日期通知用例失败返工一次，修复经 Gemini 4 Neon 跨厂商复审通过。Tag 复用最终 main CI 的重型任务，双端覆盖与三渠道验收通过。总活动耗时与维护者投入未测。[发布复盘](../reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md)
 - **2026-12-06 · 2.4.0+175（多页视觉/16 节周课表/升级快刷/更新通道全版本直达 + Stage 2 发布，L2）**：Neon 执行 + GPT-6.2-Sol 跨厂商复审（首审拦截 1 P1 + 1 P2 → 增量 `PASS`）；推 Tag 前实机原图质检拦截长理周日首列课表错位 1 天并经 PR #103 重打最终包一次 `PASS`；Gitee Step B 低速熔断后经凭据卡 1 次人工投喂 `GITEE_TOKEN`、本机 `2m51s` 完成双清单国内主链切换，发布后回退 **0 次**。[Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.4.0)
