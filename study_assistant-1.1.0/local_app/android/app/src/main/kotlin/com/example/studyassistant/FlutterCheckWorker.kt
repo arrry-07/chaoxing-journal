@@ -173,7 +173,10 @@ class FlutterCheckWorker(
         val finished = latch.await(8, TimeUnit.MINUTES)
         activeLatch = null
         val received = finished && completed.get()
-        return HeadlessEngineOutcome(received = received, result = workResult.get())
+        return HeadlessEngineOutcome(
+            received = received,
+            readResult = { workResult.get() },
+        )
     }
 
     override fun onStopped() {
@@ -197,10 +200,15 @@ class FlutterCheckWorker(
         shutdown.requestCleanup()
     }
 
-    internal data class HeadlessEngineOutcome(
+    internal class HeadlessEngineOutcome(
         val received: Boolean,
-        val result: BackgroundWorkResultDto?,
-    )
+        val readResult: () -> BackgroundWorkResultDto?,
+    ) {
+        constructor(
+            received: Boolean,
+            result: BackgroundWorkResultDto?,
+        ) : this(received = received, readResult = { result })
+    }
 
     companion object {
         private const val TAG = "FlutterCheckWorker"
@@ -225,6 +233,7 @@ class FlutterCheckWorker(
             isStopped: () -> Boolean = { false },
             onClaimAcquired: (NotificationSignalClaim) -> Unit = {},
             onNotReceived: () -> Unit = {},
+            onBeforeReleaseOutsideWindow: (NotificationEnqueueResult) -> Unit = {},
             onCleanup: () -> Unit = {},
             runEngine: (BackgroundWorkPayloadDto) -> HeadlessEngineOutcome,
         ): Result {
@@ -358,7 +367,6 @@ class FlutterCheckWorker(
 
             val outcome = runEngine(payload)
             val received = outcome.received
-            val workResult = outcome.result
             if (!received) {
                 onNotReceived()
                 claim?.let { settleUnconfirmed(database, workId, it) }
@@ -385,7 +393,7 @@ class FlutterCheckWorker(
                 }
                 val latest = database.readAccount(accountHash)
                 val effectiveInterval = latest?.intervalMinutes ?: intervalMinutes
-                val target = workResult?.nextTargetAt
+                val target = outcome.readResult()?.nextTargetAt
                     ?: nextTarget(effectiveInterval, nowProvider(), zoneProvider())
                 BackgroundWorkScheduler.scheduleDaytimeAfterRun(
                     context,
@@ -394,7 +402,7 @@ class FlutterCheckWorker(
                     target,
                     expectedSessionEpoch,
                 )
-                if (workResult?.success == true &&
+                if (outcome.readResult()?.success == true &&
                     startSignalVersion > 0 &&
                     latest?.sessionEpoch == expectedSessionEpoch
                 ) {
@@ -408,10 +416,11 @@ class FlutterCheckWorker(
                 return Result.success()
             }
 
-            val resultSuccess = workResult?.success == true
-            val skipped = workResult?.skipped == true
-            val skipReason = workResult?.skipReason
-            val remoteReadInvoked = workResult?.remoteReadInvoked == true
+            val result = outcome.readResult()
+            val resultSuccess = result?.success == true
+            val skipped = result?.skipped == true
+            val skipReason = result?.skipReason
+            val remoteReadInvoked = result?.remoteReadInvoked == true
             if (resultSuccess) {
                 database.consumeSignal(
                     accountHash,
@@ -466,6 +475,7 @@ class FlutterCheckWorker(
                             currentWorkId = workId,
                             claimToPreserve = currentClaim,
                         )
+                    onBeforeReleaseOutsideWindow(successor)
                     val released = database.releaseNotificationAttempt(currentClaim)
                     if (!released) {
                         val latest = database.readAccount(accountHash)
